@@ -114,6 +114,7 @@ diagnostic_kinds! {
     DuplicateDeclaration => "duplicate-declaration", Error;
     MissingLet => "missing-let", Warning, off;
     ImplicitAny => "implicit-any", Warning, off;
+    UnresolvedGlobal => "unresolved-global", Warning, off;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

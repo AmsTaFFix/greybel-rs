@@ -184,7 +184,8 @@
           "const-assignment",
           "duplicate-declaration",
           "missing-let",
-          "implicit-any"
+          "implicit-any",
+          "unresolved-global"
         ]
       },
       "type": "object"
