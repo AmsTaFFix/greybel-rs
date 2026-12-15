@@ -2,17 +2,21 @@
 
 use std::sync::Arc;
 
+use greybel_core::{ColumnSettings, LineIndex};
 use greybel_documents::{DocumentError, PathResolution, Uri, Workspace};
 use greybel_documents_fs_provider::FsProvider;
 use greybel_project::ProjectError;
-use greybel_type_analyzer::{Analyzer, Database, Diagnostic, DiagnosticOptions, Dialect, Severity};
+use greybel_type_analyzer::{
+    Analyzer, Database, Diagnostic, DiagnosticKind, DiagnosticOptions, Dialect, Severity,
+};
 use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::Server;
-use super::source::{Source, SourceError, into_tool_contents, place, project_of};
+use super::source::{Source, SourceError, display_path, into_tool_contents, place, project_of};
 
 #[derive(Debug, thiserror::Error)]
 enum DiagnosticError {
@@ -34,6 +38,62 @@ pub struct CheckRequest {
     pub path: Option<String>,
 }
 
+/// Problems of the checked files, in the order of the text output.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CheckReport {
+    pub problems: Vec<CheckProblem>,
+}
+
+/// One diagnostic.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CheckProblem {
+    /// File path as the text output shows it.
+    pub path: String,
+    /// The file's URI.
+    pub uri: String,
+    /// 1-based lines and 1-based UTF-16 columns; `end` is exclusive.
+    pub range: CheckRange,
+    pub severity: CheckSeverity,
+    /// The diagnostic's code, as used in `greybel.json` `diagnostics` and ignore comments.
+    pub code: String,
+    pub message: String,
+    /// For `unresolved-reference`: the identifier the diagnostic is about, read from the source at `range`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CheckRange {
+    pub start: CheckPosition,
+    pub end: CheckPosition,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CheckPosition {
+    pub line: u32,
+    pub character: u32,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum CheckSeverity {
+    Error,
+    Warning,
+    Information,
+    Hint,
+}
+
+impl From<Severity> for CheckSeverity {
+    fn from(severity: Severity) -> Self {
+        match severity {
+            Severity::Error => Self::Error,
+            Severity::Warning => Self::Warning,
+            Severity::Information => Self::Information,
+            Severity::Hint => Self::Hint,
+        }
+    }
+}
+
 /// Source workspace and checked files: entry first, followed by imports sorted by URI.
 struct Check {
     workspace: Workspace<Database>,
@@ -50,23 +110,36 @@ struct Problem {
 #[tool_router(router = check_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "Checks GreyScript code or a file and its imports for syntax errors and type-analyzer diagnostics, as in the language server."
+        description = "Checks GreyScript code or a file and its imports for syntax errors and type-analyzer diagnostics, as in the language server.",
+        output_schema = rmcp::handler::server::tool::schema_for_output::<CheckReport>()
     )]
     async fn check(
         &self,
         Parameters(params): Parameters<CheckRequest>,
-    ) -> Result<String, DiagnosticError> {
-        let problems = Check::new(Source::of(params.code, params.path)?)?.problems();
+    ) -> Result<CallToolResult, DiagnosticError> {
+        let check = Check::new(Source::of(params.code, params.path)?)?;
+        let problems = check.problems();
+        let text = if problems.is_empty() {
+            "No problems found.".to_owned()
+        } else {
+            problems
+                .iter()
+                .map(Problem::text)
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let report = CheckReport {
+            problems: problems
+                .iter()
+                .map(|problem| problem.report(&check.workspace))
+                .collect(),
+        };
+        let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
 
-        if problems.is_empty() {
-            return Ok("No problems found.".to_owned());
-        }
+        result.structured_content =
+            Some(serde_json::to_value(report).expect("the report serializes"));
 
-        Ok(problems
-            .iter()
-            .map(Problem::text)
-            .collect::<Vec<_>>()
-            .join("\n"))
+        Ok(result)
     }
 }
 
@@ -131,17 +204,61 @@ impl Problem {
     /// Formats a diagnostic as `file:line:character: severity: message`.
     fn text(&self) -> String {
         let start = self.diagnostic.range.start;
-        let severity = match self.diagnostic.severity {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-            Severity::Information => "information",
-            Severity::Hint => "hint",
-        };
 
         format!(
-            "{}: {severity}: {}",
+            "{}: {}: {}",
             place(&self.uri.to_string(), start.line, start.character),
+            severity_label(self.diagnostic.severity),
             self.diagnostic.message
         )
+    }
+
+    /// Structured form of the diagnostic, for `CheckReport`.
+    fn report(&self, workspace: &Workspace<Database>) -> CheckProblem {
+        let range = self.diagnostic.range;
+
+        CheckProblem {
+            path: display_path(&self.uri.to_string()),
+            uri: self.uri.to_string(),
+            range: CheckRange {
+                start: CheckPosition {
+                    line: range.start.line,
+                    character: range.start.character,
+                },
+                end: CheckPosition {
+                    line: range.end.line,
+                    character: range.end.character,
+                },
+            },
+            severity: self.diagnostic.severity.into(),
+            code: self.diagnostic.kind.code().to_owned(),
+            message: self.diagnostic.message.clone(),
+            name: self.name(workspace),
+        }
+    }
+
+    /// The identifier an `unresolved-reference` diagnostic is about, read from the source at its range.
+    fn name(&self, workspace: &Workspace<Database>) -> Option<String> {
+        if self.diagnostic.kind != DiagnosticKind::UnresolvedReference {
+            return None;
+        }
+
+        let text = workspace.text(&self.uri)?;
+        let lines = LineIndex::new(&text);
+        let range = self.diagnostic.range;
+        let start = lines.offset(range.start, ColumnSettings::default())?;
+        let end = lines.offset(range.end, ColumnSettings::default())?;
+
+        text.get(start as usize..end as usize).map(str::to_owned)
+    }
+}
+
+/// Diagnostic severity label, as used in the text output.
+fn severity_label(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Information => "information",
+        Severity::Hint => "hint",
     }
 }

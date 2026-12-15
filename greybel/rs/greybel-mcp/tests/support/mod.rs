@@ -124,6 +124,34 @@ impl Client {
             .map(|tool| tool["name"].as_str().expect("a name").to_owned())
             .collect()
     }
+
+    /// Calls tool `name` with `arguments` and returns its `structuredContent` and `isError` flag.
+    pub async fn call_structured(&mut self, name: &str, arguments: Value) -> (Value, bool) {
+        let result = self
+            .request(
+                "tools/call",
+                json!({ "name": name, "arguments": arguments }),
+            )
+            .await;
+
+        (
+            result["structuredContent"].clone(),
+            result["isError"] == true,
+        )
+    }
+
+    /// Returns tool `name`'s advertised output schema from `tools/list`.
+    pub async fn output_schema(&mut self, name: &str) -> Value {
+        let result = self.request("tools/list", json!({})).await;
+
+        result["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .expect("the tool is advertised")["outputSchema"]
+            .clone()
+    }
 }
 
 /// Runs `future` on a current-thread Tokio runtime and `LocalSet`.

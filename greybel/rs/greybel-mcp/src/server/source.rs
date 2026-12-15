@@ -86,12 +86,15 @@ pub fn existing_file(path: &str) -> Result<Uri, SourceError> {
     }
 }
 
-/// Formats a location as `path:line:character` using `FsProvider::display_path`.
-pub fn place(uri: &str, line: u32, character: u32) -> String {
-    let path =
-        Uri::parse(uri).map_or_else(|_| uri.to_owned(), |uri| FsProvider::display_path(&uri));
+/// Resolves `uri` to its display path with `FsProvider::display_path`, or returns it unchanged if it does not
+/// parse.
+pub fn display_path(uri: &str) -> String {
+    Uri::parse(uri).map_or_else(|_| uri.to_owned(), |uri| FsProvider::display_path(&uri))
+}
 
-    format!("{path}:{line}:{character}")
+/// Formats a location as `path:line:character` using [`display_path`].
+pub fn place(uri: &str, line: u32, character: u32) -> String {
+    format!("{}:{line}:{character}", display_path(uri))
 }
 
 /// Build, import, or transformation failure with an optional source location.

@@ -43,3 +43,14 @@ fn should_list_the_game_tools_only_when_allowed() {
         );
     });
 }
+
+#[test]
+fn should_advertise_the_check_output_schema() {
+    run(async {
+        let mut client = Client::connect(options()).await;
+
+        let schema = client.output_schema("check").await;
+
+        assert!(schema["properties"]["problems"].is_object(), "{schema}");
+    });
+}

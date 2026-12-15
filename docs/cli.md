@@ -301,6 +301,8 @@ greybel mcp
 
 The server exposes `api_search`, `api_reference`, `check`, `transform`, `build`, and `run`. These tools use `greybel.json` where applicable, and build, transform, and run requests can select a project profile.
 
+`check` also returns its problems as structured content (`problems`, each with `path`, `uri`, 1-based `range`, `severity`, `code`, `message`, and for `unresolved-reference` the `name` that can't be found), described by the tool's output schema.
+
 For navigating a project's code it also exposes `document_symbols`, `find_symbol`, `find_references`, `describe`, `call_hierarchy`, and `rename`. They analyse every script of the project (the folder of the nearest `greybel.json`, else the given folder) as the language server does. Symbols are addressed by name path, such as `App.utils.format` or `main.count` for a local of `main`, or by `path`, `line`, and `column`; an ambiguous name returns the matching name paths. `rename` writes the changed files unless `dry_run` is set. The server uses its process working directory for standalone code and relative paths.
 
 Game access is disabled by default. To permit in-game `run` requests and add the `import_into_game` tool, start it with:
