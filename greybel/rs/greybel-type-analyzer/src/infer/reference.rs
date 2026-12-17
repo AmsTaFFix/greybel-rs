@@ -68,6 +68,8 @@ impl<'a> Inference<'a> {
                                     ty: scope_map,
                                 });
 
+                                self.validate_global_member(member.identifier, scope, name);
+
                                 self.lookup().member_type(scope_map, KeyRef::String(name))
                             }
                         }
@@ -266,6 +268,18 @@ impl<'a> Inference<'a> {
             LOCALS => self.current_scope,
             _ => self.model.outer_scope(self.current_scope),
         })
+    }
+
+    /// Reports [`DiagnosticKind::UnresolvedGlobal`] for a `globals.<name>` read with no slot in
+    /// `scope` and no map built-in of that name.
+    fn validate_global_member(&mut self, node: NodeId, scope: ScopeId, name: &str) {
+        if scope == ScopeId::Global && !self.lookup().has_map_member(KeyRef::String(name)) {
+            self.report(
+                DiagnosticKind::UnresolvedGlobal,
+                node,
+                format!("Cannot find \"{name}\" in globals."),
+            );
+        }
     }
 
     pub(crate) fn literal_key(&self, node: NodeId) -> Option<LiteralKey<'a>> {

@@ -174,6 +174,7 @@ Each diagnostic has a code, shown in the Problems panel, and a default severity.
 | `duplicate-declaration` | error | A second `let` or `const` for the same variable. |
 | `missing-let` | warning, off by default | The first assignment to a variable in a file without `let` or `const`. Parameters, `for` variables and `#import` names count as declared. Turn it on with a level in `diagnostics`, for example `{"missing-let": "warning"}`. |
 | `implicit-any` | off | A parameter without a type (in code or `@param`) or default, a function whose return type isn't written and is inferred as `any`, or a variable assigned an `any` value without a type. |
+| `unresolved-global` | warning, off by default | A `globals.<name>` (or `@globals.<name>`) read or call for a `<name>` with no global slot and no map built-in. An assignment `globals.<name> = ...` declares the slot first, so it and later reads of it stay clean. Turn it on with a level in `diagnostics`, for example `{"unresolved-global": "warning"}`. |
 
 ### Profiles
 

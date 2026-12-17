@@ -1,7 +1,9 @@
 //! Diagnostics beyond syntax errors, filtered by kind.
 
 use greybel_documents_memory_provider::MemoryProvider;
-use greybel_type_analyzer::{Analyzer, DiagnosticKind, DiagnosticOptions, Dialect, Severity};
+use greybel_type_analyzer::{
+    Analyzer, Database, DiagnosticKind, DiagnosticOptions, Dialect, Severity, Workspace,
+};
 
 use crate::support::diagnostics::{
     TEMPLATE_BOUNDS, UNUSED, diagnostics, messages_of_kind, missing_files, owned, severities,
@@ -934,6 +936,85 @@ fn should_take_let_before_destructuring_and_skip_its_temporaries() {
         .collect();
 
     assert_eq!(missing, Vec::<String>::new());
+}
+
+#[test]
+fn should_report_unresolved_globals_only_when_enabled() {
+    let source = r#"a = globals.Missing
+        b = globals.Missing.member(1)
+        f = @globals.OtherMissing
+        globals.Known = 1
+        c = globals.Known"#;
+    let workspace = with_document(Dialect::Greybel, source);
+    let all = Analyzer::new(&workspace).all_diagnostics(&uri(PATH));
+    let enabled = DiagnosticOptions {
+        severity_overrides: [(DiagnosticKind::UnresolvedGlobal, Severity::Warning)]
+            .into_iter()
+            .collect(),
+        ..DiagnosticOptions::default()
+    };
+
+    let reported: Vec<(u32, String)> = all
+        .iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::UnresolvedGlobal)
+        .map(|diagnostic| (diagnostic.range.start.line, diagnostic.message.clone()))
+        .collect();
+    let by_default = DiagnosticOptions::default()
+        .apply(all.clone())
+        .into_iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::UnresolvedGlobal)
+        .count();
+    let when_enabled = enabled
+        .apply(all)
+        .into_iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::UnresolvedGlobal)
+        .count();
+
+    assert_eq!(
+        reported,
+        owned(&[
+            (1, "Cannot find \"Missing\" in globals."),
+            (2, "Cannot find \"Missing\" in globals."),
+            (3, "Cannot find \"OtherMissing\" in globals."),
+        ])
+    );
+    assert_eq!((by_default, when_enabled), (0, 3));
+}
+
+fn unresolved_globals(workspace: &Workspace<Database>) -> Vec<String> {
+    Analyzer::new(workspace)
+        .all_diagnostics(&uri(PATH))
+        .into_iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::UnresolvedGlobal)
+        .map(|diagnostic| diagnostic.message)
+        .collect()
+}
+
+#[test]
+fn should_not_report_a_global_read_after_its_own_assignment() {
+    let source = "globals.Known = 1\na = globals.Known";
+    let workspace = with_document(Dialect::Greybel, source);
+
+    assert_eq!(unresolved_globals(&workspace), Vec::<String>::new());
+}
+
+#[test]
+fn should_not_report_a_global_read_of_a_map_intrinsic() {
+    let source = "a = globals.hasIndex(\"x\")\nb = globals.indexes\nc = globals.len";
+    let workspace = with_document(Dialect::Greybel, source);
+
+    assert_eq!(unresolved_globals(&workspace), Vec::<String>::new());
+}
+
+#[test]
+fn should_not_report_a_global_defined_in_a_file_reached_through_import_code() {
+    let provider = MemoryProvider::from_iter([
+        (PATH, "import_code(\"/lib.src\")\na = globals.Count"),
+        ("/lib.src", "globals.Count = 1"),
+    ]);
+    let workspace = load(Dialect::GreyScript, &provider, &[PATH]);
+
+    assert_eq!(unresolved_globals(&workspace), Vec::<String>::new());
 }
 
 #[test]
