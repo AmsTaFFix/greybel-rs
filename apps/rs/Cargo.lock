@@ -2452,7 +2452,7 @@ dependencies = [
 
 [[package]]
 name = "greybel-lsp"
-version = "0.1.1"
+version = "0.1.1-shiv.1"
 dependencies = [
  "gen-lsp-types",
  "greybel-core",
@@ -2470,7 +2470,7 @@ dependencies = [
 
 [[package]]
 name = "greybel-lsp-stdio"
-version = "0.1.1"
+version = "0.1.1-shiv.1"
 dependencies = [
  "greybel-lsp",
  "greybel-test-support",
