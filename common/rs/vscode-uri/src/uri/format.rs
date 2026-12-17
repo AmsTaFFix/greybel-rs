@@ -88,7 +88,7 @@ impl Uri {
         output
     }
 
-    fn lower_drive_letter(path: &str) -> Cow<'_, str> {
+    pub(super) fn lower_drive_letter(path: &str) -> Cow<'_, str> {
         let mut characters = path.chars();
         let (first, second, third) = (characters.next(), characters.next(), characters.next());
 

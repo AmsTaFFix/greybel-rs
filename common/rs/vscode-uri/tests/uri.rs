@@ -685,6 +685,32 @@ fn should_deserialize_from_its_string() {
 }
 
 #[test]
+fn should_equate_file_uris_that_differ_only_in_drive_letter_case() {
+    let upper = parse("file:///C:/win/path");
+    let lower = parse("file:///c:/win/path");
+
+    assert_eq!(upper, lower);
+    assert_eq!(upper.path(), lower.path());
+    assert_eq!(upper.to_string(), lower.to_string());
+
+    let mut distinct = std::collections::HashSet::new();
+
+    distinct.insert(upper);
+    distinct.insert(lower);
+    assert_eq!(distinct.len(), 1, "both forms must hash to the same key");
+}
+
+#[test]
+fn should_equate_a_file_path_and_an_uppercase_drive_request_uri() {
+    // `Uri::file()` is what the workspace walk builds from disk paths; `Uri::parse()` is
+    // what an incoming LSP request URI goes through. Both must land on the same `path`.
+    let from_walk = Uri::file("C:/win/path");
+    let from_request = parse("file:///C:/win/path");
+
+    assert_eq!(from_walk, from_request);
+}
+
+#[test]
 fn should_reject_an_invalid_uri_on_deserialize() {
     let json = "\"file:////x\"";
     let result = serde_json::from_str::<Uri>(json);

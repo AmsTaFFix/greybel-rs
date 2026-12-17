@@ -244,6 +244,16 @@ impl Uri {
             }
             _ => components.path,
         };
+        // A `file:` URI's drive letter is case-insensitive on Windows, but the stored
+        // path is what equality, hashing and the workspace file walk key off of. Fold
+        // it to lower case here, at construction, so `file:///C:/...` (an incoming
+        // request) and `file:///c:/...` (the walk's own `Uri::file()` output) name the
+        // same document instead of silently missing each other.
+        let path = if scheme == Self::FILE {
+            Self::lower_drive_letter(&path).into_owned()
+        } else {
+            path
+        };
 
         Self {
             components: Arc::new(UriComponentContainer {
