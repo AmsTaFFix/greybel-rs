@@ -32,8 +32,6 @@ jobs:
           - { target: aarch64-unknown-linux-musl, zig: aarch64-unknown-linux-musl, runner: ubuntu-24.04 }
           - { target: x86_64-pc-windows-msvc, runner: windows-2025, exe: .exe }
           - { target: aarch64-pc-windows-msvc, runner: windows-2025, exe: .exe }
-          - { target: x86_64-apple-darwin, runner: macos-15 }
-          - { target: aarch64-apple-darwin, runner: macos-15 }
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
