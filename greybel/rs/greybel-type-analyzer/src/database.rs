@@ -52,7 +52,13 @@ impl Annotate for SourceFile {
 
 #[salsa::tracked]
 impl Analyze for SourceFile {
-    #[salsa::tracked(returns(ref))]
+    // Unbounded by default: salsa only evicts a memo once its lru cap is hit, and
+    // `did_close` re-reads the file into the workspace instead of removing the
+    // `SourceFile` input, so the memo would otherwise survive every close. A session
+    // that opens and closes files one at a time (lint sweeps, the editor's own churn)
+    // measured ~19.7 MB per cached analysis; 32 bounds that to ~630 MB worst case while
+    // still covering a typical LSP session's open-file count with headroom.
+    #[salsa::tracked(returns(ref), lru = 32)]
     fn analysis(self, db: &dyn Db) -> Option<Analysis> {
         Program::new(db, self).analyze(db)
     }
