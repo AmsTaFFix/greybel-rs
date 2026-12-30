@@ -2,7 +2,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use duplex_core::{Channel, CloseFuture, Transport};
+use duplex_channel::{Channel, CloseFuture};
+use duplex_transport::Transport;
 
 use super::super::Platform;
 use super::super::bridge::ChannelBridge;

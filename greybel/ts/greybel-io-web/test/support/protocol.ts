@@ -3,7 +3,8 @@ import { join } from 'node:path';
 
 import { inject, onTestFinished } from 'vitest';
 
-import { MessageTargetDriver } from '@typeport/duplex-driver-worker';
+import { ClientWorkerDriver } from '@typeport/duplex-client-driver-worker';
+import { ProviderWorkerDriver } from '@typeport/duplex-provider-driver-worker';
 import { BinaryReader } from '@typeport/typecast-binary';
 
 import { Echo, Key, KeyboardInput, PageChannel, PageRouter, ReadKey, ReadLine } from '../../src/index.js';
@@ -44,14 +45,21 @@ export const keys = Object.fromEntries(Object.entries(fixtures.keys).map(([name,
 
 export function connect(...routers: PageRouter[]): programProtocol.ProgramChannel {
   const { port1, port2 } = new MessageChannel();
+  const page = ProviderWorkerDriver.adopt(port1);
+  const program = ClientWorkerDriver.adopt(port2);
 
   onTestFinished(() => {
     port1.close();
     port2.close();
   });
-  new PageChannel(new MessageTargetDriver(port1), { healthCheck: false }).use(...routers);
+  new PageChannel(page.transport, { healthCheck: false, routers });
 
-  return new programProtocol.ProgramChannel(new MessageTargetDriver(port2), { healthCheck: false });
+  const channel = new programProtocol.ProgramChannel(program.transport, { healthCheck: false });
+
+  page.start();
+  program.start();
+
+  return channel;
 }
 
 export function createKeydownEvent(key: string, code = key): Event {

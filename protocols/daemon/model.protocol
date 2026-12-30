@@ -1,4 +1,4 @@
-use core 1.0;
+use core 2.0;
 
 /// The executable's file name without the platform's suffix.
 tag executable: string on member;

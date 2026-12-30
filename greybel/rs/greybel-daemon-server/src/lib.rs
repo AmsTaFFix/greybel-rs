@@ -37,12 +37,12 @@ pub use daemon::{
 #[cfg(all(feature = "launch", not(target_family = "wasm")))]
 pub use native::{
     BlockCause, DaemonControl, DaemonLaunch, DaemonProcess, DaemonRun, DaemonShutdown, LockFile,
-    LockGuard, ProgramBlock,
+    LockGuard, NativeDriver, NativeRolePair, NativeTransport, ProgramBlock,
 };
 #[cfg(all(feature = "program", not(target_family = "wasm")))]
 pub use native::{DaemonProgram, NativeDaemon, NativeOptions, ServeError};
 #[cfg(all(feature = "web", target_family = "wasm"))]
-pub use web::WebDaemon;
+pub use web::{WebDaemon, WebDriver, WebRolePair, WebTransport};
 
 pub const DAEMON_IDLE_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(protocol::client::DEFAULT_IDLE_TIMEOUT_SECONDS as u64);

@@ -19,8 +19,13 @@ export default defineConfig(({ mode }) => ({
   // Resolve each runtime once so class and symbol identity is consistent across packages.
   resolve: {
     dedupe: [
+      '@typeport/duplex-channel',
+      '@typeport/duplex-client',
+      '@typeport/duplex-client-driver-worker',
       '@typeport/duplex-core',
-      '@typeport/duplex-driver-worker',
+      '@typeport/duplex-provider',
+      '@typeport/duplex-provider-driver-worker',
+      '@typeport/duplex-transport',
       '@typeport/typecast-binary',
       '@typeport/typecast-json',
       '@typeport/typedef-core'

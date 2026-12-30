@@ -1,4 +1,4 @@
-use core 1.0;
+use core 2.0;
 
 /// Rendering is compatible with TextMesh Pro drawing.
 protocol Terminal = "greyhack-terminal" {

@@ -14,10 +14,11 @@ greybel-toolchain.workspace = true
 greyhack-world-host = { workspace = true, features = ["program"] }
 
 [dev-dependencies]
+duplex-channel.workspace = true
 duplex-core.workspace = true
-duplex-driver-stream.workspace = true
+duplex-client-driver-stream.workspace = true
+duplex-provider-driver-stream.workspace = true
 duplex-scheduler = { workspace = true, features = ["tokio"] }
-duplex-test-support = { workspace = true, features = ["tokio"] }
 greybel-daemon-client.workspace = true
 greybel-daemon-server = { workspace = true, features = ["program"] }
 greybel-runtime-client.workspace = true

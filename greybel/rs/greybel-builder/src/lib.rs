@@ -28,7 +28,7 @@ mod bindings {
 #[cfg(feature = "program")]
 pub use build::BuildRun;
 #[cfg(feature = "program")]
-pub use builder::Builder;
+pub use builder::{Builder, SetupError};
 #[cfg(all(feature = "program", not(target_family = "wasm")))]
 pub use builder_program::BuilderProgram;
 #[cfg(feature = "program")]

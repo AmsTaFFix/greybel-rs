@@ -13,6 +13,10 @@ doctest = false
 
 [dependencies]
 duplex-core.workspace = true
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-client = { workspace = true, optional = true }
 duplex-scheduler = { workspace = true, optional = true }
 greybel-core = { workspace = true, optional = true }
 greybel-documents = { workspace = true, optional = true }
@@ -27,7 +31,7 @@ greybel-bundler = { workspace = true, optional = true }
 greybel-deploy = { workspace = true, optional = true }
 greyscript-intrinsics = { workspace = true, optional = true }
 greyhack-behaviour = { workspace = true, optional = true }
-futures-util = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true, features = ["alloc"] }
 thiserror = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["sync"] }
 greyhack-message-hook-client = { workspace = true, optional = true }
@@ -38,8 +42,10 @@ typedef-core.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 clap = { workspace = true, optional = true }
-duplex-driver-process = { workspace = true, optional = true, features = ["worker"] }
-duplex-driver-stream = { workspace = true, optional = true }
+duplex-client-driver-worker = { workspace = true, optional = true, features = ["child"] }
+duplex-provider-driver-worker = { workspace = true, optional = true, features = ["child"] }
+duplex-client-driver-stream = { workspace = true, optional = true }
+duplex-provider-driver-stream = { workspace = true, optional = true }
 greybel-daemon-client = { workspace = true, optional = true }
 duplex-scheduler = { workspace = true, optional = true, features = ["tokio"] }
 tokio = { workspace = true, optional = true, features = ["net", "time", "process", "io-util", "rt"] }
@@ -49,6 +55,7 @@ default = ["program"]
 protocol = []
 program = [
     "protocol",
+    "dep:duplex-client",
     "dep:duplex-scheduler",
     "dep:greybel-core",
     "dep:greybel-documents",
@@ -66,8 +73,8 @@ program = [
     "dep:futures-util",
     "dep:thiserror",
     "dep:tokio",
-    "dep:duplex-driver-process",
-    "dep:duplex-driver-stream",
+    "dep:duplex-client-driver-worker", "dep:duplex-provider-driver-worker",
+    "dep:duplex-client-driver-stream", "dep:duplex-provider-driver-stream",
     "dep:clap",
     "dep:greybel-daemon-client",
 ]
@@ -76,14 +83,14 @@ game = ["program", "greybel-deploy/game", "dep:greyhack-message-hook-client", "d
 game-tests = ["game"]
 
 [dev-dependencies]
+duplex-client.workspace = true
 greybel-daemon-client.workspace = true
 duplex-scheduler = { workspace = true, features = ["tokio"] }
-duplex-test-support = { workspace = true, features = ["tokio"] }
 greybel-documents-memory-provider.workspace = true
 greybel-library.workspace = true
 greybel-scene-render.workspace = true
 greybel-terminal-extension.workspace = true
-greybel-test-support = { workspace = true, features = ["file-editor", "game", "message-hook", "runtime-world", "terminal"] }
+greybel-test-support = { workspace = true, features = ["file-editor", "game", "memory", "message-hook", "runtime-world", "terminal"] }
 greyhack-terminal-text = { workspace = true, features = ["image"] }
 greyhack-test-support-client.workspace = true
 png.workspace = true

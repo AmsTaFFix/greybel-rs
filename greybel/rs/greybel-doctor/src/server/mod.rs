@@ -6,9 +6,10 @@ mod work;
 use std::io;
 use std::path::PathBuf;
 
-use duplex_core::{Channel, ChannelOptions, Driver, Transport};
-use duplex_driver_process::HandlerThread;
+use duplex_channel::{ChannelOptions, HandlerThread};
+use duplex_provider::{Provider, ProviderChannel};
 use duplex_tokio::LocalCaller;
+use duplex_transport::{Driver, Transport};
 use router::CheckerHandler;
 use work::DoctorWork;
 
@@ -21,7 +22,7 @@ pub struct ServerOptions {
 }
 
 pub struct DoctorServer<D: Driver> {
-    channel: Channel<Checker, D>,
+    channel: ProviderChannel<Checker, D>,
 }
 
 impl<D: Driver> DoctorServer<D> {
@@ -29,14 +30,16 @@ impl<D: Driver> DoctorServer<D> {
     ///
     /// Outside a `LocalSet`.
     pub fn new(transport: &Transport<D>, options: ServerOptions) -> io::Result<Self> {
-        let channel = Channel::new(transport, ChannelOptions::default());
-        let progress = LocalCaller::serve(channel.clone());
+        let mut provider = Provider::new(transport, ChannelOptions::default());
+        let progress = LocalCaller::serve(provider.weak_channel());
         let thread =
             HandlerThread::start("greybel-doctor", move || DoctorWork::new(options, progress))?;
 
-        CheckerHandler { thread }.attach(&channel);
+        CheckerHandler { thread }.attach(&mut provider);
 
-        Ok(Self { channel })
+        Ok(Self {
+            channel: provider.listen().map_err(io::Error::other)?,
+        })
     }
 
     pub async fn serve(self) {

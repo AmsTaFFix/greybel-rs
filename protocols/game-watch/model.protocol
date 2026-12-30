@@ -1,4 +1,4 @@
-use core 1.0;
+use core 2.0;
 
 /// A daemon service that shares the Grey Hack session on one message-hook port with every client.
 protocol GameWatch = "greyhack-game-watch" {

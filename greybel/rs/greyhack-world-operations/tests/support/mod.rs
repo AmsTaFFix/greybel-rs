@@ -1,9 +1,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use duplex_core::{Channel, ChannelOptions, NextNotification};
-use duplex_driver_memory::MemoryDriver;
+use duplex_channel::{ChannelOptions, NextNotification};
+use duplex_client::{Client, ClientChannel};
+use duplex_client_driver_worker::{ClientWorker, MemoryDriver};
 use duplex_scheduler::{Clock, ManualClock, TokioScheduler};
+use duplex_transport::Transport;
 use greyhack_behaviour::hash_password;
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_core::Process;
@@ -23,9 +25,12 @@ use program::{
     ProgramThrottle, StartProgram,
 };
 
+pub type RuntimeDriver = MemoryDriver<TokioScheduler, ClientWorker>;
+
 pub struct Runtime {
-    pub channel: Channel<Program, MemoryDriver<TokioScheduler>>,
+    pub channel: ClientChannel<Program, RuntimeDriver>,
     pub notices: Rc<RefCell<Vec<Notice>>>,
+    _transport: Transport<RuntimeDriver>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -104,12 +109,7 @@ pub fn create_server_with_ether() -> WorldServer {
 
 #[must_use]
 pub fn connect(server: &WorldServer) -> Runtime {
-    let channel = Channel::new(&server.connect_on_tokio(), ChannelOptions::default());
-    let notices = Rc::new(RefCell::new(Vec::new()));
-
-    Notices(Rc::clone(&notices)).attach(&channel);
-
-    Runtime { channel, notices }
+    Runtime::connect(server.connect_on_tokio())
 }
 
 #[must_use]
@@ -118,6 +118,19 @@ pub fn player_name() -> String {
 }
 
 impl Runtime {
+    pub fn connect(transport: Transport<RuntimeDriver>) -> Self {
+        let mut client = Client::new(&transport, ChannelOptions::default());
+        let notices = Rc::new(RefCell::new(Vec::new()));
+
+        Notices(Rc::clone(&notices)).attach(&mut client);
+
+        Self {
+            channel: client.connect().expect("the runtime connects"),
+            notices,
+            _transport: transport,
+        }
+    }
+
     pub async fn start(&self, path: &str) -> ProgramSession {
         self.channel
             .send(&StartProgram {

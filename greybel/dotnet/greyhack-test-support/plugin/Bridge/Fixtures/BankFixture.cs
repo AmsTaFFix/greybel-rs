@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using GreyHackMessageHook;
 using GreyHackTestSupport.Plugin.Bridge.Game;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 

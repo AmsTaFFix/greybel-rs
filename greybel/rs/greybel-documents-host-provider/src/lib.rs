@@ -10,6 +10,7 @@ mod provider;
 #[rustfmt::skip]
 mod bindings {
     pub mod documents_client;
+    pub mod documents_provider;
 }
 
 #[cfg(feature = "program")]

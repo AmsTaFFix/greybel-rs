@@ -1,7 +1,7 @@
 //! The page calls this view synchronously on its own thread: key handling and editor overlays cannot wait for a
 //! worker's round trips.
 
-use greybel_io_web::protocol::ApplyGuiOps;
+use greybel_io_web::protocol::client::ApplyGuiOps;
 use greyhack_script_window::{
     Appearance, Censor, GuiOp, Key, TextEngine, WindowAction, WindowHost, WindowSetup,
 };

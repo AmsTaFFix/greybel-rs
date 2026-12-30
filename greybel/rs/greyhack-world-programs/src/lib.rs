@@ -24,7 +24,7 @@ pub use object::{
 };
 pub use program::{
     ClientProgramEnd, Process, Program, ProgramEnd, ProgramKind, ProgramTree,
-    RouteEffect as RouteEffects, Stage, TerminalClose, TerminalInfo, TerminalStack,
+    RouteEffect as RouteEffects, Stage, TerminalConnection, TerminalInfo, TerminalStack,
 };
 pub use state::StateMap;
 pub use trees::{ProgramTreePool, TreeId};

@@ -15,6 +15,7 @@ use super::{create_world_options, set_library};
 
 pub const ADDRESS: &str = "0x1234";
 pub const UNSEC_VALUE: &str = "buffer";
+pub const DELETED_FILE: &str = "/home/guest/missing.txt";
 
 pub fn create_world_with_service() -> (World, ServiceTarget) {
     let world = block_on(World::generate(&create_world_options(SERVICE_SEED, 1)))
@@ -137,6 +138,25 @@ pub fn format_connect_script(
 ) -> String {
     format!(
         "shell = get_shell.connect_service(\"{address}\", {port}, \"{user}\", \"{password}\", \"{service}\")\nprint typeof(shell)"
+    )
+}
+
+pub fn format_delete_script(
+    source: &ServiceTarget,
+    address: &str,
+    target: &ServiceTarget,
+) -> String {
+    let ServiceTarget {
+        port,
+        service,
+        user,
+        password,
+        ..
+    } = target;
+
+    format!(
+        "shell = get_shell.connect_service(\"{}\", {}, \"{}\", \"{}\", \"{}\")\nshell = shell.connect_service({address}, {port}, \"{user}\", \"{password}\", \"{service}\")\npc = shell.host_computer\npc.touch(\"/home/guest\", \"missing.txt\")\nprint pc.File(\"{DELETED_FILE}\").delete",
+        source.address, source.port, source.user, source.password, source.service
     )
 }
 

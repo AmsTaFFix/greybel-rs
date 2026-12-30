@@ -1,7 +1,9 @@
 import type { Socket } from 'node:net';
 
-import { ChannelError, ErrorCode, Transport } from '@typeport/duplex-core';
-import { StreamDriver } from '@typeport/duplex-driver-stream';
+import type { VersionRefusal } from '@typeport/duplex-client';
+import { ClientStreamDriver } from '@typeport/duplex-client-driver-stream';
+import { ErrorCode } from '@typeport/duplex-core';
+import { ChannelError, type PreparedTransport } from '@typeport/duplex-transport';
 
 import type { DaemonAccess } from './connection.js';
 import {
@@ -10,21 +12,30 @@ import {
   HostCredentials,
   Shutdown,
   Update,
-  UpdateFailure,
   type UpdateResult
 } from './daemon-host.client.generated.js';
-import { DaemonFailure } from './session.js';
+import { DaemonRun } from './daemon-run.js';
+import { DaemonToolchain } from './daemon-toolchain.js';
+import { DaemonFailure, Incompatibility } from './session.js';
 import { TokenHandshake } from './token-handshake.js';
+import { UpdateRefusal } from './update-refusal.js';
 
 const RESPONSE_TIMEOUT = 10_000;
 
-/** Every daemon version accepts this connection. */
-export class DaemonHost {
+export interface DaemonUpdater {
+  /** Refuses while tasks run unless `force` stops them; rejects with `UpdateRefusal`. */
+  update(version: string | undefined, requirement: string | undefined, force: boolean): Promise<UpdateResult>;
+  close(): void;
+}
+
+/** Every daemon version with this major version of duplex's core accepts this connection. */
+export class DaemonHost implements DaemonUpdater {
   private constructor(
     readonly channel: AdminChannel,
     /** As of the connection. */
     readonly description: DaemonDescription,
-    readonly socket: Socket
+    readonly access: DaemonAccess,
+    readonly owner: PreparedTransport
   ) {}
 
   static open(access: DaemonAccess): Promise<DaemonHost> {
@@ -35,24 +46,48 @@ export class DaemonHost {
     );
   }
 
-  static async #openWith(access: DaemonAccess, socket: Socket, token: string): Promise<DaemonHost> {
+  /** Falls back to the programs of the daemon's version when its duplex core is older. */
+  static async openUpdater(access: DaemonAccess): Promise<DaemonUpdater> {
     try {
-      const channel = new AdminChannel(
-        Transport.resolve(StreamDriver.createFromTcp(socket)),
-        new HostCredentials({ token })
-      );
-
-      return new DaemonHost(channel, await DaemonHost.#awaitAcknowledgement(channel, access.port), socket);
+      return await DaemonHost.open(access);
     } catch (error) {
-      socket.destroy();
+      if (!(error instanceof DaemonFailure) || !error.incompatibility?.isDaemonOlder) throw error;
 
-      throw error;
+      const toolchain = await DaemonToolchain.find(access);
+
+      if (toolchain === undefined) throw error;
+
+      return toolchain;
     }
   }
 
-  /** With `force`, stops running tasks first; rejects with `UpdateFailure` as `ChannelError.failure`. */
-  update(version: string | undefined, requirement: string | undefined, force: boolean): Promise<UpdateResult> {
-    return this.channel.send(new Update({ version, requirement, force }));
+  static async #openWith(access: DaemonAccess, socket: Socket, token: string): Promise<DaemonHost> {
+    const owner = ClientStreamDriver.adoptTcp(socket, { owned: true });
+
+    try {
+      const channel = new AdminChannel(owner.transport, { open: new HostCredentials({ token }) });
+
+      return new DaemonHost(
+        channel,
+        await DaemonHost.#awaitAcknowledgement(owner, channel, access.port),
+        access,
+        owner
+      );
+    } catch (error) {
+      owner.dispose();
+
+      if (!(error instanceof DaemonFailure) || error.incompatibility === undefined) throw error;
+
+      throw DaemonFailure.createIncompatibility(await DaemonRun.describeDaemon(access), error.incompatibility);
+    }
+  }
+
+  async update(version: string | undefined, requirement: string | undefined, force: boolean): Promise<UpdateResult> {
+    try {
+      return await this.channel.send(new Update({ version, requirement, force }));
+    } catch (error) {
+      throw UpdateRefusal.createFromError(error, this.access.port);
+    }
   }
 
   shutdown(): void {
@@ -61,30 +96,14 @@ export class DaemonHost {
 
   close(): void {
     this.channel.close();
-    this.socket.destroy();
+    this.owner.dispose();
   }
 
-  static describeUpdateFailure(error: unknown, port: number): string {
-    const failure = error instanceof ChannelError ? error.failure : undefined;
-
-    if (failure instanceof UpdateFailure.Busy) {
-      const tasks = failure.tasks.map((task) => `${task.id} (${task.title})`).join(', ');
-
-      return `The Greybel daemon on port ${port} requires an update but has running tasks: ${tasks}.`;
-    }
-
-    if (
-      failure instanceof UpdateFailure.Toolchain ||
-      failure instanceof UpdateFailure.Replacement ||
-      failure instanceof UpdateFailure.Unavailable
-    ) {
-      return `The Greybel daemon on port ${port} couldn't be updated: ${failure.message}`;
-    }
-
-    return `The connection to the Greybel daemon on port ${port} closed during its update: ${String(error)}`;
-  }
-
-  static #awaitAcknowledgement(channel: AdminChannel, port: number): Promise<DaemonDescription> {
+  static #awaitAcknowledgement(
+    owner: PreparedTransport,
+    channel: AdminChannel,
+    port: number
+  ): Promise<DaemonDescription> {
     return new Promise((resolve, reject) => {
       const settle = (result: DaemonDescription | DaemonFailure): void => {
         clearTimeout(timer);
@@ -99,22 +118,30 @@ export class DaemonHost {
         RESPONSE_TIMEOUT
       );
       const hooks = [
-        channel.subscribeAck((active) => settle(active.ack as DaemonDescription)),
-        channel.subscribeFailure((failure) =>
-          settle(
-            new DaemonFailure(
-              failure.reason === ErrorCode.Denial
-                ? `the daemon on port ${port} refused the token; it may be another user's daemon`
-                : `the daemon on port ${port} doesn't administer itself: ${ChannelError.describe(failure.reason)}`,
-              false,
-              failure.reason === ErrorCode.Denial
-            )
-          )
+        channel.subscribeAck((active) => settle(active.ack)),
+        channel.subscribeFailure(({ reason, versionRefusal }) =>
+          settle(DaemonHost.#createFailure(reason, versionRefusal, port))
         ),
         channel.subscribeClose((end) =>
           settle(new DaemonFailure(`the daemon on port ${port} closed: ${ChannelError.describe(end.reason)}`))
         )
       ];
+
+      owner.start();
     });
+  }
+
+  static #createFailure(reason: ErrorCode, versionRefusal: VersionRefusal | undefined, port: number): DaemonFailure {
+    const daemonName = `the daemon on port ${port}`;
+
+    if (Incompatibility.isReason(reason)) {
+      return DaemonFailure.createIncompatibility(daemonName, new Incompatibility(reason, versionRefusal));
+    }
+
+    if (reason === ErrorCode.Denial) {
+      return new DaemonFailure(`${daemonName} refused the token; it may be another user's daemon`, false, true);
+    }
+
+    return new DaemonFailure(`${daemonName} doesn't administer itself: ${ChannelError.describe(reason)}`);
   }
 }

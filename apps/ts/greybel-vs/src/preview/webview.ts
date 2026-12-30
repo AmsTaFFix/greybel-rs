@@ -1,6 +1,6 @@
 import '@vscode/codicons/dist/codicon.css';
-import { Transport } from '@typeport/duplex-core';
-import { MessageTargetDriver } from '@typeport/duplex-driver-worker';
+import { ClientWorkerDriver } from '@typeport/duplex-client-driver-worker';
+import { providerWorkerAttachment } from '@typeport/duplex-provider-driver-worker';
 import { openTerminal, type Image, type Scene } from 'greyhack-terminal-web';
 
 import { ExtensionTarget } from '../webview/extension-target';
@@ -26,7 +26,9 @@ const canvas = document.getElementById('terminal') as HTMLCanvasElement;
 const titleText = document.getElementById('window-title-text')!;
 const sourcePicker = document.getElementById('source-picker')!;
 const sourceSelect = document.getElementById('window-source') as HTMLSelectElement;
-const transport = new Transport(new MessageTargetDriver(new ExtensionTarget(getVsCodeApi())));
+const extension = ClientWorkerDriver.adopt(new ExtensionTarget(getVsCodeApi()), {
+  additionalAttachments: [providerWorkerAttachment]
+});
 
 let page: ReturnType<typeof openTerminal> | undefined;
 let shownText = '';
@@ -109,7 +111,7 @@ class EditorRequestRouter extends PageRouter {
   }
 }
 
-const editor = new PageChannel(transport).use(new EditorRequestRouter());
+const editor = new PageChannel(extension.transport, { routers: [new EditorRequestRouter()] });
 
 sourceSelect.addEventListener('change', () => void editor.send(new SelectSource({ id: Number(sourceSelect.value) })));
 
@@ -121,7 +123,7 @@ function reportTerminalSize(): void {
 new ResizeObserver(reportTerminalSize).observe(canvas);
 
 try {
-  page = openTerminal(canvas, transport, loadPageWasm());
+  page = openTerminal(canvas, extension.transport, loadPageWasm());
   page.addTextListener((text) => (shownText = text));
   page.addRegionCollapseListener((isCollapsed) => void editor.send(new CollapseRegion({ isCollapsed })));
 } catch (error) {
@@ -131,3 +133,5 @@ try {
   failureElement.textContent = `Cannot render the terminal preview: ${error instanceof Error ? error.message : String(error)}`;
   canvas.replaceWith(failureElement);
 }
+
+extension.start();

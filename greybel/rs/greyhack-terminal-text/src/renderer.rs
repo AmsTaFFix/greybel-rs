@@ -1,6 +1,8 @@
 use std::cell::RefCell;
 
-use duplex_core::{Channel, ChannelOptions, Driver, NextMessage, Responder, Transport};
+use duplex_channel::{ChannelOptions, NextMessage, Responder};
+use duplex_provider::{ListenError, Provider, ProviderChannel};
+use duplex_transport::{Driver, Transport};
 use greybel_io::{LineChange, Output, PrintOptions, TextScreen};
 use text_mesh_core::LineSplitRule;
 
@@ -10,17 +12,18 @@ use crate::protocol::{
 };
 
 pub struct Renderer<D: Driver> {
-    channel: Channel<RendererRole, D>,
+    channel: ProviderChannel<RendererRole, D>,
 }
 
 impl<D: Driver> Renderer<D> {
-    #[must_use]
-    pub fn new(transport: &Transport<D>) -> Self {
-        let channel = Channel::new(transport, ChannelOptions::default());
+    pub fn new(transport: &Transport<D>) -> Result<Self, ListenError> {
+        let mut provider = Provider::new(transport, ChannelOptions::default());
 
-        RenderHandler::default().attach(&channel);
+        RenderHandler::default().attach(&mut provider);
 
-        Self { channel }
+        Ok(Self {
+            channel: provider.listen()?,
+        })
     }
 
     pub async fn serve(self) {

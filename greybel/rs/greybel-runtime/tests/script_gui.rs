@@ -4,11 +4,11 @@ use std::pin::pin;
 use std::rc::Rc;
 use std::time::Duration;
 
-use duplex_core::Channel;
-use duplex_test_support::Memory;
+use duplex_provider::ProviderChannel;
 use greybel_io::{CensorMode, GuiEventKind, GuiHost, GuiInbox, GuiOp};
 use greybel_io_web::PageGuiServer;
-use greybel_io_web::protocol::{GuiEvent, Page};
+use greybel_io_web::protocol::provider::{GuiEvent, Page};
+use greybel_test_support::memory::Memory;
 
 use crate::support::editor::{Exit, Launch, StreamingMode, Terminate};
 use crate::support::runtime::set_breakpoints;
@@ -36,7 +36,7 @@ fn run(
     page: Rc<dyn GuiHost>,
 ) -> (Result<Exit, String>, String) {
     let mut harness = Harness::new(&[(MAIN, code)]);
-    let _server = PageGuiServer::serve(&harness.page(), page);
+    let _server = PageGuiServer::serve(&harness.page(), &harness.scheduler(), page);
     let exit = harness.send_launch(launch);
     let exit = harness.wait_with_advance(exit, STEP);
 
@@ -112,7 +112,7 @@ fn should_send_uncensored_windows_without_streaming_modes() {
 }
 
 struct RawPage {
-    channel: Channel<Page, Memory>,
+    channel: ProviderChannel<Page, Memory>,
     inbox: Rc<GuiInbox>,
 }
 
@@ -152,7 +152,7 @@ print(w.poll_event)";
         channel: harness.page(),
         inbox: Rc::default(),
     });
-    let _server = PageGuiServer::serve(&harness.page(), page);
+    let _server = PageGuiServer::serve(&harness.page(), &harness.scheduler(), page);
     let exit = harness.send_launch(&create_mock_launch(false, false));
     let exit = harness.wait_with_advance(exit, STEP);
 
@@ -263,7 +263,11 @@ fn should_terminate_a_loop_of_natives_that_return_at_once() {
             MAIN,
             &format!("w = create_window(\"T\")\nw.show\nwhile true\n  {body}\nend while"),
         )]);
-        let _server = PageGuiServer::serve(&harness.page(), Rc::clone(&page) as Rc<dyn GuiHost>);
+        let _server = PageGuiServer::serve(
+            &harness.page(),
+            &harness.scheduler(),
+            Rc::clone(&page) as Rc<dyn GuiHost>,
+        );
 
         page.send_on(PageTrigger::Show, GuiEventKind::Close, None, &[]);
 
@@ -284,7 +288,11 @@ fn should_terminate_a_loop_of_natives_that_return_at_once() {
 fn should_send_the_windows_changes_and_lines_when_the_program_pauses() {
     let page = Rc::new(ScriptPage::default());
     let mut harness = Harness::new(&[(MAIN, BREAKPOINT_PROGRAM)]);
-    let _server = PageGuiServer::serve(&harness.page(), Rc::clone(&page) as Rc<dyn GuiHost>);
+    let _server = PageGuiServer::serve(
+        &harness.page(),
+        &harness.scheduler(),
+        Rc::clone(&page) as Rc<dyn GuiHost>,
+    );
 
     set_breakpoints(&mut harness, MAIN, &[5]);
 

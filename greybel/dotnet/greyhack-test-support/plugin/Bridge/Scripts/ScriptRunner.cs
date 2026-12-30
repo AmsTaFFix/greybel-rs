@@ -7,8 +7,8 @@ using GreyHackMessageHook;
 using GreyHackMessageHook.Greybel;
 using GreyHackTestSupport.Plugin.Bridge.Connection;
 using GreyHackTestSupport.Plugin.Bridge.Game;
-using GreyHackTestSupport.Protocol;
-using GameProtocol = GreyHackMessageHook.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
+using GameProtocol = GreyHackMessageHook.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Scripts;
 

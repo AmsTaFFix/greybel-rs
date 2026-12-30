@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
-use duplex_core::Driver;
+use duplex_relay::RelayError;
+use duplex_transport::Driver;
 
 use super::super::platform::ServiceLink;
 use super::super::{Daemon, Platform};
@@ -88,9 +89,23 @@ impl<D: Driver> TaskTable<D> {
         }
 
         daemon.connections.set_task(connection, Some(task));
-        bridge
+
+        if let Err(error) = bridge
             .attach(&transport, &daemon.platform.scheduler())
-            .await;
+            .await
+        {
+            if self.find_controller(task) == Some(connection) {
+                self.release_controller(task);
+                daemon.connections.set_task(connection, None);
+                daemon.publish(task);
+            }
+
+            return Err(match error {
+                RelayError::DuplicateEndpoint => AttachFailure::RelayInUse { task },
+                _ => AttachFailure::Inactive,
+            });
+        }
+
         daemon.publish(task);
 
         self.find_info(task).ok_or(AttachFailure::Inactive)

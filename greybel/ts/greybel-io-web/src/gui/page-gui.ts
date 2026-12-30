@@ -1,4 +1,4 @@
-import type { NextHandler } from '@typeport/duplex-core';
+import type { NextHandler } from '@typeport/duplex-channel';
 
 import type { CensorMode, GuiOp } from '../io.generated.js';
 import { PageRouter, type PageChannel } from '../io.provider.generated.js';

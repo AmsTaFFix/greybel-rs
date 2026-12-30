@@ -40,7 +40,7 @@ public class ConverterTests
     [Fact]
     public void ShouldDistinguishNullableAndAbsentParameters()
     {
-        var remote = new GreyHackMessageHook.Protocol.UpdateTerminalRemoteClientRpc(
+        var remote = new GreyHackMessageHook.Protocol.Provider.UpdateTerminalRemoteClientRpc(
             "user",
             "ip",
             "device",
@@ -54,12 +54,12 @@ public class ConverterTests
         RawMessage remoteRaw = Proxy.Converter.Encode(remote);
         Assert.Equal(9, remoteRaw.ToObject<Newtonsoft.Json.Linq.JObject>()["params"]!.Count());
         var remoteRoundTrip =
-            Assert.IsType<GreyHackMessageHook.Protocol.UpdateTerminalRemoteClientRpc>(
+            Assert.IsType<GreyHackMessageHook.Protocol.Provider.UpdateTerminalRemoteClientRpc>(
                 Proxy.Converter.Decode(remoteRaw, Role.Provider)
             );
         Assert.Null(remoteRoundTrip.MapPosition);
 
-        var mail = new GreyHackMessageHook.Protocol.PlayerRecibeMailClientRpc(
+        var mail = new GreyHackMessageHook.Protocol.Provider.PlayerRecibeMailClientRpc(
             "from",
             "subject",
             new byte[0],
@@ -67,17 +67,17 @@ public class ConverterTests
         );
         RawMessage mailRaw = Proxy.Converter.Encode(mail);
         Assert.Equal(3, mailRaw.ToObject<Newtonsoft.Json.Linq.JObject>()["params"]!.Count());
-        Assert.IsType<GreyHackMessageHook.Protocol.PlayerRecibeMailClientRpc>(
+        Assert.IsType<GreyHackMessageHook.Protocol.Provider.PlayerRecibeMailClientRpc>(
             Proxy.Converter.Decode(mailRaw, Role.Provider)
         );
 
-        var folders = new GreyHackMessageHook.Protocol.SendPendingFoldersClientRpc(
+        var folders = new GreyHackMessageHook.Protocol.Provider.SendPendingFoldersClientRpc(
             new byte[0],
             null!,
             null
         );
         var foldersRoundTrip =
-            Assert.IsType<GreyHackMessageHook.Protocol.SendPendingFoldersClientRpc>(
+            Assert.IsType<GreyHackMessageHook.Protocol.Provider.SendPendingFoldersClientRpc>(
                 Proxy.Converter.Decode(Proxy.Converter.Encode(folders), Role.Provider)
             );
         Assert.Empty(foldersRoundTrip.ZipEndCopy);
@@ -98,12 +98,12 @@ public class ConverterTests
         );
         RawMessage raw = RawMessage.Parse(Newtonsoft.Json.JsonConvert.SerializeObject(game));
 
-        var guiEvent = Assert.IsType<GreyHackMessageHook.Protocol.GuiEventServerRpc>(
+        var guiEvent = Assert.IsType<GreyHackMessageHook.Protocol.Provider.GuiEventServerRpc>(
             Proxy.Converter.Decode(raw, Role.Client)
         );
         MessageServer output = Proxy.Converter.Encode(guiEvent).ToGameMessage<MessageServer>();
 
-        Assert.Equal(GreyHackMessageHook.Protocol.GuiEventType.Submit, guiEvent.EventType);
+        Assert.Equal(GreyHackMessageHook.Protocol.Provider.GuiEventType.Submit, guiEvent.EventType);
         Assert.Equal(values, guiEvent.Values);
         Assert.Equal(7, output.GetParam<int>());
         Assert.Equal(2, output.GetParam<int>());
@@ -125,7 +125,7 @@ public class ConverterTests
         );
         RawMessage raw = RawMessage.Parse(Newtonsoft.Json.JsonConvert.SerializeObject(game));
 
-        var guiEvent = Assert.IsType<GreyHackMessageHook.Protocol.GuiEventServerRpc>(
+        var guiEvent = Assert.IsType<GreyHackMessageHook.Protocol.Provider.GuiEventServerRpc>(
             Proxy.Converter.Decode(raw, Role.Client)
         );
 

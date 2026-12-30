@@ -1,14 +1,16 @@
 use std::rc::Rc;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_driver_stream::StreamDriver;
+use duplex_client::ClientChannel;
+use duplex_provider::ProviderChannel;
 use greybel_builder::protocol::{
     Build, BuildFailure, BuildResult, DeployProgress, Editor, HookVersionNotice, Import, Transform,
 };
-use greybel_daemon_client::{LaunchError, ProgramConnection, ProgramLauncher, ProgramRequest};
+use greybel_daemon_client::{
+    LaunchError, NativeDriver, ProgramConnection, ProgramLauncher, ProgramRequest,
+};
 use greybel_daemon_server::protocol::client::{ChannelRole, Program, TaskKind};
 use greybel_documents_fs_provider::{DocumentServer, FsProvider};
-use greybel_documents_host_provider::protocol::Editor as DocumentsEditor;
+use greybel_documents_host_provider::protocol::provider::Editor as DocumentsEditor;
 
 pub trait DeployReport {
     /// The game's message hook version differs from the builder's; the deployment continues.
@@ -24,8 +26,8 @@ impl DeployReport for () {
 }
 
 pub struct BuilderClient {
-    builder: Channel<Editor, StreamDriver>,
-    _documents: Channel<DocumentsEditor, StreamDriver>,
+    builder: ClientChannel<Editor, NativeDriver>,
+    _documents: ProviderChannel<DocumentsEditor, NativeDriver>,
     connection: ProgramConnection,
 }
 
@@ -48,10 +50,8 @@ impl BuilderClient {
                 ],
             })
             .await?;
-        let transport = connection.transport().clone();
-        let builder = Channel::<Editor, _>::new(&transport, ChannelOptions::default());
-        let documents_channel =
-            Channel::<DocumentsEditor, _>::new(&transport, ChannelOptions::default());
+        let builder = connection.open_channel::<Editor>()?;
+        let documents_channel = connection.provide_channel::<DocumentsEditor>()?;
 
         DocumentServer::serve(&documents_channel, documents);
         builder.subscribe::<DeployProgress<'static>>({
@@ -84,10 +84,10 @@ impl BuilderClient {
 
     async fn await_response<T, M>(
         &self,
-        request: Result<M, duplex_core::Error>,
+        request: Result<M, duplex_transport::Error>,
     ) -> Result<T, BuildFailure>
     where
-        M: Future<Output = Result<T, duplex_core::Error<BuildFailure>>>,
+        M: Future<Output = Result<T, duplex_transport::Error<BuildFailure>>>,
     {
         let failure = |error: &dyn std::fmt::Display| BuildFailure::Unreachable {
             message: format!("the builder ended: {error}"),
@@ -99,7 +99,7 @@ impl BuilderClient {
 
         match response {
             Some(response) => response.map_err(|error| match error {
-                duplex_core::Error::Failure(failure) => failure,
+                duplex_transport::Error::Failure(failure) => failure,
                 error => failure(&error),
             }),
             None => {

@@ -1,8 +1,8 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use duplex_driver_stream::StreamDriver;
 use greybel_daemon_client::TaskReporter;
+use greybel_daemon_server::NativeDriver;
 use tokio::sync::Notify;
 use tokio::task::LocalSet;
 
@@ -12,7 +12,7 @@ impl IdleLifetime {
     const STOP_TIME: Duration = Duration::from_secs(3);
     const TIMEOUT: Duration = Duration::from_secs(1);
 
-    async fn wait(reporter: &TaskReporter<StreamDriver>) {
+    async fn wait(reporter: &TaskReporter<NativeDriver>) {
         let activity = Rc::new(Notify::new());
 
         reporter.subscribe_retention({
@@ -59,7 +59,7 @@ fn main() {
     let is_idle = std::env::args().any(|argument| argument == "idle");
 
     LocalSet::new().block_on(&runtime, async {
-        let reporter = TaskReporter::from_env(&StreamDriver::from_stdio());
+        let reporter = TaskReporter::from_stdio().expect("the transport starts");
 
         if is_slow {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;

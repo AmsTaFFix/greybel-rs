@@ -1,6 +1,6 @@
 using BepInEx.Configuration;
 using GreyHackMessageHook.Payloads;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using GreyHackMessageHook.TerminalExtension;
 using NetworkMessages;
 

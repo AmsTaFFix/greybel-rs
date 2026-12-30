@@ -1,4 +1,4 @@
-import type { NextHandler } from '@typeport/duplex-core';
+import type { NextHandler } from '@typeport/duplex-channel';
 
 import {
   formatEcho,

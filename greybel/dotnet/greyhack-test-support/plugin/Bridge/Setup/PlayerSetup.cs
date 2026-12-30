@@ -6,8 +6,8 @@ using GreyHackTestSupport.Plugin.Bridge.Connection;
 using GreyHackTestSupport.Plugin.Bridge.Fixtures;
 using GreyHackTestSupport.Plugin.Bridge.Game;
 using GreyHackTestSupport.Plugin.Patches;
-using GreyHackTestSupport.Protocol;
-using GameProtocol = GreyHackMessageHook.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
+using GameProtocol = GreyHackMessageHook.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Setup;
 

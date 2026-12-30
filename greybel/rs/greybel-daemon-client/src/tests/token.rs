@@ -1,8 +1,8 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-use duplex_test_support::TempFolder;
-use duplex_test_support::future::block_on;
+use greybel_test_support::TempFolder;
+use greybel_test_support::future::block_on;
 
 use super::*;
 

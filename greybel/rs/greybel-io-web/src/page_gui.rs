@@ -2,11 +2,12 @@ use std::any::Any;
 use std::borrow::Cow;
 use std::rc::{Rc, Weak};
 
-use duplex_core::{Channel, Driver};
+use duplex_channel::Channel;
 use duplex_scheduler::Scheduler as _;
+use duplex_transport::Driver;
 use greybel_io::{GuiEventReport, GuiHost, GuiInbox};
 
-use crate::protocol::{self, ApplyGuiOps, GuiEvent, Page, ReadGuiEvents};
+use crate::protocol::provider::{self as protocol, ApplyGuiOps, GuiEvent, Page, ReadGuiEvents};
 
 /// Handlers reference the channel weakly, so it closes once the caller and this server drop it.
 pub struct PageGuiServer {
@@ -16,7 +17,11 @@ pub struct PageGuiServer {
 
 impl PageGuiServer {
     #[must_use]
-    pub fn serve<D: Driver>(channel: &Channel<Page, D>, host: Rc<dyn GuiHost>) -> Self {
+    pub fn serve<D: Driver>(
+        channel: &Channel<Page, D>,
+        scheduler: &D::Scheduler,
+        host: Rc<dyn GuiHost>,
+    ) -> Self {
         let inbox = host.inbox();
         let strong_channel = Rc::new(channel.clone());
         let weak_channel = Rc::downgrade(&strong_channel);
@@ -25,29 +30,23 @@ impl PageGuiServer {
             let host = Rc::clone(&host);
             let inbox = Rc::clone(&inbox);
             let weak_channel = Weak::clone(&weak_channel);
+            let scheduler = scheduler.clone();
 
             move |request: ReadGuiEvents, response, _next| {
-                let Some(channel) = weak_channel.upgrade() else {
-                    return;
-                };
                 let read = host.read_events(request.count);
                 let inbox = Rc::clone(&inbox);
                 let weak_channel = Weak::clone(&weak_channel);
 
-                channel
-                    .driver()
-                    .scheduler()
-                    .clone()
-                    .spawn(Box::pin(async move {
-                        read.await;
+                scheduler.spawn(Box::pin(async move {
+                    read.await;
 
-                        // Deliver events before the response.
-                        while let Some(event) = inbox.try_next() {
-                            Self::send(&weak_channel, event);
-                        }
+                    // Deliver events before the response.
+                    while let Some(event) = inbox.try_next() {
+                        Self::send(&weak_channel, event);
+                    }
 
-                        response.respond(true);
-                    }));
+                    response.respond(true);
+                }));
             }
         });
         channel.subscribe::<protocol::GuiEventReport<'static>>({
@@ -77,15 +76,11 @@ impl PageGuiServer {
             _channel: strong_channel,
         };
 
-        channel
-            .driver()
-            .scheduler()
-            .clone()
-            .spawn(Box::pin(async move {
-                while let Some(event) = inbox.next().await {
-                    Self::send(&weak_channel, event);
-                }
-            }));
+        scheduler.spawn(Box::pin(async move {
+            while let Some(event) = inbox.next().await {
+                Self::send(&weak_channel, event);
+            }
+        }));
 
         server
     }

@@ -94,7 +94,7 @@ impl Client {
     pub async fn send<M>(&self, message: &M) -> Result<(), ClientError>
     where
         M: duplex_core::Message<Sender = Greybel>
-            + duplex_core::OutboundMessage<typecast_binary::Binary>
+            + duplex_channel::OutboundMessage<typecast_binary::Binary>
             + Clone
             + Send
             + 'static,
@@ -120,7 +120,7 @@ impl Client {
     ) -> Result<GreybelNotification, ClientError>
     where
         M: duplex_core::Message<Sender = Greybel>
-            + duplex_core::OutboundMessage<typecast_binary::Binary>
+            + duplex_channel::OutboundMessage<typecast_binary::Binary>
             + Clone
             + Send
             + 'static,

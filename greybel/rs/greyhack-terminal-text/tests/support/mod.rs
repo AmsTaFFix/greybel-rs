@@ -9,9 +9,10 @@ pub mod view;
 use std::future::Future;
 use std::pin::Pin;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_test_support::future::poll;
-use duplex_test_support::{Memory, MemoryQueue};
+use duplex_channel::ChannelOptions;
+use duplex_client::{Client, ClientChannel};
+use greybel_test_support::future::poll;
+use greybel_test_support::memory::{Memory, MemoryQueue};
 use greyhack_terminal_text::Renderer;
 use terminal::{
     LineLimits, ReadScreen, Render, RichText, ScreenOutput, ScreenUpdate, ShowOutput, Terminal,
@@ -19,20 +20,22 @@ use terminal::{
 
 pub struct Harness {
     queue: MemoryQueue,
-    pub terminal: Channel<Terminal, Memory>,
+    pub terminal: ClientChannel<Terminal, Memory>,
     serve: Pin<Box<dyn Future<Output = ()>>>,
 }
 
 impl Harness {
     pub fn new() -> Self {
         let (terminal_transport, renderer_transport, queue) = Memory::create_transports();
-        let serve = Box::pin(Renderer::new(&renderer_transport).serve());
-        let terminal = Channel::new(&terminal_transport, ChannelOptions::default());
+        let renderer = Renderer::new(&renderer_transport).expect("the renderer listens");
+        let terminal = Client::new(&terminal_transport, ChannelOptions::default())
+            .connect()
+            .expect("the terminal connects");
 
         Self {
             queue,
             terminal,
-            serve,
+            serve: Box::pin(renderer.serve()),
         }
     }
 

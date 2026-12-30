@@ -1,4 +1,4 @@
-import type { MessageListener, MessageTarget } from '@typeport/duplex-driver-worker';
+import type { MessageListener, MessageTarget } from '@typeport/duplex-transport-worker';
 import type { Disposable, Webview } from 'vscode';
 
 export class WebviewTarget implements MessageTarget {

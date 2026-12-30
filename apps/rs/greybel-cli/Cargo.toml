@@ -59,7 +59,8 @@ flate2.workspace = true
 tar.workspace = true
 zip.workspace = true
 sha2.workspace = true
-duplex-driver-stream.workspace = true
+duplex-client-driver-stream.workspace = true
+duplex-provider-driver-stream.workspace = true
 greybel-test-support = { workspace = true, features = ["message-hook"] }
 greyhack-world.workspace = true
 greyhack-world-operations.workspace = true

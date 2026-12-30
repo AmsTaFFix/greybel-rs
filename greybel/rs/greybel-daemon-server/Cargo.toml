@@ -14,8 +14,14 @@ doctest = false
 [dependencies]
 greybel-data-manager.workspace = true
 duplex-core.workspace = true
+duplex-provider.workspace = true
+duplex-client.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
 futures-channel = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true, features = ["alloc"] }
+duplex-local-messaging = { workspace = true, optional = true }
+duplex-relay = { workspace = true, optional = true }
 duplex-scheduler = { workspace = true, optional = true }
 typecast-binary.workspace = true
 typecast-core.workspace = true
@@ -23,15 +29,18 @@ typedef-core.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 clap = { workspace = true, optional = true, features = ["env"] }
-duplex-driver-process = { workspace = true, optional = true, features = ["host"] }
-duplex-driver-stream = { workspace = true, optional = true }
+duplex-client-driver-worker = { workspace = true, optional = true, features = ["host"] }
+duplex-provider-driver-worker = { workspace = true, optional = true, features = ["host"] }
+duplex-client-driver-stream = { workspace = true, optional = true }
+duplex-provider-driver-stream = { workspace = true, optional = true, features = ["stdio"] }
 duplex-tokio = { workspace = true, optional = true }
 greybel-toolchain = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["rt", "macros", "net", "process", "io-std", "io-util", "sync", "time"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-duplex-driver-web = { workspace = true, optional = true }
+duplex-client-driver-worker = { workspace = true, optional = true, features = ["web"] }
+duplex-provider-driver-worker = { workspace = true, optional = true, features = ["web"] }
 js-sys = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
 web-sys = { workspace = true, optional = true, features = ["EventTarget", "MessageChannel", "MessageEvent", "MessagePort"] }
@@ -49,9 +58,11 @@ program = [
     "protocol",
     "dep:futures-channel",
     "dep:futures-util",
+    "dep:duplex-local-messaging",
+    "dep:duplex-relay",
     "dep:duplex-scheduler",
-    "dep:duplex-driver-process",
-    "dep:duplex-driver-stream",
+    "dep:duplex-client-driver-worker",
+    "dep:duplex-provider-driver-worker",
     "dep:duplex-tokio",
     "dep:greybel-toolchain",
     "dep:thiserror",
@@ -61,20 +72,29 @@ program = [
     "dep:rustix",
     "dep:windows-sys",
 ]
-launch = ["protocol", "dep:tokio", "dep:rustix", "dep:windows-sys"]
+launch = [
+    "protocol",
+    "dep:duplex-client-driver-stream",
+    "dep:duplex-provider-driver-stream",
+    "dep:tokio",
+    "dep:rustix",
+    "dep:windows-sys",
+]
 web = [
     "program",
     "duplex-scheduler/web",
-    "dep:duplex-driver-web",
+    "dep:duplex-client-driver-worker",
+    "dep:duplex-provider-driver-worker",
     "dep:js-sys",
     "dep:wasm-bindgen",
     "dep:web-sys",
 ]
 
 [dev-dependencies]
-duplex-driver-process = { workspace = true, features = ["worker"] }
-duplex-driver-stream = { workspace = true, features = ["stdio"] }
-duplex-test-support.workspace = true
+duplex-client-driver-worker = { workspace = true, features = ["child"] }
+duplex-provider-driver-worker = { workspace = true, features = ["child"] }
+duplex-client-driver-stream = { workspace = true, features = ["stdio"] }
+duplex-provider-driver-stream = { workspace = true, features = ["stdio"] }
 flate2.workspace = true
 greybel-builder = { workspace = true, features = ["program"] }
 greybel-daemon-client.workspace = true

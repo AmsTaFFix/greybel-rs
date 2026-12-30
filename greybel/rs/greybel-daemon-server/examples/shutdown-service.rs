@@ -4,8 +4,10 @@ use std::io;
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use duplex_core::{Channel, ChannelOptions, ErrorCode, NextMessage, NextNotification, Responder};
-use duplex_driver_process::Worker;
+use duplex_channel::{ChannelOptions, NextMessage, NextNotification, Responder};
+use duplex_client::Client;
+use duplex_client_driver_worker::process::{ClientProcess, Worker};
+use duplex_core::ErrorCode;
 use greybel_daemon_server::protocol::program::{Program, ProgramRouter, Ready, Retain, Stop};
 use tokio::sync::Notify;
 
@@ -37,24 +39,30 @@ impl ProgramRouter for ShutdownService {
 }
 
 fn main() -> ExitCode {
-    Worker::new().serve(|transport| async move {
-        let channel = Channel::<Program, _>::open(&transport, ChannelOptions::default(), &())
-            .map_err(|error| io::Error::other(error.to_string()))?;
+    Worker::new().serve(ClientProcess, |transport| {
+        let mut client = Client::<Program, _>::new(transport, ChannelOptions::default());
         let shutdown = Rc::new(Notify::new());
 
         ShutdownService {
             retain_count: Cell::new(0),
             shutdown: Rc::clone(&shutdown),
         }
-        .attach(&channel);
-        channel
-            .send(&Ready {
-                endpoint: Some(format!("127.0.0.1:{}", std::process::id()).into()),
-            })
-            .map_err(|error| io::Error::other(error.to_string()))?;
-        shutdown.notified().await;
-        channel.close(ErrorCode::ClosedChannel);
+        .attach(&mut client);
 
-        Ok::<(), io::Error>(())
+        let channel = client
+            .connect()
+            .map_err(|error| io::Error::other(error.to_string()))?;
+
+        Ok::<_, io::Error>(async move {
+            channel
+                .send(&Ready {
+                    endpoint: Some(format!("127.0.0.1:{}", std::process::id()).into()),
+                })
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            shutdown.notified().await;
+            channel.close(ErrorCode::ClosedChannel);
+
+            Ok(())
+        })
     })
 }

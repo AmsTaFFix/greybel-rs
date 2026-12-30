@@ -8,12 +8,13 @@ import type { SyntaxNode, Tree } from '@lezer/common';
 import { get } from 'lodash-es';
 import type { JsonValue } from 'type-fest';
 import { JsonEnumerationCodec } from '@typeport/typecast-json';
-import type {
-  EnumerationMetadata,
-  FieldMetadata,
-  MemberMetadata,
-  StructMetadata,
-  ValueType
+import {
+  type EnumerationMetadata,
+  type FieldMetadata,
+  type MemberMetadata,
+  type StructMetadata,
+  ValueKind,
+  type ValueType
 } from '@typeport/typedef-core';
 
 import type { ManifestProblem } from '../project/manifest-problem.js';
@@ -93,7 +94,7 @@ export class ManifestLanguageSupport {
   #getNameCompletions(type: ValueType, location: JsonLocation, isStringNode: boolean): Completion[] {
     const apply = (name: string) => (isStringNode ? JSON.stringify(name) : `${JSON.stringify(name)}: `);
 
-    if (type.kind === 'record') {
+    if (type.kind === ValueKind.Record) {
       return this.#getMemberTexts(this.#findEnumeration(type.key))
         .filter(([text]) => !location.names.includes(text))
         .map(([text, member]) => ({ label: text, type: 'property', info: member.docs, apply: apply(text) }));
@@ -117,7 +118,7 @@ export class ManifestLanguageSupport {
       info: member.docs
     }));
 
-    if (this.#unwrapNullable(type).kind === 'bool') {
+    if (this.#unwrapNullable(type).kind === ValueKind.Bool) {
       completions.push({ label: 'true', type: 'keyword', info: undefined });
       completions.push({ label: 'false', type: 'keyword', info: undefined });
     }
@@ -170,7 +171,7 @@ export class ManifestLanguageSupport {
     const lines = [`${name}: ${this.#describeType(setting.type)}`];
     const description =
       setting.field === undefined
-        ? this.#findMember(parent?.kind === 'record' ? parent.key : undefined, name)?.docs
+        ? this.#findMember(parent?.kind === ValueKind.Record ? parent.key : undefined, name)?.docs
         : this.#getDescription(setting.field);
 
     const fallback = this.#findDefault([...path, name]);
@@ -250,15 +251,15 @@ export class ManifestLanguageSupport {
   }
 
   #findSetting(path: readonly string[]): Setting | undefined {
-    let setting: Setting | undefined = { type: { kind: 'struct', resolve: () => this.#root } };
+    let setting: Setting | undefined = { type: { kind: ValueKind.Struct, resolve: () => this.#root } };
 
     for (const name of path) {
       if (setting === undefined) return undefined;
 
       const type = this.#unwrapNullable(setting.type);
 
-      if (type.kind === 'list' && name === '*') setting = { type: type.item };
-      else if (type.kind === 'record') setting = { type: type.value };
+      if (type.kind === ValueKind.List && name === '*') setting = { type: type.item };
+      else if (type.kind === ValueKind.Record) setting = { type: type.value };
       else {
         const field = this.#getFields(type).find((candidate) => candidate.property === name);
 
@@ -274,19 +275,19 @@ export class ManifestLanguageSupport {
   }
 
   #unwrapNullable(type: ValueType): ValueType {
-    return type.kind === 'nullable' ? this.#unwrapNullable(type.value) : type;
+    return type.kind === ValueKind.Nullable ? this.#unwrapNullable(type.value) : type;
   }
 
   #getFields(type: ValueType): readonly FieldMetadata[] {
     const struct = this.#unwrapNullable(type);
 
-    return struct.kind === 'struct' ? struct.resolve().fields : [];
+    return struct.kind === ValueKind.Struct ? struct.resolve().fields : [];
   }
 
   #findEnumeration(type: ValueType | undefined): EnumerationMetadata | undefined {
     const enumeration = type === undefined ? undefined : this.#unwrapNullable(type);
 
-    return enumeration?.kind === 'enumeration' ? enumeration.resolve() : undefined;
+    return enumeration?.kind === ValueKind.Enumeration ? enumeration.resolve() : undefined;
   }
 
   #getMemberTexts(enumeration: EnumerationMetadata | undefined): [string, MemberMetadata][] {
@@ -301,28 +302,29 @@ export class ManifestLanguageSupport {
 
   #describeType(type: ValueType): string {
     switch (type.kind) {
-      case 'nullable':
+      case ValueKind.Nullable:
         return `${this.#describeType(type.value)} | null`;
-      case 'bool':
+      case ValueKind.Bool:
         return 'boolean';
-      case 'enumeration':
+      case ValueKind.Enumeration:
         return this.#getMemberTexts(type.resolve())
           .map(([text]) => JSON.stringify(text))
           .join(' | ');
-      case 'list':
+      case ValueKind.List:
         return `${this.#describeType(type.item)}[]`;
-      case 'record':
-      case 'struct':
-      case 'union':
+      case ValueKind.Record:
+      case ValueKind.Struct:
+      case ValueKind.Union:
         return 'object';
       default:
-        return type.kind;
+        return ValueKind[type.kind].toLowerCase();
     }
   }
 
   #getDescription(field: FieldMetadata): string | undefined {
     const type = this.#unwrapNullable(field.type);
-    const typeDocs = type.kind === 'struct' || type.kind === 'enumeration' ? type.resolve().docs : undefined;
+    const typeDocs =
+      type.kind === ValueKind.Struct || type.kind === ValueKind.Enumeration ? type.resolve().docs : undefined;
 
     return (field.docs ?? typeDocs)?.replaceAll('\n', ' ');
   }

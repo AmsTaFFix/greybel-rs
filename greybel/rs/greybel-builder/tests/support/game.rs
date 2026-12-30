@@ -3,15 +3,17 @@ use std::path::Path;
 use std::pin::{Pin, pin};
 use std::task::Poll;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_test_support::future::poll;
-use duplex_test_support::local::run_local;
-use greybel_documents_host_provider::protocol::Editor as DocumentsEditor;
-use greybel_io_web::protocol::Page;
+use duplex_channel::ChannelOptions;
+use duplex_client::Client;
+use duplex_provider::Provider;
+use greybel_documents_host_provider::protocol::provider::Editor as DocumentsEditor;
+use greybel_io_web::protocol::provider::Page;
 use greybel_runtime::Runtime;
 use greybel_test_support::editor::files::FileEditor;
 use greybel_test_support::editor::terminal::TerminalRecorder;
+use greybel_test_support::future::poll;
 use greybel_test_support::game::headless::{Game, RUN_TIME};
+use greybel_test_support::local::run_local;
 
 use super::MAIN;
 use super::requests::EXTENSIONS;
@@ -34,14 +36,19 @@ pub fn run_game_test<F: Future<Output = ()>>(
 
 pub async fn run_in_game(port: u16, code: &str) -> (bool, Vec<String>) {
     let (editor_transport, runtime_transport, queue) =
-        duplex_test_support::Memory::create_transports();
-    let mut serve: Pin<Box<dyn Future<Output = ()>>> =
-        Box::pin(Runtime::new(&runtime_transport).serve());
-    let editor: Channel<runtime::Editor, _> =
-        Channel::new(&editor_transport, ChannelOptions::default());
-    let page: Channel<Page, _> = Channel::new(&editor_transport, ChannelOptions::default());
-    let documents: Channel<DocumentsEditor, _> =
-        Channel::new(&editor_transport, ChannelOptions::default());
+        greybel_test_support::memory::Memory::create_transports();
+    let runtime = Runtime::new(&runtime_transport).expect("the runtime is set up");
+    let mut serve: Pin<Box<dyn Future<Output = ()>>> = Box::pin(runtime.serve());
+    let editor = Client::<runtime::Editor, _>::new(&editor_transport, ChannelOptions::default())
+        .connect()
+        .expect("the editor connects");
+    let page = Provider::<Page, _>::new(&editor_transport, ChannelOptions::default())
+        .listen()
+        .expect("the page listens");
+    let documents =
+        Provider::<DocumentsEditor, _>::new(&editor_transport, ChannelOptions::default())
+            .listen()
+            .expect("the documents' editor listens");
     let terminal = TerminalRecorder::serve(&page);
 
     FileEditor::serve(&documents, &[(MAIN, code)]);

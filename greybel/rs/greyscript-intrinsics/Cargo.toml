@@ -13,6 +13,9 @@ doctest = false
 
 [dependencies]
 duplex-core.workspace = true
+duplex-client.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
 greybel-interpreter.workspace = true
 greybel-io.workspace = true
 greybel-documents.workspace = true
@@ -56,8 +59,9 @@ greyscript-meta.workspace = true
 meta-utils.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
-duplex-test-support = { workspace = true, features = ["tokio"] }
-duplex-driver-memory.workspace = true
+duplex-client-driver-worker = { workspace = true, features = ["local"] }
+duplex-provider.workspace = true
+duplex-provider-driver-worker = { workspace = true, features = ["local"] }
 mono-random.workspace = true
 greybel-test-support = { workspace = true, features = ["greyhack"] }
 insta.workspace = true

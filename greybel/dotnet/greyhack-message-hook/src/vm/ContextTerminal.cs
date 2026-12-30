@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using BepInEx;
 using GreyHackMessageHook.Game;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using GreyHackMessageHook.TerminalExtension;
 using NetworkMessages;
 using UnityEngine;

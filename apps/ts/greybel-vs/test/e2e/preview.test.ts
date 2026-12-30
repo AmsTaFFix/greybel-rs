@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
-import { ChannelError, ErrorCode } from '@typeport/duplex-core';
+import { ErrorCode } from '@typeport/duplex-core';
+import { ChannelError } from '@typeport/duplex-transport';
 import { Echo } from 'greybel-io-web';
 import { ReadLine } from 'greybel-io-web/program';
 

@@ -14,17 +14,20 @@ use std::pin::{Pin, pin};
 use std::rc::Rc;
 use std::task::Poll;
 
-use duplex_core::{Channel, ChannelOptions, Exchange, Message, NextNotification};
-use duplex_test_support::future::poll;
-use duplex_test_support::{Memory, MemoryQueue};
+use duplex_channel::{ChannelOptions, Exchange, NextNotification};
+use duplex_client::{Client, ClientChannel};
+use duplex_core::Message;
+use duplex_provider::{Provider, ProviderChannel};
 use editor::{
     DeployProgress, DeployProgressRef, DeployStage, Editor, EditorRouter, HookVersionNotice,
     HookVersionNoticeRef,
 };
 use greybel_builder::Builder;
-use greybel_documents_host_provider::protocol::Editor as DocumentsEditor;
+use greybel_documents_host_provider::protocol::provider::Editor as DocumentsEditor;
 use greybel_test_support::editor::files::FileEditor;
+use greybel_test_support::future::poll;
 use greybel_test_support::game::headless::RUN_TIME;
+use greybel_test_support::memory::{Memory, MemoryQueue};
 
 type ResponseHandle<M> = <<M as Message>::Exchange as Exchange>::Handle;
 
@@ -35,11 +38,11 @@ pub const LIBRARY: &str = "file:///project/lib.src";
 
 pub struct Harness {
     queue: MemoryQueue,
-    pub editor: Channel<Editor, Memory>,
+    pub editor: ClientChannel<Editor, Memory>,
     pub hook_versions: Rc<RefCell<Vec<(String, String)>>>,
     pub progress: Rc<RefCell<Vec<ProgressReport>>>,
     serve: Pin<Box<dyn Future<Output = ()>>>,
-    _documents: Channel<DocumentsEditor, Memory>,
+    _documents: ProviderChannel<DocumentsEditor, Memory>,
 }
 
 impl Harness {
@@ -49,10 +52,11 @@ impl Harness {
 
     pub fn with_binary_files(files: &[(&str, &str)], binary_files: &[(&str, Vec<u8>)]) -> Self {
         let (editor_transport, builder_transport, queue) = Memory::create_transports();
-        let serve = Box::pin(Builder::new(&builder_transport).serve());
-        let editor = Channel::new(&editor_transport, ChannelOptions::default());
-        let documents = Channel::new(&editor_transport, ChannelOptions::default());
-
+        let builder = Builder::new(&builder_transport).expect("the builder is set up");
+        let mut editor = Client::new(&editor_transport, ChannelOptions::default());
+        let documents = Provider::new(&editor_transport, ChannelOptions::default())
+            .listen()
+            .expect("the documents' editor listens");
         let hook_versions = Rc::default();
         let progress = Rc::default();
 
@@ -61,14 +65,14 @@ impl Harness {
             hook_versions: Rc::clone(&hook_versions),
             progress: Rc::clone(&progress),
         }
-        .attach(&editor);
+        .attach(&mut editor);
 
         Self {
             queue,
-            editor,
+            editor: editor.connect().expect("the editor connects"),
             hook_versions,
             progress,
-            serve,
+            serve: Box::pin(builder.serve()),
             _documents: documents,
         }
     }
@@ -83,7 +87,7 @@ impl Harness {
 
     pub fn request<M>(&mut self, message: &M) -> Response<M>
     where
-        M: Message<Sender = Editor> + duplex_core::OutboundMessage<typecast_binary::Binary>,
+        M: Message<Sender = Editor> + duplex_channel::OutboundMessage<typecast_binary::Binary>,
         ResponseHandle<M>: Future,
     {
         let response_future = self.editor.send(message).expect("sent");
@@ -93,7 +97,7 @@ impl Harness {
 
     pub async fn request_on_io<M>(&mut self, message: &M) -> Response<M>
     where
-        M: Message<Sender = Editor> + duplex_core::OutboundMessage<typecast_binary::Binary>,
+        M: Message<Sender = Editor> + duplex_channel::OutboundMessage<typecast_binary::Binary>,
         ResponseHandle<M>: Future,
     {
         let response_future = self.editor.send(message).expect("sent");

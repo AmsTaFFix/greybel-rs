@@ -14,9 +14,10 @@ namespace GreyHackMessageHook.TerminalExtension
     /// <summary>
     /// One printed terminal extension line: <c>ESC ] gb ;</c>, the header, <c>|</c>, the numbers, <c>|</c>, the
     /// strings, then BEL. The header is the schema minor, the sequence number, the compression and the count of
-    /// commands, decimal and separated by commas. With compression 1 the header adds a count of bytes, the numbers are
+    /// commands, decimal and separated by commas. With compression 2 the header adds a count of bytes, the numbers are
     /// empty and the strings are the commands in the binary codec, compressed as raw DEFLATE and packed 15 bits per
-    /// termbase unit. A response line has no sequence number and carries one response with compression 0.
+    /// termbase unit. Compression 1 has the same form, but its commands are images that <see cref="ImageBatchReader"/>
+    /// reads; nothing writes it. A response line has no sequence number and carries one response with compression 0.
     /// </summary>
     public static class CommandBatch
     {
@@ -26,7 +27,8 @@ namespace GreyHackMessageHook.TerminalExtension
         public const uint Version = 1;
 
         private const ulong NoCompression = 0;
-        private const ulong DeflateCompression = 1;
+        private const ulong ImageCompression = 1;
+        private const ulong DeflateCompression = 2;
         private const char Separator = '|';
         private const string CommandLayout =
             "the minor, the sequence number, the compression and a count";
@@ -204,9 +206,11 @@ namespace GreyHackMessageHook.TerminalExtension
             {
                 case NoCompression when header.Length == 3:
                     return ReadTermbaseCommands(header[2], reader);
+                case ImageCompression when header.Length == 4:
                 case DeflateCompression when header.Length == 4:
-                    return ReadDeflateCommands(header[2], header[3], reader);
+                    return ReadCompressedCommands(header[1], header[2], header[3], reader);
                 case NoCompression:
+                case ImageCompression:
                 case DeflateCompression:
                     return new List<Result>
                     {
@@ -542,73 +546,29 @@ namespace GreyHackMessageHook.TerminalExtension
             return results;
         }
 
-        private static List<Result> ReadDeflateCommands(
+        private static List<Result> ReadCompressedCommands(
+            ulong compression,
             ulong count,
             ulong byteCount,
-            TermbaseReader termbase
+            TermbaseReader reader
         )
         {
-            if (termbase.UnreadValues > 0)
-            {
-                return new List<Result>
-                {
-                    new Result(
-                        new TerminalCommandException(
-                            "a compressed batch has no numbers after its header"
-                        )
-                    ),
-                };
-            }
-
-            byte[] deflateStream;
-            try
-            {
-                deflateStream = termbase.ReadPackedBytes((int)Math.Min(byteCount, int.MaxValue));
-                termbase.VerifyEnd();
-            }
-            catch (DecodeException error)
-            {
-                return new List<Result> { new Result(CreateEncodingError(error)) };
-            }
-            catch (FieldException error)
-            {
-                return new List<Result> { new Result(CreateFieldError(error)) };
-            }
-
-            byte[] bytes;
-            try
-            {
-                bytes = Inflate(deflateStream);
-            }
-            catch (TerminalCommandException error)
-            {
-                return new List<Result> { new Result(error) };
-            }
-
-            var reader = new Typeport.Typecast.Binary.Read.BinaryReader(bytes)
-            {
-                Minor = termbase.Minor,
-            };
             var results = new List<Result>();
             try
             {
-                int batchCount = reader.ReadLength();
-                if ((ulong)batchCount != count)
+                byte[] bytes = Inflate(ReadDeflateStream(byteCount, reader));
+                if (compression == ImageCompression)
                 {
-                    return new List<Result>
-                    {
-                        new Result(
-                            new TerminalCommandException(
-                                $"the header names {count.ToString(CultureInfo.InvariantCulture)} commands; the compressed batch has {batchCount.ToString(CultureInfo.InvariantCulture)}"
-                            )
-                        ),
-                    };
+                    ReadImageBatch(count, bytes, results);
                 }
-                for (int index = 0; index < batchCount; index++)
+                else
                 {
-                    results.Add(new Result(CommandCodec.Read(reader)));
+                    ReadBinaryCommands(count, bytes, reader.Minor, results);
                 }
-                reader.VerifyEnd();
+            }
+            catch (TerminalCommandException error)
+            {
+                results.Add(new Result(error));
             }
             catch (DecodeException error)
             {
@@ -621,6 +581,69 @@ namespace GreyHackMessageHook.TerminalExtension
                 );
             }
             return results;
+        }
+
+        private static void ReadImageBatch(ulong count, byte[] bytes, List<Result> results)
+        {
+            var reader = new ImageBatchReader(bytes);
+            VerifyCount(count, reader.ReadU32());
+            for (ulong index = 0; index < count; index++)
+            {
+                results.Add(new Result(reader.ReadImage()));
+            }
+            reader.VerifyEnd();
+        }
+
+        private static void ReadBinaryCommands(
+            ulong count,
+            byte[] bytes,
+            ushort minor,
+            List<Result> results
+        )
+        {
+            var reader = new Typeport.Typecast.Binary.Read.BinaryReader(bytes) { Minor = minor };
+            VerifyCount(count, (ulong)reader.ReadLength());
+            for (ulong index = 0; index < count; index++)
+            {
+                results.Add(new Result(CommandCodec.Read(reader)));
+            }
+            reader.VerifyEnd();
+        }
+
+        private static void VerifyCount(ulong count, ulong batchCount)
+        {
+            if (batchCount != count)
+            {
+                throw new TerminalCommandException(
+                    $"the header names {count.ToString(CultureInfo.InvariantCulture)} commands; the compressed batch has {batchCount.ToString(CultureInfo.InvariantCulture)}"
+                );
+            }
+        }
+
+        private static byte[] ReadDeflateStream(ulong byteCount, TermbaseReader reader)
+        {
+            if (reader.UnreadValues > 0)
+            {
+                throw new TerminalCommandException(
+                    "a compressed batch has no numbers after its header"
+                );
+            }
+            try
+            {
+                byte[] deflateStream = reader.ReadPackedBytes(
+                    (int)Math.Min(byteCount, int.MaxValue)
+                );
+                reader.VerifyEnd();
+                return deflateStream;
+            }
+            catch (DecodeException error)
+            {
+                throw CreateEncodingError(error);
+            }
+            catch (FieldException error)
+            {
+                throw CreateFieldError(error);
+            }
         }
 
         private static byte[] Inflate(byte[] deflateStream)
@@ -759,7 +782,7 @@ namespace GreyHackMessageHook.TerminalExtension
         private static TerminalCommandException CreateCompressionError(ulong compression)
         {
             return new TerminalCommandException(
-                $"compression {compression} isn't 0 (none) or 1 (DEFLATE)"
+                $"compression {compression} isn't 0 (none), 1 (packed images) or 2 (DEFLATE)"
             );
         }
 

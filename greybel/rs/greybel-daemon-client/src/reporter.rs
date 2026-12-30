@@ -2,17 +2,19 @@ use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
 use std::rc::Rc;
 
-use duplex_core::{
-    Channel, ChannelOptions, Driver, NextMessage, NextNotification, Responder, Transport,
-};
+use duplex_channel::{ChannelOptions, NextMessage, NextNotification, Responder};
+use duplex_client::{Client, ClientChannel};
+use duplex_transport::{Driver, Transport};
 use futures_channel::oneshot;
 use greybel_daemon_server::TASK_VARIABLE;
 use greybel_daemon_server::protocol::program::{
     Log, Output, Program, ProgramRouter, Progress, Ready, Release, Retain, State, Stop,
 };
+#[cfg(not(target_family = "wasm"))]
+use greybel_daemon_server::{NativeDriver, NativeTransport};
 
 pub struct TaskReporter<D: Driver> {
-    channel: Option<Channel<Program, D>>,
+    channel: Option<ClientChannel<Program, D>>,
     stop: Rc<RefCell<Option<oneshot::Receiver<()>>>>,
     retention: Rc<Retention>,
 }
@@ -113,20 +115,18 @@ impl<D: Driver> TaskReporter<D> {
     pub fn open(transport: &Transport<D>) -> Self {
         let (sender, stop) = oneshot::channel();
         let signal = StopSignal(Rc::new(RefCell::new(Some(sender))));
-        let channel = Channel::<Program, _>::open(transport, ChannelOptions::default(), &()).ok();
         let retention = Rc::new(Retention::default());
+        let mut client = Client::<Program, _>::new(transport, ChannelOptions::default());
 
-        if let Some(channel) = &channel {
-            ProgramHandler {
-                stop: signal.clone(),
-                retention: Rc::clone(&retention),
-            }
-            .attach(channel);
-            channel.subscribe_close(move |_| signal.send());
+        ProgramHandler {
+            stop: signal.clone(),
+            retention: Rc::clone(&retention),
         }
+        .attach(&mut client);
+        client.subscribe_close(move |_| signal.send());
 
         Self {
-            channel,
+            channel: client.connect().ok(),
             stop: Rc::new(RefCell::new(Some(stop))),
             retention,
         }
@@ -210,11 +210,24 @@ impl<D: Driver> TaskReporter<D> {
     fn send<M>(&self, message: &M)
     where
         M: duplex_core::Message<Sender = Program>
-            + duplex_core::OutboundMessage<typecast_binary::Binary>,
+            + duplex_channel::OutboundMessage<typecast_binary::Binary>,
     {
         if let Some(channel) = &self.channel {
             let _ = channel.send(message);
         }
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl TaskReporter<NativeDriver> {
+    /// For a program whose standard streams carry only the task protocol.
+    pub fn from_stdio() -> Result<Self, duplex_transport::StartError> {
+        let transport = NativeTransport::prepare_stdio();
+        let reporter = Self::from_env(transport.transport());
+
+        transport.start()?;
+
+        Ok(reporter)
     }
 }
 

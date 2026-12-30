@@ -1,12 +1,12 @@
 use std::time::Duration;
 
-use duplex_core::{Channel, ChannelOptions};
+use duplex_channel::ChannelOptions;
 use greybel_daemon_client::{ConnectFailure, DaemonClient, RequestFailure};
-use greybel_daemon_server::DaemonAccess;
 use greybel_daemon_server::protocol::client::{
     ChannelRole, Client, DaemonCredentials, RelayChannel, ServiceConnectionFailure, ServiceFailure,
     ServiceKey, ServiceParameter, ServiceScope, ServiceUse, StartFailure, TaskOverview,
 };
+use greybel_daemon_server::{DaemonAccess, NativeTransport};
 use greybel_test_support::TempFolder;
 use tokio::net::TcpStream;
 
@@ -149,15 +149,16 @@ fn should_refuse_a_connection_without_the_daemons_token() {
         let stream = TcpStream::connect(("127.0.0.1", daemon.access.port))
             .await
             .expect("connects");
-        let transport = duplex_driver_stream::StreamDriver::from_tcp(stream).expect("a transport");
-        let channel = Channel::<Client, _>::open(
-            &transport,
+        let transport = NativeTransport::prepare_tcp(stream).expect("a transport");
+        let channel = duplex_client::Client::<Client, _>::new(
+            transport.transport(),
             ChannelOptions::default(),
-            &DaemonCredentials {
-                token: "guess".to_owned(),
-            },
         )
+        .open(&DaemonCredentials {
+            token: "guess".to_owned(),
+        })
         .expect("opens");
+        let _transport = transport.start().expect("the transport starts");
         let close_code = channel.close_event().await;
         let other_token_result = DaemonClient::connect(&DaemonAccess {
             port: daemon.access.port,

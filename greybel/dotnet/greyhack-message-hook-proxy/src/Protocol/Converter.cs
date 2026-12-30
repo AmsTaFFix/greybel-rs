@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using GreyHackMessageHook.Game;
+using GreyHackMessageHook.Protocol.Provider;
 using Newtonsoft.Json.Linq;
 using Typeport.Duplex;
 using Typeport.Typedef.Core.Tags;
@@ -32,10 +33,11 @@ public sealed class Converter
         new Dictionary<(Role Sender, int GameId), Layout>();
 
     public Converter()
-        : this(GreyHack.Definition) { }
+        : this(GreyHack.Binding) { }
 
-    public Converter(ProtocolDefinition definition)
+    public Converter(ProtocolBinding binding)
     {
+        ProtocolDefinition definition = binding.Definition;
         var problems = new List<string>();
         GameVersion = Tag.Find(definition.Tags, GameVersionTag)?.Value as string ?? "";
         if (GameVersion.Length == 0)
@@ -44,7 +46,7 @@ public sealed class Converter
         }
         foreach (MessageType message in definition.Messages.SelectMany(messages => messages))
         {
-            if (Layout.Create(message, this, problems) is Layout layout)
+            if (Layout.Create(binding.GetMessage(message), this, problems) is Layout layout)
             {
                 byType[message] = layout;
                 var key = (message.Sender, layout.GameId);
@@ -82,17 +84,18 @@ public sealed class Converter
         var raw = new RawMessage(layout.GameId);
         for (int index = 0; index < layout.Message.Fields.Count; index++)
         {
-            FieldType field = layout.Message.Fields[index];
-            object? value = field.Get(message);
+            object? value = layout.Operations.GetField(message, index);
             if (
                 value == null
                 && layout.OptionalParameters.Contains(index)
-                && layout.Message.Fields.Skip(index).All(f => f.Get(message) == null)
+                && Enumerable
+                    .Range(index, layout.Message.Fields.Count - index)
+                    .All(next => layout.Operations.GetField(message, next) == null)
             )
             {
                 break;
             }
-            raw.Add(Write(value, field.Type));
+            raw.Add(Write(value, layout.Message.Fields[index].Type));
         }
         return raw;
     }
@@ -112,7 +115,7 @@ public sealed class Converter
                         : Read(reader.Next(), field.Type, AllowsNull(field))
             )
             .ToArray();
-        return layout.Message.Create(values);
+        return layout.Operations.Create(values);
     }
 
     public bool IsExtension(RawMessage raw, Role sender)
@@ -130,12 +133,12 @@ public sealed class Converter
     {
         if (
             !byType.TryGetValue(message.GetMessageType(), out Layout? layout)
-            || layout.PidField == null
+            || !(layout.PidIndex is int pidIndex)
         )
         {
             return Protocol.WindowPidContainer.None;
         }
-        return layout.PidField.Get(message) switch
+        return layout.Operations.GetField(message, pidIndex) switch
         {
             int pid => Protocol.WindowPidContainer.CreateFromPid(pid),
             IReadOnlyList<int> pids => Protocol.WindowPidContainer.CreateFromPids(pids.ToArray()),
@@ -158,7 +161,7 @@ public sealed class Converter
         return json;
     }
 
-    private static bool AllowsNull(FieldType field)
+    private static bool AllowsNull(MessageField field)
     {
         return Tag.Find(field.Tags, GameParamOptionalTag) != null
             || Tag.Find(field.Tags, GameParamTypeTag)?.Value is string type
@@ -238,21 +241,23 @@ public sealed class Converter
     private sealed class Layout
     {
         private Layout(
-            MessageType message,
+            MessageOperations operations,
             int gameId,
             bool isExtension,
             HashSet<int> optionalParameters,
-            FieldType? pidField
+            int? pidIndex
         )
         {
-            Message = message;
+            Operations = operations;
             GameId = gameId;
             IsExtension = isExtension;
             OptionalParameters = optionalParameters;
-            PidField = pidField;
+            PidIndex = pidIndex;
         }
 
-        public MessageType Message { get; }
+        public MessageOperations Operations { get; }
+
+        public MessageType Message => Operations.Type;
 
         public int GameId { get; }
 
@@ -260,14 +265,15 @@ public sealed class Converter
 
         public HashSet<int> OptionalParameters { get; }
 
-        public FieldType? PidField { get; }
+        public int? PidIndex { get; }
 
         public static Layout? Create(
-            MessageType message,
+            MessageOperations operations,
             Converter converter,
             List<string> problems
         )
         {
+            MessageType message = operations.Type;
             int count = problems.Count;
             Tag? game = Tag.Find(message.Tags, GameMessageIdTag);
             Tag? extension = Tag.Find(message.Tags, PluginMessageIdTag);
@@ -280,7 +286,7 @@ public sealed class Converter
             var optionalParameters = new HashSet<int>();
             for (int index = 0; index < message.Fields.Count; index++)
             {
-                FieldType field = message.Fields[index];
+                MessageField field = message.Fields[index];
                 if (Tag.Find(field.Tags, GameParamOptionalTag) != null)
                 {
                     optionalParameters.Add(index);
@@ -298,16 +304,18 @@ public sealed class Converter
             {
                 problems.Add($"{message.Name} has a non-trailing optional game parameter");
             }
-            var pidFields = message
-                .Fields.Where(field => Tag.Find(field.Tags, PidTag) != null)
+            var pidIndexes = Enumerable
+                .Range(0, message.Fields.Count)
+                .Where(index => Tag.Find(message.Fields[index].Tags, PidTag) != null)
                 .ToList();
-            if (pidFields.Count > 1)
+            if (pidIndexes.Count > 1)
             {
                 problems.Add(
-                    $"{message.Name} has {pidFields.Count} fields tagged {PidTag}, not one"
+                    $"{message.Name} has {pidIndexes.Count} fields tagged {PidTag}, not one"
                 );
             }
-            FieldType? pidField = pidFields.FirstOrDefault();
+            int? pidIndex = pidIndexes.Count == 0 ? (int?)null : pidIndexes[0];
+            MessageField? pidField = pidIndex is int position ? message.Fields[position] : null;
             if (
                 pidField != null
                 && !(
@@ -327,11 +335,11 @@ public sealed class Converter
             }
             Tag id = game ?? extension!;
             return new Layout(
-                message,
+                operations,
                 (int)(uint)id.Value!,
                 extension != null,
                 optionalParameters,
-                pidField
+                pidIndex
             );
         }
     }

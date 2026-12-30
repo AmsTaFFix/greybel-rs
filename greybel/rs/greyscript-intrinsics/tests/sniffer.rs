@@ -1,8 +1,9 @@
-use duplex_core::{Channel, ChannelOptions};
-use duplex_test_support::local::run_local;
+use duplex_channel::ChannelOptions;
+use duplex_client::Client;
 use greybel_test_support::future::block_on;
 use greybel_test_support::greyhack;
 use greybel_test_support::interpreter::{create_constant_clock, create_snapshot_options};
+use greybel_test_support::local::run_local;
 use greybel_test_support::world::{change_computer, drain_work_completions};
 use greyhack_behaviour::{DeviceKind, ServiceId};
 use greyhack_world::{PlayerOptions, World, WorldDatabase};
@@ -433,8 +434,10 @@ fn should_capture_the_clients_encoded_ssh_password_after_decode() {
         )
         .await
         .unwrap();
-        let sniffer =
-            Channel::<Program, _>::new(&server.connect_on_tokio(), ChannelOptions::default());
+        let transport = server.connect_on_tokio();
+        let sniffer = Client::<Program, _>::new(&transport, ChannelOptions::default())
+            .connect()
+            .unwrap();
         let user = PlayerOptions::default().user;
         let session = sniffer
             .send(&StartProgram {

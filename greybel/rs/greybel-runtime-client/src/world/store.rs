@@ -1,8 +1,9 @@
 use std::future::Future;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_driver_stream::StreamDriver;
-use greybel_daemon_client::{LaunchError, ProgramConnection, ProgramLauncher, ProgramRequest};
+use duplex_client::ClientChannel;
+use greybel_daemon_client::{
+    LaunchError, NativeDriver, ProgramConnection, ProgramLauncher, ProgramRequest,
+};
 use greybel_daemon_server::protocol::client::{ChannelRole, Program, TaskKind};
 
 use super::WorldServiceFailure;
@@ -13,7 +14,7 @@ use crate::bindings::world_store_client::{
 
 /// The daemon ends the world server task when this connection is dropped.
 pub(super) struct WorldStoreConnection {
-    store: Channel<Admin, StreamDriver>,
+    store: ClientChannel<Admin, NativeDriver>,
     connection: ProgramConnection,
 }
 
@@ -32,15 +33,19 @@ impl WorldStoreConnection {
                 relays: vec![ProgramRequest::create_relay::<Admin>(ChannelRole::Provider)],
             })
             .await
-            .map_err(|error| match error {
-                LaunchError::Daemon(failure) => WorldServiceFailure::Daemon(failure),
-                error @ LaunchError::Start { .. } => WorldServiceFailure::Store {
-                    message: error.to_string(),
-                },
-            })?;
-        let store = Channel::new(connection.transport(), ChannelOptions::default());
+            .map_err(Self::map_launch_error)?;
+        let store = connection.open_channel().map_err(Self::map_launch_error)?;
 
         Ok(Self { store, connection })
+    }
+
+    fn map_launch_error(error: LaunchError) -> WorldServiceFailure {
+        match error {
+            LaunchError::Daemon(failure) => WorldServiceFailure::Daemon(failure),
+            error @ LaunchError::Start { .. } => WorldServiceFailure::Store {
+                message: error.to_string(),
+            },
+        }
     }
 
     pub(super) async fn list(&self) -> Result<Vec<WorldListEntry>, WorldServiceFailure> {
@@ -64,11 +69,11 @@ impl WorldStoreConnection {
 
     async fn await_response<T, F, M>(
         &self,
-        request: Result<M, duplex_core::Error>,
+        request: Result<M, duplex_transport::Error>,
         map_failure: impl FnOnce(F) -> WorldServiceFailure,
     ) -> Result<T, WorldServiceFailure>
     where
-        M: Future<Output = Result<T, duplex_core::Error<F>>>,
+        M: Future<Output = Result<T, duplex_transport::Error<F>>>,
         F: std::fmt::Debug,
     {
         let request = request.map_err(|error| WorldServiceFailure::Store {
@@ -77,7 +82,7 @@ impl WorldStoreConnection {
 
         match self.connection.await_startup(&self.store, request).await {
             Some(Ok(response)) => Ok(response),
-            Some(Err(duplex_core::Error::Failure(failure))) => Err(map_failure(failure)),
+            Some(Err(duplex_transport::Error::Failure(failure))) => Err(map_failure(failure)),
             Some(Err(error)) => Err(WorldServiceFailure::Store {
                 message: error.to_string(),
             }),

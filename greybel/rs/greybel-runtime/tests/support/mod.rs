@@ -27,21 +27,25 @@ use std::pin::{Pin, pin};
 use std::rc::Rc;
 use std::task::Poll;
 
-use duplex_core::{Channel, ChannelOptions, Driver, Exchange, Message};
-use duplex_test_support::future::poll;
-use duplex_test_support::{ManualScheduler, Memory, MemoryQueue};
+use duplex_channel::{ChannelOptions, Exchange};
+use duplex_client::{Client, ClientChannel};
+use duplex_core::{Message, Role};
+use duplex_provider::{Provider, ProviderChannel};
+use duplex_transport::Driver;
 use editor::{
     BreakpointResolution, Editor, EditorRouter, Exit, Launch, LaunchFailure, ProfileReport, Scopes,
     Step, StepMode, StopNotice, StopReason, Variable, Variables,
 };
 use futures_util::future::LocalBoxFuture;
-use greybel_documents_host_provider::protocol::Editor as DocumentsEditor;
+use greybel_documents_host_provider::protocol::provider::Editor as DocumentsEditor;
 use greybel_interpreter::Clock;
-use greybel_io_web::protocol::Page;
+use greybel_io_web::protocol::provider::Page;
 use greybel_runtime::{EditorHost, LaunchWorld, Runtime, WorldFactory};
 use greybel_test_support::editor::files::FileEditor;
 use greybel_test_support::editor::terminal::TerminalRecorder;
+use greybel_test_support::future::poll;
 use greybel_test_support::game::headless::RUN_TIME;
+use greybel_test_support::memory::{ManualScheduler, Memory, MemoryQueue};
 use greybel_test_support::world::local::{
     LocalWorld, LocalWorldFactory, PersistentLocalWorldFactory,
 };
@@ -67,15 +71,15 @@ pub struct Stop {
 
 pub struct Harness {
     queue: MemoryQueue,
-    pub editor: Channel<Editor, Memory>,
+    pub editor: ClientChannel<Editor, Memory>,
     pub stops: Rc<RefCell<Vec<Stop>>>,
     pub logs: Rc<RefCell<Vec<Log>>>,
     pub profiles: Rc<RefCell<Vec<ProfileReport<'static>>>>,
     pub breakpoint_resolutions: Rc<RefCell<Vec<BreakpointResolution<'static>>>>,
     pub terminal: Rc<TerminalRecorder>,
     serve: Pin<Box<dyn Future<Output = ()>>>,
-    page: Channel<Page, Memory>,
-    _documents: Channel<DocumentsEditor, Memory>,
+    page: ProviderChannel<Page, Memory>,
+    _documents: ProviderChannel<DocumentsEditor, Memory>,
     world_tasks: Option<ManualScheduler>,
 }
 
@@ -161,11 +165,16 @@ impl Harness {
         configure: impl FnOnce(Runtime<EditorHost<Memory>>) -> Runtime<EditorHost<Memory>>,
     ) -> Self {
         let (editor_transport, runtime_transport, queue) = Memory::create_transports();
-        let serve =
-            Box::pin(configure(Runtime::with_world_factory(&runtime_transport, factory)).serve());
-        let editor = Channel::new(&editor_transport, ChannelOptions::default());
-        let page = Channel::new(&editor_transport, ChannelOptions::default());
-        let documents = Channel::new(&editor_transport, ChannelOptions::default());
+        let runtime = Runtime::with_world_factory(&runtime_transport, factory)
+            .expect("the runtime is set up");
+        let serve = Box::pin(configure(runtime).serve());
+        let mut editor = Client::new(&editor_transport, ChannelOptions::default());
+        let page = Provider::new(&editor_transport, ChannelOptions::default())
+            .listen()
+            .expect("the page listens");
+        let documents = Provider::new(&editor_transport, ChannelOptions::default())
+            .listen()
+            .expect("the documents' editor listens");
         let stops = Rc::default();
         let logs = Rc::default();
         let profiles = Rc::default();
@@ -177,7 +186,7 @@ impl Harness {
             profiles: Rc::clone(&profiles),
             breakpoint_resolutions: Rc::clone(&breakpoint_resolutions),
         }
-        .attach(&editor);
+        .attach(&mut editor);
 
         let recorder = TerminalRecorder::serve(&page);
 
@@ -185,7 +194,7 @@ impl Harness {
 
         let mut harness = Self {
             queue,
-            editor,
+            editor: editor.connect().expect("the editor connects"),
             stops,
             logs,
             profiles,
@@ -313,7 +322,7 @@ impl Harness {
 
     pub fn request<M>(&mut self, message: &M) -> Response<M>
     where
-        M: Message<Sender = Editor> + duplex_core::OutboundMessage<typecast_binary::Binary>,
+        M: Message<Sender = Editor> + duplex_channel::OutboundMessage<typecast_binary::Binary>,
         ResponseHandle<M>: Future,
     {
         let response_future = self.editor.send(message).expect("sent");
@@ -323,7 +332,7 @@ impl Harness {
 
     pub async fn request_on_io<M>(&mut self, message: &M) -> Response<M>
     where
-        M: Message<Sender = Editor> + duplex_core::OutboundMessage<typecast_binary::Binary>,
+        M: Message<Sender = Editor> + duplex_channel::OutboundMessage<typecast_binary::Binary>,
         ResponseHandle<M>: Future,
     {
         let response_future = self.editor.send(message).expect("sent");
@@ -385,15 +394,23 @@ impl Harness {
         let _ = poll(&mut self.serve);
     }
 
-    pub fn page(&self) -> Channel<Page, Memory> {
+    pub fn page(&self) -> ProviderChannel<Page, Memory> {
         self.page.clone()
+    }
+
+    pub fn scheduler(&self) -> ManualScheduler {
+        self.queue
+            .transport(Role::Client)
+            .driver()
+            .scheduler()
+            .clone()
     }
 
     pub fn launch(
         &mut self,
         debug: bool,
         stop_on_entry: bool,
-    ) -> impl Future<Output = Result<Exit, duplex_core::Error<LaunchFailure>>> + use<> {
+    ) -> impl Future<Output = Result<Exit, duplex_transport::Error<LaunchFailure>>> + use<> {
         self.launch_with_variables(debug, stop_on_entry, &[])
     }
 
@@ -401,7 +418,7 @@ impl Harness {
         &mut self,
         port: u16,
         debug: bool,
-    ) -> impl Future<Output = Result<Exit, duplex_core::Error<LaunchFailure>>> + use<> {
+    ) -> impl Future<Output = Result<Exit, duplex_transport::Error<LaunchFailure>>> + use<> {
         self.launch_in_game_with_capture(port, debug, None)
     }
 
@@ -410,14 +427,14 @@ impl Harness {
         port: u16,
         debug: bool,
         game_capture: Option<editor::GameCapture>,
-    ) -> impl Future<Output = Result<Exit, duplex_core::Error<LaunchFailure>>> + use<> {
+    ) -> impl Future<Output = Result<Exit, duplex_transport::Error<LaunchFailure>>> + use<> {
         self.launch_in_game_with_options(port, debug, None, game_capture, false, None)
     }
 
     pub fn launch_in_game_with_profile(
         &mut self,
         port: u16,
-    ) -> impl Future<Output = Result<Exit, duplex_core::Error<LaunchFailure>>> + use<> {
+    ) -> impl Future<Output = Result<Exit, duplex_transport::Error<LaunchFailure>>> + use<> {
         self.launch_in_game_with_options(
             port,
             false,
@@ -431,7 +448,7 @@ impl Harness {
     pub fn launch_in_game_with_line_profile(
         &mut self,
         port: u16,
-    ) -> impl Future<Output = Result<Exit, duplex_core::Error<LaunchFailure>>> + use<> {
+    ) -> impl Future<Output = Result<Exit, duplex_transport::Error<LaunchFailure>>> + use<> {
         self.launch_in_game_with_options(
             port,
             false,
@@ -445,7 +462,7 @@ impl Harness {
     pub fn launch_in_game_pausable(
         &mut self,
         port: u16,
-    ) -> impl Future<Output = Result<Exit, duplex_core::Error<LaunchFailure>>> + use<> {
+    ) -> impl Future<Output = Result<Exit, duplex_transport::Error<LaunchFailure>>> + use<> {
         self.launch_in_game_with_options(port, false, None, None, true, None)
     }
 
@@ -454,7 +471,7 @@ impl Harness {
         port: u16,
         game_capture: Option<editor::GameCapture>,
         features: Vec<editor::Feature>,
-    ) -> impl Future<Output = Result<Exit, duplex_core::Error<LaunchFailure>>> + use<> {
+    ) -> impl Future<Output = Result<Exit, duplex_transport::Error<LaunchFailure>>> + use<> {
         self.launch_in_game_with_options(port, false, None, game_capture, false, Some(features))
     }
 
@@ -466,7 +483,7 @@ impl Harness {
         game_capture: Option<editor::GameCapture>,
         pausable: bool,
         features: Option<Vec<editor::Feature>>,
-    ) -> impl Future<Output = Result<Exit, duplex_core::Error<LaunchFailure>>> + use<> {
+    ) -> impl Future<Output = Result<Exit, duplex_transport::Error<LaunchFailure>>> + use<> {
         self.editor
             .send(&Launch {
                 entry: MAIN.into(),
@@ -500,7 +517,7 @@ impl Harness {
         debug: bool,
         stop_on_entry: bool,
         variables: &[(&str, &str)],
-    ) -> impl Future<Output = Result<Exit, duplex_core::Error<LaunchFailure>>> + use<> {
+    ) -> impl Future<Output = Result<Exit, duplex_transport::Error<LaunchFailure>>> + use<> {
         let variables = variables
             .iter()
             .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
@@ -515,7 +532,7 @@ impl Harness {
     pub fn send_launch(
         &mut self,
         launch: &Launch<'static>,
-    ) -> impl Future<Output = Result<Exit, duplex_core::Error<LaunchFailure>>> + use<> {
+    ) -> impl Future<Output = Result<Exit, duplex_transport::Error<LaunchFailure>>> + use<> {
         self.editor.send(launch).expect("the launch is sent")
     }
 
@@ -546,7 +563,7 @@ impl EditorRouter for StopRecorder {
     fn handle_stop_notice(
         &self,
         message: editor::StopNoticeRef<'_>,
-        _next: duplex_core::NextNotification<StopNotice>,
+        _next: duplex_channel::NextNotification<StopNotice>,
     ) {
         self.stops.borrow_mut().push(Stop {
             reason: message.reason,
@@ -557,7 +574,7 @@ impl EditorRouter for StopRecorder {
     fn handle_log_message(
         &self,
         message: editor::LogMessageRef<'_>,
-        _next: duplex_core::NextNotification<editor::LogMessage<'static>>,
+        _next: duplex_channel::NextNotification<editor::LogMessage<'static>>,
     ) {
         self.logs.borrow_mut().push(Log {
             text: message.text.to_string(),
@@ -568,7 +585,7 @@ impl EditorRouter for StopRecorder {
     fn handle_profile_report(
         &self,
         message: editor::ProfileReportRef<'_>,
-        _next: duplex_core::NextNotification<ProfileReport>,
+        _next: duplex_channel::NextNotification<ProfileReport>,
     ) {
         self.profiles.borrow_mut().push(message.into_owned());
     }
@@ -576,7 +593,7 @@ impl EditorRouter for StopRecorder {
     fn handle_breakpoint_resolution(
         &self,
         message: editor::BreakpointResolutionRef<'_>,
-        _next: duplex_core::NextNotification<BreakpointResolution>,
+        _next: duplex_channel::NextNotification<BreakpointResolution>,
     ) {
         self.breakpoint_resolutions
             .borrow_mut()

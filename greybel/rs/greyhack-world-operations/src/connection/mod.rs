@@ -2,21 +2,21 @@ mod lifecycle;
 
 use std::rc::{Rc, Weak};
 
-use duplex_core::{
-    Channel, Dispatch, Driver, NextMessage, NextNotification, NotificationMessage, Responder,
-};
+use duplex_channel::{Dispatch, Exchange, NextMessage, NextNotification};
+use duplex_core::{Message, NotificationMessage};
+use duplex_provider::Provider;
 use duplex_scheduler::{LocalTask, Scheduler};
+use duplex_transport::{Driver, Transport};
 use greyhack_world::World;
 use greyhack_world_core::WorldError;
 use greyhack_world_programs::protocol::{
-    GameServer, GameServerChannel, ProgramId, ProgramThrottle, ReleaseObjects, ScriptFailure,
+    GameServer, ProgramId, ProgramThrottle, ReleaseObjects, ScriptFailure,
 };
 use greyhack_world_router::{
     Call, CycleAccess, Operation, OperationResponse, ResponderOf, RouteCall, RouteContext,
     RouteKind,
 };
 use typecast_binary::Binary;
-use typecast_core::{ValidatedDecode, ValidatedEncode};
 
 use crate::server::ServerState;
 use crate::{OperationError, Result};
@@ -25,14 +25,12 @@ pub(crate) struct Connection {
     state: Weak<ServerState>,
     pub(crate) id: u32,
     spawn: Spawner,
-    /// A strong channel would cycle through its handlers and retain the socket after it closes.
-    output: Weak<dyn GameServerChannel>,
 }
 
 pub(crate) type Spawner = Rc<dyn Fn(LocalTask)>;
 
-pub(crate) fn create_spawner<D: Driver>(channel: &Channel<GameServer, D>) -> Spawner {
-    let scheduler = channel.driver().scheduler().clone();
+pub(crate) fn create_spawner<D: Driver>(transport: &Transport<D>) -> Spawner {
+    let scheduler = transport.driver().scheduler().clone();
 
     Rc::new(move |task| scheduler.spawn(task))
 }
@@ -40,18 +38,17 @@ pub(crate) fn create_spawner<D: Driver>(channel: &Channel<GameServer, D>) -> Spa
 pub(crate) fn attach<D: Driver>(
     state: &Rc<ServerState>,
     id: u32,
-    channel: &Channel<GameServer, D>,
-    output: Weak<dyn GameServerChannel>,
+    provider: &mut Provider<GameServer, D>,
+    spawn: &Spawner,
 ) {
     let connection = Rc::new(Connection {
         state: Rc::downgrade(state),
         id,
-        spawn: create_spawner(channel),
-        output,
+        spawn: Rc::clone(spawn),
     });
     let release_connection = Rc::clone(&connection);
 
-    channel.subscribe::<ReleaseObjects>(move |message, _next| {
+    provider.subscribe::<ReleaseObjects<'static>>(move |message, _next| {
         let (connection, objects) = (Rc::clone(&release_connection), message.objects.to_vec());
 
         (release_connection.spawn)(Box::pin(async move {
@@ -60,8 +57,8 @@ pub(crate) fn attach<D: Driver>(
             }
         }));
     });
-    lifecycle::attach(&connection, channel);
-    greyhack_world_programs::protocol::attach_dispatch(channel, &connection);
+    lifecycle::attach(&connection, provider);
+    GameServer::attach_dispatch(provider, &connection);
 }
 
 impl Connection {
@@ -72,9 +69,9 @@ impl Connection {
     fn send_throttle(&self, state: &ServerState, program: Option<ProgramId>) {
         if let Some(program) = program
             && let Some(milliseconds) = state.take_throttle(self.id, program)
-            && let Some(output) = self.output.upgrade()
+            && let Some(channel) = state.index.borrow().connection_channel(self.id)
         {
-            let _ = output.send_program_throttle(&ProgramThrottle {
+            let _ = channel.send_program_throttle(&ProgramThrottle {
                 program,
                 milliseconds,
             });
@@ -83,22 +80,22 @@ impl Connection {
 
     pub(crate) fn operate<D, M, R>(
         self: &Rc<Self>,
-        channel: &Channel<GameServer, D>,
+        provider: &Provider<GameServer, D>,
         run: impl AsyncFn(&Rc<ServerState>, &Self, M) -> Result<R> + 'static,
     ) where
         D: Driver,
-        M: duplex_core::Message<
+        M: Message<
                 Sender = <GameServer as duplex_core::Peer>::Remote,
                 Exchange = OperationResponse<R>,
             > + Operation
-            + duplex_core::InboundMessage<Binary>
+            + duplex_channel::InboundMessage<Binary>
             + 'static,
-        R: ValidatedEncode<Binary> + ValidatedDecode<Binary> + 'static,
+        R: 'static,
     {
         let connection = Rc::clone(self);
         let run = Rc::new(run);
 
-        channel.handle(move |message: M, responder: ResponderOf<M>, _next| {
+        provider.handle(move |message: M, responder: ResponderOf<M>, _next| {
             let (connection, run) = (Rc::clone(&connection), Rc::clone(&run));
             let spawn = Rc::clone(&connection.spawn);
 
@@ -133,7 +130,7 @@ impl Connection {
                         .await;
                 }
 
-                respond_lifecycle(&state, &connection, program, responder, result);
+                respond_lifecycle::<M, R>(&state, &connection, program, responder, result);
             }));
         });
     }
@@ -276,7 +273,7 @@ impl Connection {
 }
 
 impl Dispatch for Connection {
-    fn dispatch_message<M: duplex_core::Message + 'static>(
+    fn dispatch_message<M: Message<Exchange: Exchange> + 'static>(
         self: Rc<Self>,
         message: M,
         responder: ResponderOf<M>,
@@ -314,13 +311,16 @@ impl Dispatch for Connection {
     }
 }
 
-fn respond_lifecycle<R>(
+fn respond_lifecycle<M, R>(
     state: &ServerState,
     connection: &Connection,
     program: Option<ProgramId>,
-    responder: Responder<R, ScriptFailure>,
+    responder: ResponderOf<M>,
     result: Result<R>,
-) {
+) where
+    M: Message<Exchange = OperationResponse<R>>,
+    R: 'static,
+{
     match result {
         Ok(value) => responder.respond(value),
         Err(OperationError::Script(failure)) => responder.fail(failure),

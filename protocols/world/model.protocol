@@ -1,4 +1,4 @@
-use core 1.0;
+use core 2.0;
 
 /// Operations run one at a time and never interleave with world ticks; unknown or wrong-class handles drop the message.
 protocol World = "greyhack-world" {

@@ -1,6 +1,6 @@
 using System.Threading;
 using GreyHackTestSupport.Plugin.Bridge.Fixtures;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Game;
 

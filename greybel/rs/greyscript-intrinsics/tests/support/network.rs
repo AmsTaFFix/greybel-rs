@@ -22,7 +22,16 @@ pub struct ServiceTarget {
 }
 
 pub fn find_first_remote_service(world: &World) -> ServiceTarget {
+    list_remote_services(world)
+        .into_iter()
+        .next()
+        .expect("an SSH or FTP service")
+}
+
+/// The SSH and FTP services outside the player's network.
+pub fn list_remote_services(world: &World) -> Vec<ServiceTarget> {
     let player = world.handle.player();
+    let mut services = Vec::new();
 
     for router in read_routers(world) {
         let devices = block_on(world.modules.core.networks.topology.list_devices(router.id))
@@ -57,7 +66,7 @@ pub fn find_first_remote_service(world: &World) -> ServiceTarget {
             .expect("the world reads")[0]
                 .clone();
 
-            return ServiceTarget {
+            services.push(ServiceTarget {
                 router: router.id,
                 computer: forward.computer,
                 address: router.public_ip.clone(),
@@ -65,11 +74,11 @@ pub fn find_first_remote_service(world: &World) -> ServiceTarget {
                 service: forward.port.service.name().to_owned(),
                 user: user.name,
                 password: user.password,
-            };
+            });
         }
     }
 
-    panic!("an SSH or FTP service");
+    services
 }
 
 pub fn create_rebooted_service() -> (World, ServiceTarget) {

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 
 namespace GreyHackMessageHook
 {

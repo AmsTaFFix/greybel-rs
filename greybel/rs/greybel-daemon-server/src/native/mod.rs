@@ -4,6 +4,8 @@ mod block;
 mod control;
 #[cfg(feature = "program")]
 mod daemon;
+#[cfg(feature = "launch")]
+mod driver;
 #[cfg(all(windows, feature = "launch"))]
 mod isolated_child;
 #[cfg(feature = "launch")]
@@ -27,6 +29,8 @@ pub use block::{BlockCause, ProgramBlock};
 pub use control::{DaemonControl, DaemonShutdown};
 #[cfg(feature = "program")]
 pub use daemon::{NativeDaemon, NativeOptions, ServeError};
+#[cfg(feature = "launch")]
+pub use driver::{NativeDriver, NativeRolePair, NativeTransport};
 #[cfg(feature = "launch")]
 pub use launch::{DaemonLaunch, DaemonProcess};
 #[cfg(feature = "launch")]

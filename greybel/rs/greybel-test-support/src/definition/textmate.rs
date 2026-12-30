@@ -4,9 +4,10 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use duplex_test_support::generation::OutputFolder;
 use meta_utils::Container;
 use serde_json::Value;
+
+use super::output_folder::OutputFolder;
 
 const GENERAL: &str = "general";
 

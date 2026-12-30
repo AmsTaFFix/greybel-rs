@@ -3,7 +3,10 @@ use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
 
-use duplex_core::{Channel, Driver, ErrorCode};
+use duplex_channel::ChannelOptions;
+use duplex_client::{Client, ConnectError};
+use duplex_core::ErrorCode;
+use duplex_transport::{Driver, Transport};
 use greybel_interpreter::Stdout;
 use greyhack_behaviour::META_MAIL_COOLDOWN;
 use tokio::sync::Notify;
@@ -31,15 +34,14 @@ struct DisconnectHandler {
 }
 
 impl ServerConnection {
-    #[must_use]
-    pub fn new<D: Driver>(channel: Channel<Program, D>) -> Self {
+    pub fn open<D: Driver>(transport: &Transport<D>) -> Result<Self, ConnectError> {
+        let mut client = Client::<Program, D>::new(transport, ChannelOptions::default());
         let programs = Rc::new(ProgramTable::default());
 
         let disconnect_handler = Rc::new(DisconnectHandler::default());
-        let transport = channel.transport().clone();
 
-        Rc::clone(&programs).attach(&channel);
-        channel.subscribe_close({
+        Rc::clone(&programs).attach(&mut client);
+        client.subscribe_close({
             let disconnect_handler = Rc::clone(&disconnect_handler);
 
             move |_| {
@@ -48,14 +50,17 @@ impl ServerConnection {
             }
         });
 
-        Self {
+        let channel = client.connect()?;
+        let transport = transport.clone();
+
+        Ok(Self {
             channel: Rc::new(channel),
             programs,
             handles: Rc::default(),
             last_mail_at: Rc::default(),
             disconnect_handler,
             closer: Rc::new(move || transport.close_all(ErrorCode::ClosedChannel)),
-        }
+        })
     }
 
     pub fn close(&self) {

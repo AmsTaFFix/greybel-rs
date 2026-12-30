@@ -104,21 +104,36 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
+      '@typeport/duplex-channel':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-client':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)))(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-client-driver-worker':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
       '@typeport/duplex-core':
-        specifier: ^0.6.1
-        version: 0.6.1
-      '@typeport/duplex-driver-worker':
-        specifier: ^0.6.1
-        version: 0.6.1
+        specifier: ^1.0.1
+        version: 1.0.1
+      '@typeport/duplex-provider':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)))(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-provider-driver-worker':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-transport':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)
       '@typeport/typecast-binary':
-        specifier: ^0.6.1
-        version: 0.6.1
+        specifier: ^1.0.1
+        version: 1.0.1
       '@typeport/typecast-json':
-        specifier: ^0.6.1
-        version: 0.6.1
+        specifier: ^1.0.1
+        version: 1.0.1
       '@typeport/typedef-core':
-        specifier: ^0.6.1
-        version: 0.6.1
+        specifier: ^1.0.1
+        version: 1.0.1
       '@vscode/codicons':
         specifier: ^0.0.36
         version: 0.0.36
@@ -229,24 +244,39 @@ importers:
 
   greybel-vs:
     dependencies:
+      '@typeport/duplex-channel':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-client':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)))(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-client-driver-worker':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
       '@typeport/duplex-core':
-        specifier: ^0.6.1
-        version: 0.6.1
-      '@typeport/duplex-driver-stream':
-        specifier: ^0.6.1
-        version: 0.6.1
-      '@typeport/duplex-driver-worker':
-        specifier: ^0.6.1
-        version: 0.6.1
+        specifier: ^1.0.1
+        version: 1.0.1
+      '@typeport/duplex-provider':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)))(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-provider-driver-worker':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-transport':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-transport-worker':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
       '@typeport/typecast-binary':
-        specifier: ^0.6.1
-        version: 0.6.1
+        specifier: ^1.0.1
+        version: 1.0.1
       '@typeport/typecast-json':
-        specifier: ^0.6.1
-        version: 0.6.1
+        specifier: ^1.0.1
+        version: 1.0.1
       '@typeport/typedef-core':
-        specifier: ^0.6.1
-        version: 0.6.1
+        specifier: ^1.0.1
+        version: 1.0.1
       '@vscode/debugadapter':
         specifier: ^1.68.0
         version: 1.68.0
@@ -943,18 +973,6 @@ packages:
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
 
-  '@noble/ciphers@2.5.0':
-    resolution: {integrity: sha512-8GB6VZwFrAex77/Mu3UBHhoTKxod8lc0yXxoGyhhyp9uXDLBVE4LoIQCJyOcQInmU7s7GcT0jqa3Vm7aTu7Xww==}
-    engines: {node: '>= 20.19.0'}
-
-  '@noble/curves@2.5.0':
-    resolution: {integrity: sha512-5PmvPl+TYtKIANX9oGbLxmwjRI2LDwO4jtu5KdHZxm+jVKpRcs8BGlBj3kZjIPkYnVMyEzEzdSXHtsuhcMuidQ==}
-    engines: {node: '>= 20.19.0'}
-
-  '@noble/hashes@2.5.0':
-    resolution: {integrity: sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA==}
-    engines: {node: '>= 20.19.0'}
-
   '@node-rs/crc32-android-arm-eabi@1.10.8':
     resolution: {integrity: sha512-Ed2P9uQAOlOSveuPKSlmCctcZ73+9VIBTD84F8MjfKU26q33Y0hYlcl9vlzfc9UQX7LLMGEZhOuU1xxYtx49tg==}
     engines: {node: '>= 10'}
@@ -1277,35 +1295,115 @@ packages:
   '@textlint/types@15.8.0':
     resolution: {integrity: sha512-Anhc6y5736YIsvqae0U6k0YmB2M/QVHkEeOv2aydAn/WIkdI69dCOiDbe3/+RagS3qstFTSFWJzNRA2lUjv19w==}
 
-  '@typeport/duplex-core@0.6.1':
-    resolution: {integrity: sha512-wtueAI0Fzz97yVls2F0UtMS5zGxWXi9To9hfQZzmMht0rHY9oelByGTwyAgJs6/6Y77TlW7zon2GbTMQsIREbw==}
+  '@typeport/duplex-channel@1.0.1':
+    resolution: {integrity: sha512-iqGzFHtnBze/Ba9qTXGHPcMaYA5WGmU4a4yHTL9QpVRrcKlzSBWeLDoPinHmaHPSpGfjmQrSHx1mq5jlONTvnQ==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+      '@typeport/duplex-transport': ^1.0.1
 
-  '@typeport/duplex-driver-stream@0.6.1':
-    resolution: {integrity: sha512-pKOftqh2K8p52acb03CoRKE29Z83Gwzqh07qQeOdbomk2ZwvnVI2UGRj+QPLLWKkXHM60hUteYPWtJ2fNvdG9g==}
+  '@typeport/duplex-client-driver-worker@1.0.1':
+    resolution: {integrity: sha512-gI/5sOkBbDtKAlmndRuEIkVp8v2pHRjET6m6gxuS0GjD/BNESR7dOByuaJm/uDNDvMEsgi7Fpc/+xuPrAiNVKg==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+      '@typeport/duplex-transport': ^1.0.1
+      '@typeport/duplex-transport-stream': ^1.0.1
+    peerDependenciesMeta:
+      '@typeport/duplex-transport-stream':
+        optional: true
 
-  '@typeport/duplex-driver-worker@0.6.1':
-    resolution: {integrity: sha512-ZLIz/SSZH/QqggEU+s0CB5W1xyOO/UcmW/U7+kE8wUESimu9IOYxPh6rBVZJcPh/txxfy16QL5wPsbS2zrqeLA==}
+  '@typeport/duplex-client-strategy-batch@1.0.1':
+    resolution: {integrity: sha512-BeTmRyQnfO6yAZ9cKSTq/pu+bw+QG+2C1nOSzscQoRcycm5pS77a5cN65Jap5n32v2RFHqhv7kBRXGlg+UaTEg==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
 
-  '@typeport/emitter@0.6.1':
-    resolution: {integrity: sha512-3EcsXsiPAHzl6ERX9LeTR510BzoViAmWJeKGSyZl+5WVRWLXwkU/0hAi+vlvqM96z2GHnlzOLfynigBSuSqIkQ==}
+  '@typeport/duplex-client-strategy@1.0.1':
+    resolution: {integrity: sha512-h2XbBvm1/EA6NSJzyBqtCL86lFLWort6OZY4L5p1vCaBsAksJl7bPDvpmcM0YIIYA86TYlKi7hP/2coMfjTrGw==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
 
-  '@typeport/handle-error@0.6.1':
-    resolution: {integrity: sha512-oAY27NNOd2UUmrcNJPU/TBBeh1D4ZFTTQ2hhORtSu/11maE6v3DDD3/3PRd/1lckKHQ2F1zw9e038yvtsj2fgg==}
+  '@typeport/duplex-client@1.0.1':
+    resolution: {integrity: sha512-FMuwU8by5/NRX3hvxa7aUCqjcb0d6VrWdAtSFyM3SYxhjuD1vs9PoypY+DG6KNB+Z8+VG/qdssXAbDMwwtKHxA==}
+    peerDependencies:
+      '@typeport/duplex-channel': ^1.0.1
+      '@typeport/duplex-core': ^1.0.1
+      '@typeport/duplex-transport': ^1.0.1
 
-  '@typeport/typecast-binary@0.6.1':
-    resolution: {integrity: sha512-z4BqPyB/HK1Sq7Ar/AA7Drt/gNDEvlHu0Tz9oMrv7S0yjwFkvsM2n2pPaiC4acBHs+Cw8RWrvheYtVsR75WTVQ==}
+  '@typeport/duplex-core@1.0.1':
+    resolution: {integrity: sha512-QTIGrqFMNhGB9ObfFnB+oFVhEOwszko9Awm2lJN6Kic5gZ4L/rbHAAmQpA65+Lwi0rFHBXjOOYh6ehRahtbKqQ==}
 
-  '@typeport/typecast-core@0.6.1':
-    resolution: {integrity: sha512-Nhx7nJ4+0uwwWlTeLppxbb6VarCiW0+1pYgpTTOkEIBbQvQfvf9ux6b/mjkGvZRAEpzD9AAZzy/Fxikc+4mgxA==}
+  '@typeport/duplex-local-messaging@1.0.1':
+    resolution: {integrity: sha512-Reo2piQVpuja+aZfiPaoYea5btso/oEE2COHo/F6+e/axBZAhOkG48sIfjurnxr0WD79mMHZWolm9L1hI+f0dA==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
 
-  '@typeport/typecast-json@0.6.1':
-    resolution: {integrity: sha512-tXmZCsPyNXPyN480ZsCFHZ6+/CeCQK6ylHUnZX8k+TesitBfnZ7zrF3vpb/Kv71om/eU+XGeGp40Ub9cBt4DoA==}
+  '@typeport/duplex-provider-driver-worker@1.0.1':
+    resolution: {integrity: sha512-o8a9GDrZQcmQt1WGkGSkrmwwRrI/ZLEl+HqSwVRE25S2CLl6dSEjYfKPNTfX34GfAo+zVNATuw4onEF/1xsfGw==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+      '@typeport/duplex-transport': ^1.0.1
+      '@typeport/duplex-transport-stream': ^1.0.1
+    peerDependenciesMeta:
+      '@typeport/duplex-transport-stream':
+        optional: true
 
-  '@typeport/typecast-stream@0.6.1':
-    resolution: {integrity: sha512-bfWmZDpXOme1kZALkSE7BkkgC7BN7DNTRahEJsLqGTM1k4ezcZpKfrijKH/SzkuYndYUqw0OCK4V6OE109I0wQ==}
+  '@typeport/duplex-provider-strategy-batch@1.0.1':
+    resolution: {integrity: sha512-t5r/Zu4Wc63NMzGEynnnG7qL1y3I7Z9vpz9gzkgWiqGWu6uKlihRuNxALM4H+zTM3pBGsot/uhB3Za/WSPXCdg==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
 
-  '@typeport/typedef-core@0.6.1':
-    resolution: {integrity: sha512-brWysvn657fDu1ZHPNQAfhFKoONdioSZMnU3gpBE6un0fDk6abyeFYdYQ/kMnj19B1DA/RYWGWHentSTqWP7/Q==}
+  '@typeport/duplex-provider-strategy@1.0.1':
+    resolution: {integrity: sha512-Vku7ANXPcXri1G5pXRDUaoVf3XfKpkJZd2PEpQubIupPtMoBanf6b5IBss1qi+QjrsWoLctCrtO9BqVKh0upVw==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+
+  '@typeport/duplex-provider@1.0.1':
+    resolution: {integrity: sha512-sKmNtBaBGbcjHgYn0k6gJjxcYEjRjEkUoviihZutx95GeC3x15zeqnxW2esTQFhHgLYZ9DqK2DrAT81KfG9dQQ==}
+    peerDependencies:
+      '@typeport/duplex-channel': ^1.0.1
+      '@typeport/duplex-core': ^1.0.1
+      '@typeport/duplex-transport': ^1.0.1
+
+  '@typeport/duplex-strategy-batch@1.0.1':
+    resolution: {integrity: sha512-ieEcw1rI0Ob9Kp4WitC3RuomJq21MJMR/jecsOMDi4iicMMdkTy2eezde8yGlaB34l/yWR0xnm7m7zMbjCnxEw==}
+
+  '@typeport/duplex-strategy@1.0.1':
+    resolution: {integrity: sha512-pceY4XX/H26ofv1tVtcBTN8j4hBLkaWcI0i91IxpyUD9nlthy/vfUl0hFVQF6qG/Wm05rEODPsLAe8OuvldEPw==}
+
+  '@typeport/duplex-transport-worker@1.0.1':
+    resolution: {integrity: sha512-Y5PJnVAlxphOj4qR+9vqfdMRB1i9S+4vjjOeJFLxsJ9hQ1WXju+lQnV5ULp6wlNQZrYSs8i10roekaGoZO53bw==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+      '@typeport/duplex-transport': ^1.0.1
+      '@typeport/duplex-transport-stream': ^1.0.1
+    peerDependenciesMeta:
+      '@typeport/duplex-transport-stream':
+        optional: true
+
+  '@typeport/duplex-transport@1.0.1':
+    resolution: {integrity: sha512-/6T7KRG3XS1rzIv33yfB7ofaUkhx+NOEjxZkvIc9j9TR9FvU1P8sEAo77DSVvOx+rkE0s6BgaBvk3awyptkkgw==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+
+  '@typeport/emitter@1.0.1':
+    resolution: {integrity: sha512-tYbj9UoJ85CWCIoKXCTPe7iQ0yZLYxFk4gu1T97EZianxN4bAY7JAMFXFnVTrIjwbUVP9hpBqRYUqAeDdPOe0w==}
+
+  '@typeport/handle-error@1.0.1':
+    resolution: {integrity: sha512-DYqVqFP47Cu+YCHZtcEFrUsGw51RwqEF37Quors7VsNXQkrd5K66uZTEDfpHwTLaXTcYm6Q9+eiobs+OngkGhg==}
+
+  '@typeport/typecast-binary@1.0.1':
+    resolution: {integrity: sha512-0Up3ke8ZZXWCjAzrNNb37G6r4dWbjnteJ7QhRWdSXgV6VImM5C6MXuCKYLG8XfzZOa/sXEVtyuoM6qe2I7ZiIQ==}
+
+  '@typeport/typecast-core@1.0.1':
+    resolution: {integrity: sha512-+mdWmvWiyj/qABwY57lKbYCLSs3QRDcrUqL9W6j/zMv2NJAblBl7E4BkO/zWOBHbuDI7NQDHG+Am8kpx3dbeWQ==}
+
+  '@typeport/typecast-json@1.0.1':
+    resolution: {integrity: sha512-ZjwHycCHayltrX0N0i1au+PbcI7lW7+vdpYMBpRnv0ui9i4McgFpWChQab6tpMJkneljdVI70BapoaXn29eHlA==}
+
+  '@typeport/typecast-stream@1.0.1':
+    resolution: {integrity: sha512-Iy6iNfA2EOswTeOiV5Sca/7glVJhd6dVdq/Q5Y+48fDsOzmbqdkwBUdfDjCnEQR8YoGZ9ijJlKWLM7NkLn1DLw==}
+
+  '@typeport/typedef-core@1.0.1':
+    resolution: {integrity: sha512-oH52oYKd8tLE6WyjwaikVHD+5DLD6Qij4Qer+fIZAHjXCoD+rSRuDI5nNV9Wev3l5ld7iuLimvqS23W9jFKBrQ==}
 
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
@@ -4805,14 +4903,6 @@ snapshots:
 
   '@marijn/find-cluster-break@1.0.4': {}
 
-  '@noble/ciphers@2.5.0': {}
-
-  '@noble/curves@2.5.0':
-    dependencies:
-      '@noble/hashes': 2.5.0
-
-  '@noble/hashes@2.5.0': {}
-
   '@node-rs/crc32-android-arm-eabi@1.10.8':
     optional: true
 
@@ -5073,50 +5163,118 @@ snapshots:
     dependencies:
       '@textlint/ast-node-types': 15.8.0
 
-  '@typeport/duplex-core@0.6.1':
+  '@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))':
     dependencies:
-      '@noble/ciphers': 2.5.0
-      '@noble/curves': 2.5.0
-      '@noble/hashes': 2.5.0
-      '@typeport/emitter': 0.6.1
-      '@typeport/handle-error': 0.6.1
-      '@typeport/typecast-binary': 0.6.1
-      '@typeport/typecast-stream': 0.6.1
-      '@typeport/typedef-core': 0.6.1
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-strategy': 1.0.1
+      '@typeport/duplex-transport': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/emitter': 1.0.1
+      '@typeport/handle-error': 1.0.1
+      '@typeport/typecast-binary': 1.0.1
+      '@typeport/typecast-stream': 1.0.1
+      '@typeport/typedef-core': 1.0.1
 
-  '@typeport/duplex-driver-stream@0.6.1':
+  '@typeport/duplex-client-driver-worker@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))':
     dependencies:
-      '@typeport/duplex-core': 0.6.1
-      '@typeport/typecast-binary': 0.6.1
-      '@typeport/typecast-stream': 0.6.1
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-transport': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-transport-worker': 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
 
-  '@typeport/duplex-driver-worker@0.6.1':
+  '@typeport/duplex-client-strategy-batch@1.0.1(@typeport/duplex-core@1.0.1)':
     dependencies:
-      '@typeport/duplex-core': 0.6.1
+      '@typeport/duplex-client-strategy': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-strategy': 1.0.1
 
-  '@typeport/emitter@0.6.1':
+  '@typeport/duplex-client-strategy@1.0.1(@typeport/duplex-core@1.0.1)':
     dependencies:
-      '@typeport/handle-error': 0.6.1
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-strategy': 1.0.1
 
-  '@typeport/handle-error@0.6.1': {}
-
-  '@typeport/typecast-binary@0.6.1':
+  '@typeport/duplex-client@1.0.1(@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)))(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))':
     dependencies:
-      '@typeport/typecast-core': 0.6.1
-      '@typeport/typedef-core': 0.6.1
+      '@typeport/duplex-channel': 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-client-strategy': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-client-strategy-batch': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-transport': 1.0.1(@typeport/duplex-core@1.0.1)
 
-  '@typeport/typecast-core@0.6.1': {}
-
-  '@typeport/typecast-json@0.6.1':
+  '@typeport/duplex-core@1.0.1':
     dependencies:
-      '@typeport/typecast-core': 0.6.1
-      '@typeport/typedef-core': 0.6.1
+      '@typeport/typedef-core': 1.0.1
 
-  '@typeport/typecast-stream@0.6.1':
+  '@typeport/duplex-local-messaging@1.0.1(@typeport/duplex-core@1.0.1)':
     dependencies:
-      '@typeport/typecast-core': 0.6.1
+      '@typeport/duplex-core': 1.0.1
 
-  '@typeport/typedef-core@0.6.1': {}
+  '@typeport/duplex-provider-driver-worker@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-transport': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-transport-worker': 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+
+  '@typeport/duplex-provider-strategy-batch@1.0.1(@typeport/duplex-core@1.0.1)':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-provider-strategy': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-strategy': 1.0.1
+
+  '@typeport/duplex-provider-strategy@1.0.1(@typeport/duplex-core@1.0.1)':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-strategy': 1.0.1
+
+  '@typeport/duplex-provider@1.0.1(@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)))(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))':
+    dependencies:
+      '@typeport/duplex-channel': 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-provider-strategy': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-provider-strategy-batch': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-transport': 1.0.1(@typeport/duplex-core@1.0.1)
+
+  '@typeport/duplex-strategy-batch@1.0.1':
+    dependencies:
+      '@typeport/duplex-strategy': 1.0.1
+
+  '@typeport/duplex-strategy@1.0.1': {}
+
+  '@typeport/duplex-transport-worker@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-local-messaging': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-transport': 1.0.1(@typeport/duplex-core@1.0.1)
+
+  '@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-strategy': 1.0.1
+      '@typeport/duplex-strategy-batch': 1.0.1
+      '@typeport/handle-error': 1.0.1
+      '@typeport/typecast-binary': 1.0.1
+
+  '@typeport/emitter@1.0.1':
+    dependencies:
+      '@typeport/handle-error': 1.0.1
+
+  '@typeport/handle-error@1.0.1': {}
+
+  '@typeport/typecast-binary@1.0.1':
+    dependencies:
+      '@typeport/typecast-core': 1.0.1
+      '@typeport/typedef-core': 1.0.1
+
+  '@typeport/typecast-core@1.0.1': {}
+
+  '@typeport/typecast-json@1.0.1':
+    dependencies:
+      '@typeport/typecast-core': 1.0.1
+      '@typeport/typedef-core': 1.0.1
+
+  '@typeport/typecast-stream@1.0.1':
+    dependencies:
+      '@typeport/typecast-core': 1.0.1
+
+  '@typeport/typedef-core@1.0.1': {}
 
   '@types/chai@5.2.3':
     dependencies:

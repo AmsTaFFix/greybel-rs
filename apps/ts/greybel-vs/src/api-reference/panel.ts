@@ -30,7 +30,7 @@ export class ApiReference extends Feature {
       localResourceRoots: [this.#extensionUri]
     });
 
-    new PageConnection(panel, (driver) => new EditorChannel(driver).use(new WorkbenchEditor()));
+    new PageConnection(panel, (transport) => new EditorChannel(transport, { routers: [new WorkbenchEditor()] }));
     panel.webview.html = createApiReferencePage(panel.webview, this.#extensionUri);
     panel.onDidDispose(() => {
       this.#panel = undefined;

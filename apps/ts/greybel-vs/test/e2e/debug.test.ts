@@ -152,7 +152,7 @@ describe('debugging in the runtime', function () {
     const program = fixture(PROGRAM);
 
     await recorder.start(program, true);
-    await recorder.awaitEnd();
+    await recorder.awaitProgramEnd();
 
     const { breakpoints } = await recorder.session().customRequest('setBreakpoints', {
       source: { path: program.scheme === 'file' ? program.fsPath : program.toString() },
@@ -163,6 +163,7 @@ describe('debugging in the runtime', function () {
       breakpoints.map((breakpoint: { verified: boolean; line: number }) => [breakpoint.verified, breakpoint.line]),
       [[false, 3]]
     );
+    await recorder.awaitEnd();
   });
 
   it('should stop at a breakpoint and show the call stack and its variables', async () => {

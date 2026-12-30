@@ -2,9 +2,12 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use duplex_core::{Channel, Driver};
+use duplex_channel::Channel;
+use duplex_transport::Driver;
 use greybel_documents::{FilePattern, Uri};
-use greybel_documents_host_provider::protocol::{Editor, FindFiles, ReadBinaryFile, ReadFile};
+use greybel_documents_host_provider::protocol::provider::{
+    Editor, FindFiles, ReadBinaryFile, ReadFile,
+};
 
 pub struct FileEditor {
     files: BTreeMap<String, String>,

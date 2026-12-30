@@ -1,13 +1,17 @@
-use std::convert::Infallible;
 use std::process::ExitCode;
 
-use duplex_driver_process::Worker;
+use duplex_provider::ListenError;
+use duplex_provider_driver_worker::process::{ProviderProcess, Worker};
 use greyhack_terminal_text::Renderer;
 
 fn main() -> ExitCode {
-    Worker::new().serve(|transport| async move {
-        Renderer::new(&transport).serve().await;
+    Worker::new().serve(ProviderProcess, |transport| {
+        let renderer = Renderer::new(transport)?;
 
-        Ok::<(), Infallible>(())
+        Ok::<_, ListenError>(async move {
+            renderer.serve().await;
+
+            Ok(())
+        })
     })
 }

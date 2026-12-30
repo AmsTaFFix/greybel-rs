@@ -12,9 +12,14 @@ doctest = false
 
 [dependencies]
 duplex-core.workspace = true
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
 clap = { workspace = true, optional = true, features = ["env"] }
-duplex-driver-process = { workspace = true, optional = true, features = ["worker"] }
-duplex-driver-stream = { workspace = true, optional = true, features = ["stdio"] }
+duplex-client-driver-worker = { workspace = true, optional = true, features = ["child"] }
+duplex-provider-driver-worker = { workspace = true, optional = true, features = ["child"] }
+duplex-client-driver-stream = { workspace = true, optional = true, features = ["stdio"] }
+duplex-provider-driver-stream = { workspace = true, optional = true, features = ["stdio"] }
 greybel-daemon-client = { workspace = true, optional = true }
 greybel-data-manager = { workspace = true, optional = true }
 greyhack-world = { workspace = true, optional = true }
@@ -37,9 +42,10 @@ options = ["dep:clap"]
 program = [
     "host",
     "options",
+    "duplex-channel/handler",
     "duplex-scheduler/tokio",
-    "dep:duplex-driver-process",
-    "dep:duplex-driver-stream",
+    "dep:duplex-client-driver-worker", "dep:duplex-provider-driver-worker",
+    "dep:duplex-client-driver-stream", "dep:duplex-provider-driver-stream",
     "dep:greybel-daemon-client",
     "dep:greybel-data-manager",
     "dep:greyhack-world",

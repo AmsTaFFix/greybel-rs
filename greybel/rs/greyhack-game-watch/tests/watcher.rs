@@ -1,7 +1,9 @@
 use std::time::Duration;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_driver_stream::StreamDriver;
+use duplex_channel::ChannelOptions;
+use duplex_client::{Client, ClientChannel};
+use duplex_client_driver_stream::{ClientStream, StreamDriver, StreamOptions};
+use duplex_transport::Transport;
 use greyhack_game_watch::WatchServer;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
@@ -11,8 +13,9 @@ use crate::bindings::game_watch_client::{
 };
 
 pub struct Watcher {
-    channel: Channel<Editor, StreamDriver>,
+    channel: ClientChannel<Editor, StreamDriver<ClientStream>>,
     changes: UnboundedReceiver<GameState>,
+    _transport: Transport<StreamDriver<ClientStream>>,
 }
 
 impl Watcher {
@@ -20,16 +23,21 @@ impl Watcher {
 
     pub async fn connect(endpoint: &str) -> Self {
         let stream = TcpStream::connect(endpoint).await.expect("a connection");
-        let transport = StreamDriver::from_tcp(stream).expect("a transport");
-        let channel = Channel::<Editor, StreamDriver>::new(&transport, ChannelOptions::default());
+        let transport =
+            ClientStream::prepare_tcp(stream, StreamOptions::default()).expect("a transport");
+        let mut client = Client::<Editor, _>::new(transport.transport(), ChannelOptions::default());
         let (sender, changes) = unbounded_channel();
 
-        EditorNotification::attach(&channel, move |notification| {
+        EditorNotification::attach(&mut client, move |notification| {
             let EditorNotification::GameStateChange(change) = notification;
             let _ = sender.send(change.state);
         });
 
-        Self { channel, changes }
+        Self {
+            channel: client.connect().expect("the editor connects"),
+            changes,
+            _transport: transport.start().expect("the transport starts"),
+        }
     }
 
     pub async fn watch(&self) -> GameState {

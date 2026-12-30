@@ -3,13 +3,17 @@ use std::path::PathBuf;
 use std::pin::pin;
 use std::task::Poll;
 
-use duplex_core::{Channel, ConnectionState, Peer, Protocol, Transport};
-use duplex_driver_stream::StreamDriver;
-use greybel_daemon_server::DaemonAccess;
+use duplex_channel::{Channel, ChannelOptions, ConnectionState};
+use duplex_client::{Client, ClientChannel, ClientCodec};
+use duplex_core::{ClientSide, Peer, Protocol, ProviderSide};
+use duplex_provider::{Provider, ProviderChannel, ProviderCodec};
+use duplex_transport::Transport;
 use greybel_daemon_server::protocol::client::{
     ChannelRole, Program, RelayChannel, ServiceUse, StartTask, TaskChange, TaskDescription,
     TaskEnd, TaskInfo, TaskKind,
 };
+use greybel_daemon_server::{DaemonAccess, NativeDriver};
+use typecast_binary::Binary;
 
 use crate::task_end::TaskEndWatch;
 use crate::{ConnectFailure, DaemonClient, DaemonCommand};
@@ -55,8 +59,35 @@ impl ProgramConnection {
     const LOG_TAIL_LINES: usize = 40;
 
     #[must_use]
-    pub fn transport(&self) -> &Transport<StreamDriver> {
+    pub const fn transport(&self) -> &Transport<NativeDriver> {
         self.client.transport()
+    }
+
+    pub fn open_channel<P>(&self) -> Result<ClientChannel<P, NativeDriver>, LaunchError>
+    where
+        P: Peer<Side = ClientSide>,
+        P::Protocol: ClientCodec<Binary> + Protocol<Open = ()>,
+    {
+        Client::new(self.transport(), ChannelOptions::default())
+            .connect()
+            .map_err(|error| self.create_start_error(&error))
+    }
+
+    pub fn provide_channel<P>(&self) -> Result<ProviderChannel<P, NativeDriver>, LaunchError>
+    where
+        P: Peer<Side = ProviderSide>,
+        P::Protocol: ProviderCodec<Binary>,
+    {
+        Provider::new(self.transport(), ChannelOptions::default())
+            .listen()
+            .map_err(|error| self.create_start_error(&error))
+    }
+
+    fn create_start_error(&self, error: &impl std::fmt::Display) -> LaunchError {
+        LaunchError::Start {
+            program: self.task.description.program,
+            message: error.to_string(),
+        }
     }
 
     #[must_use]
@@ -66,7 +97,7 @@ impl ProgramConnection {
 
     pub async fn await_startup<P: Peer, T>(
         &self,
-        channel: &Channel<P, StreamDriver>,
+        channel: &Channel<P, NativeDriver>,
         request: impl Future<Output = T>,
     ) -> Option<T> {
         let mut request = pin!(request);

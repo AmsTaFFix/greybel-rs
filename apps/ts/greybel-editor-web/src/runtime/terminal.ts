@@ -1,5 +1,5 @@
-import { ChannelError } from '@typeport/duplex-core';
-import { MessageTargetDriver } from '@typeport/duplex-driver-worker';
+import { ClientWorkerDriver } from '@typeport/duplex-client-driver-worker';
+import { ChannelError } from '@typeport/duplex-transport';
 import {
   formatEcho,
   Key,
@@ -76,7 +76,12 @@ export class Terminal extends PageRouter {
 
       page.addTextListener(onText);
 
-      return { page, channel: new ProgramChannel(new MessageTargetDriver(port2)) };
+      const program = ClientWorkerDriver.adopt(port2);
+      const channel = new ProgramChannel(program.transport);
+
+      program.start();
+
+      return { page, channel };
     });
     canvas.tabIndex = 0;
     canvas.addEventListener('keydown', this.#onKeyDown);

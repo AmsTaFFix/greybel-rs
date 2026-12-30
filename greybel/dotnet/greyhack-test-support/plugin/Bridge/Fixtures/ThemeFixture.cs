@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 using GreyHackTestSupport.Plugin.Bridge.Game;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 using UnityEngine;
 using Util;
 using Object = UnityEngine.Object;

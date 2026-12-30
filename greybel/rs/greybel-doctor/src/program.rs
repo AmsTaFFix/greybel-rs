@@ -2,8 +2,8 @@ use std::io;
 use std::process::ExitCode;
 
 use clap::Args;
-use duplex_driver_process::Worker;
-use greybel_daemon_client::TaskReporter;
+use duplex_provider_driver_worker::process::Worker;
+use greybel_daemon_client::{NativeTransport, TaskReporter};
 
 use crate::server::{DoctorServer, ServerOptions};
 
@@ -25,17 +25,18 @@ impl DoctorProgram {
             program_folder,
         };
 
-        Worker::new().serve(|transport| async move {
-            let reporter = TaskReporter::from_env(&transport);
+        Worker::new().serve(NativeTransport::create_roles(), |transport| {
+            let reporter = TaskReporter::from_env(transport);
+            let server = DoctorServer::new(transport, options)?;
 
-            let server = DoctorServer::new(&transport, options)?;
+            Ok::<_, io::Error>(async move {
+                tokio::select! {
+                    () = server.serve() => {}
+                    () = reporter.await_stop_request() => {}
+                }
 
-            tokio::select! {
-                () = server.serve() => {}
-                () = reporter.await_stop_request() => {}
-            }
-
-            Ok::<(), io::Error>(())
+                Ok(())
+            })
         })
     }
 }

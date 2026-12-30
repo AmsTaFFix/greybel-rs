@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use duplex_core::Error;
+use duplex_transport::Error;
 use greybel_bundler::AssetBundle;
 use greybel_documents::Uri;
 

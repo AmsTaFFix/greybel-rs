@@ -10,7 +10,7 @@ autotests = false
 
 [features]
 default = ["client"]
-client = ["dep:duplex-driver-stream", "dep:futures-core", "dep:tokio"]
+client = ["dep:duplex-client-driver-stream", "dep:duplex-provider-driver-stream", "dep:futures-core", "dep:tokio"]
 provider = []
 # Requires the .NET SDK.
 dotnet = []
@@ -19,7 +19,12 @@ game = []
 
 [dependencies]
 duplex-core.workspace = true
-duplex-driver-stream = { workspace = true, optional = true }
+duplex-provider.workspace = true
+duplex-client.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-client-driver-stream = { workspace = true, optional = true }
+duplex-provider-driver-stream = { workspace = true, optional = true }
 greybel-source-map = { workspace = true, features = ["json"] }
 thiserror.workspace = true
 flate2.workspace = true
@@ -33,8 +38,8 @@ typedef-core.workspace = true
 [dev-dependencies]
 base64.workspace = true
 duplex-core.workspace = true
-duplex-driver-stream.workspace = true
-duplex-test-support = { workspace = true, features = ["tokio"] }
+duplex-client-driver-stream.workspace = true
+duplex-provider-driver-stream.workspace = true
 fastrand.workspace = true
 greybel-deploy.workspace = true
 greybel-test-support = { workspace = true, features = ["game", "message-hook"] }

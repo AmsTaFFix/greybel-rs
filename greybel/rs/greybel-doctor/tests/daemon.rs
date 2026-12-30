@@ -58,6 +58,30 @@ fn should_report_a_daemon_of_another_protocol_major_as_a_problem() {
 }
 
 #[test]
+fn should_update_a_daemon_with_an_older_duplex_core() {
+    let fixture = Fixture::new();
+    let doctor = fixture.create_doctor(
+        fixture.create_options(),
+        FakeDaemonHost::with_failure_state(DaemonState::OlderCore {
+            pid: 4242,
+            version: "0.9.0".to_owned(),
+        }),
+    );
+    let report = doctor.check();
+
+    report.expect_state(CheckId::Daemon, CheckState::Ok);
+    assert_eq!(
+        report
+            .expect_state(CheckId::DaemonVersion, CheckState::Problem)
+            .fix,
+        Some(Fix::UpdateDaemon {
+            version: VERSION.to_owned()
+        })
+    );
+    apply_fix(&doctor, CheckId::DaemonVersion).expect_state(CheckId::DaemonVersion, CheckState::Ok);
+}
+
+#[test]
 fn should_name_the_manual_step_for_a_newer_incompatible_daemon() {
     let fixture = Fixture::new();
     let report = fixture

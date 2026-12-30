@@ -1,19 +1,17 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_driver_stream::StreamDriver;
+use duplex_provider_driver_stream::{ProviderStream, StreamOptions};
 use duplex_scheduler::TokioScheduler;
-use duplex_test_support::local::run_local;
+use greybel_test_support::local::run_local;
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_host::protocol::ResetFailure;
 use greyhack_world_host::{WorldGeneration, WorldHost, WorldSource};
 use greyhack_world_operations::WorldServer;
-use greyscript_intrinsics::ServerConnection;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{sleep, timeout};
 
-use crate::support::{EVENT_LIMIT, GameServerProcess, run};
+use crate::support::{EVENT_LIMIT, GameServerProcess, open_connection, run};
 
 struct ResetFailureSource;
 
@@ -71,17 +69,21 @@ fn should_release_the_connection_and_socket_of_each_runtime_that_disconnects() {
         for index in 0..20 {
             let (client, server_stream) =
                 tokio::join!(TcpStream::connect(address), listener.accept());
-            let transport = StreamDriver::from_tcp(server_stream.expect("a runtime connects").0)
-                .expect("the connection is set up");
+            let transport = ProviderStream::prepare_tcp(
+                server_stream.expect("a runtime connects").0,
+                StreamOptions::default(),
+            )
+            .expect("the connection is set up");
 
-            host.attach(&transport);
+            host.attach(transport.transport())
+                .expect("the host listens");
+
+            let transport = transport.start().expect("the transport starts");
+
             transport_handles.push(transport.downgrade());
 
-            let connection = ServerConnection::new(Channel::new(
-                &StreamDriver::from_tcp(client.expect("the runtime connects"))
-                    .expect("the connection is set up"),
-                ChannelOptions::default(),
-            ));
+            let connection = open_connection(client.expect("the runtime connects"))
+                .expect("the connection is set up");
 
             if index % 2 == 0 {
                 assert_eq!(run(&connection, "print 1").await, "1");

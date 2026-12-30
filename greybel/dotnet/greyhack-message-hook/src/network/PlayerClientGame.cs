@@ -2,7 +2,7 @@ using System;
 using System.Threading.Tasks;
 using BepInEx;
 using GreyHackMessageHook.Game;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using NetworkMessages;
 using Newtonsoft.Json;
 using Typeport.Duplex;

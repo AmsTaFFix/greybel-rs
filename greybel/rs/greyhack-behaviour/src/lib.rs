@@ -80,7 +80,7 @@ pub use computer::startup::{ROUTER_STARTUP_FILES, STARTUP_FILES, StartupContent,
 pub use computer::system_log::{
     LogAction, LogEntry, MAX_LOG_ENTRIES, SYSTEM_LOG_FOLDER, SYSTEM_LOG_FOLDER_PERMISSIONS,
     SYSTEM_LOG_NAME, SYSTEM_LOG_PATH, SYSTEM_LOG_PERMISSIONS, SystemLog, derive_player_net_id,
-    derive_token_trace, resolve_previous_address,
+    derive_token_trace,
 };
 pub use define_enum::UnknownCode;
 pub use economy::blockchain::{

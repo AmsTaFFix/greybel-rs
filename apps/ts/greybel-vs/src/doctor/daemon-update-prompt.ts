@@ -25,7 +25,7 @@ export class DaemonUpdatePrompt extends Feature {
   }
 
   show(failure: DaemonFailure): void {
-    if (!failure.versionRefusal?.isProviderUpdate || !this.#shouldPrompt) return;
+    if (!failure.incompatibility?.isDaemonOlder || !this.#shouldPrompt) return;
 
     this.#shouldPrompt = false;
 

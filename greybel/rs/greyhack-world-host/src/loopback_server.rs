@@ -5,9 +5,10 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use duplex_driver_stream::StreamDriver;
+use duplex_provider_driver_stream::{ProviderStream, StreamOptions};
 use duplex_scheduler::{Clock, TokioScheduler};
-use greybel_daemon_client::TaskReporter;
+use duplex_transport::StartError;
+use greybel_daemon_client::{NativeDriver, TaskReporter};
 use greyhack_world::{PlayerOptions, World, WorldDatabase};
 use greyhack_world_core::{Database, WorldError};
 use greyhack_world_operations::WorldServer;
@@ -34,6 +35,8 @@ pub enum ServeError {
     LocalAddress(#[source] io::Error),
     #[error("{0}")]
     Output(#[source] io::Error),
+    #[error("the connection to the daemon can't start: {0}")]
+    Supervision(#[source] StartError),
     #[error("{0}")]
     Save(#[source] WorldError),
 }
@@ -127,8 +130,10 @@ impl LoopbackWorldServer {
             host,
             activity,
         });
-        let reporter = TaskReporter::<StreamDriver>::has_supervisor()
-            .then(|| TaskReporter::from_env(&StreamDriver::from_stdio()));
+        let reporter = TaskReporter::<NativeDriver>::has_supervisor()
+            .then(TaskReporter::from_stdio)
+            .transpose()
+            .map_err(ServeError::Supervision)?;
 
         if let Some(reporter) = &reporter {
             let activity = Rc::clone(&host.activity);
@@ -158,8 +163,10 @@ impl LoopbackWorldServer {
                     continue;
                 };
 
-                if let Ok(transport) = StreamDriver::from_tcp(stream) {
-                    host.host.attach(&transport);
+                if let Ok(transport) = ProviderStream::prepare_tcp(stream, StreamOptions::default())
+                    && host.host.attach(transport.transport()).is_ok()
+                {
+                    let _ = transport.start();
                 }
             }
         };
@@ -174,7 +181,7 @@ impl LoopbackWorldServer {
     }
 
     /// A supervised server reads the task protocol from standard input, so it has no input lifetime.
-    async fn end(&self, reporter: Option<&TaskReporter<StreamDriver>>) {
+    async fn end(&self, reporter: Option<&TaskReporter<NativeDriver>>) {
         match self.options.lifetime() {
             Lifetime::Input if reporter.is_some() => pending().await,
             Lifetime::Input => {
@@ -192,7 +199,7 @@ impl LoopbackWorldServer {
     async fn wait_for_idle(
         &self,
         timeout: Duration,
-        reporter: Option<&TaskReporter<StreamDriver>>,
+        reporter: Option<&TaskReporter<NativeDriver>>,
     ) {
         let is_retained = || reporter.is_some_and(TaskReporter::is_retained);
 

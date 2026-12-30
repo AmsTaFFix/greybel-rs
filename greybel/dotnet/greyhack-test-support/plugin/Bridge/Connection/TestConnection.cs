@@ -1,4 +1,4 @@
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 using Typeport.Duplex;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Connection;

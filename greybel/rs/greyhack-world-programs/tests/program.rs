@@ -1,5 +1,6 @@
-use greyhack_world_programs::{Stage, TerminalClose};
-use support::{id, push, terminal, tree};
+use greyhack_world_programs::protocol::ObjectId;
+use greyhack_world_programs::{Stage, TerminalConnection};
+use support::{SESSION, id, push, terminal, tree};
 
 use crate::support;
 
@@ -65,17 +66,50 @@ fn should_close_nested_terminals_from_their_previous_computer() {
 
     assert_eq!(
         tree.exit_terminal(inner, 1),
-        Some(TerminalClose {
+        Some(TerminalConnection {
             source: 2,
             remote: 3,
         })
     );
     assert_eq!(
         tree.exit_terminal(outer, 1),
-        Some(TerminalClose {
+        Some(TerminalConnection {
             source: 1,
             remote: 2,
         })
+    );
+}
+
+#[test]
+fn should_close_a_terminal_from_the_computer_it_was_opened_from() {
+    let mut tree = tree();
+    let outer = terminal(&mut tree, 1, 0, 2, 1);
+
+    tree.add_remote_terminal(TerminalConnection {
+        source: 4,
+        remote: 2,
+    });
+
+    assert_eq!(
+        tree.exit_terminal(outer, 1),
+        Some(TerminalConnection {
+            source: 4,
+            remote: 2,
+        })
+    );
+}
+
+#[test]
+fn should_list_the_sessions_from_a_program_to_the_root() {
+    let mut tree = tree();
+    let child = push(&mut tree, 1, 0, 1);
+    let session = ObjectId { id: 7 };
+
+    tree.set_session(child, session);
+
+    assert_eq!(
+        tree.launcher_sessions(child).collect::<Vec<_>>(),
+        [session, SESSION]
     );
 }
 

@@ -1,4 +1,4 @@
-import { ChannelError } from '@typeport/duplex-core';
+import { ChannelError } from '@typeport/duplex-transport';
 
 import type { ProgramDispatcher } from '../daemon/dispatcher';
 import { DoctorFailure, EditorChannel, EditorRouter, type Progress } from './doctor.client.generated';
@@ -34,7 +34,7 @@ export class DoctorClient {
   ): Promise<T> {
     const task = await this.#dispatcher.startDoctor();
     const { session } = task;
-    const channel = new EditorChannel(session.transport).use(new ProgressEditor(reportProgress));
+    const channel = new EditorChannel(session.transport, { routers: [new ProgressEditor(reportProgress)] });
 
     try {
       return await task.awaitStartup(channel, request(channel));

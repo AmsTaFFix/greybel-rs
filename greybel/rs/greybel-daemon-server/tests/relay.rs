@@ -1,10 +1,11 @@
-use duplex_core::{Channel, ChannelOptions, ErrorCode};
-use duplex_test_support::fixtures::calculator_client as user;
+use duplex_channel::ChannelOptions;
+use duplex_client::Client;
+use duplex_core::ErrorCode;
 use greybel_daemon_server::protocol::client::{ChannelRole, TaskEnd};
 
-use crate::support::builder::{self, Editor, TranspileMode, TranspileSettings};
+use crate::support::builder::Editor;
 use crate::support::daemon::{TestDaemon, run_local};
-use crate::support::relay::create_relay;
+use crate::support::relay::{create_relay, create_transform};
 use crate::support::stand_in::ProgramStandIn;
 
 #[test]
@@ -21,20 +22,11 @@ fn should_relay_a_programs_own_protocol_to_the_controlling_client() {
             ))
             .await
             .expect("starts the builder");
-        let editor = Channel::<Editor, _>::new(client.transport(), ChannelOptions::default());
+        let editor = Client::<Editor, _>::new(client.transport(), ChannelOptions::default())
+            .connect()
+            .expect("the editor connects");
         let code = editor
-            .send(&builder::Transform {
-                code: "print(1 + 2)".into(),
-                transpile: TranspileSettings {
-                    mode: TranspileMode::Default,
-                    obfuscation: false,
-                    strict_mode: false,
-                    variables: std::collections::BTreeMap::default(),
-                    name_exclusions: Vec::new(),
-                    syntax_exclusions: None,
-                    multiline_strings: None,
-                },
-            })
+            .send(&create_transform("print(1 + 2)"))
             .expect("sends the transform")
             .await;
 
@@ -56,13 +48,13 @@ fn should_end_a_task_with_its_controlling_client_unless_detached() {
             let client = daemon.connect_client().await;
             let task = client
                 .start_task(&TestDaemon::create_start_message(
-                    ProgramStandIn::RELAYED_CALCULATOR,
+                    ProgramStandIn::RELAYED_BUILDER,
                     &[],
-                    vec![create_relay::<user::User>(ChannelRole::Provider)],
+                    vec![create_relay::<Editor>(ChannelRole::Provider)],
                     detached,
                 ))
                 .await
-                .expect("starts the calculator");
+                .expect("starts the builder");
 
             client.channel().close(ErrorCode::ClosedChannel);
 
@@ -95,46 +87,56 @@ fn should_transfer_task_control_to_another_client() {
         let first_client = daemon.connect_client().await;
         let task = first_client
             .start_task(&TestDaemon::create_start_message(
-                ProgramStandIn::RELAYED_CALCULATOR,
+                ProgramStandIn::RELAYED_BUILDER,
                 &[],
-                vec![create_relay::<user::User>(ChannelRole::Provider)],
+                vec![create_relay::<Editor>(ChannelRole::Provider)],
                 false,
             ))
             .await
-            .expect("starts the calculator");
-        let first_user = Channel::<user::User, _>::new(
+            .expect("starts the builder");
+        let first_editor = Client::<Editor, _>::new(
             first_client.transport(),
             ChannelOptions::without_health_checks(),
-        );
-        let first_sum = first_user
-            .send(&user::Add { a: 1, b: 1 })
-            .expect("sends the sum")
+        )
+        .connect()
+        .expect("the first editor connects");
+        let first_code = first_editor
+            .send(&create_transform("print(1 + 1)"))
+            .expect("sends the transform")
             .await;
         let second_client = daemon.connect_client().await;
         let attached_task = second_client
             .attach_task(task.id)
             .await
             .expect("attaches the task");
-        let first_close_code = first_user.close_event().await;
-        let second_user = Channel::<user::User, _>::new(
+        let first_close_code = first_editor.close_event().await;
+        let second_editor = Client::<Editor, _>::new(
             second_client.transport(),
             ChannelOptions::without_health_checks(),
-        );
-        let second_sum = second_user
-            .send(&user::Add { a: 2, b: 3 })
-            .expect("sends the sum")
+        )
+        .connect()
+        .expect("the second editor connects");
+        let second_code = second_editor
+            .send(&create_transform("print(2 + 3)"))
+            .expect("sends the transform")
             .await;
         let detach_result = first_client.detach_task(task.id).await;
 
         assert_eq!(
             (
-                first_sum,
+                first_code.as_deref(),
                 attached_task.has_controller,
                 first_close_code,
-                second_sum,
+                second_code.as_deref(),
                 detach_result.is_err()
             ),
-            (Ok(2), true, ErrorCode::ConnectionLoss, Ok(5), true)
+            (
+                Ok("print(1+1)"),
+                true,
+                ErrorCode::ConnectionLoss,
+                Ok("print(2+3)"),
+                true
+            )
         );
 
         second_client

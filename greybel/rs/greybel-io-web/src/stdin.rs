@@ -4,24 +4,26 @@ use std::io;
 use std::rc::Rc;
 use std::time::Duration;
 
-use duplex_core::{Channel, Driver, Error};
-use duplex_driver_web::PostMessageDriver;
+use duplex_channel::Channel;
 use duplex_scheduler::Clock as _;
+use duplex_transport::{Driver, Error};
 use greybel_io::{Echo, InputFuture, Key, KeyPoll, KeyRepeat, ReadFailure, Stdin, Stdout};
 
-use crate::protocol::{PollKey, Program, ReadKey, ReadLine};
+use crate::protocol::client::{PollKey, Program, ReadKey, ReadLine};
 
-pub struct PageStdin<D: Driver = PostMessageDriver> {
+pub struct PageStdin<D: Driver> {
     channel: Channel<Program, D>,
+    clock: D::Scheduler,
     stdout: Rc<dyn Stdout>,
     key_repeat: Rc<RefCell<KeyRepeat>>,
 }
 
 impl<D: Driver> PageStdin<D> {
     #[must_use]
-    pub fn new(channel: &Channel<Program, D>, stdout: Rc<dyn Stdout>) -> Self {
+    pub fn new(channel: &Channel<Program, D>, clock: D::Scheduler, stdout: Rc<dyn Stdout>) -> Self {
         Self {
             channel: channel.clone(),
+            clock,
             stdout,
             key_repeat: Rc::default(),
         }
@@ -92,7 +94,7 @@ impl<D: Driver> Stdin for PageStdin<D> {
             has_key_capture: true,
         });
         let key_repeat = Rc::clone(&self.key_repeat);
-        let clock = self.channel.driver().scheduler().clone();
+        let clock = self.clock.clone();
 
         Box::pin(async move {
             let Ok(response) = response else {

@@ -1,14 +1,29 @@
-import {
-  ChannelError,
-  type ConnectionFailure,
-  ErrorCode,
-  type Transport,
-  type VersionRefusal
-} from '@typeport/duplex-core';
+import type { ConnectionFailure, VersionRefusal } from '@typeport/duplex-client';
+import { ErrorCode } from '@typeport/duplex-core';
+import { ChannelError, type PreparedTransport, type Transport } from '@typeport/duplex-transport';
 
 import { ClientChannel, DaemonCredentials, type DaemonInfo } from './daemon.client.generated.js';
 
 const RESPONSE_TIMEOUT = 10_000;
+
+export class Incompatibility {
+  constructor(
+    readonly reason: ErrorCode,
+    readonly versionRefusal: VersionRefusal | undefined
+  ) {}
+
+  static isReason(reason: ErrorCode): boolean {
+    return reason === ErrorCode.VersionMismatch || reason === ErrorCode.UnsupportedVersion;
+  }
+
+  get isDaemonOlder(): boolean {
+    return this.versionRefusal?.isProviderUpdate ?? false;
+  }
+
+  toString(): string {
+    return this.versionRefusal?.toString() ?? ChannelError.describe(this.reason);
+  }
+}
 
 export class DaemonFailure extends Error {
   constructor(
@@ -17,7 +32,7 @@ export class DaemonFailure extends Error {
     readonly isAbsent = false,
     /** A daemon that started meanwhile may have replaced the token. */
     readonly isDenial = false,
-    readonly versionRefusal?: VersionRefusal
+    readonly incompatibility?: Incompatibility
   ) {
     super(message);
   }
@@ -27,6 +42,10 @@ export class DaemonFailure extends Error {
       `port ${port} is used by another program or another user's Greybel daemon; choose another port with --daemon-port or ` +
         'GREYBEL_DAEMON_PORT, or with greybel.daemon.port in VS Code'
     );
+  }
+
+  static createIncompatibility(daemonName: string, incompatibility: Incompatibility): DaemonFailure {
+    return new DaemonFailure(`${daemonName}: ${incompatibility.toString()}`, false, false, incompatibility);
   }
 }
 
@@ -43,14 +62,26 @@ export class DaemonSession {
     this.#close = close;
   }
 
-  /** `name` describes the daemon in failures; `close` releases the `transport`. */
-  static async open(transport: Transport, token: string, name: string, close: () => void): Promise<DaemonSession> {
-    const channel = new ClientChannel(transport, new DaemonCredentials({ token }));
+  /** Starts the transport before waiting for its acknowledgement. */
+  static async open(
+    owner: PreparedTransport,
+    token: string,
+    daemonName: string,
+    close: () => void = () => {}
+  ): Promise<DaemonSession> {
+    const { transport } = owner;
+    const dispose = () => {
+      owner.dispose();
+      close();
+    };
 
     try {
-      return new DaemonSession(transport, channel, await DaemonSession.#awaitAcknowledgement(channel, name), close);
+      const channel = new ClientChannel(transport, { open: new DaemonCredentials({ token }) });
+      const info = await DaemonSession.#awaitAcknowledgement(owner, channel, daemonName);
+
+      return new DaemonSession(transport, channel, info, dispose);
     } catch (error) {
-      close();
+      dispose();
 
       throw error;
     }
@@ -62,7 +93,11 @@ export class DaemonSession {
     this.#close();
   }
 
-  static #awaitAcknowledgement(channel: ClientChannel, name: string): Promise<DaemonInfo> {
+  static #awaitAcknowledgement(
+    owner: PreparedTransport,
+    channel: ClientChannel,
+    daemonName: string
+  ): Promise<DaemonInfo> {
     return new Promise((resolve, reject) => {
       const settle = (result: DaemonInfo | DaemonFailure): void => {
         clearTimeout(timer);
@@ -72,35 +107,32 @@ export class DaemonSession {
         else resolve(result);
       };
 
-      const timer = setTimeout(() => settle(new DaemonFailure(`${name} doesn't respond`)), RESPONSE_TIMEOUT);
+      const timer = setTimeout(() => settle(new DaemonFailure(`${daemonName} doesn't respond`)), RESPONSE_TIMEOUT);
       const hooks = [
-        channel.subscribeAck((active) => settle(active.ack as DaemonInfo)),
-        channel.subscribeFailure((failure) => settle(DaemonSession.#createFailure(failure, name))),
-        channel.subscribeClose((end) => settle(DaemonSession.#createFailure({ reason: end.reason }, name)))
+        channel.subscribeAck((active) => settle(active.ack)),
+        channel.subscribeFailure((failure) => settle(DaemonSession.#createFailure(failure, daemonName))),
+        channel.subscribeClose((end) => settle(DaemonSession.#createFailure({ reason: end.reason }, daemonName)))
       ];
+
+      owner.start();
     });
   }
 
   static #createFailure(
     { reason, versionRefusal }: Pick<ConnectionFailure, 'reason'> & Partial<Pick<ConnectionFailure, 'versionRefusal'>>,
-    name: string
+    daemonName: string
   ): DaemonFailure {
     switch (reason) {
       case ErrorCode.Denial:
-        return new DaemonFailure(`${name} refused the token; it may be another user's daemon`, false, true);
+        return new DaemonFailure(`${daemonName} refused the token; it may be another user's daemon`, false, true);
       case ErrorCode.ClosedChannel:
       case ErrorCode.ConnectionLoss:
-        return new DaemonFailure(`${name} closed the connection during shutdown`, true);
+        return new DaemonFailure(`${daemonName} closed the connection during shutdown`, true);
       case ErrorCode.VersionMismatch:
       case ErrorCode.UnsupportedVersion:
-        return new DaemonFailure(
-          `${name}: ${versionRefusal?.toString() ?? ChannelError.describe(reason)}`,
-          false,
-          false,
-          versionRefusal
-        );
+        return DaemonFailure.createIncompatibility(daemonName, new Incompatibility(reason, versionRefusal));
       default:
-        return new DaemonFailure(`${name} uses another protocol than the Greybel daemon`);
+        return new DaemonFailure(`${daemonName} uses another protocol than the Greybel daemon`);
     }
   }
 }

@@ -4,7 +4,7 @@
     <GreybelDotnet>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)'))</GreybelDotnet>
     <GreybelRust>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../rs'))</GreybelRust>
     <GreybelContracts>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../contracts'))</GreybelContracts>
-    <TypeportVersion>0.6.1</TypeportVersion>
+    <TypeportVersion>1.0.1</TypeportVersion>
     <AssetsDotnet>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../assets/dotnet/'))</AssetsDotnet>
   </PropertyGroup>
 

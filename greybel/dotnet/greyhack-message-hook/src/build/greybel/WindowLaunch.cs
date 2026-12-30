@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using BepInEx;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using Typeport.Duplex;
 #if BEPINEX6
 using BepInEx.Unity.Mono;

@@ -10,7 +10,7 @@ internal static class GameReader
     public static IEnumerable<object?> Read(NetworkMessages.RpcMessage game, MessageType type)
     {
         MethodInfo getParam = typeof(NetworkMessages.RpcMessage).GetMethod("GetParam")!;
-        foreach (FieldType field in type.Fields)
+        foreach (MessageField field in type.Fields)
         {
             Type parameterType = ResolveGameType(
                 (string)Tag.Find(field.Tags, Converter.GameParamTypeTag)!.Value!

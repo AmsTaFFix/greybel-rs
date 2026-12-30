@@ -6,15 +6,15 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use duplex_core::Transport;
-use duplex_driver_stream::StreamDriver;
 use duplex_scheduler::TokioScheduler;
+use duplex_transport::PreparedTransport;
 use futures_util::future::LocalBoxFuture;
 use greybel_data_manager::DataManager;
 use greybel_toolchain::{ReleaseFeed, ReleaseVersion, ToolchainStore};
 use tokio::net::TcpSocket;
 
 use super::block::ProgramBlock;
+use super::driver::{NativeDriver, NativeTransport};
 use super::launch::{DaemonLaunch, DaemonProcess};
 use super::locator::ProgramLocator;
 use super::lock::LockGuard;
@@ -299,7 +299,7 @@ impl NativeDaemon {
 }
 
 impl Platform for NativeDaemon {
-    type Driver = StreamDriver;
+    type Driver = NativeDriver;
 
     fn scheduler(&self) -> TokioScheduler {
         self.scheduler.clone()
@@ -313,7 +313,7 @@ impl Platform for NativeDaemon {
         self
     }
 
-    fn launcher(&self) -> &dyn ProgramLauncher<Driver = StreamDriver> {
+    fn launcher(&self) -> &dyn ProgramLauncher<Driver = NativeDriver> {
         self
     }
 
@@ -351,7 +351,7 @@ impl ConnectionPolicy for NativeDaemon {
 }
 
 impl ProgramLauncher for NativeDaemon {
-    type Driver = StreamDriver;
+    type Driver = NativeDriver;
 
     fn locate<'a>(
         &'a self,
@@ -381,7 +381,7 @@ impl ProgramLauncher for NativeDaemon {
         program: &ProgramLocation,
         description: &TaskDescription,
         _services: &[ServiceLink],
-    ) -> Result<ProgramInstance<StreamDriver>, StartFailure> {
+    ) -> Result<ProgramInstance<NativeDriver>, StartFailure> {
         let folder = description.folder.as_deref().map(Path::new);
 
         if let Some(folder) = folder
@@ -402,14 +402,18 @@ impl ProgramLauncher for NativeDaemon {
                     message: ProgramBlock::describe_spawn_error(&program.path, &error),
                 },
             )?;
-        let end = instance.end;
+        let start = instance.start;
 
-        instance.end = Box::pin(async move {
-            let end = end.await;
+        instance.start = Box::new(move || {
+            let end = start();
 
-            drop(lease);
+            Box::pin(async move {
+                let end = end.await;
 
-            end
+                drop(lease);
+
+                end
+            })
         });
 
         Ok(instance)
@@ -419,14 +423,14 @@ impl ProgramLauncher for NativeDaemon {
         &'a self,
         _task: u64,
         endpoint: Option<&'a str>,
-    ) -> LocalBoxFuture<'a, Result<Transport<StreamDriver>, String>> {
+    ) -> LocalBoxFuture<'a, Result<PreparedTransport<NativeDriver>, String>> {
         Box::pin(async move {
             let endpoint = endpoint.ok_or("the service reported no endpoint")?;
             let stream = tokio::net::TcpStream::connect(endpoint.trim())
                 .await
                 .map_err(|error| format!("{endpoint} can't be reached: {error}"))?;
 
-            StreamDriver::from_tcp(stream).map_err(|error| error.to_string())
+            NativeTransport::prepare_tcp(stream).map_err(|error| error.to_string())
         })
     }
 }

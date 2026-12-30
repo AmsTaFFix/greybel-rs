@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'url';
 import * as workerThreads from 'worker_threads';
 
-import type { WorkerEventType, WorkerLike } from '@typeport/duplex-driver-worker';
+import type { WorkerEventType, WorkerLike } from '@typeport/duplex-transport-worker';
 import { workspace, Uri } from 'vscode';
 import { serveWasm } from 'wasm-host/worker';
 

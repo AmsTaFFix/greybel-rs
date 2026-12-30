@@ -1,9 +1,9 @@
-import { ChannelError } from '@typeport/duplex-core';
 import {
   type DaemonAccess,
   DaemonHost,
+  type DaemonUpdater,
   type TaskSummary,
-  UpdateFailure,
+  UpdateRefusal,
   type UpdateResult
 } from 'greybel-daemon-client';
 
@@ -11,7 +11,6 @@ import type { DaemonLink } from '../daemon/link';
 
 export type TaskStopConsent = (message: string, tasks: readonly TaskSummary[]) => Promise<boolean>;
 
-/** Uses the daemon-host protocol supported by every daemon version. */
 export class DaemonUpdate {
   readonly #getAccess: () => DaemonAccess;
   readonly #requestTaskStop: TaskStopConsent;
@@ -35,35 +34,32 @@ export class DaemonUpdate {
 
     reportProgress(`Replacing the daemon on port ${access.port} with the daemon of greybel ${version}`);
 
-    const host = await DaemonHost.open(access);
+    const updater = await DaemonHost.openUpdater(access);
 
     try {
-      return await this.#update(host, version, access.port, reportProgress);
-    } catch (error) {
-      throw new Error(DaemonHost.describeUpdateFailure(error, access.port));
+      return await this.#update(updater, version, reportProgress);
     } finally {
-      host.close();
+      updater.close();
     }
   }
 
   async #update(
-    host: DaemonHost,
+    updater: DaemonUpdater,
     version: string,
-    port: number,
     reportProgress: (message: string) => void
   ): Promise<UpdateResult> {
     try {
-      return await host.update(version, `^${version}`, false);
+      return await updater.update(version, `^${version}`, false);
     } catch (error) {
-      if (!(error instanceof ChannelError && error.failure instanceof UpdateFailure.Busy)) throw error;
+      if (!(error instanceof UpdateRefusal) || error.tasks === undefined) throw error;
 
-      const { tasks } = error.failure;
+      const { message, tasks } = error;
 
-      if (!(await this.#requestTaskStop(DaemonHost.describeUpdateFailure(error, port), tasks))) throw error;
+      if (!(await this.#requestTaskStop(message, tasks))) throw error;
 
       reportProgress(`Stopping ${tasks.length === 1 ? 'the task' : `${tasks.length} tasks`} and replacing the daemon`);
 
-      return host.update(version, `^${version}`, true);
+      return updater.update(version, `^${version}`, true);
     }
   }
 }

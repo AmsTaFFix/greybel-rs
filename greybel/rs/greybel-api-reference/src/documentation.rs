@@ -1,8 +1,8 @@
 use std::pin::pin;
 
-use duplex_core::{
-    Channel, ChannelOptions, Driver, NextMessage, Responder, StreamResponder, Transport,
-};
+use duplex_channel::{ChannelOptions, NextMessage, Responder, StreamResponder};
+use duplex_provider::{ListenError, Provider, ProviderChannel};
+use duplex_transport::{Driver, Transport};
 use futures_util::future::{Either, select};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
@@ -15,19 +15,21 @@ use crate::reference::ApiReference;
 type ReferenceRequest = (Reference, StreamResponder<Overview, (), Section>);
 
 pub struct Documentation<D: Driver> {
-    channel: Channel<DocumentationPeer, D>,
+    channel: ProviderChannel<DocumentationPeer, D>,
     requests: UnboundedReceiver<ReferenceRequest>,
 }
 
 impl<D: Driver> Documentation<D> {
-    #[must_use]
-    pub fn new(transport: &Transport<D>) -> Self {
+    pub fn new(transport: &Transport<D>) -> Result<Self, ListenError> {
         let (sender, requests) = mpsc::unbounded_channel();
-        let channel = Channel::new(transport, ChannelOptions::default());
+        let mut provider = Provider::new(transport, ChannelOptions::default());
 
-        DocumentationHandler(sender).attach(&channel);
+        DocumentationHandler(sender).attach(&mut provider);
 
-        Self { channel, requests }
+        Ok(Self {
+            channel: provider.listen()?,
+            requests,
+        })
     }
 
     pub async fn serve(mut self) {

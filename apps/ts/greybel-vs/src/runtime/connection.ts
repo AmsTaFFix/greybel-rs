@@ -19,8 +19,8 @@ export class RuntimeConnection {
 
     this.#task = task;
     this.page = new TerminalPage(new TerminalChannel(transport), new PageChannel(transport), preview, windows);
-    this.runtime = new EditorChannel(transport).use(editor);
-    new DocumentsChannel(transport).use(new WorkspaceDocumentProvider());
+    this.runtime = new EditorChannel(transport, { routers: [editor] });
+    new DocumentsChannel(transport, { routers: [new WorkspaceDocumentProvider()] });
   }
 
   awaitStartup<T>(request: Promise<T>): Promise<T> {

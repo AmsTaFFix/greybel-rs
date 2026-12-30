@@ -60,10 +60,12 @@ describe('the Io protocol', () => {
 
 describe('the page routers', () => {
   it('should show the prompt of a line to read', async () => {
-    const { program, promptRender } = createPasswordFixture();
+    const { keyboard, program, promptRender } = createPasswordFixture();
+    const line = program.send(new ReadLine({ prompt: 'password: ', echo: Echo.Masked }));
 
-    void program.send(new ReadLine({ prompt: 'password: ', echo: Echo.Masked }));
     await expect(promptRender.shownPromise).resolves.toBeUndefined();
+    typeKeys(keyboard, PASSWORD_KEYS);
+    await line;
   });
 
   it('should read the line from the keyboard', async () => {
@@ -74,10 +76,11 @@ describe('the page routers', () => {
   });
 
   it('should show the line masked', async () => {
-    const { keyboard, maskedRender } = await requestPassword();
+    const { keyboard, line, maskedRender } = await requestPassword();
 
     typeKeys(keyboard, PASSWORD_KEYS);
     await expect(maskedRender.shownPromise).resolves.toBeUndefined();
+    await line;
   });
 
   it('should read the next key and prevent the page from handling it', async () => {

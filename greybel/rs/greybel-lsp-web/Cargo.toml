@@ -14,7 +14,10 @@ doctest = false
 
 [dependencies]
 duplex-core.workspace = true
-duplex-driver-web = { workspace = true, features = ["worker"] }
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-provider-driver-worker = { workspace = true, features = ["worker"] }
 greybel-lsp.workspace = true
 serde_json.workspace = true
 typecast-binary.workspace = true

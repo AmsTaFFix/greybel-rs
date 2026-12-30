@@ -1,4 +1,4 @@
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using TerminalPoolSystem;
 using UI.Dialogs;
 using UnityEngine;

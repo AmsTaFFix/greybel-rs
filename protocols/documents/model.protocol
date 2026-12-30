@@ -1,4 +1,4 @@
-use core 1.0;
+use core 2.0;
 
 protocol Documents = "greybel-documents" {
     /// A document, such as a build's source file, can be longer than duplex's default 64 KiB.

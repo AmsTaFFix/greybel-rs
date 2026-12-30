@@ -1,8 +1,11 @@
 use std::rc::Rc;
 
-use duplex_core::{Channel, Driver};
+use duplex_channel::Channel;
+use duplex_transport::Driver;
 use greybel_documents::{ResourceProvider, Uri};
-use greybel_documents_host_provider::protocol::{Editor, FindFiles, ReadBinaryFile, ReadFile};
+use greybel_documents_host_provider::protocol::provider::{
+    Editor, FindFiles, ReadBinaryFile, ReadFile,
+};
 
 use crate::FsProvider;
 

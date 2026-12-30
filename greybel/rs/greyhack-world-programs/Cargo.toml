@@ -13,6 +13,9 @@ doctest = false
 
 [dependencies]
 duplex-core.workspace = true
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
 thiserror.workspace = true
 typecast-binary.workspace = true
 typecast-core.workspace = true

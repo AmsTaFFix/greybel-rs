@@ -6,9 +6,11 @@ use std::io;
 use std::rc::Rc;
 use std::time::Duration;
 
-use duplex_core::{Channel, ChannelOptions, ConnectionEnd, NextMessage, Responder, Transport};
-use duplex_driver_stream::StreamDriver;
-use greybel_daemon_client::TaskReporter;
+use duplex_channel::{ChannelOptions, ConnectionEnd, NextMessage, Responder};
+use duplex_provider::{ListenError, Provider, ProviderChannel};
+use duplex_provider_driver_stream::{ProviderStream, StreamDriver, StreamOptions};
+use duplex_transport::{StartError, Transport};
+use greybel_daemon_client::{NativeDriver, TaskReporter};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -20,12 +22,15 @@ use crate::protocol::{GameState, GameStateChange, WatchGame, Watcher, WatcherRou
 pub enum ServeError {
     #[error("the game watch can't listen on 127.0.0.1: {0}")]
     Bind(#[source] io::Error),
+    #[error("the connection to the daemon can't start: {0}")]
+    Supervision(#[source] StartError),
 }
 
+type ConnectionDriver = StreamDriver<ProviderStream>;
 type WatchRequest = (u64, Responder<GameState, Infallible>);
 
 struct ConnectionTable {
-    channels: RefCell<HashMap<u64, Channel<Watcher, StreamDriver>>>,
+    channels: RefCell<HashMap<u64, ProviderChannel<Watcher, ConnectionDriver>>>,
     next_connection_id: Cell<u64>,
     watchers: RefCell<HashSet<u64>>,
     connection_activity: Notify,
@@ -75,7 +80,7 @@ impl WatchServer {
     }
 
     /// Without `reporter`, nothing stops the server but the idle timeout.
-    pub async fn serve(self, reporter: Option<&TaskReporter<StreamDriver>>) {
+    pub async fn serve(self, reporter: Option<&TaskReporter<NativeDriver>>) {
         let connections = Rc::new(ConnectionTable {
             channels: RefCell::default(),
             next_connection_id: Cell::new(0),
@@ -98,8 +103,10 @@ impl WatchServer {
                     continue;
                 };
 
-                if let Ok(transport) = StreamDriver::from_tcp(stream) {
-                    Self::attach(&connections, &transport, requests.clone());
+                if let Ok(transport) = ProviderStream::prepare_tcp(stream, StreamOptions::default())
+                    && Self::attach(&connections, transport.transport(), requests.clone()).is_ok()
+                {
+                    let _ = transport.start();
                 }
             }
         };
@@ -144,14 +151,14 @@ impl WatchServer {
 
     fn attach(
         connections: &Rc<ConnectionTable>,
-        transport: &Transport<StreamDriver>,
+        transport: &Transport<ConnectionDriver>,
         requests: UnboundedSender<WatchRequest>,
-    ) {
-        let channel = Channel::<Watcher, StreamDriver>::new(transport, ChannelOptions::default());
+    ) -> Result<(), ListenError> {
+        let mut provider = Provider::new(transport, ChannelOptions::default());
         let connection_id = connections.next_connection_id.get();
 
         connections.next_connection_id.set(connection_id + 1);
-        channel.subscribe_close({
+        provider.subscribe_close({
             let connections = Rc::downgrade(connections);
 
             move |_: &ConnectionEnd| {
@@ -171,12 +178,17 @@ impl WatchServer {
             connection_id,
             requests,
         }
-        .attach(&channel);
+        .attach(&mut provider);
+
+        let channel = provider.listen()?;
+
         connections
             .channels
             .borrow_mut()
             .insert(connection_id, channel);
         connections.connection_activity.notify_waiters();
+
+        Ok(())
     }
 
     fn broadcast(connections: &ConnectionTable, state: &GameState) {
@@ -197,7 +209,7 @@ impl WatchServer {
     async fn wait_for_idle(
         connections: &ConnectionTable,
         timeout: Duration,
-        reporter: Option<&TaskReporter<StreamDriver>>,
+        reporter: Option<&TaskReporter<NativeDriver>>,
     ) {
         let is_retained = || reporter.is_some_and(TaskReporter::is_retained);
 

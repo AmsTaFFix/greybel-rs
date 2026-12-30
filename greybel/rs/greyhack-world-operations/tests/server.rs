@@ -1,10 +1,12 @@
 use std::rc::Rc;
 
-use duplex_core::{Channel, ChannelOptions, Error, ErrorCode};
-use duplex_driver_memory::MemoryDriver;
+use duplex_client_driver_worker::{ClientWorker, MemoryPair};
+use duplex_core::ErrorCode;
+use duplex_provider_driver_worker::ProviderWorker;
 use duplex_scheduler::{ManualClock, TokioScheduler};
-use duplex_test_support::local::run_local;
+use duplex_transport::{Error, TransportOptions};
 use futures_util::FutureExt;
+use greybel_test_support::local::run_local;
 use greyhack_world::{PlayerOptions, World, WorldDatabase};
 use greyhack_world_core::Database;
 use greyhack_world_operations::WorldServer;
@@ -189,19 +191,21 @@ fn should_end_the_programs_of_a_runtime_that_disconnects() {
 fn should_release_the_transport_of_a_runtime_that_disconnects() {
     run_local(async {
         let server = create_server();
-        let (program, transport) = MemoryDriver::create_pair(TokioScheduler::new());
+        let (program, transport) =
+            MemoryPair::new(TokioScheduler::new(), ClientWorker, ProviderWorker)
+                .prepare(TransportOptions::default(), TransportOptions::default());
 
-        server.attach(&transport);
+        server
+            .attach(transport.transport())
+            .expect("the game server listens");
 
+        let transport = transport.start().expect("the server's end starts");
         let transport_handle = transport.downgrade();
-        let runtime = Runtime {
-            channel: Channel::new(&program, ChannelOptions::default()),
-            notices: Rc::default(),
-        };
+        let runtime = Runtime::connect(program.start().expect("the program's end starts"));
 
         drop(transport);
         runtime.start("/bin/tool").await;
-        drop((runtime, program));
+        drop(runtime);
         settle().await;
 
         assert!(transport_handle.upgrade().is_none());

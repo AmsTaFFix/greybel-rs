@@ -4,7 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using GreyHackMessageHook;
 using GreyHackTestSupport.Plugin.Bridge.Connection;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 using TMPro;
 using UI.Dialogs;
 using UnityEngine;

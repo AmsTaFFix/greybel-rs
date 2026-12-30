@@ -1,4 +1,4 @@
-use duplex_core::{NextMessage, Responder};
+use duplex_channel::{NextMessage, Responder};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::task::{ResultResponder as _, Task};

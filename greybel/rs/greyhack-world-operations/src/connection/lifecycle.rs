@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
-use duplex_core::{Channel, Driver};
+use duplex_provider::Provider;
+use duplex_transport::Driver;
 use greyhack_behaviour::path;
 use greyhack_world_core::{Access, AccessHandle, AccessKind};
 use greyhack_world_programs::protocol::{
@@ -101,9 +102,9 @@ async fn start_program(
     })
 }
 
-pub(super) fn attach<D: Driver>(connection: &Rc<Connection>, channel: &Channel<GameServer, D>) {
+pub(super) fn attach<D: Driver>(connection: &Rc<Connection>, provider: &Provider<GameServer, D>) {
     connection.operate(
-        channel,
+        provider,
         async |state, connection, message: StartProgram<'static>| {
             let home = path::home(&message.user);
             let program_path = message
@@ -131,7 +132,7 @@ pub(super) fn attach<D: Driver>(connection: &Rc<Connection>, channel: &Channel<G
                 .await
         },
     );
-    connection.operate(channel, async |state, connection, message: EndProgram| {
+    connection.operate(provider, async |state, connection, message: EndProgram| {
         state
             .cycle(
                 async |world_state| {

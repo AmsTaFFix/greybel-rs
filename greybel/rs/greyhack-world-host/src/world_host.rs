@@ -5,11 +5,11 @@ use std::future::Future;
 use std::pin::Pin;
 use std::rc::{Rc, Weak};
 
-use duplex_core::{
-    Channel, ChannelOptions, ConnectionEnd, Driver, ErrorCode, NextMessage, PendingConnection,
-    Responder, Transport,
-};
+use duplex_channel::{ChannelOptions, ConnectionEnd, NextMessage, Responder};
+use duplex_core::ErrorCode;
+use duplex_provider::{ListenError, PendingConnection, Provider};
 use duplex_scheduler::Scheduler;
+use duplex_transport::{Driver, Transport};
 use greyhack_world_operations::WorldServer;
 
 use crate::protocol::{self, Host, HostInfo, HostRouter, Reset, ResetFailure};
@@ -74,7 +74,7 @@ impl<S: Scheduler> WorldHost<S> {
         self.channels.borrow().len()
     }
 
-    pub fn attach<D: Driver>(self: &Rc<Self>, transport: &Transport<D>) {
+    pub fn attach<D: Driver>(self: &Rc<Self>, transport: &Transport<D>) -> Result<(), ListenError> {
         let id = self.next_connection_id.get();
         let closes = Rc::new(Cell::new(0));
         let end = {
@@ -93,13 +93,16 @@ impl<S: Scheduler> WorldHost<S> {
                 }
             }
         };
-        let world = self.world.borrow().attach(transport);
-        let admin = Channel::<Host, _>::new(transport, ChannelOptions::default());
+        let world = self.world.borrow().attach(transport)?;
+        let mut provider = Provider::<Host, _>::new(transport, ChannelOptions::default());
 
         self.next_connection_id.set(id + 1);
         world.subscribe_close(end.clone());
-        admin.subscribe_close(end);
-        HostHandler(Rc::downgrade(self)).attach(&admin);
+        provider.subscribe_close(end);
+        HostHandler(Rc::downgrade(self)).attach(&mut provider);
+
+        let admin = provider.listen()?;
+
         self.channels.borrow_mut().insert(
             id,
             ConnectionEntry {
@@ -108,6 +111,8 @@ impl<S: Scheduler> WorldHost<S> {
             },
         );
         (self.on_activity)();
+
+        Ok(())
     }
 
     async fn reset(&self) -> Result<HostInfo, ResetFailure> {

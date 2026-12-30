@@ -1,10 +1,12 @@
 use std::cell::RefCell;
-use std::future::{Future, poll_fn};
-use std::task::Poll;
 
-use duplex_core::{Driver, Port, Role, Transport};
+use duplex_core::Role;
+use duplex_local_messaging::{Port, PortReceiver, PortSender};
+use duplex_relay::{Relay, RelayError};
 use duplex_scheduler::Scheduler as _;
-use futures_util::future::{AbortHandle, Abortable};
+use duplex_transport::{Driver, Transport};
+use futures_channel::oneshot;
+use futures_util::future::{AbortHandle, Abortable, select};
 
 use crate::protocol::server::{ChannelRole, RelayChannel};
 
@@ -14,6 +16,7 @@ pub(super) struct ChannelBridge<D: Driver> {
     program: Transport<D>,
     channels: Vec<(u32, Role)>,
     joins: RefCell<Vec<AbortHandle>>,
+    relay_ends: RefCell<Vec<oneshot::Receiver<()>>>,
 }
 
 impl<D: Driver> ChannelBridge<D> {
@@ -24,7 +27,8 @@ impl<D: Driver> ChannelBridge<D> {
                 .iter()
                 .map(|relay| (relay.channel, Self::to_role(relay.program_role)))
                 .collect(),
-            joins: RefCell::new(Vec::new()),
+            joins: RefCell::default(),
+            relay_ends: RefCell::default(),
         }
     }
 
@@ -32,93 +36,131 @@ impl<D: Driver> ChannelBridge<D> {
         self.channels.is_empty()
     }
 
-    pub(super) async fn attach(&self, controller: &Transport<D>, scheduler: &D::Scheduler) {
+    /// The previous controller's relays must end before its channels can be reused.
+    pub(super) async fn attach(
+        &self,
+        controller: &Transport<D>,
+        scheduler: &D::Scheduler,
+    ) -> Result<(), RelayError> {
         self.release();
 
-        for &(channel, program_role) in &self.channels {
-            while self
-                .program
-                .has_channel(channel, Self::invert_role(program_role))
-            {
-                Self::yield_now().await;
-            }
+        let relay_ends = self.relay_ends.take();
+
+        for relay_end in relay_ends {
+            let _ = relay_end.await;
         }
 
+        self.connect(controller, scheduler)
+    }
+
+    pub(super) fn connect(
+        &self,
+        controller: &Transport<D>,
+        scheduler: &D::Scheduler,
+    ) -> Result<(), RelayError> {
         let mut joins = Vec::with_capacity(self.channels.len());
 
         for &(channel, program_role) in &self.channels {
-            let controller_role = Self::invert_role(program_role);
-            let mut program_port = None;
-            let mut controller_port = None;
-            let program_relay =
-                self.program
-                    .spawn_channel(channel, controller_role, program_role, |port| {
-                        program_port = Some(port);
-                    });
-            let controller_relay =
-                controller.spawn_channel(channel, program_role, controller_role, |port| {
-                    controller_port = Some(port);
-                });
-            let (handle, registration) = AbortHandle::new_pair();
+            match self.connect_channel(channel, program_role, controller, scheduler) {
+                Ok(join) => joins.push(join),
+                Err(error) => {
+                    Self::abort(joins);
 
-            scheduler.spawn(Box::pin(program_relay));
-            scheduler.spawn(Box::pin(controller_relay));
-            scheduler.spawn(Box::pin(async move {
-                let _ = Abortable::new(
-                    Self::join(
-                        program_port.expect("the program relay passes its port"),
-                        controller_port.expect("the controller relay passes its port"),
-                    ),
-                    registration,
-                )
-                .await;
-            }));
-            joins.push(handle);
+                    return Err(error);
+                }
+            }
         }
 
-        *self.joins.borrow_mut() = joins;
+        self.joins.borrow_mut().extend(joins);
+
+        Ok(())
     }
 
     pub(super) fn release(&self) {
-        for join in self.joins.borrow_mut().drain(..) {
-            join.abort();
+        Self::abort(self.joins.take());
+    }
+
+    pub(super) const fn describe_error(error: RelayError) -> &'static str {
+        match error {
+            RelayError::Disconnected(_) => "the connection closed",
+            RelayError::DuplicateEndpoint => "the connection already relays one of the channels",
+            RelayError::UntrackedDriver
+            | RelayError::UnsupportedRole
+            | RelayError::MissingCapabilities
+            | RelayError::Insecure => "the connection can't relay the channels",
         }
     }
 
-    async fn join(first: Port, second: Port) {
-        let (first_sender, mut first_receiver) = first.split();
-        let (second_sender, mut second_receiver) = second.split();
-        let forward_relay = Box::pin(async move {
-            while let Some(batch) = first_receiver.receive().await {
-                if !second_sender.send(&batch) {
-                    break;
-                }
-            }
-        });
-        let backward_relay = Box::pin(async move {
-            while let Some(batch) = second_receiver.receive().await {
-                if !first_sender.send(&batch) {
-                    break;
-                }
-            }
-        });
+    fn connect_channel(
+        &self,
+        channel: u32,
+        program_role: Role,
+        controller: &Transport<D>,
+        scheduler: &D::Scheduler,
+    ) -> Result<AbortHandle, RelayError> {
+        let (program_relay, program_port) =
+            Self::open_relay(&self.program, channel, Self::invert_role(program_role))?;
+        let (controller_relay, controller_port) =
+            Self::open_relay(controller, channel, program_role)?;
+        let (join, registration) = AbortHandle::new_pair();
 
-        futures_util::future::select(forward_relay, backward_relay).await;
+        for relay in [program_relay, controller_relay] {
+            let (end_sender, relay_end) = oneshot::channel();
+
+            self.relay_ends.borrow_mut().push(relay_end);
+            scheduler.spawn(Box::pin(async move {
+                relay.await;
+
+                let _ = end_sender.send(());
+            }));
+        }
+
+        scheduler.spawn(Box::pin(async move {
+            let _ = Abortable::new(Self::join(program_port, controller_port), registration).await;
+        }));
+
+        Ok(join)
     }
 
-    fn yield_now() -> impl Future<Output = ()> {
-        let mut has_yielded = false;
+    fn open_relay(
+        transport: &Transport<D>,
+        channel: u32,
+        role: Role,
+    ) -> Result<(Relay<D>, Port), RelayError> {
+        let mut relay_port = None;
+        let relay = Relay::try_spawn_channel(transport, channel, role, |port| {
+            relay_port = Some(port);
+        })?;
 
-        poll_fn(move |context| {
-            if has_yielded {
-                return Poll::Ready(());
+        Ok((relay, relay_port.expect("a new relay passes its port")))
+    }
+
+    async fn join(first: Port, second: Port) {
+        let (first_sender, first_receiver) = first.split();
+        let (second_sender, second_receiver) = second.split();
+
+        select(
+            Box::pin(Self::forward(first_receiver, second_sender)),
+            Box::pin(Self::forward(second_receiver, first_sender)),
+        )
+        .await;
+    }
+
+    /// Acknowledges a batch only after the other side took it, so a slow reader also slows the sender.
+    async fn forward(mut receiver: PortReceiver, mut sender: PortSender) {
+        while let Some(batch) = receiver.take_pending().await {
+            if sender.send(batch.bytes()).await.is_err() || sender.flush().await.is_err() {
+                break;
             }
 
-            has_yielded = true;
-            context.waker().wake_by_ref();
+            batch.acknowledge();
+        }
+    }
 
-            Poll::Pending
-        })
+    fn abort(joins: Vec<AbortHandle>) {
+        for join in joins {
+            join.abort();
+        }
     }
 
     pub(super) const fn to_role(role: ChannelRole) -> Role {

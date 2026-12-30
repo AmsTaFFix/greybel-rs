@@ -1033,7 +1033,7 @@
       "compression": {
         "level": 9
       },
-      "line": "\u001b]gb;0,7,1,2,33||襥季耀恁琌吾撢뻁䖷내霤ꂬ煳ꂸ䮬浼迗䂒\u0007",
+      "line": "\u001b]gb;0,7,2,2,33||襥季耀恁琌吾撢뻁䖷내霤ꂬ煳ꂸ䮬浼迗䂒\u0007",
       "name": "two images, compressed",
       "sequence": 7
     },
@@ -1814,7 +1814,7 @@
       "compression": {
         "level": 6
       },
-      "line": "\u001b]gb;0,0,1,66,609||钝鹶䑍낂鶙鯧蟧蟃谘氷䀠鞇ꃘ氄늉桖銐詁缪䡀懑芡栨冬訊鑔硒蝋끿扎勣崭뒷䨬抈ꖤ랞䉮걟諄긩筷鼞嶙笻䊟恄夐递䭟繻ꂯ疯銰嶵漻댭髏瞞倅拀䉚諡閭寫噖浮淥ꛍ帲萁諪橿띥笞蘖糋䤡ꚉ枿䰨垡덋먤䉼ꀉ괹맦啈䠔䗌괅荜嘅峢呀忪䖅ꨄ鋞煊멒ꤔ灨箿訛楂ꁛ굩燪猢蕑멒蒥罽拆䃊괨딊案ꈿ晈떉圈汜慡讶憞ꗏ깧귃迶꼸烠끢낶圌挡螁猢䠹豛붸頶亝鲁蘩䃳潁눎陔䖴煇闔譊떪茙䫿彧覌蔫鶓走佴馃䇉伾鄯屓覉聣䩐뙕亙鳌뽰닕滉荜滪踹䒆膮륊蛺ꁬ럲矸䉟烿稹ꥴ僵䈍뢄䗴Ꝃ䐚鷦朾萍䷄捆貾듞艬轵ꋜ嫦겘뽽灃頁䳛뫥鵬楓痐듮䷜鄂䮯낯륞ꍽ叿嘡銦伞볍䘜妮眨級睙跑䗃歩碑螩胯瓫婗鈷딝뛯錎뽉劃ꌲ袱ꟗ崧馈颇殬䣤纺갌往뫬协봰踫刣答袅軶뒂抣뉘咞ꏻ崤꫺恍䩠䱹볭굻諲똶꓇낓ꝑ漾䞆꣕圀빲높맾鏂ꠈ粖彊䎸圫䚥馾使ꢾ郁緹轸닌獧럍떚潁貼ꈲ尦렸ꠈ遅办允娸钨廌煐떪롣䀗\u0007",
+      "line": "\u001b]gb;0,0,2,66,608||钕鹶䑍낂駙꽧꾳縝ꃘ놼䈃롰䶊职梕䕮椅搚늮䐇崑樔䊈嗅椩救囡뼝淁蚉橋鑈浼踪鉨阼箽륣仙ꦜ筼寧漻馚䀯䀡ꄉ曐閿鷶慖隱諉侷簜冻饸櫽䛛椶ꖢ균鯜鎵禷꽭遖ꫝ衲䀳媏ꤠ걈ꕩ遅ꋄ詡났喑壂䧵呫駌櫄䉄钁ꤒ苖栕䉀扲痒鈃변䁁럀掟堊骃됏欰ꀑ炎観ꓽ荺唙砙牞嘇旆塦䦫䫠馀裢䄛凼ꨖ鈉彅凃椝뀧闊댮莱䯅旨怺辞彁鿮躬飒뷂䛆蚿䨰鼂溯邓飆鞩仂䘱滑괾뀏竴䦭秚嚔긝媸껮沣疖䧀䴥萚狚䷀咮뱯敏䅚뫋䕧槔嘒䗓릌꿹异飌酸獇唂壞苟柩ꦃ秐䚪꾱霄鎳娷膰膏鿯柚竵囹骏葭鲖謠䔮ꢬ愪辁鮳䟇寑鶂禣魜馎治覵纥欩鶁꣇蹀뮭䋝뎙띮伃鲠阮菂揎自峏譟닚瑘䏥硑ꅛ靨蟒嫪禚檸趴鏈石갚Ꙥ琌룣鴏儾吞ꏡ뷳艈䲬岗匧柺䟴埠ꄝꕯ뢫谷芋乧蒹䁍ꆦ鹭릣藂뾑吩ꎭ䭩螺佤볌䱪ꟁ딴亝鈬뻟笔從紱玦떣ꅂ蟷ꀗ꽫䛿鹍玤陊牠枝蟳谫肓耠띠嫂ꮩꨯ砽꺨뺓鯐奁鷔貗䉼澤諔偅牃格ꩩ厗搰纥뼈䀁\u0007",
       "name": "every command, compressed"
     }
   ],
@@ -1832,9 +1832,9 @@
       "name": "a newer minor"
     },
     {
-      "body": "0,1,2,0||",
+      "body": "0,1,3,0||",
       "commands": 0,
-      "error": "terminal extension: command 0: compression 2 isn't 0 (none) or 1 (DEFLATE)",
+      "error": "terminal extension: command 0: compression 3 isn't 0 (none), 1 (packed images) or 2 (DEFLATE)",
       "name": "an unknown compression"
     },
     {
@@ -1941,6 +1941,20 @@
     },
     {
       "body": "0,1,1,2,6||",
+      "commands": 0,
+      "error": "terminal extension: command 0: the compressed batch isn't valid binary data: command variant 23 isn't an image",
+      "name": "another command than an image in packed images",
+      "packed": [
+        99,
+        18,
+        103,
+        76,
+        6,
+        0
+      ]
+    },
+    {
+      "body": "0,1,2,2,6||",
       "commands": 1,
       "error": "terminal extension: command 1: the compressed batch isn't valid binary data: no variant 99 of `Command`",
       "name": "a failing command in a compressed batch",
@@ -1954,7 +1968,7 @@
       ]
     },
     {
-      "body": "0,1,1,1,4||",
+      "body": "0,1,2,1,4||",
       "commands": 0,
       "error": "terminal extension: command 0: the compressed batch isn't valid DEFLATE data",
       "name": "corrupt DEFLATE data",
@@ -1966,7 +1980,7 @@
       ]
     },
     {
-      "body": "0,1,1,1,9||",
+      "body": "0,1,2,1,9||",
       "commands": 0,
       "error": "terminal extension: command 0: the line isn't valid termbase text: unexpected end of input",
       "name": "a byte count longer than the units",
@@ -1980,7 +1994,7 @@
       ]
     },
     {
-      "body": "0,1,1,1,6|1|",
+      "body": "0,1,2,1,6|1|",
       "commands": 0,
       "error": "terminal extension: command 0: a compressed batch has no numbers after its header",
       "name": "numbers in a compressed batch",
@@ -1997,6 +2011,20 @@
       "body": "0,1,1,3,6||",
       "commands": 0,
       "error": "terminal extension: command 0: the header names 3 commands; the compressed batch has 2",
+      "name": "packed images of another count than their header",
+      "packed": [
+        99,
+        18,
+        103,
+        76,
+        6,
+        0
+      ]
+    },
+    {
+      "body": "0,1,2,3,6||",
+      "commands": 0,
+      "error": "terminal extension: command 0: the header names 3 commands; the compressed batch has 2",
       "name": "a compressed batch of another count than its header",
       "packed": [
         99,
@@ -2008,9 +2036,9 @@
       ]
     },
     {
-      "body": "0,1,1,1||",
+      "body": "0,1,2,1||",
       "commands": 0,
-      "error": "terminal extension: command 0: a header with compression 1 has 5 numbers",
+      "error": "terminal extension: command 0: a header with compression 2 has 5 numbers",
       "name": "a compressed header without the byte count"
     },
     {
@@ -2032,9 +2060,9 @@
       "name": "a string ending inside an escape"
     },
     {
-      "body": "0,0,1|27|",
+      "body": "0,0,2|27|",
       "commands": 0,
-      "error": "terminal extension: command 0: the header \"0,0,1\" isn't the minor, the sequence number, the compression and a count",
+      "error": "terminal extension: command 0: the header \"0,0,2\" isn't the minor, the sequence number, the compression and a count",
       "name": "a header without a sequence number"
     },
     {
@@ -2635,6 +2663,191 @@
       ],
       "name": "a title with an escaped line break",
       "sequence": 3
+    },
+    {
+      "body": "0,0,1,3,212||佝鱫䔍栂ꝰ蔺罴䎓啊賌妙稳妘댳妘痳務늻糗装婆蔪鈐褔抖锠䄔搵ꩆꑤ諌厝漷腾拂旅譊鞕沨鵕皦뵝蚆赍驛疶꣯闙枻齯䇾莃螆二弛礱멪곌릹䬋颗錜ꅜꬪꝘ嬆ꋙ笶ꗘ묞ꀹ蜡꘸有ꌹ圹꒸霕ꆹ뜭Ꞹ伃ꉹ漳ꕸ꼛ꃹ鼧꛸缏ꏹ娿酨佃蘃炘䋆瘫뇘䧀긗끸䟅䄿䤄谢䨈䤤槭놽嚟䩝我䀁",
+      "commands": [
+        {
+          "Image": {
+            "hasPivot": false,
+            "height": 2,
+            "image": 0,
+            "pivot": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pixels": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "width": 2
+          }
+        },
+        {
+          "Image": {
+            "hasPivot": false,
+            "height": 1,
+            "image": 1,
+            "pivot": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pixels": [
+              70,
+              71,
+              72,
+              73,
+              74,
+              75,
+              76,
+              77,
+              78,
+              79,
+              80,
+              81,
+              82,
+              83,
+              84,
+              85,
+              86,
+              87,
+              88,
+              89,
+              90,
+              91,
+              92,
+              93,
+              94,
+              95,
+              96,
+              97,
+              98,
+              99,
+              100,
+              101,
+              102,
+              103,
+              104,
+              105,
+              106,
+              107,
+              108,
+              109,
+              110,
+              111,
+              112,
+              113,
+              114,
+              115,
+              116,
+              117,
+              118,
+              119,
+              120,
+              121,
+              122,
+              123,
+              124,
+              125,
+              126,
+              127,
+              128,
+              129,
+              130,
+              131,
+              132,
+              133,
+              134,
+              135,
+              136,
+              137,
+              138,
+              139,
+              140,
+              141,
+              142,
+              143,
+              144,
+              145,
+              146,
+              147,
+              148,
+              149,
+              150,
+              151,
+              152,
+              153,
+              154,
+              155,
+              156,
+              157,
+              158,
+              159,
+              160,
+              161,
+              162,
+              163,
+              164,
+              165,
+              166,
+              167,
+              168,
+              169,
+              170,
+              171,
+              172,
+              173,
+              174,
+              175,
+              176,
+              177,
+              178,
+              179,
+              180,
+              181,
+              182,
+              183,
+              184,
+              185,
+              186,
+              187,
+              188,
+              189,
+              190,
+              191,
+              192,
+              193,
+              194,
+              195,
+              196,
+              197,
+              198,
+              199
+            ],
+            "width": 130
+          }
+        },
+        {
+          "Image": {
+            "hasPivot": true,
+            "height": 2,
+            "image": 2,
+            "pivot": {
+              "x": -3.0,
+              "y": 5.0
+            },
+            "pixels": [
+              0,
+              199
+            ],
+            "width": 1
+          }
+        }
+      ],
+      "name": "an upload file of greybel pack 1.0.3",
+      "sequence": 0
     }
   ]
 }

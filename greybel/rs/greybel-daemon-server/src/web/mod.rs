@@ -1,16 +1,16 @@
+mod driver;
 mod launcher;
 
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use duplex_core::Transport;
-use duplex_driver_web::PostMessageDriver;
+pub use driver::{WebDriver, WebRolePair, WebTransport};
 use duplex_scheduler::WebScheduler;
+use duplex_transport::PreparedTransport;
 use futures_channel::mpsc;
 use futures_util::future::LocalBoxFuture;
 use launcher::WorkerLauncher;
-use wasm_bindgen::JsCast;
-use web_sys::{MessageChannel, MessagePort};
+use web_sys::MessageChannel;
 
 use crate::protocol::server::{DaemonInfo, StartFailure, TaskDescription};
 use crate::{
@@ -50,7 +50,7 @@ impl WebDaemon {
 }
 
 impl Platform for WebDaemon {
-    type Driver = PostMessageDriver;
+    type Driver = WebDriver;
 
     fn scheduler(&self) -> WebScheduler {
         WebScheduler
@@ -69,7 +69,7 @@ impl Platform for WebDaemon {
         self
     }
 
-    fn launcher(&self) -> &dyn ProgramLauncher<Driver = PostMessageDriver> {
+    fn launcher(&self) -> &dyn ProgramLauncher<Driver = WebDriver> {
         self
     }
 
@@ -97,7 +97,7 @@ impl ConnectionPolicy for WebDaemon {
 }
 
 impl ProgramLauncher for WebDaemon {
-    type Driver = PostMessageDriver;
+    type Driver = WebDriver;
 
     fn locate<'a>(
         &'a self,
@@ -130,7 +130,7 @@ impl ProgramLauncher for WebDaemon {
         _program: &ProgramLocation,
         description: &TaskDescription,
         services: &[ServiceLink],
-    ) -> Result<ProgramInstance<PostMessageDriver>, StartFailure> {
+    ) -> Result<ProgramInstance<WebDriver>, StartFailure> {
         let main_channel = Self::create_channel()?;
         let mut relays = Vec::with_capacity(services.len());
 
@@ -153,17 +153,22 @@ impl ProgramLauncher for WebDaemon {
                 &relays,
             )
             .map_err(|message| Self::create_spawn_failure(&message))?;
-        let port: MessagePort = main_channel.port1();
+        let transport = WebTransport::prepare_port(main_channel.port1());
         let (_log_sender, log) = mpsc::unbounded();
         let launcher = Rc::clone(&self.launcher);
 
         Ok(ProgramInstance {
             pid: None,
-            transport: PostMessageDriver::create_transport(port.unchecked_into()),
+            transport: transport.transport().clone(),
             log,
-            end: Box::pin(async move {
-                end.await.unwrap_or(ProgramEnd::Failure {
-                    message: "the host of the daemon closed".to_owned(),
+            start: Box::new(move || {
+                // A failed start closes the program's channels.
+                let _ = transport.start();
+
+                Box::pin(async move {
+                    end.await.unwrap_or(ProgramEnd::Failure {
+                        message: "the host of the daemon closed".to_owned(),
+                    })
                 })
             }),
             kill_callback: Box::new(move || launcher.terminate(task)),
@@ -174,15 +179,13 @@ impl ProgramLauncher for WebDaemon {
         &'a self,
         task: u64,
         _endpoint: Option<&'a str>,
-    ) -> LocalBoxFuture<'a, Result<Transport<PostMessageDriver>, String>> {
+    ) -> LocalBoxFuture<'a, Result<PreparedTransport<WebDriver>, String>> {
         Box::pin(async move {
             let connection = Self::create_channel().map_err(|failure| format!("{failure:?}"))?;
 
             self.launcher.connect(task, &connection.port1())?;
 
-            let port: MessagePort = connection.port2();
-
-            Ok(PostMessageDriver::create_transport(port.unchecked_into()))
+            Ok(WebTransport::prepare_port(connection.port2()))
         })
     }
 

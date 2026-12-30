@@ -3,15 +3,15 @@ use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::rc::Rc;
 
-use duplex_core::{Channel, ChannelOptions, NextNotification};
-use duplex_test_support::{Memory, MemoryQueue};
+use duplex_channel::{ChannelOptions, NextNotification};
+use duplex_client::{Client, ClientChannel};
 use greybel_io::{Output, PrintOptions};
-use greybel_io_web::protocol::{OutputBatch, Program, ShowScreen};
+use greybel_io_web::protocol::client::{OutputBatch, Program, ShowScreen};
 use greybel_terminal_extension::{
     Area, Command, CommandBatch, Placement, Point, SceneKind, SceneRectangle,
 };
+use greybel_test_support::memory::{Memory, MemoryQueue};
 use greyhack_terminal_web::TerminalService;
-use greyhack_terminal_web::protocol::{io, terminal};
 use page::{
     Draw, Image, LineLimits, Page, PageRouter, Paint, Redraw, Scene, ScreenText, ScreenTextRef,
     SetLineLimits, SetRegionCollapse, SetTerminalSize, TerminalSize, Viewport,
@@ -139,23 +139,22 @@ pub const VIEWPORT: Viewport = Viewport {
 
 pub struct TerminalHarness {
     pub queue: MemoryQueue,
-    pub page: Channel<Page, Memory>,
-    pub program: Channel<Program, Memory>,
+    pub page: ClientChannel<Page, Memory>,
+    pub program: ClientChannel<Program, Memory>,
     pub redraws: Rc<Cell<usize>>,
     pub screen_texts: Rc<RefCell<Vec<String>>>,
-    _terminal: (Channel<terminal::View, Memory>, Channel<io::Page, Memory>),
+    _terminal: TerminalService<Memory>,
 }
 
 impl TerminalHarness {
     pub fn new() -> Self {
         let (page_transport, terminal_transport, queue) = Memory::create_transports();
-        let view = Channel::new(&terminal_transport, ChannelOptions::default());
-        let io_page = Channel::new(&terminal_transport, ChannelOptions::default());
-
-        TerminalService::serve(&view, &io_page);
-
-        let page = Channel::new(&page_transport, ChannelOptions::default());
-        let program = Channel::new(&page_transport, ChannelOptions::default());
+        let terminal = TerminalService::new(&terminal_transport, &terminal_transport)
+            .expect("the terminal listens");
+        let mut page = Client::new(&page_transport, ChannelOptions::default());
+        let program = Client::new(&page_transport, ChannelOptions::default())
+            .connect()
+            .expect("the program connects");
         let redraws = Rc::default();
         let screen_texts = Rc::default();
 
@@ -163,7 +162,10 @@ impl TerminalHarness {
             redraws: Rc::clone(&redraws),
             screen_texts: Rc::clone(&screen_texts),
         }
-        .attach(&page);
+        .attach(&mut page);
+
+        let page = page.connect().expect("the page connects");
+
         queue.deliver();
 
         Self {
@@ -172,7 +174,7 @@ impl TerminalHarness {
             program,
             redraws,
             screen_texts,
-            _terminal: (view, io_page),
+            _terminal: terminal,
         }
     }
 

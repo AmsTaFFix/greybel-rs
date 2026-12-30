@@ -32,13 +32,13 @@ export class WasmBuildFolder {
     };
   }
 
-  async write(options: WasmOptions, wasmName: string): Promise<string> {
+  async write(options: WasmOptions, wasmName: string, script = 'export default function init() {}\n'): Promise<string> {
     const profile = createBuildProfile(options);
     const outDir = join(this.path, profile.output, WasmBuildFolder.CRATE);
 
     await mkdir(outDir, { recursive: true });
     await writeFile(join(outDir, 'profile.json'), JSON.stringify(profile));
-    await writeFile(join(outDir, 'index.js'), 'export default function init() {}\n');
+    await writeFile(join(outDir, 'index.js'), script);
     await writeFile(join(outDir, wasmName), Uint8Array.of(0, 97, 115, 109));
 
     return outDir;

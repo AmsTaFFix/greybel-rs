@@ -17,10 +17,9 @@ mod bindings {
     use greybel_io::schema as io;
 
     pub mod io_client;
+    pub mod io_provider;
 }
 
-#[cfg(feature = "program")]
-use duplex_driver_web::PostMessageDriver;
 #[cfg(feature = "program")]
 pub use gui::{PageGui, PageGuiChannel};
 pub use page_gui::PageGuiServer;
@@ -30,5 +29,5 @@ pub use screen::PageScreen;
 pub use stdin::PageStdin;
 
 #[cfg(feature = "program")]
-pub type PageStdout<D = PostMessageDriver> =
-    greybel_io::BufferedStdout<PageScreen<D>, <D as duplex_core::Driver>::Scheduler>;
+pub type PageStdout<D> =
+    greybel_io::BufferedStdout<PageScreen<D>, <D as duplex_transport::Driver>::Scheduler>;

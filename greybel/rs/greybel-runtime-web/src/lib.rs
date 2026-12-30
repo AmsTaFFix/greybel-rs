@@ -1,7 +1,13 @@
+#![cfg(target_family = "wasm")]
+
+use std::cell::Cell;
+use std::error::Error;
 use std::rc::Rc;
 
-use duplex_core::ChannelOptions;
-use duplex_driver_web::{EventLoop, WorkerScope};
+use duplex_client_driver_worker::ClientWorker;
+use duplex_core::Protocol as _;
+use duplex_provider_driver_worker::{EventLoop, ProviderWorker, WorkerBootstrap};
+use duplex_transport::{ClientProviderPair, TransportOptions};
 use greybel_daemon_client::{TaskReporter, WorkerLaunch};
 use greybel_runtime::Runtime;
 use greyhack_terminal_text::Renderer;
@@ -12,32 +18,42 @@ use wasm_bindgen::prelude::wasm_bindgen;
 /// The runtime yields to the worker event loop to process host messages, including pause.
 #[wasm_bindgen(start, private)]
 fn serve() {
-    WorkerScope::report_panics();
+    WorkerBootstrap::report_panics();
 
     let launch = WorkerLaunch::accept();
-    let scope = WorkerScope::accept();
 
     wasm_bindgen_futures::spawn_local(async move {
         let launch = launch.await;
-        let scope = scope.await;
-        let _reporter = TaskReporter::from_launch(&launch, scope.transport());
+        let scope = WorkerBootstrap::accept(move |ports| {
+            let transport = ports.claim_main(
+                ClientProviderPair::new(ClientWorker, ProviderWorker),
+                TransportOptions::default(),
+            )?;
+            let reporter = TaskReporter::from_launch(&launch, &transport);
+            let renderer = Renderer::new(&transport)?;
+            let runtime = if ports.has_channel(World::CHANNEL_ID) {
+                let world = ports.claim_channel(
+                    World::CHANNEL_ID,
+                    ClientWorker,
+                    TransportOptions::default(),
+                )?;
 
-        wasm_bindgen_futures::spawn_local(Renderer::new(scope.transport()).serve());
+                Runtime::with_world(&transport, ServerConnection::open(&world)?)?
+            } else {
+                Runtime::new(&transport)?
+            };
 
-        let world = scope.find_port_transport::<World>().map(|transport| {
-            ServerConnection::new(duplex_core::Channel::new(
-                transport,
-                ChannelOptions::default(),
-            ))
-        });
-        let runtime = match world {
-            Some(world) => Runtime::with_world(scope.transport(), world),
-            None => Runtime::new(scope.transport()),
-        };
+            Ok::<_, Box<dyn Error>>(Cell::new(Some((runtime, renderer, reporter))))
+        })
+        .await
+        .unwrap_or_else(|error| panic!("the runtime can't start: {error}"));
 
-        runtime
-            .with_yielder(Rc::new(|| Box::pin(EventLoop::yield_now())))
-            .serve()
-            .await;
+        if let Some((runtime, renderer, _reporter)) = scope.handles().take() {
+            wasm_bindgen_futures::spawn_local(renderer.serve());
+            runtime
+                .with_yielder(Rc::new(|| Box::pin(EventLoop::yield_now())))
+                .serve()
+                .await;
+        }
     });
 }

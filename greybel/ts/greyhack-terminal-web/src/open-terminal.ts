@@ -1,5 +1,5 @@
-import { Transport } from '@typeport/duplex-core';
-import { MessageTargetDriver, type MessageTarget } from '@typeport/duplex-driver-worker';
+import { ProviderWorkerDriver, type MessageTarget } from '@typeport/duplex-provider-driver-worker';
+import { Transport } from '@typeport/duplex-transport';
 import { serveWasm, type WasmSource } from 'wasm-host/worker';
 
 import { TerminalPage } from './terminal-page.js';
@@ -14,9 +14,12 @@ export function openTerminal(
 
   serveWasm(worker, wasm);
 
-  return new TerminalPage(
-    canvas,
-    worker,
-    program instanceof Transport ? program : new Transport(new MessageTargetDriver(program))
-  );
+  if (program instanceof Transport) return new TerminalPage(canvas, worker, program);
+
+  const owner = ProviderWorkerDriver.adopt(program);
+  const page = new TerminalPage(canvas, worker, owner.transport);
+
+  owner.start();
+
+  return page;
 }

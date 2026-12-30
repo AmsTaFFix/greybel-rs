@@ -1,5 +1,6 @@
 mod batch;
 mod command;
+mod image_batch;
 mod line_sequence;
 mod response_minor;
 

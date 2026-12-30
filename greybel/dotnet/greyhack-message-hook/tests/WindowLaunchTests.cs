@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using HarmonyLib;
 
 namespace GreyHackMessageHook.Tests;

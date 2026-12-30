@@ -202,6 +202,7 @@ public static class SceneRectangleCodec
 {
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, SceneRectangle value)
     {
+        writer.Reserve(16);
         writer.WriteF64(value.X);
         writer.WriteF64(value.Y);
         writer.WriteU32(value.Width);
@@ -210,6 +211,7 @@ public static class SceneRectangleCodec
 
     public static SceneRectangle Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
+        reader.EnsureUnread(16);
         double fieldX = reader.ReadF64();
         double fieldY = reader.ReadF64();
         uint fieldWidth = reader.ReadU32();
@@ -357,12 +359,14 @@ public static class PointCodec
 {
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Point value)
     {
+        writer.Reserve(16);
         writer.WriteF64(value.X);
         writer.WriteF64(value.Y);
     }
 
     public static Point Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
+        reader.EnsureUnread(16);
         double fieldX = reader.ReadF64();
         double fieldY = reader.ReadF64();
         return new Point(fieldX, fieldY);
@@ -476,6 +480,7 @@ public static class ShapeAreaCodec
 {
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, ShapeArea value)
     {
+        writer.Reserve(32);
         writer.WriteF64(value.X);
         writer.WriteF64(value.Y);
         writer.WriteF64(value.Width);
@@ -484,6 +489,7 @@ public static class ShapeAreaCodec
 
     public static ShapeArea Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
+        reader.EnsureUnread(32);
         double fieldX = reader.ReadF64();
         double fieldY = reader.ReadF64();
         double fieldWidth = reader.ReadF64();
@@ -640,6 +646,7 @@ public static class PlacementCodec
 {
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Placement value)
     {
+        writer.Reserve(40);
         writer.WriteF64(value.X);
         writer.WriteF64(value.Y);
         writer.WriteF64(value.Rotation);
@@ -649,6 +656,7 @@ public static class PlacementCodec
 
     public static Placement Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
+        reader.EnsureUnread(40);
         double fieldX = reader.ReadF64();
         double fieldY = reader.ReadF64();
         double fieldRotation = reader.ReadF64();
@@ -833,24 +841,26 @@ public static class ColumnCodec
 {
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Column value)
     {
+        writer.Reserve(1);
+        writer.WriteU8(value.Shade);
         writer.WriteI32(value.X);
         writer.WriteI32(value.Top);
         writer.WriteU32(value.Height);
         writer.WriteU32(value.SourceX);
         writer.WriteI32(value.V);
         writer.WriteI32(value.Dv);
-        writer.WriteU8(value.Shade);
     }
 
     public static Column Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
+        reader.EnsureUnread(1);
+        byte fieldShade = reader.ReadU8();
         int fieldX = reader.ReadI32();
         int fieldTop = reader.ReadI32();
         uint fieldHeight = reader.ReadU32();
         uint fieldSourceX = reader.ReadU32();
         int fieldV = reader.ReadI32();
         int fieldDv = reader.ReadI32();
-        byte fieldShade = reader.ReadU8();
         return new Column(fieldX, fieldTop, fieldHeight, fieldSourceX, fieldV, fieldDv, fieldShade);
     }
 
@@ -1069,6 +1079,8 @@ public static class SpanCodec
 {
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Span value)
     {
+        writer.Reserve(1);
+        writer.WriteU8(value.Shade);
         writer.WriteI32(value.Y);
         writer.WriteI32(value.X1);
         writer.WriteI32(value.X2);
@@ -1076,11 +1088,12 @@ public static class SpanCodec
         writer.WriteI32(value.V);
         writer.WriteI32(value.Du);
         writer.WriteI32(value.Dv);
-        writer.WriteU8(value.Shade);
     }
 
     public static Span Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
+        reader.EnsureUnread(1);
+        byte fieldShade = reader.ReadU8();
         int fieldY = reader.ReadI32();
         int fieldX1 = reader.ReadI32();
         int fieldX2 = reader.ReadI32();
@@ -1088,7 +1101,6 @@ public static class SpanCodec
         int fieldV = reader.ReadI32();
         int fieldDu = reader.ReadI32();
         int fieldDv = reader.ReadI32();
-        byte fieldShade = reader.ReadU8();
         return new Span(fieldY, fieldX1, fieldX2, fieldU, fieldV, fieldDu, fieldDv, fieldShade);
     }
 
@@ -1973,14 +1985,14 @@ public static class KeyHistoryCodec
     public static KeyHistory Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
         var flags0 = reader.ReadFlags(1);
-        var value1 = new global::System.Collections.Generic.List<KeyPress>();
+        bool fieldIsTruncated = (flags0 & 1) != 0;
         var count2 = reader.ReadLength();
+        var value1 = new global::System.Collections.Generic.List<KeyPress>(global::System.Math.Min(count2, reader.UnreadLength));
         for (var index3 = 0; index3 < count2; index3++)
         {
             value1.Add(KeyPressCodec.Read(reader));
         }
         global::System.Collections.Generic.IReadOnlyList<KeyPress> fieldPresses = value1;
-        bool fieldIsTruncated = (flags0 & 1) != 0;
         return new KeyHistory(fieldPresses, fieldIsTruncated);
     }
 
@@ -2111,14 +2123,14 @@ public static class FailureHistoryCodec
     public static FailureHistory Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
         var flags0 = reader.ReadFlags(1);
-        var value1 = new global::System.Collections.Generic.List<FailureEntry>();
+        bool fieldIsTruncated = (flags0 & 1) != 0;
         var count2 = reader.ReadLength();
+        var value1 = new global::System.Collections.Generic.List<FailureEntry>(global::System.Math.Min(count2, reader.UnreadLength));
         for (var index3 = 0; index3 < count2; index3++)
         {
             value1.Add(FailureEntryCodec.Read(reader));
         }
         global::System.Collections.Generic.IReadOnlyList<FailureEntry> fieldFailures = value1;
-        bool fieldIsTruncated = (flags0 & 1) != 0;
         return new FailureHistory(fieldFailures, fieldIsTruncated);
     }
 
@@ -2249,14 +2261,14 @@ public static class TransactionHistoryCodec
     public static TransactionHistory Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
         var flags0 = reader.ReadFlags(1);
-        var value1 = new global::System.Collections.Generic.List<TransactionResult>();
+        bool fieldIsTruncated = (flags0 & 1) != 0;
         var count2 = reader.ReadLength();
+        var value1 = new global::System.Collections.Generic.List<TransactionResult>(global::System.Math.Min(count2, reader.UnreadLength));
         for (var index3 = 0; index3 < count2; index3++)
         {
             value1.Add(TransactionResultCodec.Read(reader));
         }
         global::System.Collections.Generic.IReadOnlyList<TransactionResult> fieldResults = value1;
-        bool fieldIsTruncated = (flags0 & 1) != 0;
         return new TransactionHistory(fieldResults, fieldIsTruncated);
     }
 
@@ -2394,17 +2406,17 @@ public static class KeyCodec
 
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Key value)
     {
-        writer.WriteU32((uint)value);
+        writer.WriteU8((byte)((uint)value));
     }
 
     public static Key Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
-        var value = reader.ReadU32();
-        switch (value)
+        var ordinal = (uint)reader.ReadU8();
+        if (ordinal >= 29u)
         {
-            case 0: case 1: case 2: case 3: case 4: case 5: case 6: case 7: case 8: case 9: case 10: case 11: case 12: case 13: case 14: case 15: case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: return (Key)value;
-            default: throw new global::Typeport.Typecast.Binary.Errors.DecodeException($"no member {value} of `Key`");
+            throw new global::Typeport.Typecast.Binary.Errors.DecodeException($"no member {ordinal} of `Key`");
         }
+        return (Key)ordinal;
     }
 
     public static void Write(global::Typeport.Typecast.Termbase.Write.TermbaseWriter writer, Key value)
@@ -2440,17 +2452,17 @@ public static class DockSideCodec
 
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, DockSide value)
     {
-        writer.WriteU32((uint)value);
+        writer.WriteU8((byte)((uint)value));
     }
 
     public static DockSide Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
-        var value = reader.ReadU32();
-        switch (value)
+        var ordinal = (uint)reader.ReadU8();
+        if (ordinal >= 2u)
         {
-            case 0: case 1: return (DockSide)value;
-            default: throw new global::Typeport.Typecast.Binary.Errors.DecodeException($"no member {value} of `DockSide`");
+            throw new global::Typeport.Typecast.Binary.Errors.DecodeException($"no member {ordinal} of `DockSide`");
         }
+        return (DockSide)ordinal;
     }
 
     public static void Write(global::Typeport.Typecast.Termbase.Write.TermbaseWriter writer, DockSide value)
@@ -2499,17 +2511,17 @@ public static class SnapshotSectionCodec
 
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, SnapshotSection value)
     {
-        writer.WriteU32((uint)value);
+        writer.WriteU8((byte)((uint)value));
     }
 
     public static SnapshotSection Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
-        var value = reader.ReadU32();
-        switch (value)
+        var ordinal = (uint)reader.ReadU8();
+        if (ordinal >= 3u)
         {
-            case 0: case 1: case 2: return (SnapshotSection)value;
-            default: throw new global::Typeport.Typecast.Binary.Errors.DecodeException($"no member {value} of `SnapshotSection`");
+            throw new global::Typeport.Typecast.Binary.Errors.DecodeException($"no member {ordinal} of `SnapshotSection`");
         }
+        return (SnapshotSection)ordinal;
     }
 
     public static void Write(global::Typeport.Typecast.Termbase.Write.TermbaseWriter writer, SnapshotSection value)
@@ -2565,20 +2577,22 @@ public static class TerminalSectionCodec
 {
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, TerminalSection value)
     {
+        writer.Reserve(1);
+        DockSideCodec.Write(writer, value.Dock);
         writer.WriteU32(value.Width);
         writer.WriteU32(value.Height);
         writer.WriteU32(value.TextWidth);
         writer.WriteU32(value.TextHeight);
-        DockSideCodec.Write(writer, value.Dock);
     }
 
     public static TerminalSection Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
+        reader.EnsureUnread(1);
+        DockSide fieldDock = DockSideCodec.Read(reader);
         uint fieldWidth = reader.ReadU32();
         uint fieldHeight = reader.ReadU32();
         uint fieldTextWidth = reader.ReadU32();
         uint fieldTextHeight = reader.ReadU32();
-        DockSide fieldDock = DockSideCodec.Read(reader);
         return new TerminalSection(fieldWidth, fieldHeight, fieldTextWidth, fieldTextHeight, fieldDock);
     }
 
@@ -2789,8 +2803,8 @@ public static class InputSectionCodec
     public static InputSection Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
         var flags0 = reader.ReadFlags(3);
-        var value1 = new global::System.Collections.Generic.List<ushort>();
         var count2 = reader.ReadLength();
+        var value1 = new global::System.Collections.Generic.List<ushort>(global::System.Math.Min(count2, reader.UnreadLength));
         for (var index3 = 0; index3 < count2; index3++)
         {
             value1.Add(reader.ReadU16());
@@ -2800,8 +2814,8 @@ public static class InputSectionCodec
         global::System.Collections.Generic.IReadOnlyList<ushort>? fieldRepeatKeys = null;
         if ((flags0 & 1) != 0)
         {
-            var value4 = new global::System.Collections.Generic.List<ushort>();
             var count5 = reader.ReadLength();
+            var value4 = new global::System.Collections.Generic.List<ushort>(global::System.Math.Min(count5, reader.UnreadLength));
             for (var index6 = 0; index6 < count5; index6++)
             {
                 value4.Add(reader.ReadU16());
@@ -2811,8 +2825,8 @@ public static class InputSectionCodec
         global::System.Collections.Generic.IReadOnlyList<KeyRelease>? fieldReleases = null;
         if ((flags0 & 2) != 0)
         {
-            var value7 = new global::System.Collections.Generic.List<KeyRelease>();
             var count8 = reader.ReadLength();
+            var value7 = new global::System.Collections.Generic.List<KeyRelease>(global::System.Math.Min(count8, reader.UnreadLength));
             for (var index9 = 0; index9 < count8; index9++)
             {
                 value7.Add(KeyReleaseCodec.Read(reader));
@@ -3343,17 +3357,17 @@ public static class SceneKindCodec
 
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, SceneKind value)
     {
-        writer.WriteU32((uint)value);
+        writer.WriteU8((byte)((uint)value));
     }
 
     public static SceneKind Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
-        var value = reader.ReadU32();
-        switch (value)
+        var ordinal = (uint)reader.ReadU8();
+        if (ordinal >= 3u)
         {
-            case 0: case 1: case 2: return (SceneKind)value;
-            default: throw new global::Typeport.Typecast.Binary.Errors.DecodeException($"no member {value} of `SceneKind`");
+            throw new global::Typeport.Typecast.Binary.Errors.DecodeException($"no member {ordinal} of `SceneKind`");
         }
+        return (SceneKind)ordinal;
     }
 
     public static void Write(global::Typeport.Typecast.Termbase.Write.TermbaseWriter writer, SceneKind value)
@@ -3416,24 +3430,26 @@ public static class SpacePlaceCodec
 {
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, SpacePlace value)
     {
-        writer.WriteU32(value.Object);
+        writer.Reserve(48);
         writer.WriteF64(value.X);
         writer.WriteF64(value.Y);
         writer.WriteF64(value.Z);
         writer.WriteF64(value.Yaw);
         writer.WriteF64(value.Pitch);
         writer.WriteF64(value.Roll);
+        writer.WriteU32(value.Object);
     }
 
     public static SpacePlace Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
-        uint fieldObject = reader.ReadU32();
+        reader.EnsureUnread(48);
         double fieldX = reader.ReadF64();
         double fieldY = reader.ReadF64();
         double fieldZ = reader.ReadF64();
         double fieldYaw = reader.ReadF64();
         double fieldPitch = reader.ReadF64();
         double fieldRoll = reader.ReadF64();
+        uint fieldObject = reader.ReadU32();
         return new SpacePlace(fieldObject, fieldX, fieldY, fieldZ, fieldYaw, fieldPitch, fieldRoll);
     }
 
@@ -3643,6 +3659,7 @@ public static class MeshVertexCodec
 {
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, MeshVertex value)
     {
+        writer.Reserve(40);
         writer.WriteF64(value.X);
         writer.WriteF64(value.Y);
         writer.WriteF64(value.Z);
@@ -3652,6 +3669,7 @@ public static class MeshVertexCodec
 
     public static MeshVertex Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
+        reader.EnsureUnread(40);
         double fieldX = reader.ReadF64();
         double fieldY = reader.ReadF64();
         double fieldZ = reader.ReadF64();
@@ -3962,18 +3980,20 @@ public static class FlatPlaceCodec
 {
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, FlatPlace value)
     {
-        writer.WriteU32(value.Object);
+        writer.Reserve(24);
         writer.WriteF64(value.X);
         writer.WriteF64(value.Y);
         writer.WriteF64(value.Rotation);
+        writer.WriteU32(value.Object);
     }
 
     public static FlatPlace Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
-        uint fieldObject = reader.ReadU32();
+        reader.EnsureUnread(24);
         double fieldX = reader.ReadF64();
         double fieldY = reader.ReadF64();
         double fieldRotation = reader.ReadF64();
+        uint fieldObject = reader.ReadU32();
         return new FlatPlace(fieldObject, fieldX, fieldY, fieldRotation);
     }
 
@@ -4123,18 +4143,20 @@ public static class LevelPlaceCodec
 {
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, LevelPlace value)
     {
-        writer.WriteU32(value.Object);
+        writer.Reserve(24);
         writer.WriteF64(value.X);
         writer.WriteF64(value.Y);
         writer.WriteF64(value.Z);
+        writer.WriteU32(value.Object);
     }
 
     public static LevelPlace Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
-        uint fieldObject = reader.ReadU32();
+        reader.EnsureUnread(24);
         double fieldX = reader.ReadF64();
         double fieldY = reader.ReadF64();
         double fieldZ = reader.ReadF64();
+        uint fieldObject = reader.ReadU32();
         return new LevelPlace(fieldObject, fieldX, fieldY, fieldZ);
     }
 
@@ -4290,8 +4312,9 @@ public static class TransactionResultCodec
 {
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, TransactionResult value)
     {
-        writer.WriteU32(value.Transaction);
+        writer.Reserve(1);
         TransactionStatusCodec.Write(writer, value.Status);
+        writer.WriteU32(value.Transaction);
         writer.WriteU32(value.ArrivalCount);
         var items0 = value.Failures;
         writer.WriteLength(items0.Count);
@@ -4303,11 +4326,12 @@ public static class TransactionResultCodec
 
     public static TransactionResult Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
-        uint fieldTransaction = reader.ReadU32();
+        reader.EnsureUnread(1);
         TransactionStatus fieldStatus = TransactionStatusCodec.Read(reader);
+        uint fieldTransaction = reader.ReadU32();
         uint fieldArrivalCount = reader.ReadU32();
-        var value0 = new global::System.Collections.Generic.List<Failure>();
         var count1 = reader.ReadLength();
+        var value0 = new global::System.Collections.Generic.List<Failure>(global::System.Math.Min(count1, reader.UnreadLength));
         for (var index2 = 0; index2 < count1; index2++)
         {
             value0.Add(FailureCodec.Read(reader));
@@ -4472,17 +4496,17 @@ public static class TransactionStatusCodec
 
     public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, TransactionStatus value)
     {
-        writer.WriteU32((uint)value);
+        writer.WriteU8((byte)((uint)value));
     }
 
     public static TransactionStatus Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
-        var value = reader.ReadU32();
-        switch (value)
+        var ordinal = (uint)reader.ReadU8();
+        if (ordinal >= 4u)
         {
-            case 0: case 1: case 2: case 3: return (TransactionStatus)value;
-            default: throw new global::Typeport.Typecast.Binary.Errors.DecodeException($"no member {value} of `TransactionStatus`");
+            throw new global::Typeport.Typecast.Binary.Errors.DecodeException($"no member {ordinal} of `TransactionStatus`");
         }
+        return (TransactionStatus)ordinal;
     }
 
     public static void Write(global::Typeport.Typecast.Termbase.Write.TermbaseWriter writer, TransactionStatus value)
@@ -4505,11 +4529,13 @@ public static class TransactionStatusCodec
 
 /// <summary>
 /// A terminal extension command. A batch is one line: `ESC ] gb ;`, header, `|`, numbers, `|`, strings, BEL.
-/// The decimal header contains schema minor, sequence number, compression and command count; compression 1 adds a
-/// byte count. `f64` uses Grey Hack's `str` format and nearest-double parsing. Compression 0 uses termbase commands.
-/// Compression 1 uses empty numbers and DEFLATE-compressed binary commands packed 15 bits per termbase unit. The
-/// terminal reads a line at its header's minor, refuses a newer minor than it knows, and writes responses and
-/// snapshots at the minor of the program's last request line.
+/// The decimal header contains schema minor, sequence number, compression and command count; compressions 1 and 2 add
+/// a byte count. `f64` uses Grey Hack's `str` format and nearest-double parsing. Compression 0 uses termbase commands.
+/// Compression 2 uses empty numbers and DEFLATE-compressed binary commands packed 15 bits per termbase unit.
+/// Compression 1 has the same form, but only `Image` commands in typeport's binary encoding revision 0: terminals read
+/// it for the upload files of `greybel pack` 1.0.0 to 1.0.3, and nothing writes it. The terminal reads a line at its
+/// header's minor, refuses a newer minor than it knows, and writes responses and snapshots at the minor of the
+/// program's last request line.
 /// 
 /// The sequence number detects printed lines that never arrive, such as the unsent prints `clear_screen` discards.
 /// A program numbers its printed lines 1, 2, 3 and so on from each `Hello`; 0 is an unnumbered line, as request
@@ -5923,7 +5949,7 @@ public static class CommandCodec
 
     public static Command Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
-        var index = reader.ReadU32();
+        var index = (uint)reader.ReadU8();
         switch (index)
         {
             case 0: return HelloCodec.Read(reader);
@@ -6305,7 +6331,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Hello value)
         {
-            writer.WriteU32(0);
+            writer.WriteU8((byte)(0u));
             writer.WriteU32(value.Request);
             writer.WriteU32(value.Version);
         }
@@ -6401,7 +6427,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Size value)
         {
-            writer.WriteU32(1);
+            writer.WriteU8((byte)(1u));
             writer.WriteU32(value.Request);
         }
 
@@ -6476,7 +6502,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.TextSize value)
         {
-            writer.WriteU32(2);
+            writer.WriteU8((byte)(2u));
             writer.WriteU32(value.Request);
         }
 
@@ -6551,7 +6577,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Resize value)
         {
-            writer.WriteU32(3);
+            writer.WriteU8((byte)(3u));
             writer.WriteU32(value.Width);
             writer.WriteU32(value.Height);
         }
@@ -6647,7 +6673,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Maximize value)
         {
-            writer.WriteU32(4);
+            writer.WriteU8((byte)(4u));
         }
 
         public static Command.Maximize Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
@@ -6700,7 +6726,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Restore value)
         {
-            writer.WriteU32(5);
+            writer.WriteU8((byte)(5u));
         }
 
         public static Command.Restore Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
@@ -6753,7 +6779,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Move value)
         {
-            writer.WriteU32(6);
+            writer.WriteU8((byte)(6u));
             writer.WriteI32(value.X);
             writer.WriteI32(value.Y);
         }
@@ -6849,7 +6875,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Title value)
         {
-            writer.WriteU32(7);
+            writer.WriteU8((byte)(7u));
             writer.WriteString(value.Text);
         }
 
@@ -6924,12 +6950,14 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Dock value)
         {
-            writer.WriteU32(8);
+            writer.WriteU8((byte)(8u));
+            writer.Reserve(1);
             DockSideCodec.Write(writer, value.Side);
         }
 
         public static Command.Dock Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
+            reader.EnsureUnread(1);
             DockSide fieldSide = DockSideCodec.Read(reader);
             return new Command.Dock(fieldSide);
         }
@@ -6999,7 +7027,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.RemoveLines value)
         {
-            writer.WriteU32(9);
+            writer.WriteU8((byte)(9u));
             writer.WriteU32(value.Count);
         }
 
@@ -7074,7 +7102,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.ReplaceLine value)
         {
-            writer.WriteU32(10);
+            writer.WriteU8((byte)(10u));
             writer.WriteU32(value.Index);
             writer.WriteString(value.Text);
         }
@@ -7170,7 +7198,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.ScrollLock value)
         {
-            writer.WriteU32(11);
+            writer.WriteU8((byte)(11u));
             writer.WriteByte((byte)((value.IsLocked ? 1 : 0)));
         }
 
@@ -7246,7 +7274,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Begin value)
         {
-            writer.WriteU32(12);
+            writer.WriteU8((byte)(12u));
             writer.WriteU32(value.Transaction);
         }
 
@@ -7321,7 +7349,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Commit value)
         {
-            writer.WriteU32(13);
+            writer.WriteU8((byte)(13u));
             writer.WriteU32(value.Transaction);
             writer.WriteU32(value.CommandCount);
         }
@@ -7417,7 +7445,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Palette value)
         {
-            writer.WriteU32(14);
+            writer.WriteU8((byte)(14u));
             writer.WriteU32(value.First);
             var items0 = value.Colors;
             writer.WriteLength(items0.Count);
@@ -7430,8 +7458,8 @@ public static class CommandCodec
         public static Command.Palette Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
             uint fieldFirst = reader.ReadU32();
-            var value0 = new global::System.Collections.Generic.List<uint>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<uint>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(reader.ReadU32());
@@ -7537,7 +7565,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Image value)
         {
-            writer.WriteU32(15);
+            writer.WriteU8((byte)(15u));
             writer.WriteByte((byte)((value.HasPivot ? 1 : 0)));
             writer.WriteU32(value.ImageField);
             writer.WriteU32(value.Width);
@@ -7554,13 +7582,13 @@ public static class CommandCodec
         public static Command.Image Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
             var flags0 = reader.ReadFlags(1);
+            bool fieldHasPivot = (flags0 & 1) != 0;
             uint fieldImageField = reader.ReadU32();
             uint fieldWidth = reader.ReadU32();
             uint fieldHeight = reader.ReadU32();
-            bool fieldHasPivot = (flags0 & 1) != 0;
             Point fieldPivot = PointCodec.Read(reader);
-            var value1 = new global::System.Collections.Generic.List<ushort>();
             var count2 = reader.ReadLength();
+            var value1 = new global::System.Collections.Generic.List<ushort>(global::System.Math.Min(count2, reader.UnreadLength));
             for (var index3 = 0; index3 < count2; index3++)
             {
                 value1.Add(reader.ReadU16());
@@ -7729,7 +7757,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Frame value)
         {
-            writer.WriteU32(16);
+            writer.WriteU8((byte)(16u));
             writer.WriteU32(value.Image);
             var items0 = value.Pixels;
             writer.WriteLength(items0.Count);
@@ -7742,8 +7770,8 @@ public static class CommandCodec
         public static Command.Frame Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
             uint fieldImage = reader.ReadU32();
-            var value0 = new global::System.Collections.Generic.List<ushort>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<ushort>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(reader.ReadU16());
@@ -7836,7 +7864,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Patch value)
         {
-            writer.WriteU32(17);
+            writer.WriteU8((byte)(17u));
             writer.WriteU32(value.Image);
             AreaCodec.Write(writer, value.Area);
             var items0 = value.Pixels;
@@ -7851,8 +7879,8 @@ public static class CommandCodec
         {
             uint fieldImage = reader.ReadU32();
             Area fieldArea = AreaCodec.Read(reader);
-            var value0 = new global::System.Collections.Generic.List<ushort>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<ushort>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(reader.ReadU16());
@@ -7964,7 +7992,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Fill value)
         {
-            writer.WriteU32(18);
+            writer.WriteU8((byte)(18u));
             writer.WriteU32(value.Image);
             AreaCodec.Write(writer, value.Area);
             writer.WriteU16(value.Color);
@@ -8081,21 +8109,23 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Blit value)
         {
-            writer.WriteU32(19);
+            writer.WriteU8((byte)(19u));
+            writer.Reserve(1);
+            writer.WriteU8(value.Shade);
             writer.WriteU32(value.Image);
             writer.WriteU32(value.Source);
             AreaCodec.Write(writer, value.Area);
             AreaCodec.Write(writer, value.SourceArea);
-            writer.WriteU8(value.Shade);
         }
 
         public static Command.Blit Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
+            reader.EnsureUnread(1);
+            byte fieldShade = reader.ReadU8();
             uint fieldImage = reader.ReadU32();
             uint fieldSource = reader.ReadU32();
             Area fieldArea = AreaCodec.Read(reader);
             Area fieldSourceArea = AreaCodec.Read(reader);
-            byte fieldShade = reader.ReadU8();
             return new Command.Blit(fieldImage, fieldSource, fieldArea, fieldSourceArea, fieldShade);
         }
 
@@ -8240,7 +8270,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.ColumnBatch value)
         {
-            writer.WriteU32(20);
+            writer.WriteU8((byte)(20u));
             writer.WriteU32(value.Image);
             writer.WriteU32(value.Source);
             var items0 = value.Columns;
@@ -8255,8 +8285,8 @@ public static class CommandCodec
         {
             uint fieldImage = reader.ReadU32();
             uint fieldSource = reader.ReadU32();
-            var value0 = new global::System.Collections.Generic.List<Column>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<Column>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(ColumnCodec.Read(reader));
@@ -8381,7 +8411,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.SpanBatch value)
         {
-            writer.WriteU32(21);
+            writer.WriteU8((byte)(21u));
             writer.WriteU32(value.Image);
             writer.WriteU32(value.Source);
             var items0 = value.Spans;
@@ -8396,8 +8426,8 @@ public static class CommandCodec
         {
             uint fieldImage = reader.ReadU32();
             uint fieldSource = reader.ReadU32();
-            var value0 = new global::System.Collections.Generic.List<Span>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<Span>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(SpanCodec.Read(reader));
@@ -8522,7 +8552,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.LineBatch value)
         {
-            writer.WriteU32(22);
+            writer.WriteU8((byte)(22u));
             writer.WriteU32(value.Image);
             var items0 = value.Lines;
             writer.WriteLength(items0.Count);
@@ -8535,8 +8565,8 @@ public static class CommandCodec
         public static Command.LineBatch Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
             uint fieldImage = reader.ReadU32();
-            var value0 = new global::System.Collections.Generic.List<Line>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<Line>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(LineCodec.Read(reader));
@@ -8642,7 +8672,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.DestroyImage value)
         {
-            writer.WriteU32(23);
+            writer.WriteU8((byte)(23u));
             writer.WriteU32(value.Image);
         }
 
@@ -8717,18 +8747,20 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Scene value)
         {
-            writer.WriteU32(24);
+            writer.WriteU8((byte)(24u));
+            writer.Reserve(9);
             SceneKindCodec.Write(writer, value.Kind);
-            SceneRectangleCodec.Write(writer, value.Area);
             writer.WriteF64(value.Scale);
+            SceneRectangleCodec.Write(writer, value.Area);
             writer.WriteU32(value.Background);
         }
 
         public static Command.Scene Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
+            reader.EnsureUnread(9);
             SceneKind fieldKind = SceneKindCodec.Read(reader);
-            SceneRectangle fieldArea = SceneRectangleCodec.Read(reader);
             double fieldScale = reader.ReadF64();
+            SceneRectangle fieldArea = SceneRectangleCodec.Read(reader);
             uint fieldBackground = reader.ReadU32();
             return new Command.Scene(fieldKind, fieldArea, fieldScale, fieldBackground);
         }
@@ -8855,15 +8887,17 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.SceneArea value)
         {
-            writer.WriteU32(25);
-            SceneRectangleCodec.Write(writer, value.Area);
+            writer.WriteU8((byte)(25u));
+            writer.Reserve(8);
             writer.WriteF64(value.Scale);
+            SceneRectangleCodec.Write(writer, value.Area);
         }
 
         public static Command.SceneArea Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            SceneRectangle fieldArea = SceneRectangleCodec.Read(reader);
+            reader.EnsureUnread(8);
             double fieldScale = reader.ReadF64();
+            SceneRectangle fieldArea = SceneRectangleCodec.Read(reader);
             return new Command.SceneArea(fieldArea, fieldScale);
         }
 
@@ -8951,7 +8985,8 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Camera value)
         {
-            writer.WriteU32(26);
+            writer.WriteU8((byte)(26u));
+            writer.Reserve(24);
             writer.WriteF64(value.X);
             writer.WriteF64(value.Y);
             writer.WriteF64(value.Zoom);
@@ -8959,6 +8994,7 @@ public static class CommandCodec
 
         public static Command.Camera Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
+            reader.EnsureUnread(24);
             double fieldX = reader.ReadF64();
             double fieldY = reader.ReadF64();
             double fieldZoom = reader.ReadF64();
@@ -9068,7 +9104,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Show value)
         {
-            writer.WriteU32(27);
+            writer.WriteU8((byte)(27u));
         }
 
         public static Command.Show Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
@@ -9121,7 +9157,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.DestroyScene value)
         {
-            writer.WriteU32(28);
+            writer.WriteU8((byte)(28u));
         }
 
         public static Command.DestroyScene Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
@@ -9174,7 +9210,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Sprite value)
         {
-            writer.WriteU32(29);
+            writer.WriteU8((byte)(29u));
             writer.WriteByte((byte)((value.HasPivot ? 1 : 0)));
             writer.WriteU32(value.Object);
             writer.WriteU32(value.Image);
@@ -9187,10 +9223,10 @@ public static class CommandCodec
         public static Command.Sprite Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
             var flags0 = reader.ReadFlags(1);
+            bool fieldHasPivot = (flags0 & 1) != 0;
             uint fieldObject = reader.ReadU32();
             uint fieldImage = reader.ReadU32();
             Area fieldSource = AreaCodec.Read(reader);
-            bool fieldHasPivot = (flags0 & 1) != 0;
             Point fieldPivot = PointCodec.Read(reader);
             Placement fieldPlacement = PlacementCodec.Read(reader);
             int fieldOrder = reader.ReadI32();
@@ -9376,23 +9412,25 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Rectangle value)
         {
-            writer.WriteU32(30);
+            writer.WriteU8((byte)(30u));
+            writer.Reserve(8);
+            writer.WriteF64(value.OutlineWidth);
             writer.WriteU32(value.Object);
             ShapeAreaCodec.Write(writer, value.Area);
             writer.WriteU32(value.Fill);
             writer.WriteU32(value.Outline);
-            writer.WriteF64(value.OutlineWidth);
             PlacementCodec.Write(writer, value.Placement);
             writer.WriteI32(value.Order);
         }
 
         public static Command.Rectangle Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
+            reader.EnsureUnread(8);
+            double fieldOutlineWidth = reader.ReadF64();
             uint fieldObject = reader.ReadU32();
             ShapeArea fieldArea = ShapeAreaCodec.Read(reader);
             uint fieldFill = reader.ReadU32();
             uint fieldOutline = reader.ReadU32();
-            double fieldOutlineWidth = reader.ReadF64();
             Placement fieldPlacement = PlacementCodec.Read(reader);
             int fieldOrder = reader.ReadI32();
             return new Command.Rectangle(fieldObject, fieldArea, fieldFill, fieldOutline, fieldOutlineWidth, fieldPlacement, fieldOrder);
@@ -9577,25 +9615,27 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Circle value)
         {
-            writer.WriteU32(31);
+            writer.WriteU8((byte)(31u));
+            writer.Reserve(16);
+            writer.WriteF64(value.Radius);
+            writer.WriteF64(value.OutlineWidth);
             writer.WriteU32(value.Object);
             PointCodec.Write(writer, value.Center);
-            writer.WriteF64(value.Radius);
             writer.WriteU32(value.Fill);
             writer.WriteU32(value.Outline);
-            writer.WriteF64(value.OutlineWidth);
             PlacementCodec.Write(writer, value.Placement);
             writer.WriteI32(value.Order);
         }
 
         public static Command.Circle Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
+            reader.EnsureUnread(16);
+            double fieldRadius = reader.ReadF64();
+            double fieldOutlineWidth = reader.ReadF64();
             uint fieldObject = reader.ReadU32();
             Point fieldCenter = PointCodec.Read(reader);
-            double fieldRadius = reader.ReadF64();
             uint fieldFill = reader.ReadU32();
             uint fieldOutline = reader.ReadU32();
-            double fieldOutlineWidth = reader.ReadF64();
             Placement fieldPlacement = PlacementCodec.Read(reader);
             int fieldOrder = reader.ReadI32();
             return new Command.Circle(fieldObject, fieldCenter, fieldRadius, fieldFill, fieldOutline, fieldOutlineWidth, fieldPlacement, fieldOrder);
@@ -9799,7 +9839,9 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Polygon value)
         {
-            writer.WriteU32(32);
+            writer.WriteU8((byte)(32u));
+            writer.Reserve(8);
+            writer.WriteF64(value.OutlineWidth);
             writer.WriteU32(value.Object);
             var items0 = value.Points;
             writer.WriteLength(items0.Count);
@@ -9809,16 +9851,17 @@ public static class CommandCodec
             }
             writer.WriteU32(value.Fill);
             writer.WriteU32(value.Outline);
-            writer.WriteF64(value.OutlineWidth);
             PlacementCodec.Write(writer, value.Placement);
             writer.WriteI32(value.Order);
         }
 
         public static Command.Polygon Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
+            reader.EnsureUnread(8);
+            double fieldOutlineWidth = reader.ReadF64();
             uint fieldObject = reader.ReadU32();
-            var value0 = new global::System.Collections.Generic.List<Point>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<Point>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(PointCodec.Read(reader));
@@ -9826,7 +9869,6 @@ public static class CommandCodec
             global::System.Collections.Generic.IReadOnlyList<Point> fieldPoints = value0;
             uint fieldFill = reader.ReadU32();
             uint fieldOutline = reader.ReadU32();
-            double fieldOutlineWidth = reader.ReadF64();
             Placement fieldPlacement = PlacementCodec.Read(reader);
             int fieldOrder = reader.ReadI32();
             return new Command.Polygon(fieldObject, fieldPoints, fieldFill, fieldOutline, fieldOutlineWidth, fieldPlacement, fieldOrder);
@@ -10024,27 +10066,29 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Segment value)
         {
-            writer.WriteU32(33);
-            writer.WriteU32(value.Object);
+            writer.WriteU8((byte)(33u));
+            writer.Reserve(40);
             writer.WriteF64(value.X0);
             writer.WriteF64(value.Y0);
             writer.WriteF64(value.X1);
             writer.WriteF64(value.Y1);
-            writer.WriteU32(value.Color);
             writer.WriteF64(value.Width);
+            writer.WriteU32(value.Object);
+            writer.WriteU32(value.Color);
             PlacementCodec.Write(writer, value.Placement);
             writer.WriteI32(value.Order);
         }
 
         public static Command.Segment Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            uint fieldObject = reader.ReadU32();
+            reader.EnsureUnread(40);
             double fieldX0 = reader.ReadF64();
             double fieldY0 = reader.ReadF64();
             double fieldX1 = reader.ReadF64();
             double fieldY1 = reader.ReadF64();
-            uint fieldColor = reader.ReadU32();
             double fieldWidth = reader.ReadF64();
+            uint fieldObject = reader.ReadU32();
+            uint fieldColor = reader.ReadU32();
             Placement fieldPlacement = PlacementCodec.Read(reader);
             int fieldOrder = reader.ReadI32();
             return new Command.Segment(fieldObject, fieldX0, fieldY0, fieldX1, fieldY1, fieldColor, fieldWidth, fieldPlacement, fieldOrder);
@@ -10267,7 +10311,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Text value)
         {
-            writer.WriteU32(34);
+            writer.WriteU8((byte)(34u));
             writer.WriteByte((byte)((value.IsSharp ? 1 : 0)));
             writer.WriteU32(value.Object);
             writer.WriteString(value.TextField);
@@ -10280,11 +10324,11 @@ public static class CommandCodec
         public static Command.Text Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
             var flags0 = reader.ReadFlags(1);
+            bool fieldIsSharp = (flags0 & 1) != 0;
             uint fieldObject = reader.ReadU32();
             string fieldTextField = reader.ReadString();
             uint fieldSize = reader.ReadU32();
             uint fieldColor = reader.ReadU32();
-            bool fieldIsSharp = (flags0 & 1) != 0;
             Placement fieldPlacement = PlacementCodec.Read(reader);
             int fieldOrder = reader.ReadI32();
             return new Command.Text(fieldObject, fieldTextField, fieldSize, fieldColor, fieldIsSharp, fieldPlacement, fieldOrder);
@@ -10469,7 +10513,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Tilemap value)
         {
-            writer.WriteU32(35);
+            writer.WriteU8((byte)(35u));
             writer.WriteU32(value.Object);
             writer.WriteU32(value.Image);
             writer.WriteU32(value.TileWidth);
@@ -10494,8 +10538,8 @@ public static class CommandCodec
             uint fieldTileHeight = reader.ReadU32();
             uint fieldColumns = reader.ReadU32();
             uint fieldRows = reader.ReadU32();
-            var value0 = new global::System.Collections.Generic.List<ushort>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<ushort>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(reader.ReadU16());
@@ -10723,17 +10767,19 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Place value)
         {
-            writer.WriteU32(36);
-            writer.WriteU32(value.Object);
+            writer.WriteU8((byte)(36u));
+            writer.Reserve(16);
             writer.WriteF64(value.X);
             writer.WriteF64(value.Y);
+            writer.WriteU32(value.Object);
         }
 
         public static Command.Place Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            uint fieldObject = reader.ReadU32();
+            reader.EnsureUnread(16);
             double fieldX = reader.ReadF64();
             double fieldY = reader.ReadF64();
+            uint fieldObject = reader.ReadU32();
             return new Command.Place(fieldObject, fieldX, fieldY);
         }
 
@@ -10840,15 +10886,17 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Rotate value)
         {
-            writer.WriteU32(37);
-            writer.WriteU32(value.Object);
+            writer.WriteU8((byte)(37u));
+            writer.Reserve(8);
             writer.WriteF64(value.Rotation);
+            writer.WriteU32(value.Object);
         }
 
         public static Command.Rotate Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            uint fieldObject = reader.ReadU32();
+            reader.EnsureUnread(8);
             double fieldRotation = reader.ReadF64();
+            uint fieldObject = reader.ReadU32();
             return new Command.Rotate(fieldObject, fieldRotation);
         }
 
@@ -10936,17 +10984,19 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Scale value)
         {
-            writer.WriteU32(38);
-            writer.WriteU32(value.Object);
+            writer.WriteU8((byte)(38u));
+            writer.Reserve(16);
             writer.WriteF64(value.ScaleX);
             writer.WriteF64(value.ScaleY);
+            writer.WriteU32(value.Object);
         }
 
         public static Command.Scale Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            uint fieldObject = reader.ReadU32();
+            reader.EnsureUnread(16);
             double fieldScaleX = reader.ReadF64();
             double fieldScaleY = reader.ReadF64();
+            uint fieldObject = reader.ReadU32();
             return new Command.Scale(fieldObject, fieldScaleX, fieldScaleY);
         }
 
@@ -11053,7 +11103,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Order value)
         {
-            writer.WriteU32(39);
+            writer.WriteU8((byte)(39u));
             writer.WriteU32(value.Object);
             writer.WriteI32(value.OrderField);
         }
@@ -11149,7 +11199,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Tint value)
         {
-            writer.WriteU32(40);
+            writer.WriteU8((byte)(40u));
             writer.WriteU32(value.Object);
             writer.WriteU32(value.Color);
         }
@@ -11245,7 +11295,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Visibility value)
         {
-            writer.WriteU32(41);
+            writer.WriteU8((byte)(41u));
             writer.WriteByte((byte)((value.IsVisible ? 1 : 0)));
             writer.WriteU32(value.Object);
         }
@@ -11253,8 +11303,8 @@ public static class CommandCodec
         public static Command.Visibility Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
             var flags0 = reader.ReadFlags(1);
-            uint fieldObject = reader.ReadU32();
             bool fieldIsVisible = (flags0 & 1) != 0;
+            uint fieldObject = reader.ReadU32();
             return new Command.Visibility(fieldObject, fieldIsVisible);
         }
 
@@ -11342,7 +11392,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.SetSprite value)
         {
-            writer.WriteU32(42);
+            writer.WriteU8((byte)(42u));
             writer.WriteU32(value.Object);
             writer.WriteU32(value.Image);
             AreaCodec.Write(writer, value.Source);
@@ -11459,7 +11509,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.SetText value)
         {
-            writer.WriteU32(43);
+            writer.WriteU8((byte)(43u));
             writer.WriteU32(value.Object);
             writer.WriteString(value.Text);
         }
@@ -11555,7 +11605,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.SetTiles value)
         {
-            writer.WriteU32(44);
+            writer.WriteU8((byte)(44u));
             writer.WriteU32(value.Object);
             AreaCodec.Write(writer, value.Area);
             var items0 = value.Tiles;
@@ -11570,8 +11620,8 @@ public static class CommandCodec
         {
             uint fieldObject = reader.ReadU32();
             Area fieldArea = AreaCodec.Read(reader);
-            var value0 = new global::System.Collections.Generic.List<ushort>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<ushort>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(reader.ReadU16());
@@ -11683,7 +11733,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.DestroyObject value)
         {
-            writer.WriteU32(45);
+            writer.WriteU8((byte)(45u));
             writer.WriteU32(value.Object);
         }
 
@@ -11758,13 +11808,15 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Fade value)
         {
-            writer.WriteU32(46);
+            writer.WriteU8((byte)(46u));
+            writer.Reserve(9);
             writer.WriteF64(value.Distance);
             writer.WriteU8(value.Level);
         }
 
         public static Command.Fade Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
+            reader.EnsureUnread(9);
             double fieldDistance = reader.ReadF64();
             byte fieldLevel = reader.ReadU8();
             return new Command.Fade(fieldDistance, fieldLevel);
@@ -11854,7 +11906,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Flash value)
         {
-            writer.WriteU32(47);
+            writer.WriteU8((byte)(47u));
             writer.WriteU32(value.Color);
         }
 
@@ -11929,7 +11981,8 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.LevelCamera value)
         {
-            writer.WriteU32(48);
+            writer.WriteU8((byte)(48u));
+            writer.Reserve(56);
             writer.WriteF64(value.X);
             writer.WriteF64(value.Y);
             writer.WriteF64(value.Z);
@@ -11941,6 +11994,7 @@ public static class CommandCodec
 
         public static Command.LevelCamera Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
+            reader.EnsureUnread(56);
             double fieldX = reader.ReadF64();
             double fieldY = reader.ReadF64();
             double fieldZ = reader.ReadF64();
@@ -12130,9 +12184,8 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Wall value)
         {
-            writer.WriteU32(49);
-            writer.WriteU32(value.Object);
-            writer.WriteU32(value.Image);
+            writer.WriteU8((byte)(49u));
+            writer.Reserve(65);
             writer.WriteF64(value.X0);
             writer.WriteF64(value.Y0);
             writer.WriteF64(value.X1);
@@ -12142,12 +12195,13 @@ public static class CommandCodec
             writer.WriteF64(value.U);
             writer.WriteF64(value.V);
             writer.WriteU8(value.Light);
+            writer.WriteU32(value.Object);
+            writer.WriteU32(value.Image);
         }
 
         public static Command.Wall Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            uint fieldObject = reader.ReadU32();
-            uint fieldImage = reader.ReadU32();
+            reader.EnsureUnread(65);
             double fieldX0 = reader.ReadF64();
             double fieldY0 = reader.ReadF64();
             double fieldX1 = reader.ReadF64();
@@ -12157,6 +12211,8 @@ public static class CommandCodec
             double fieldU = reader.ReadF64();
             double fieldV = reader.ReadF64();
             byte fieldLight = reader.ReadU8();
+            uint fieldObject = reader.ReadU32();
+            uint fieldImage = reader.ReadU32();
             return new Command.Wall(fieldObject, fieldImage, fieldX0, fieldY0, fieldX1, fieldY1, fieldBottom, fieldTop, fieldU, fieldV, fieldLight);
         }
 
@@ -12415,7 +12471,12 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Plane value)
         {
-            writer.WriteU32(50);
+            writer.WriteU8((byte)(50u));
+            writer.Reserve(25);
+            writer.WriteF64(value.Z);
+            writer.WriteF64(value.U);
+            writer.WriteF64(value.V);
+            writer.WriteU8(value.Light);
             writer.WriteU32(value.Object);
             writer.WriteU32(value.Image);
             var items0 = value.Points;
@@ -12424,27 +12485,24 @@ public static class CommandCodec
             {
                 PointCodec.Write(writer, item1);
             }
-            writer.WriteF64(value.Z);
-            writer.WriteF64(value.U);
-            writer.WriteF64(value.V);
-            writer.WriteU8(value.Light);
         }
 
         public static Command.Plane Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
+            reader.EnsureUnread(25);
+            double fieldZ = reader.ReadF64();
+            double fieldU = reader.ReadF64();
+            double fieldV = reader.ReadF64();
+            byte fieldLight = reader.ReadU8();
             uint fieldObject = reader.ReadU32();
             uint fieldImage = reader.ReadU32();
-            var value0 = new global::System.Collections.Generic.List<Point>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<Point>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(PointCodec.Read(reader));
             }
             global::System.Collections.Generic.IReadOnlyList<Point> fieldPoints = value0;
-            double fieldZ = reader.ReadF64();
-            double fieldU = reader.ReadF64();
-            double fieldV = reader.ReadF64();
-            byte fieldLight = reader.ReadU8();
             return new Command.Plane(fieldObject, fieldImage, fieldPoints, fieldZ, fieldU, fieldV, fieldLight);
         }
 
@@ -12640,34 +12698,36 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Billboard value)
         {
-            writer.WriteU32(51);
+            writer.WriteU8((byte)(51u));
             writer.WriteByte((byte)((value.HasPivot ? 1 : 0)));
-            writer.WriteU32(value.Object);
-            writer.WriteU32(value.Image);
-            AreaCodec.Write(writer, value.Source);
-            PointCodec.Write(writer, value.Pivot);
+            writer.Reserve(41);
             writer.WriteF64(value.X);
             writer.WriteF64(value.Y);
             writer.WriteF64(value.Z);
             writer.WriteF64(value.ScaleX);
             writer.WriteF64(value.ScaleY);
             writer.WriteU8(value.Light);
+            writer.WriteU32(value.Object);
+            writer.WriteU32(value.Image);
+            AreaCodec.Write(writer, value.Source);
+            PointCodec.Write(writer, value.Pivot);
         }
 
         public static Command.Billboard Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
             var flags0 = reader.ReadFlags(1);
-            uint fieldObject = reader.ReadU32();
-            uint fieldImage = reader.ReadU32();
-            Area fieldSource = AreaCodec.Read(reader);
             bool fieldHasPivot = (flags0 & 1) != 0;
-            Point fieldPivot = PointCodec.Read(reader);
+            reader.EnsureUnread(41);
             double fieldX = reader.ReadF64();
             double fieldY = reader.ReadF64();
             double fieldZ = reader.ReadF64();
             double fieldScaleX = reader.ReadF64();
             double fieldScaleY = reader.ReadF64();
             byte fieldLight = reader.ReadU8();
+            uint fieldObject = reader.ReadU32();
+            uint fieldImage = reader.ReadU32();
+            Area fieldSource = AreaCodec.Read(reader);
+            Point fieldPivot = PointCodec.Read(reader);
             return new Command.Billboard(fieldObject, fieldImage, fieldSource, fieldHasPivot, fieldPivot, fieldX, fieldY, fieldZ, fieldScaleX, fieldScaleY, fieldLight);
         }
 
@@ -12926,19 +12986,21 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Background value)
         {
-            writer.WriteU32(52);
+            writer.WriteU8((byte)(52u));
+            writer.Reserve(8);
+            writer.WriteF64(value.Top);
             writer.WriteU32(value.Object);
             writer.WriteU32(value.Image);
             writer.WriteU32(value.TurnWidth);
-            writer.WriteF64(value.Top);
         }
 
         public static Command.Background Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
+            reader.EnsureUnread(8);
+            double fieldTop = reader.ReadF64();
             uint fieldObject = reader.ReadU32();
             uint fieldImage = reader.ReadU32();
             uint fieldTurnWidth = reader.ReadU32();
-            double fieldTop = reader.ReadF64();
             return new Command.Background(fieldObject, fieldImage, fieldTurnWidth, fieldTop);
         }
 
@@ -13064,15 +13126,17 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Light value)
         {
-            writer.WriteU32(53);
-            writer.WriteU32(value.Object);
+            writer.WriteU8((byte)(53u));
+            writer.Reserve(1);
             writer.WriteU8(value.Level);
+            writer.WriteU32(value.Object);
         }
 
         public static Command.Light Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            uint fieldObject = reader.ReadU32();
+            reader.EnsureUnread(1);
             byte fieldLevel = reader.ReadU8();
+            uint fieldObject = reader.ReadU32();
             return new Command.Light(fieldObject, fieldLevel);
         }
 
@@ -13160,7 +13224,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.PlaceBatch value)
         {
-            writer.WriteU32(54);
+            writer.WriteU8((byte)(54u));
             var items0 = value.Places;
             writer.WriteLength(items0.Count);
             foreach (var item1 in items0)
@@ -13171,8 +13235,8 @@ public static class CommandCodec
 
         public static Command.PlaceBatch Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            var value0 = new global::System.Collections.Generic.List<FlatPlace>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<FlatPlace>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(FlatPlaceCodec.Read(reader));
@@ -13259,7 +13323,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.LevelPlaceBatch value)
         {
-            writer.WriteU32(55);
+            writer.WriteU8((byte)(55u));
             var items0 = value.Places;
             writer.WriteLength(items0.Count);
             foreach (var item1 in items0)
@@ -13270,8 +13334,8 @@ public static class CommandCodec
 
         public static Command.LevelPlaceBatch Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            var value0 = new global::System.Collections.Generic.List<LevelPlace>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<LevelPlace>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(LevelPlaceCodec.Read(reader));
@@ -13358,7 +13422,16 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Mesh value)
         {
-            writer.WriteU32(56);
+            writer.WriteU8((byte)(56u));
+            writer.Reserve(57);
+            writer.WriteF64(value.X);
+            writer.WriteF64(value.Y);
+            writer.WriteF64(value.Z);
+            writer.WriteF64(value.Yaw);
+            writer.WriteF64(value.Pitch);
+            writer.WriteF64(value.Roll);
+            writer.WriteF64(value.Scale);
+            writer.WriteU8(value.Light);
             writer.WriteU32(value.Object);
             writer.WriteU32(value.Image);
             var items0 = value.Vertices;
@@ -13373,34 +13446,11 @@ public static class CommandCodec
             {
                 MeshTriangleCodec.Write(writer, item3);
             }
-            writer.WriteF64(value.X);
-            writer.WriteF64(value.Y);
-            writer.WriteF64(value.Z);
-            writer.WriteF64(value.Yaw);
-            writer.WriteF64(value.Pitch);
-            writer.WriteF64(value.Roll);
-            writer.WriteF64(value.Scale);
-            writer.WriteU8(value.Light);
         }
 
         public static Command.Mesh Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            uint fieldObject = reader.ReadU32();
-            uint fieldImage = reader.ReadU32();
-            var value0 = new global::System.Collections.Generic.List<MeshVertex>();
-            var count1 = reader.ReadLength();
-            for (var index2 = 0; index2 < count1; index2++)
-            {
-                value0.Add(MeshVertexCodec.Read(reader));
-            }
-            global::System.Collections.Generic.IReadOnlyList<MeshVertex> fieldVertices = value0;
-            var value3 = new global::System.Collections.Generic.List<MeshTriangle>();
-            var count4 = reader.ReadLength();
-            for (var index5 = 0; index5 < count4; index5++)
-            {
-                value3.Add(MeshTriangleCodec.Read(reader));
-            }
-            global::System.Collections.Generic.IReadOnlyList<MeshTriangle> fieldTriangles = value3;
+            reader.EnsureUnread(57);
             double fieldX = reader.ReadF64();
             double fieldY = reader.ReadF64();
             double fieldZ = reader.ReadF64();
@@ -13409,6 +13459,22 @@ public static class CommandCodec
             double fieldRoll = reader.ReadF64();
             double fieldScale = reader.ReadF64();
             byte fieldLight = reader.ReadU8();
+            uint fieldObject = reader.ReadU32();
+            uint fieldImage = reader.ReadU32();
+            var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<MeshVertex>(global::System.Math.Min(count1, reader.UnreadLength));
+            for (var index2 = 0; index2 < count1; index2++)
+            {
+                value0.Add(MeshVertexCodec.Read(reader));
+            }
+            global::System.Collections.Generic.IReadOnlyList<MeshVertex> fieldVertices = value0;
+            var count4 = reader.ReadLength();
+            var value3 = new global::System.Collections.Generic.List<MeshTriangle>(global::System.Math.Min(count4, reader.UnreadLength));
+            for (var index5 = 0; index5 < count4; index5++)
+            {
+                value3.Add(MeshTriangleCodec.Read(reader));
+            }
+            global::System.Collections.Generic.IReadOnlyList<MeshTriangle> fieldTriangles = value3;
             return new Command.Mesh(fieldObject, fieldImage, fieldVertices, fieldTriangles, fieldX, fieldY, fieldZ, fieldYaw, fieldPitch, fieldRoll, fieldScale, fieldLight);
         }
 
@@ -13712,7 +13778,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.SpacePlaceBatch value)
         {
-            writer.WriteU32(57);
+            writer.WriteU8((byte)(57u));
             var items0 = value.Places;
             writer.WriteLength(items0.Count);
             foreach (var item1 in items0)
@@ -13723,8 +13789,8 @@ public static class CommandCodec
 
         public static Command.SpacePlaceBatch Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            var value0 = new global::System.Collections.Generic.List<SpacePlace>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<SpacePlace>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(SpacePlaceCodec.Read(reader));
@@ -13811,17 +13877,19 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Pivot value)
         {
-            writer.WriteU32(58);
-            writer.WriteU32(value.Image);
+            writer.WriteU8((byte)(58u));
+            writer.Reserve(16);
             writer.WriteF64(value.X);
             writer.WriteF64(value.Y);
+            writer.WriteU32(value.Image);
         }
 
         public static Command.Pivot Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            uint fieldImage = reader.ReadU32();
+            reader.EnsureUnread(16);
             double fieldX = reader.ReadF64();
             double fieldY = reader.ReadF64();
+            uint fieldImage = reader.ReadU32();
             return new Command.Pivot(fieldImage, fieldX, fieldY);
         }
 
@@ -13928,7 +13996,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.ShadedImage value)
         {
-            writer.WriteU32(59);
+            writer.WriteU8((byte)(59u));
             writer.WriteByte((byte)((value.HasPivot ? 1 : 0) | (value.IsWide ? 2 : 0)));
             writer.WriteU32(value.Image);
             writer.WriteU32(value.Width);
@@ -13942,48 +14010,41 @@ public static class CommandCodec
             }
             var items2 = value.Shades;
             writer.WriteLength(items2.Count);
-            foreach (var item3 in items2)
+            writer.WriteU8List(items2);
+            var items3 = value.Blends;
+            writer.WriteLength(items3.Count);
+            foreach (var item4 in items3)
             {
-                writer.WriteU8(item3);
-            }
-            var items4 = value.Blends;
-            writer.WriteLength(items4.Count);
-            foreach (var item5 in items4)
-            {
-                BlendPixelCodec.Write(writer, item5);
+                BlendPixelCodec.Write(writer, item4);
             }
         }
 
         public static Command.ShadedImage Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
             var flags0 = reader.ReadFlags(3);
+            bool fieldHasPivot = (flags0 & 1) != 0;
+            bool fieldIsWide = (flags0 & 2) != 0;
             uint fieldImage = reader.ReadU32();
             uint fieldWidth = reader.ReadU32();
             uint fieldHeight = reader.ReadU32();
-            bool fieldHasPivot = (flags0 & 1) != 0;
             Point fieldPivot = PointCodec.Read(reader);
-            bool fieldIsWide = (flags0 & 2) != 0;
-            var value1 = new global::System.Collections.Generic.List<ushort>();
             var count2 = reader.ReadLength();
+            var value1 = new global::System.Collections.Generic.List<ushort>(global::System.Math.Min(count2, reader.UnreadLength));
             for (var index3 = 0; index3 < count2; index3++)
             {
                 value1.Add(reader.ReadU16());
             }
             global::System.Collections.Generic.IReadOnlyList<ushort> fieldPixels = value1;
-            var value4 = new global::System.Collections.Generic.List<byte>();
             var count5 = reader.ReadLength();
-            for (var index6 = 0; index6 < count5; index6++)
-            {
-                value4.Add(reader.ReadU8());
-            }
+            var value4 = reader.ReadU8List(count5);
             global::System.Collections.Generic.IReadOnlyList<byte> fieldShades = value4;
-            var value7 = new global::System.Collections.Generic.List<BlendPixel>();
-            var count8 = reader.ReadLength();
-            for (var index9 = 0; index9 < count8; index9++)
+            var count7 = reader.ReadLength();
+            var value6 = new global::System.Collections.Generic.List<BlendPixel>(global::System.Math.Min(count7, reader.UnreadLength));
+            for (var index8 = 0; index8 < count7; index8++)
             {
-                value7.Add(BlendPixelCodec.Read(reader));
+                value6.Add(BlendPixelCodec.Read(reader));
             }
-            global::System.Collections.Generic.IReadOnlyList<BlendPixel> fieldBlends = value7;
+            global::System.Collections.Generic.IReadOnlyList<BlendPixel> fieldBlends = value6;
             return new Command.ShadedImage(fieldImage, fieldWidth, fieldHeight, fieldHasPivot, fieldPivot, fieldIsWide, fieldPixels, fieldShades, fieldBlends);
         }
 
@@ -14217,7 +14278,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.ImageOffset value)
         {
-            writer.WriteU32(60);
+            writer.WriteU8((byte)(60u));
             writer.WriteU32(value.First);
         }
 
@@ -14292,7 +14353,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Layer value)
         {
-            writer.WriteU32(61);
+            writer.WriteU8((byte)(61u));
             writer.WriteByte((byte)((value.IsScreen ? 1 : 0)));
             writer.WriteU32(value.Object);
         }
@@ -14300,8 +14361,8 @@ public static class CommandCodec
         public static Command.Layer Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
             var flags0 = reader.ReadFlags(1);
-            uint fieldObject = reader.ReadU32();
             bool fieldIsScreen = (flags0 & 1) != 0;
+            uint fieldObject = reader.ReadU32();
             return new Command.Layer(fieldObject, fieldIsScreen);
         }
 
@@ -14389,17 +14450,19 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.Scroll value)
         {
-            writer.WriteU32(62);
-            writer.WriteU32(value.Object);
+            writer.WriteU8((byte)(62u));
+            writer.Reserve(16);
             writer.WriteF64(value.X);
             writer.WriteF64(value.Y);
+            writer.WriteU32(value.Object);
         }
 
         public static Command.Scroll Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            uint fieldObject = reader.ReadU32();
+            reader.EnsureUnread(16);
             double fieldX = reader.ReadF64();
             double fieldY = reader.ReadF64();
+            uint fieldObject = reader.ReadU32();
             return new Command.Scroll(fieldObject, fieldX, fieldY);
         }
 
@@ -14506,7 +14569,7 @@ public static class CommandCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Command.SetSnapshotSections value)
         {
-            writer.WriteU32(63);
+            writer.WriteU8((byte)(63u));
             var items0 = value.Sections;
             writer.WriteLength(items0.Count);
             foreach (var item1 in items0)
@@ -14517,8 +14580,8 @@ public static class CommandCodec
 
         public static Command.SetSnapshotSections Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
         {
-            var value0 = new global::System.Collections.Generic.List<SnapshotSection>();
             var count1 = reader.ReadLength();
+            var value0 = new global::System.Collections.Generic.List<SnapshotSection>(global::System.Math.Min(count1, reader.UnreadLength));
             for (var index2 = 0; index2 < count1; index2++)
             {
                 value0.Add(SnapshotSectionCodec.Read(reader));
@@ -14705,7 +14768,7 @@ public static class ResponseCodec
 
     public static Response Read(global::Typeport.Typecast.Binary.Read.BinaryReader reader)
     {
-        var index = reader.ReadU32();
+        var index = (uint)reader.ReadU8();
         switch (index)
         {
             case 0: return SizeCodec.Read(reader);
@@ -14787,7 +14850,7 @@ public static class ResponseCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Response.Size value)
         {
-            writer.WriteU32(0);
+            writer.WriteU8((byte)(0u));
             writer.WriteU32(value.Request);
             writer.WriteU32(value.Width);
             writer.WriteU32(value.Height);
@@ -14904,7 +14967,7 @@ public static class ResponseCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Response.Snapshot value)
         {
-            writer.WriteU32(1);
+            writer.WriteU8((byte)(1u));
             writer.WriteByte((byte)((value.Terminal != null ? 1 : 0) | (value.Input != null ? 2 : 0) | (value.Stats != null ? 4 : 0)));
             writer.WriteU32(value.Version);
             writer.WriteU32(value.Time);
@@ -15128,7 +15191,7 @@ public static class ResponseCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Response.Transaction value)
         {
-            writer.WriteU32(2);
+            writer.WriteU8((byte)(2u));
             TransactionResultCodec.Write(writer, value.Result);
         }
 
@@ -15203,7 +15266,7 @@ public static class ResponseCodec
     {
         public static void Write(global::Typeport.Typecast.Binary.Write.BinaryWriter writer, Response.Error value)
         {
-            writer.WriteU32(3);
+            writer.WriteU8((byte)(3u));
             writer.WriteString(value.Message);
         }
 

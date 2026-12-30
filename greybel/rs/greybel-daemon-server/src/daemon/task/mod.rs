@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
-use duplex_core::{Channel, Driver};
+use duplex_channel::Channel;
+use duplex_transport::Driver;
 use futures_channel::oneshot;
 
 mod control;

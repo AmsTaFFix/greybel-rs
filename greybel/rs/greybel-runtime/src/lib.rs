@@ -25,7 +25,7 @@ mod bindings {
 }
 
 #[cfg(feature = "program")]
-pub use editor::EditorHost;
+pub use editor::{EditorHost, SetupError};
 #[cfg(feature = "program")]
 pub use program::PLAYER_USER;
 #[cfg(feature = "program")]

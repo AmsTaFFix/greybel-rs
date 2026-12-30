@@ -12,7 +12,8 @@ crate-type = ["cdylib", "rlib"]
 doctest = false
 
 [dependencies]
-duplex-driver-web = { workspace = true, features = ["worker"] }
+duplex-provider-driver-worker = { workspace = true, features = ["worker"] }
+duplex-transport.workspace = true
 futures-util.workspace = true
 greybel-daemon-server = { workspace = true, features = ["web"] }
 wasm-bindgen.workspace = true

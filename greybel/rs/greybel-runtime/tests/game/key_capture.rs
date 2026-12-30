@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use greybel_io::{Key, KeyPollResult};
-use greybel_io_web::protocol::PollKey;
+use greybel_io_web::protocol::provider::PollKey;
 use greyhack_test_support_client::protocol::test_support::WindowImageReply;
 use greyhack_test_support_client::{TestClient, TestClientOptions};
 

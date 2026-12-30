@@ -1,18 +1,19 @@
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard};
 
-use duplex_core::{Channel, Message, OutboundMessage};
-use duplex_driver_stream::StreamDriver;
+use duplex_channel::{Channel, OutboundMessage};
+use duplex_core::Message;
 use typecast_binary::Binary;
 
-use crate::protocol::Delivery;
 use crate::protocol::renderer::{Log, LogLevel, Renderer};
+use crate::protocol::{Delivery, RendererDriver};
 
 /// Messages from Ultralight's callbacks, sent after the renderer handles a message or renders. Ultralight also calls
 /// its logger from its own threads.
 pub struct Outbox;
 
-static DELIVERIES: Mutex<VecDeque<Delivery<Renderer>>> = Mutex::new(VecDeque::new());
+static DELIVERIES: Mutex<VecDeque<Delivery<Renderer, RendererDriver>>> =
+    Mutex::new(VecDeque::new());
 
 impl Outbox {
     pub fn push<M>(message: M)
@@ -29,7 +30,7 @@ impl Outbox {
         });
     }
 
-    pub fn flush(channel: &Channel<Renderer, StreamDriver>) -> bool {
+    pub fn flush(channel: &Channel<Renderer, RendererDriver>) -> bool {
         let deliveries = std::mem::take(&mut *Self::lock());
 
         deliveries
@@ -37,7 +38,7 @@ impl Outbox {
             .all(|delivery| delivery.send(channel))
     }
 
-    fn lock() -> MutexGuard<'static, VecDeque<Delivery<Renderer>>> {
+    fn lock() -> MutexGuard<'static, VecDeque<Delivery<Renderer, RendererDriver>>> {
         DELIVERIES.lock().unwrap_or_else(|error| error.into_inner())
     }
 }

@@ -13,6 +13,8 @@ doctest = false
 
 [dependencies]
 duplex-core.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
 greybel-documents.workspace = true
 greybel-documents-host-provider = { workspace = true, features = ["protocol"] }
 path-slash.workspace = true

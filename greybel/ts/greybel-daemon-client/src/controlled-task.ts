@@ -1,4 +1,4 @@
-import { type ConnectionState, ConnectionStateKind } from '@typeport/duplex-core';
+import { type ConnectionState, ConnectionStateKind } from '@typeport/duplex-channel';
 
 import {
   ClientRouter,

@@ -1,13 +1,13 @@
 use std::fmt::Write as _;
 use std::rc::Rc;
 
-use duplex_test_support::local::run_local;
 use greybel_interpreter::{Clock, Interpreter, InterpreterOptions, Stdin};
 use greybel_test_support::greyhack;
 use greybel_test_support::interpreter::{
     create_constant_clock, create_constant_clock_options, create_inline_provider,
     create_snapshot_options, extract_runtime_error_from_result, run_to_end,
 };
+use greybel_test_support::local::run_local;
 use greyhack_world::{PlayerOptions, World, WorldDatabase, WorldOptions};
 use greyhack_world_core::Database;
 use greyhack_world_operations::WorldServer;

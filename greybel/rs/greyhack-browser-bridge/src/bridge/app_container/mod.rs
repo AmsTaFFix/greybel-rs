@@ -16,7 +16,10 @@ use std::sync::Arc;
 use std::{io, ptr};
 
 use attribute_list::AttributeList;
-use duplex_driver_process::{Child, ExitFuture, Process, StderrMode};
+use duplex_client_driver_worker::process::{
+    Child, ClientProcess, ExitFuture, PreparedProcess, StderrMode,
+};
+use duplex_transport::TransportOptions;
 use pipe::Pipe;
 use profile::Profile;
 use tokio::sync::watch;
@@ -36,6 +39,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::environment::RendererEnvironment;
+use crate::protocol::BridgeDriver;
 
 /// Closing the job object's last handle ends its processes.
 pub struct AppContainerChild {
@@ -56,7 +60,7 @@ impl AppContainerChild {
         arguments: &[&OsStr],
         readable: &[&Path],
         stderr: StderrMode,
-    ) -> io::Result<Process> {
+    ) -> io::Result<PreparedProcess<BridgeDriver>> {
         let Some(folder) = readable.first() else {
             return Err(io::Error::other("the renderer needs a readable folder"));
         };
@@ -104,12 +108,14 @@ impl AppContainerChild {
                 let _ = exit_sender.send(Some(code));
             })?;
 
-        Ok(Process::from_parts(
+        Ok(PreparedProcess::adopt(
+            ClientProcess,
             Self { job, exit, id },
             stdout_server,
             stdin_server,
             Some(Box::new(stderr_server)),
             stderr,
+            TransportOptions::default(),
         ))
     }
 

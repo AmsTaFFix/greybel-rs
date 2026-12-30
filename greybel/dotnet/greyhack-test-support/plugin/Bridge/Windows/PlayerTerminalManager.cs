@@ -4,14 +4,14 @@ using GreyHackMessageHook;
 using GreyHackMessageHook.TerminalExtension;
 using GreyHackTestSupport.Plugin.Bridge.Connection;
 using GreyHackTestSupport.Plugin.Bridge.Game;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 using NetworkMessages;
 using TerminalPoolSystem;
 using UI.Dialogs;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-using GameProtocol = GreyHackMessageHook.Protocol;
+using GameProtocol = GreyHackMessageHook.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Windows;
 

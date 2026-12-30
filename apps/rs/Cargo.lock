@@ -1367,14 +1367,256 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
-name = "duplex-core"
-version = "0.6.1"
+name = "duplex-channel"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "471905c1c77b3673f0d71010f31995d98eef6e255f59a9e4c7bb85b11f812d66"
+checksum = "6ba03119ed30d7f74f4c13ce5abf42671e0afe3a5f31943bb5efbf2998e610c2"
 dependencies = [
+ "duplex-core",
  "duplex-scheduler",
+ "duplex-strategy",
+ "duplex-tokio",
+ "duplex-transport",
  "futures-channel",
  "futures-core",
+ "rustc-hash 2.1.3",
+ "slotmap",
+ "thiserror 2.0.21",
+ "tokio",
+ "typecast-binary",
+ "typecast-core",
+ "typecast-stream",
+ "typedef-core",
+]
+
+[[package]]
+name = "duplex-client"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b3b15fc9019586191f7b28a39602fd200396fb5908a7c2a026ef1d79529ebc40"
+dependencies = [
+ "duplex-channel",
+ "duplex-client-strategy",
+ "duplex-client-strategy-batch",
+ "duplex-core",
+ "duplex-strategy",
+ "duplex-transport",
+ "thiserror 2.0.21",
+ "typecast-binary",
+ "typecast-core",
+]
+
+[[package]]
+name = "duplex-client-driver-stream"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d93ed6af4fe4168756f203981a04b2d96fe0d5b64e06044623f9700c33530e4a"
+dependencies = [
+ "duplex-core",
+ "duplex-transport",
+ "duplex-transport-stream",
+ "tokio",
+]
+
+[[package]]
+name = "duplex-client-driver-worker"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cc5cb1ea03f3d3514cd99257287fac99123a1e90966fe446c0056f3074c6cbaa"
+dependencies = [
+ "duplex-core",
+ "duplex-transport",
+ "duplex-transport-stream",
+ "duplex-transport-worker",
+]
+
+[[package]]
+name = "duplex-client-strategy"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68b72f700f7104b4d7d111b543cf825d917ca88ec0b6464a6b6e3ea372bd3717"
+dependencies = [
+ "duplex-core",
+ "duplex-strategy",
+]
+
+[[package]]
+name = "duplex-client-strategy-batch"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9fb7636a643399c6de2f82b26918c1299dcc1d1136899d86395628991d5599a"
+dependencies = [
+ "duplex-client-strategy",
+ "duplex-strategy",
+]
+
+[[package]]
+name = "duplex-core"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d5b9a502f27a54c0a88ac8d41140a0cc6d8c80e7437af9740abfbeaa1c71baf5"
+dependencies = [
+ "typecast-core",
+ "typedef-core",
+]
+
+[[package]]
+name = "duplex-local-messaging"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d03ad0a1a9c80e828c016e2b05ed048f7502b1c77bfda95e615a03a6b515513"
+dependencies = [
+ "duplex-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "duplex-protocol"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "661bced71d234675bb666a3ae6fe2c783260e1a0664181ba7787ad0c1ec93707"
+dependencies = [
+ "serde_json",
+ "thiserror 2.0.21",
+ "typecast-binary-layout",
+ "typedef-schema",
+]
+
+[[package]]
+name = "duplex-provider"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "577a5fbe0923ada74a17d99cc6c6d73da2c0eb35ad7c3cdbc423983b91254824"
+dependencies = [
+ "duplex-channel",
+ "duplex-core",
+ "duplex-provider-strategy",
+ "duplex-provider-strategy-batch",
+ "duplex-strategy",
+ "duplex-transport",
+ "thiserror 2.0.21",
+ "typecast-binary",
+ "typecast-core",
+ "typedef-core",
+]
+
+[[package]]
+name = "duplex-provider-driver-stream"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b13bbb1dc60df92fefea094067477306dd6b863015ab740c878b6dbf277daa3"
+dependencies = [
+ "duplex-core",
+ "duplex-provider-tokio",
+ "duplex-tokio",
+ "duplex-transport",
+ "duplex-transport-stream",
+ "tokio",
+]
+
+[[package]]
+name = "duplex-provider-driver-worker"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d9d9a0e13ce87e3cb47e0b0e0c4937175de302a4ecded1b48cc4a438775fcd4"
+dependencies = [
+ "duplex-core",
+ "duplex-transport",
+ "duplex-transport-stream",
+ "duplex-transport-worker",
+]
+
+[[package]]
+name = "duplex-provider-strategy"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "caa9e425cc57a73d5d2a0ca085a734b3d0d4fb90daeca586f7db7d8c95733ed0"
+dependencies = [
+ "duplex-core",
+ "duplex-strategy",
+]
+
+[[package]]
+name = "duplex-provider-strategy-batch"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe4e260a2b27bff2a6dd4a2c0a5f5e7d17580960f44c3f6c66ed6509e5f34026"
+dependencies = [
+ "duplex-provider-strategy",
+ "duplex-strategy",
+]
+
+[[package]]
+name = "duplex-provider-tokio"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b1d4b66a4813d806908f2c6f876b6f740fc8663ad5e542d85a1d3771a1b9356b"
+dependencies = [
+ "duplex-tokio",
+ "tokio",
+]
+
+[[package]]
+name = "duplex-relay"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8899defec50d588cd652c143039124f82bb13eca78132842cb2dbd7f07908451"
+dependencies = [
+ "duplex-core",
+ "duplex-local-messaging",
+ "duplex-strategy",
+ "duplex-transport",
+ "typecast-binary",
+]
+
+[[package]]
+name = "duplex-scheduler"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "251da2ac2f307679b2200c824f81479ee3494dbdbb9c3109bd2280478c0c401d"
+dependencies = [
+ "tokio",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+]
+
+[[package]]
+name = "duplex-strategy"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5702d09b2222ac26407bb3cc883ab5db9f03beb668b67b20dbfd11b82ace43c5"
+
+[[package]]
+name = "duplex-strategy-batch"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22191d9aa92d33c34ea8bcd8fc6872482c1afd7e40964ea0e537ab4eef3dff25"
+dependencies = [
+ "duplex-strategy",
+ "rustc-hash 2.1.3",
+]
+
+[[package]]
+name = "duplex-tokio"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3156ad2d5be5a589b7869a156b0560faa12444a7f47ee54516f167496a5fdec9"
+dependencies = [
+ "fastrand",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "duplex-transport"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "115d90e8980beb9bf1731b8bbdffb44866f19b83ef1f41acb7b1ee9a3ef13262"
+dependencies = [
+ "duplex-core",
+ "duplex-scheduler",
+ "duplex-strategy",
+ "duplex-strategy-batch",
  "rustc-hash 2.1.3",
  "slotmap",
  "thiserror 2.0.21",
@@ -1385,41 +1627,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "duplex-driver-memory"
-version = "0.6.1"
+name = "duplex-transport-stream"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6a5d0a4331ebcffe1495c766f8f2db91234bf5cd099997fb0b9763ce657b1c3"
-dependencies = [
- "duplex-core",
- "duplex-scheduler",
- "fastrand",
- "typecast-stream",
-]
-
-[[package]]
-name = "duplex-driver-process"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff4072500dedcf8902d623bf9b33b2e7b4f465a86747ec742d28344abcfed1a4"
-dependencies = [
- "duplex-core",
- "duplex-driver-stream",
- "duplex-tokio",
- "rustix 1.1.5",
- "thiserror 2.0.21",
- "tokio",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "duplex-driver-stream"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3a83978f465d8e78cd86435806c7ba12a43f979209ae57d817668f031078500"
+checksum = "30bde55b23e7837b07b196429622bc71fb4cec15ccc854997b4f3beb3599cb4d"
 dependencies = [
  "duplex-core",
  "duplex-scheduler",
  "duplex-tokio",
+ "duplex-transport",
  "rustix 1.1.5",
  "tokio",
  "typecast-binary",
@@ -1428,71 +1644,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "duplex-driver-web"
-version = "0.6.1"
+name = "duplex-transport-worker"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4191e17a1d29bd44f3920508147bd84cfb567ff8872b8f97eeed6ecab666a00e"
+checksum = "f32a4c98179524e6f76b940d933c968dc0b658d9946fdf20278ba9a67c36ad7b"
 dependencies = [
  "duplex-core",
  "duplex-scheduler",
+ "duplex-tokio",
+ "duplex-transport",
+ "duplex-transport-stream",
  "fastrand",
  "js-sys",
- "typecast-core",
+ "rustix 1.1.5",
+ "tokio",
  "typecast-stream",
  "wasm-bindgen",
  "web-sys",
-]
-
-[[package]]
-name = "duplex-protocol"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e6ae7d1504b8a28276bf5f4f3533910d6e2681779b45b4c2412c71db598cc7f"
-dependencies = [
- "serde_json",
- "thiserror 2.0.21",
- "typecast-binary-layout",
- "typedef-schema",
-]
-
-[[package]]
-name = "duplex-scheduler"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "993c657114cc2a60ac652f9b09204bc45f50bfda362ed16dcb7595d356b596e2"
-dependencies = [
- "tokio",
- "wasm-bindgen",
- "wasm-bindgen-futures",
-]
-
-[[package]]
-name = "duplex-test-support"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "495db2a2be51a24a1e0e41a86c4f3f5571ce4fed0b5f88af64b98071fcc94652"
-dependencies = [
- "duplex-core",
- "duplex-protocol",
- "duplex-scheduler",
- "serde_json",
- "tokio",
- "typecast-binary",
- "typecast-core",
- "typecast-stream",
- "typedef-core",
- "typedef-schema",
-]
-
-[[package]]
-name = "duplex-tokio"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ad1b63aa0df35e10253fae689fd24a5f06f7fa0661a3cf09622190532ee54fd"
-dependencies = [
- "fastrand",
- "thiserror 2.0.21",
- "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2341,7 +2510,10 @@ dependencies = [
 name = "greybel-api-reference"
 version = "1.0.2"
 dependencies = [
+ "duplex-channel",
  "duplex-core",
+ "duplex-provider",
+ "duplex-transport",
  "futures-util",
  "greybel-core",
  "greybel-documents",
@@ -2363,8 +2535,13 @@ name = "greybel-builder"
 version = "1.0.2"
 dependencies = [
  "clap",
+ "duplex-channel",
+ "duplex-client",
+ "duplex-client-driver-worker",
  "duplex-core",
- "duplex-driver-process",
+ "duplex-provider",
+ "duplex-provider-driver-worker",
+ "duplex-transport",
  "fastrand",
  "futures-util",
  "greybel-bundler",
@@ -2388,8 +2565,10 @@ dependencies = [
 name = "greybel-builder-client"
 version = "1.0.2"
 dependencies = [
+ "duplex-client",
  "duplex-core",
- "duplex-driver-stream",
+ "duplex-provider",
+ "duplex-transport",
  "greybel-builder",
  "greybel-daemon-client",
  "greybel-daemon-server",
@@ -2430,7 +2609,8 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "crossterm",
- "duplex-driver-stream",
+ "duplex-client-driver-stream",
+ "duplex-provider-driver-stream",
  "duplex-scheduler",
  "flate2",
  "getrandom 0.3.4",
@@ -2510,8 +2690,11 @@ dependencies = [
 name = "greybel-daemon-client"
 version = "1.0.2"
 dependencies = [
+ "duplex-channel",
+ "duplex-client",
  "duplex-core",
- "duplex-driver-stream",
+ "duplex-provider",
+ "duplex-transport",
  "futures-channel",
  "greybel-daemon-server",
  "greybel-toolchain",
@@ -2525,11 +2708,19 @@ name = "greybel-daemon-server"
 version = "1.0.2"
 dependencies = [
  "clap",
+ "duplex-channel",
+ "duplex-client",
+ "duplex-client-driver-stream",
+ "duplex-client-driver-worker",
  "duplex-core",
- "duplex-driver-process",
- "duplex-driver-stream",
+ "duplex-local-messaging",
+ "duplex-provider",
+ "duplex-provider-driver-stream",
+ "duplex-provider-driver-worker",
+ "duplex-relay",
  "duplex-scheduler",
  "duplex-tokio",
+ "duplex-transport",
  "futures-channel",
  "futures-util",
  "greybel-data-manager",
@@ -2569,9 +2760,13 @@ name = "greybel-doctor"
 version = "1.0.2"
 dependencies = [
  "clap",
+ "duplex-channel",
+ "duplex-client-driver-worker",
  "duplex-core",
- "duplex-driver-process",
+ "duplex-provider",
+ "duplex-provider-driver-worker",
  "duplex-tokio",
+ "duplex-transport",
  "greybel-daemon-client",
  "greybel-daemon-server",
  "greybel-data-manager",
@@ -2595,8 +2790,12 @@ name = "greybel-doctor-stdio"
 version = "0.2.2"
 dependencies = [
  "clap",
+ "duplex-channel",
+ "duplex-client",
+ "duplex-client-driver-stream",
  "duplex-core",
- "duplex-driver-stream",
+ "duplex-provider-driver-stream",
+ "duplex-transport",
  "greybel-daemon-client",
  "greybel-daemon-server",
  "greybel-doctor",
@@ -2626,7 +2825,9 @@ dependencies = [
 name = "greybel-documents-fs-provider"
 version = "0.2.2"
 dependencies = [
+ "duplex-channel",
  "duplex-core",
+ "duplex-transport",
  "greybel-documents",
  "greybel-documents-host-provider",
  "path-slash",
@@ -2636,7 +2837,11 @@ dependencies = [
 name = "greybel-documents-host-provider"
 version = "0.2.2"
 dependencies = [
+ "duplex-channel",
+ "duplex-client",
  "duplex-core",
+ "duplex-provider",
+ "duplex-transport",
  "greybel-documents",
  "typecast-binary",
  "typecast-core",
@@ -2718,9 +2923,12 @@ dependencies = [
 name = "greybel-io-web"
 version = "1.0.2"
 dependencies = [
+ "duplex-channel",
+ "duplex-client",
  "duplex-core",
- "duplex-driver-web",
+ "duplex-provider",
  "duplex-scheduler",
+ "duplex-transport",
  "greybel-io",
  "greybel-terminal-extension",
  "typecast-binary",
@@ -2838,10 +3046,16 @@ name = "greybel-runtime"
 version = "1.0.2"
 dependencies = [
  "clap",
+ "duplex-channel",
+ "duplex-client",
+ "duplex-client-driver-stream",
+ "duplex-client-driver-worker",
  "duplex-core",
- "duplex-driver-process",
- "duplex-driver-stream",
+ "duplex-provider",
+ "duplex-provider-driver-stream",
+ "duplex-provider-driver-worker",
  "duplex-scheduler",
+ "duplex-transport",
  "futures-util",
  "greybel-bundler",
  "greybel-core",
@@ -2870,8 +3084,11 @@ dependencies = [
 name = "greybel-runtime-client"
 version = "1.0.2"
 dependencies = [
+ "duplex-channel",
+ "duplex-client",
  "duplex-core",
- "duplex-driver-stream",
+ "duplex-provider",
+ "duplex-transport",
  "greybel-daemon-client",
  "greybel-daemon-server",
  "greybel-documents-fs-provider",
@@ -2945,10 +3162,13 @@ dependencies = [
 name = "greybel-test-support"
 version = "1.0.2"
 dependencies = [
+ "duplex-channel",
  "duplex-core",
- "duplex-driver-stream",
+ "duplex-protocol",
+ "duplex-provider",
+ "duplex-provider-driver-stream",
  "duplex-scheduler",
- "duplex-test-support",
+ "duplex-transport",
  "greybel-core",
  "greybel-documents",
  "greybel-documents-fs-provider",
@@ -3043,8 +3263,12 @@ name = "greyhack-game-watch"
 version = "1.0.2"
 dependencies = [
  "clap",
+ "duplex-channel",
+ "duplex-client-driver-stream",
  "duplex-core",
- "duplex-driver-stream",
+ "duplex-provider",
+ "duplex-provider-driver-stream",
+ "duplex-transport",
  "greybel-daemon-client",
  "greyhack-message-hook-client",
  "thiserror 2.0.21",
@@ -3067,8 +3291,13 @@ dependencies = [
 name = "greyhack-message-hook-client"
 version = "1.0.2"
 dependencies = [
+ "duplex-channel",
+ "duplex-client",
+ "duplex-client-driver-stream",
  "duplex-core",
- "duplex-driver-stream",
+ "duplex-provider",
+ "duplex-provider-driver-stream",
+ "duplex-transport",
  "flate2",
  "futures-core",
  "greybel-source-map",
@@ -3127,8 +3356,10 @@ name = "greyhack-setup-wizard"
 version = "0.3.2"
 dependencies = [
  "clap",
+ "duplex-core",
  "eframe",
  "egui_kittest",
+ "greybel-daemon-server",
  "greybel-doctor",
  "greybel-toolchain",
  "greyhack-setup",
@@ -3139,7 +3370,10 @@ dependencies = [
 name = "greyhack-terminal-text"
 version = "1.0.2"
 dependencies = [
+ "duplex-channel",
  "duplex-core",
+ "duplex-provider",
+ "duplex-transport",
  "greybel-io",
  "greybel-scene-render",
  "greybel-terminal-extension",
@@ -3304,10 +3538,15 @@ name = "greyhack-world-host"
 version = "1.0.2"
 dependencies = [
  "clap",
+ "duplex-channel",
+ "duplex-client-driver-stream",
+ "duplex-client-driver-worker",
  "duplex-core",
- "duplex-driver-process",
- "duplex-driver-stream",
+ "duplex-provider",
+ "duplex-provider-driver-stream",
+ "duplex-provider-driver-worker",
  "duplex-scheduler",
+ "duplex-transport",
  "greybel-daemon-client",
  "greybel-data-manager",
  "greyhack-world",
@@ -3409,9 +3648,13 @@ dependencies = [
 name = "greyhack-world-operations"
 version = "1.0.2"
 dependencies = [
+ "duplex-channel",
+ "duplex-client-driver-worker",
  "duplex-core",
- "duplex-driver-memory",
+ "duplex-provider",
+ "duplex-provider-driver-worker",
  "duplex-scheduler",
+ "duplex-transport",
  "greybel-source-map",
  "greyhack-behaviour",
  "greyhack-world",
@@ -3464,7 +3707,10 @@ dependencies = [
 name = "greyhack-world-programs"
 version = "1.0.2"
 dependencies = [
+ "duplex-channel",
  "duplex-core",
+ "duplex-provider",
+ "duplex-transport",
  "thiserror 2.0.21",
  "typecast-binary",
  "typecast-core",
@@ -3475,6 +3721,7 @@ dependencies = [
 name = "greyhack-world-router"
 version = "1.0.2"
 dependencies = [
+ "duplex-channel",
  "duplex-core",
  "greyhack-world-effects",
  "greyhack-world-programs",
@@ -3487,10 +3734,11 @@ name = "greyhack-world-server"
 version = "0.2.2"
 dependencies = [
  "clap",
+ "duplex-channel",
+ "duplex-client-driver-stream",
  "duplex-core",
- "duplex-driver-stream",
+ "duplex-provider-driver-stream",
  "duplex-scheduler",
- "duplex-test-support",
  "greybel-daemon-client",
  "greybel-daemon-server",
  "greybel-runtime-client",
@@ -3589,7 +3837,10 @@ dependencies = [
 name = "greyscript-intrinsics"
 version = "1.0.2"
 dependencies = [
+ "duplex-channel",
+ "duplex-client",
  "duplex-core",
+ "duplex-transport",
  "futures-util",
  "greybel-core",
  "greybel-documents",
@@ -7195,9 +7446,9 @@ dependencies = [
 
 [[package]]
 name = "typecast-binary"
-version = "0.6.1"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6432509ea5bb65729d601db4ceaff147ac520f1e7ab49101403c63e1072c9dc"
+checksum = "aaa32f110b6071afd7b383af2ac7f8fb3421c6dd20c118fac7a5357b6cd15000"
 dependencies = [
  "simdutf8",
  "thiserror 2.0.21",
@@ -7207,18 +7458,18 @@ dependencies = [
 
 [[package]]
 name = "typecast-binary-layout"
-version = "0.6.1"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5122d089b04ed8389739e27d8570cc191630214e53eeeffac4606c226be3fd00"
+checksum = "2ea53865758f715bafcc42cdd854b51cf885c614ce8599f8028a08fb15eebd23"
 dependencies = [
  "typedef-schema",
 ]
 
 [[package]]
 name = "typecast-core"
-version = "0.6.1"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb167a7da44b633215bd110b033ff1a1fb4ef158a673251964e7423d698cdfbb"
+checksum = "62cb2702cecb639b4686ed42b831c26478134664d9a734a07ae7940f8966b6fd"
 dependencies = [
  "thiserror 2.0.21",
  "typedef-core",
@@ -7226,14 +7477,15 @@ dependencies = [
 
 [[package]]
 name = "typecast-json"
-version = "0.6.1"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "133009174a6cf5ab7fbb45615df81337ca43683c97a64c748a19cc42078d2d4b"
+checksum = "79213142dec554a63899875d14df744ad6559c07da6e8d7b6309c4bf427c8a02"
 dependencies = [
  "base64 0.22.1",
  "itoa",
  "memchr",
  "ryu",
+ "simdutf8",
  "thiserror 2.0.21",
  "typecast-core",
  "typedef-core",
@@ -7241,20 +7493,23 @@ dependencies = [
 
 [[package]]
 name = "typecast-stream"
-version = "0.6.1"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "243f6e6b1637bb255c1ef03c948f157cb0c238557d09dfd4c29e9a61b33abdc4"
+checksum = "3d097793abe5b9d0cace36a77c5ea6bb98e7abb7071b747d86cece9f02ca6eb8"
 dependencies = [
  "typecast-core",
 ]
 
 [[package]]
 name = "typecast-termbase"
-version = "0.6.1"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e2ffeba46fe3d9f267638376add81501abcdb6c88a8f6e5353d113b624d82bb"
+checksum = "037129abac91613e715be73766f7c4195bf88b97639a26f8737f0f9ca5e1f921"
 dependencies = [
  "itoa",
+ "memchr",
+ "ryu",
+ "simdutf8",
  "thiserror 2.0.21",
  "typecast-binary",
  "typecast-core",
@@ -7269,18 +7524,18 @@ checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
 
 [[package]]
 name = "typedef-core"
-version = "0.6.1"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce63b6d3fd72a2023ac7c53c6d6bc51189d636bbebef7dc1a6f98437a03d2545"
+checksum = "559179ed8f780076b4394e53b08b210c67bdc4ed4098d3131ca58e7139768635"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "typedef-schema"
-version = "0.6.1"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c8d293f1c81fd30dd38394d8c45a5f53b9299ddb6b0cc854fe719c5f76666b1"
+checksum = "37c81c9d8b09182555a027c4b0ab4ade5bfc59206ee0123bd1cb2d506bebf5f2"
 dependencies = [
  "path-slash",
  "thiserror 2.0.21",
@@ -7290,9 +7545,9 @@ dependencies = [
 
 [[package]]
 name = "typedef-schema-definition"
-version = "0.6.1"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "609146454d6bdd165baaf5fce32975c4ccf3de9eb8431184827cff5d7d926cd3"
+checksum = "7dd355cf9cfa44d10123d079c9c17e164ff91845cdb43f98885c7fd919035ae2"
 dependencies = [
  "logos",
  "regex-automata",
@@ -7301,9 +7556,9 @@ dependencies = [
 
 [[package]]
 name = "typedef-schema-history"
-version = "0.6.1"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e32ca05ed30373a658c618c5e02b247183fc47cd52baaf630e83e5725c78a0d"
+checksum = "c6fcc9c14c6fa4f943a7af9c236e2edfdc44df3ba632f298f91b33a95edd77af"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",

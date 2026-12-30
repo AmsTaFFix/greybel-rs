@@ -49,7 +49,7 @@ public class CommandBatchTest
     {
         foreach (JObject fixture in ReadFixture()["valid_lines"]!.Cast<JObject>())
         {
-            string line = CreateLine(fixture);
+            string line = CommandLine.Create(fixture);
             List<CommandBatch.Result> results = CommandBatch.ReadCommands(line)!;
             JArray fixtureCommands = (JArray)fixture["commands"]!;
 
@@ -140,7 +140,9 @@ public class CommandBatchTest
     {
         foreach (JObject fixture in ReadFixture()["invalid_lines"]!.Cast<JObject>())
         {
-            List<CommandBatch.Result> results = CommandBatch.ReadCommands(CreateLine(fixture))!;
+            List<CommandBatch.Result> results = CommandBatch.ReadCommands(
+                CommandLine.Create(fixture)
+            )!;
             int count = fixture.Value<int>("commands");
 
             Assert.Equal(count + 1, results.Count);
@@ -152,6 +154,50 @@ public class CommandBatchTest
                 CommandBatch.DescribeFailure(count, null, results[^1].Error!)
             );
         }
+    }
+
+    [Fact]
+    public void ShouldReadThePixelsAndThePivotOfPackedImages()
+    {
+        byte[] image = PackedImage.Create(1, 3, 0x05, 0x80, 0x02, 0xff, 0xff, 0x03);
+
+        CommandBatch.Result result = Assert.Single(PackedImage.Read(1, image));
+
+        var command = Assert.IsType<Command.Image>(result.Command);
+        Assert.Equal(300u, command.ImageField);
+        Assert.Equal(3u, command.Width);
+        Assert.Equal(1u, command.Height);
+        Assert.True(command.HasPivot);
+        Assert.Equal(1.5, command.Pivot.X);
+        Assert.Equal(-2, command.Pivot.Y);
+        Assert.Equal(new ushort[] { 5, 256, 65535 }, command.Pixels);
+    }
+
+    [Fact]
+    public void ShouldFailAtTheEndOfEveryTruncatedPackedImage()
+    {
+        byte[] image = PackedImage.Create(1, 3, 0x05, 0x80, 0x02, 0xff, 0xff, 0x03);
+
+        for (int length = 0; length < image.Length; length++)
+        {
+            PackedImage.AssertError("unexpected end of input", 0, image[..length]);
+        }
+    }
+
+    [Fact]
+    public void ShouldRefuseInvalidPackedImages()
+    {
+        byte[] image = PackedImage.Create(1, 1, 0x05);
+        byte[] largePixel = PackedImage.Create(1, 1, 0x80, 0x80, 0x04);
+        byte[] largeNumber = PackedImage.Create(1, 1, 0xff, 0xff, 0xff, 0xff, 0x10);
+        byte[] longNumber = PackedImage.Create(1, 1, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00);
+        byte[] missingPixels = PackedImage.Create(1, 0xff, 0xff, 0xff, 0xff, 0x0f, 0x05);
+
+        PackedImage.AssertError("trailing input", 1, image.Append((byte)0).ToArray());
+        PackedImage.AssertError("a pixel is too large", 0, largePixel);
+        PackedImage.AssertError("a number is too large", 0, largeNumber);
+        PackedImage.AssertError("a number is too large", 0, longNumber);
+        PackedImage.AssertError("unexpected end of input", 0, missingPixels);
     }
 
     [Fact]
@@ -306,30 +352,6 @@ public class CommandBatchTest
                 new TerminalCommandException("there is no image 3")
             )
         );
-    }
-
-    /// <summary>The line of a fixture's <c>body</c>, with its <c>packed</c> bytes appended 15 bits per unit.</summary>
-    private static string CreateLine(JObject fixture)
-    {
-        var buffer = new System.Text.StringBuilder();
-        int bits = 0;
-        int length = 0;
-        foreach (byte value in fixture["packed"]?.Values<byte>() ?? Enumerable.Empty<byte>())
-        {
-            bits |= value << length;
-            length += 8;
-            if (length >= 15)
-            {
-                buffer.Append((char)(0x4000 + (bits & 0x7fff)));
-                bits >>= 15;
-                length -= 15;
-            }
-        }
-        if (length > 0)
-        {
-            buffer.Append((char)(0x4000 + bits));
-        }
-        return CommandBatch.Prefix + fixture.Value<string>("body") + buffer + CommandBatch.Suffix;
     }
 
     private static JObject ReadFixture()

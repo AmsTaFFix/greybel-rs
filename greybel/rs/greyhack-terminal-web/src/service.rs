@@ -1,7 +1,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use duplex_core::{Channel, Driver, NextMessage, NextNotification, Responder};
+use duplex_channel::{ChannelOptions, NextMessage, NextNotification, Responder, WeakChannel};
+use duplex_provider::{ListenError, Provider, ProviderChannel};
+use duplex_transport::{Driver, Transport};
 use greybel_io::OutputRef;
 use greybel_terminal_extension::TerminalSize;
 use text_mesh_core::LineSplitRule;
@@ -16,28 +18,58 @@ use crate::protocol::terminal::{
 use crate::terminal::Terminal;
 
 pub struct TerminalService<D: Driver> {
-    terminal: RefCell<Terminal>,
-    view: Channel<View, D>,
+    view: ProviderChannel<View, D>,
+    _page: ProviderChannel<io::Page, D>,
 }
 
 impl<D: Driver> TerminalService<D> {
-    pub fn serve(view: &Channel<View, D>, page: &Channel<io::Page, D>) {
-        let service = Rc::new(Self {
+    pub fn new(
+        view_transport: &Transport<D>,
+        page_transport: &Transport<D>,
+    ) -> Result<Self, ListenError> {
+        let mut view = Provider::new(view_transport, ChannelOptions::default());
+        let mut page = Provider::new(page_transport, ChannelOptions::default());
+        let state = Rc::new(TerminalState {
             terminal: RefCell::new(Terminal::new()),
-            view: view.clone(),
+            view: view.weak_channel(),
         });
 
-        ViewHandler(Rc::clone(&service)).attach(view);
-        PageHandler(service).attach(page);
+        ViewHandler(Rc::clone(&state)).attach(&mut view);
+        PageHandler(state).attach(&mut page);
+
+        Ok(Self {
+            view: view.listen()?,
+            _page: page.listen()?,
+        })
     }
 
-    fn report(&self, text: String) {
-        let _ = self.view.send(&Redraw {});
-        let _ = self.view.send(&ScreenText { text: text.into() });
+    pub async fn serve(self) {
+        self.view.close_event().await;
     }
 }
 
-struct ViewHandler<D: Driver>(Rc<TerminalService<D>>);
+struct TerminalState<D: Driver> {
+    terminal: RefCell<Terminal>,
+    view: WeakChannel<View, D>,
+}
+
+impl<D: Driver> TerminalState<D> {
+    fn redraw(&self) {
+        if let Some(view) = self.view.upgrade() {
+            let _ = view.send(&Redraw {});
+        }
+    }
+
+    fn report(&self, text: String) {
+        self.redraw();
+
+        if let Some(view) = self.view.upgrade() {
+            let _ = view.send(&ScreenText { text: text.into() });
+        }
+    }
+}
+
+struct ViewHandler<D: Driver>(Rc<TerminalState<D>>);
 
 impl<D: Driver> ViewRouter for ViewHandler<D> {
     fn handle_textures(
@@ -75,7 +107,7 @@ impl<D: Driver> ViewRouter for ViewHandler<D> {
 
         self.0.terminal.borrow_mut().set_split_rule(split_rule);
 
-        let _ = self.0.view.send(&Redraw {});
+        self.0.redraw();
     }
 
     fn handle_set_region_collapse(
@@ -88,7 +120,7 @@ impl<D: Driver> ViewRouter for ViewHandler<D> {
             .borrow_mut()
             .set_region_collapse(message.is_collapsed);
 
-        let _ = self.0.view.send(&Redraw {});
+        self.0.redraw();
     }
 
     fn handle_set_terminal_size(
@@ -102,11 +134,11 @@ impl<D: Driver> ViewRouter for ViewHandler<D> {
                 .map(|size| TerminalSize::new(size.width, size.height)),
         );
 
-        let _ = self.0.view.send(&Redraw {});
+        self.0.redraw();
     }
 }
 
-struct PageHandler<D: Driver>(Rc<TerminalService<D>>);
+struct PageHandler<D: Driver>(Rc<TerminalState<D>>);
 
 impl<D: Driver> PageRouter for PageHandler<D> {
     fn handle_output_batch(

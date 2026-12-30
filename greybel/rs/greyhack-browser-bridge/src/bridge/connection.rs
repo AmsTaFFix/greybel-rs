@@ -1,13 +1,15 @@
 use std::cell::Cell;
+use std::io;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_driver_process::{Exit, Process, ProcessThread};
-use duplex_driver_stream::StreamDriver;
+use duplex_channel::ChannelOptions;
+use duplex_client::{Client, ClientChannel};
+use duplex_client_driver_worker::process::{Exit, Process, ProcessThread};
+use duplex_transport::Transport;
 use tokio::sync::{Notify, mpsc};
 use tokio::task;
 
@@ -15,12 +17,12 @@ use super::StartError;
 use super::event::{EVENTS, Event, LoadFailure, LogLevel};
 use super::frame::FrameTable;
 use super::renderer_process::RendererProcess;
-use crate::protocol::Delivery;
 use crate::protocol::bridge::{Bridge as BridgePeer, BridgeNotification};
+use crate::protocol::{BridgeDriver, Delivery};
 
 pub struct Connection {
-    deliveries: mpsc::UnboundedSender<Delivery<BridgePeer>>,
-    thread: ProcessThread<Session>,
+    deliveries: mpsc::UnboundedSender<Delivery<BridgePeer, BridgeDriver>>,
+    thread: ProcessThread<BridgeDriver, Session>,
     active: Arc<AtomicBool>,
     frames: Arc<FrameTable>,
 }
@@ -33,7 +35,7 @@ impl Connection {
     pub fn open(
         folder: &Path,
         frames: Arc<FrameTable>,
-        deliveries: Vec<Delivery<BridgePeer>>,
+        deliveries: Vec<Delivery<BridgePeer, BridgeDriver>>,
     ) -> Result<Self, StartError> {
         let active = Arc::new(AtomicBool::new(false));
         let (delivery_sender, delivery_receiver) = mpsc::unbounded_channel();
@@ -44,7 +46,8 @@ impl Connection {
 
             move || {
                 let process = RendererProcess::spawn(&folder)?;
-                let session = Session::attach(&process, frames, active, delivery_receiver);
+                let session =
+                    Session::attach(process.transport(), frames, active, delivery_receiver)?;
 
                 Ok((process, session))
             }
@@ -72,7 +75,7 @@ impl Connection {
         self.active.load(Ordering::SeqCst)
     }
 
-    pub fn send(&self, delivery: Delivery<BridgePeer>) -> bool {
+    pub fn send(&self, delivery: Delivery<BridgePeer, BridgeDriver>) -> bool {
         self.is_active() && self.deliveries.send(delivery).is_ok()
     }
 
@@ -96,24 +99,24 @@ impl Connection {
 }
 
 struct Session {
-    channel: Channel<BridgePeer, StreamDriver>,
+    channel: ClientChannel<BridgePeer, BridgeDriver>,
     ready: Rc<Notify>,
-    deliveries: Cell<Option<mpsc::UnboundedReceiver<Delivery<BridgePeer>>>>,
+    deliveries: Cell<Option<mpsc::UnboundedReceiver<Delivery<BridgePeer, BridgeDriver>>>>,
     frames: Arc<FrameTable>,
     active: Arc<AtomicBool>,
 }
 
 impl Session {
     fn attach(
-        process: &Process,
+        transport: &Transport<BridgeDriver>,
         frames: Arc<FrameTable>,
         active: Arc<AtomicBool>,
-        deliveries: mpsc::UnboundedReceiver<Delivery<BridgePeer>>,
-    ) -> Self {
-        let channel = Channel::<BridgePeer, _>::new(process.transport(), ChannelOptions::default());
+        deliveries: mpsc::UnboundedReceiver<Delivery<BridgePeer, BridgeDriver>>,
+    ) -> io::Result<Self> {
+        let mut client = Client::<BridgePeer, _>::new(transport, ChannelOptions::default());
         let ready = Rc::new(Notify::new());
 
-        BridgeNotification::attach(&channel, {
+        BridgeNotification::attach(&mut client, {
             let frames = Arc::clone(&frames);
             let ready = Rc::clone(&ready);
 
@@ -126,16 +129,16 @@ impl Session {
             }
         });
 
-        Self {
-            channel,
+        Ok(Self {
+            channel: client.connect().map_err(io::Error::other)?,
             ready,
             deliveries: Cell::new(Some(deliveries)),
             frames,
             active,
-        }
+        })
     }
 
-    async fn start(state: Rc<(Process, Self)>) -> Result<(), StartError> {
+    async fn start(state: Rc<(Process<BridgeDriver>, Self)>) -> Result<(), StartError> {
         let (process, session) = &*state;
 
         tokio::select! {
@@ -160,8 +163,8 @@ impl Session {
     }
 
     async fn forward(
-        channel: Channel<BridgePeer, StreamDriver>,
-        mut deliveries: mpsc::UnboundedReceiver<Delivery<BridgePeer>>,
+        channel: ClientChannel<BridgePeer, BridgeDriver>,
+        mut deliveries: mpsc::UnboundedReceiver<Delivery<BridgePeer, BridgeDriver>>,
     ) {
         while let Some(delivery) = deliveries.recv().await {
             delivery.send(&channel);
@@ -169,7 +172,7 @@ impl Session {
     }
 
     /// Reports an exit that `Connection::stop` didn't cause.
-    async fn watch(state: Rc<(Process, Self)>) {
+    async fn watch(state: Rc<(Process<BridgeDriver>, Self)>) {
         let (process, session) = &*state;
         let exit = tokio::select! {
             exit = process.wait() => exit,
@@ -184,7 +187,7 @@ impl Session {
         }
     }
 
-    fn exit_code(exit: std::io::Result<Exit>) -> Option<i32> {
+    fn exit_code(exit: io::Result<Exit>) -> Option<i32> {
         exit.ok()
             .and_then(|exit| exit.status)
             .and_then(|status| status.code())

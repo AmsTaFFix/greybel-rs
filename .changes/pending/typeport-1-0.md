@@ -1,8 +1,29 @@
 ---
 dotnet/GreyHackBrowser: none
-dotnet/GreyHackMessageHook: patch
+dotnet/GreyHackMessageHook: minor
 dotnet/GreyHackMessageHookProxy: patch
 dotnet/GreyHackTestSupport: patch
+duplex/api-reference: major
+duplex/browser: major
+duplex/builder: major
+duplex/daemon: major
+duplex/daemon-host: major
+duplex/doctor: major
+duplex/documents: major
+duplex/game-watch: major
+duplex/greyhack: major
+duplex/greyhack-test-support: major
+duplex/io: major
+duplex/language-server: major
+duplex/preview: major
+duplex/runtime: major
+duplex/task: major
+duplex/terminal: major
+duplex/terminal-text: major
+duplex/workbench: major
+duplex/world: major
+duplex/world-host: major
+duplex/world-store: major
 rs/greybel-api-reference: patch
 rs/greybel-api-reference-web: patch
 rs/greybel-builder: patch
@@ -10,6 +31,7 @@ rs/greybel-builder-client: patch
 rs/greybel-builder-stdio: none
 rs/greybel-builder-web: patch
 rs/greybel-bundler: none
+rs/greybel-cli: patch
 rs/greybel-core: none
 rs/greybel-daemon: none
 rs/greybel-daemon-client: patch
@@ -82,7 +104,26 @@ rs/greyscript-intrinsics: patch
 rs/greyscript-meta: none
 rs/meta-utils: none
 rs/miniscript-meta: none
+schema/deploy: major
+schema/doctor: major
+schema/editor-service: major
+schema/endpoints: major
+schema/greybel: major
+schema/greybel-build: major
+schema/greybel-release: major
+schema/greybel-vs: major
+schema/greyhack-setup: major
+schema/io: major
+schema/language-server: major
+schema/message-hook: major
+schema/source-map: major
+schema/terminal-extension: major
+schema/toolchain-index: major
+schema/update-check: major
+schema/world-index: major
+schema/world-list: major
 ts/greybel-builder: patch
+ts/greybel-builder-web: patch
 ts/greybel-daemon-client: patch
 ts/greybel-documents-host-provider: patch
 ts/greybel-editor-service-client: patch
@@ -93,15 +134,24 @@ ts/greybel-lsp-web: patch
 ts/greybel-project: patch
 ts/greybel-runtime: patch
 ts/greybel-runtime-client: patch
+ts/greybel-runtime-web: patch
 ts/greybel-vs: patch
 ts/greyhack-script-window-page: patch
 ts/greyhack-script-window-web: patch
 ts/greyhack-terminal-text: patch
 ts/greyhack-terminal-web: patch
 ts/greyhack-world-operations: patch
+ts/greyhack-world-operations-web: patch
+ts/wasm-host: patch
 ---
 
-Greybel's programs, editors and the message hook use typeport 0.6.1.
+**Update the message hook too: run `greybel doctor --fix`.**
 
+Hook 3.0.0 is incompatible with this version.
+
+Greybel's programs, editors and the message hook use typeport 1.0.1.
+
+- A running daemon from Greybel 1.0.0 to 1.0.3 is incompatible with this version. The CLI tells you to run `greybel daemon update`, and VS Code shows **Update the daemon**. With `--daemon-auto-update` or `greybel.daemon.autoUpdate`, programs update it when it has no running tasks.
+- Images that Greybel 1.0.0 to 1.0.3 packed into your scripts still draw.
 - A connection to Grey Hack's message hook that stops reading no longer blocks the hook's other connections.
-- When the program on the other end of a connection stops reading, messages waiting to be sent are limited to 16 MiB. New messages then fail instead of using more and more memory. Queued messages that let a stream continue, cancel a request or reject a request are no longer lost at that limit.
+- When the program on the other end of a connection stops reading, messages waiting to be sent are limited to 16 MiB. New messages then fail instead of using more and more memory.

@@ -1,7 +1,7 @@
 use std::process::Stdio;
 use std::time::Duration;
 
-use duplex_test_support::local::run_local;
+use greybel_test_support::local::run_local;
 
 use crate::support::store::{
     READ, WRITE, change_formats, list_databases, list_files_with_suffix, write_legacy_index,

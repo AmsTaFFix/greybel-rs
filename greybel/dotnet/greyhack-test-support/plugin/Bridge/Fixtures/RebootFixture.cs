@@ -3,7 +3,7 @@ using System.Threading.Tasks;
 using GreyHackTestSupport.Plugin.Bridge.Connection;
 using GreyHackTestSupport.Plugin.Bridge.Game;
 using GreyHackTestSupport.Plugin.Patches;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Fixtures;
 

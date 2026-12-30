@@ -5,14 +5,13 @@ use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
 
-use duplex_core::{InboundMessage, Message};
+use duplex_channel::{Exchange, ResponderOf};
+use duplex_core::Message;
 use greyhack_world_programs::RouteResult;
 use greyhack_world_programs::protocol::{GameServer, ProgramId, ScriptFailure};
-use typecast_binary::Binary;
-use typecast_core::{ValidatedDecode, ValidatedEncode};
 
 use crate::operation::Operation;
-use crate::{Call, OperationResponse, ResponderOf, RouteContext, WorldContext};
+use crate::{Call, OperationResponse, RouteContext, WorldContext};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RouteKind {
@@ -50,7 +49,7 @@ where
     }
 }
 
-pub struct Route<M: Message, R, W: WorldContext, E> {
+pub struct Route<M: Message<Exchange: Exchange>, R, W: WorldContext, E> {
     kind: RouteKind,
     handler: Rc<dyn TypedHandler<M, R, W, E>>,
     respond: fn(ResponderOf<M>, R),
@@ -58,7 +57,7 @@ pub struct Route<M: Message, R, W: WorldContext, E> {
     program: fn(&M) -> Option<ProgramId>,
 }
 
-impl<M: Message, R, W: WorldContext, E> Route<M, R, W, E> {
+impl<M: Message<Exchange: Exchange>, R, W: WorldContext, E> Route<M, R, W, E> {
     #[must_use]
     pub const fn kind(&self) -> RouteKind {
         self.kind
@@ -104,7 +103,7 @@ trait ErasedRouteFactory<W: WorldContext, E>: Any {
     fn call(&self, message: Box<dyn Any>, responder: Box<dyn Any>) -> Box<dyn RouteCall<W, E>>;
 }
 
-struct CallPackage<M: Message, R, W: WorldContext, E> {
+struct CallPackage<M: Message<Exchange: Exchange>, R, W: WorldContext, E> {
     route: Rc<Route<M, R, W, E>>,
     message: RefCell<Option<M>>,
     responder: RefCell<Option<ResponderOf<M>>>,
@@ -112,7 +111,7 @@ struct CallPackage<M: Message, R, W: WorldContext, E> {
 
 impl<M, R, W, E> RouteCall<W, E> for CallPackage<M, R, W, E>
 where
-    M: Message + 'static,
+    M: Message<Exchange: Exchange> + 'static,
     R: 'static,
     W: WorldContext + 'static,
     E: 'static,
@@ -161,7 +160,7 @@ where
 
 impl<M, R, W, E> ErasedRouteFactory<W, E> for Route<M, R, W, E>
 where
-    M: Message + Operation + 'static,
+    M: Message<Exchange: Exchange> + Operation + 'static,
     R: 'static,
     W: WorldContext + 'static,
     E: 'static,
@@ -213,9 +212,8 @@ impl RouteTable {
                 Sender = <GameServer as duplex_core::Peer>::Remote,
                 Exchange = OperationResponse<R>,
             > + Operation
-            + InboundMessage<Binary>
             + 'static,
-        R: ValidatedEncode<Binary> + ValidatedDecode<Binary> + 'static,
+        R: 'static,
         W: WorldContext + 'static,
         E: 'static,
     {
@@ -230,9 +228,8 @@ impl RouteTable {
                 Sender = <GameServer as duplex_core::Peer>::Remote,
                 Exchange = OperationResponse<R>,
             > + Operation
-            + InboundMessage<Binary>
             + 'static,
-        R: ValidatedEncode<Binary> + ValidatedDecode<Binary> + 'static,
+        R: 'static,
         W: WorldContext + 'static,
         E: 'static,
     {
@@ -247,9 +244,8 @@ impl RouteTable {
                 Sender = <GameServer as duplex_core::Peer>::Remote,
                 Exchange = OperationResponse<R>,
             > + Operation
-            + InboundMessage<Binary>
             + 'static,
-        R: ValidatedEncode<Binary> + ValidatedDecode<Binary> + 'static,
+        R: 'static,
         W: WorldContext + 'static,
         E: 'static,
     {
@@ -263,7 +259,7 @@ impl RouteTable {
         responder: ResponderOf<M>,
     ) -> Option<Box<dyn RouteCall<W, E>>>
     where
-        M: Message + 'static,
+        M: Message<Exchange: Exchange> + 'static,
         W: WorldContext + 'static,
         E: 'static,
     {
@@ -310,9 +306,8 @@ impl RouteTable {
                 Sender = <GameServer as duplex_core::Peer>::Remote,
                 Exchange = OperationResponse<R>,
             > + Operation
-            + InboundMessage<Binary>
             + 'static,
-        R: ValidatedEncode<Binary> + ValidatedDecode<Binary> + 'static,
+        R: 'static,
         W: WorldContext + 'static,
         E: 'static,
     {

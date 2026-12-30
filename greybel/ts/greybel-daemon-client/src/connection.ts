@@ -1,12 +1,13 @@
 import { type ExecFileException, execFile } from 'node:child_process';
 import { connect, type Socket } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, parse } from 'node:path';
 import process from 'node:process';
 
-import { Transport } from '@typeport/duplex-core';
-import { StreamDriver } from '@typeport/duplex-driver-stream';
+import { ClientStreamDriver } from '@typeport/duplex-client-driver-stream';
+import { providerStreamAttachment } from '@typeport/duplex-provider-driver-stream';
 
+import { DaemonRun } from './daemon-run.js';
 import { DaemonHost } from './host.js';
 import { ProgramBlock } from './program-block.js';
 import { DEFAULT_PORT } from './daemon.client.generated.js';
@@ -27,6 +28,10 @@ export class DaemonAccess {
 
   static createForPort(port: number): DaemonAccess {
     return new DaemonAccess(port, join(DataManager.createForCurrentUser().daemonFolder, `${port}.token`));
+  }
+
+  get runLockFile(): string {
+    return join(dirname(this.tokenFile), `${parse(this.tokenFile).name}.run.lock`);
   }
 
   connect(): Promise<Socket> {
@@ -120,18 +125,19 @@ export class DaemonConnection {
   static async #openWith(access: DaemonAccess, socket: Socket, token: string): Promise<DaemonSession> {
     try {
       return await DaemonSession.open(
-        Transport.resolve(StreamDriver.createFromTcp(socket)),
+        ClientStreamDriver.adoptTcp(socket, { additionalAttachments: [providerStreamAttachment], owned: true }),
         token,
-        `The Greybel daemon on port ${access.port}`,
-        () => socket.destroy()
+        `The Greybel daemon on port ${access.port}`
       );
     } catch (error) {
-      // Another program can accept the socket without a Greybel acknowledgement or use another protocol.
-      if (error instanceof DaemonFailure && !error.isAbsent && !error.isDenial && error.versionRefusal === undefined) {
-        throw DaemonFailure.createPortConflict(access.port);
+      if (!(error instanceof DaemonFailure) || error.isAbsent || error.isDenial) throw error;
+
+      if (error.incompatibility !== undefined) {
+        throw DaemonFailure.createIncompatibility(await DaemonRun.describeDaemon(access), error.incompatibility);
       }
 
-      throw error;
+      // Another program can accept the socket without a Greybel acknowledgement or use another protocol.
+      throw DaemonFailure.createPortConflict(access.port);
     }
   }
 
@@ -153,7 +159,7 @@ export class DaemonConnection {
     } catch (error) {
       if (
         !(error instanceof DaemonFailure) ||
-        !error.versionRefusal?.isProviderUpdate ||
+        !error.incompatibility?.isDaemonOlder ||
         command.automaticUpdate === undefined
       ) {
         throw error;
@@ -166,14 +172,14 @@ export class DaemonConnection {
   }
 
   static async #update(access: DaemonAccess, version: string): Promise<void> {
-    const host = await DaemonHost.open(access);
+    const updater = await DaemonHost.openUpdater(access);
 
     try {
-      await host.update(version, `^${version}`, false);
+      await updater.update(version, `^${version}`, false);
     } catch (error) {
-      throw new DaemonFailure(DaemonHost.describeUpdateFailure(error, access.port));
+      throw new DaemonFailure(error instanceof Error ? error.message : String(error));
     } finally {
-      host.close();
+      updater.close();
     }
   }
 

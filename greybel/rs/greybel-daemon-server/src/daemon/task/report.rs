@@ -1,6 +1,6 @@
 use std::rc::Weak;
 
-use duplex_core::NextNotification;
+use duplex_channel::NextNotification;
 
 use super::super::{Daemon, Platform};
 use super::TaskReport;

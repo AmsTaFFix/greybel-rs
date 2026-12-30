@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_driver_stream::StreamDriver;
+use duplex_client_driver_stream::{ClientStream, StreamOptions};
 use greybel_daemon_client::{DaemonClient, DaemonCommand};
 use greybel_daemon_server::{DaemonAccess, NativeDaemon, NativeOptions};
 use greybel_runtime_client::{WorldServerCommand, WorldService, WorldServiceFailure};
@@ -66,10 +65,7 @@ impl GameServerProcess {
             .await
             .expect("the game server accepts");
 
-        ServerConnection::new(Channel::new(
-            &StreamDriver::from_tcp(stream).expect("the connection is set up"),
-            ChannelOptions::default(),
-        ))
+        open_connection(stream).expect("the connection is set up")
     }
 }
 
@@ -180,13 +176,18 @@ pub async fn connect(
             .map_err(|_| WorldServiceFailure::Unresponsive {
                 address: address.clone(),
             })?;
-    let transport = StreamDriver::from_tcp(stream)
-        .map_err(|_| WorldServiceFailure::Unresponsive { address })?;
 
-    Ok(ServerConnection::new(Channel::new(
-        &transport,
-        ChannelOptions::default(),
-    )))
+    open_connection(stream).map_err(|_| WorldServiceFailure::Unresponsive { address })
+}
+
+pub fn open_connection(stream: TcpStream) -> std::io::Result<ServerConnection> {
+    let transport = ClientStream::prepare_tcp(stream, StreamOptions::default())?;
+    let connection =
+        ServerConnection::open(transport.transport()).map_err(std::io::Error::other)?;
+
+    transport.start().map_err(std::io::Error::other)?;
+
+    Ok(connection)
 }
 
 pub async fn run(server: &ServerConnection, code: &str) -> String {

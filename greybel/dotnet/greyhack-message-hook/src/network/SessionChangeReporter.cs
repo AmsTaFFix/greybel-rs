@@ -1,5 +1,5 @@
 using System;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using Typeport.Duplex;
 
 namespace GreyHackMessageHook

@@ -3,7 +3,8 @@ mod table;
 use std::convert::Infallible;
 use std::rc::Weak;
 
-use duplex_core::{NextMessage, NextNotification, PendingConnection, Responder};
+use duplex_channel::{NextMessage, NextNotification, Responder};
+use duplex_provider::PendingConnection;
 use duplex_scheduler::Scheduler as _;
 pub(super) use table::ConnectionTable;
 

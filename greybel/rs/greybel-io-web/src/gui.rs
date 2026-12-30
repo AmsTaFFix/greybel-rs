@@ -4,13 +4,13 @@ use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
 
-use duplex_core::{Channel, Driver, NextNotification};
-use duplex_driver_web::PostMessageDriver;
+use duplex_channel::Channel;
+use duplex_transport::Driver;
 use greybel_io::{CensorMode, GuiEvent, GuiEventReport, GuiHost, GuiInbox, GuiOp};
 
-use crate::protocol::{self, ApplyGuiOps, GuiEventRef, Program, ProgramRouter, ReadGuiEvents};
+use crate::protocol::client::{self as protocol, ApplyGuiOps, GuiEventRef, Program, ReadGuiEvents};
 
-pub struct PageGuiChannel<D: Driver = PostMessageDriver> {
+pub struct PageGuiChannel<D: Driver> {
     channel: Channel<Program, D>,
     inbox: Rc<RefCell<Rc<GuiInbox>>>,
 }
@@ -21,11 +21,14 @@ impl<D: Driver> PageGuiChannel<D> {
     pub fn new(channel: &Channel<Program, D>) -> Self {
         let inbox = Rc::new(RefCell::new(Rc::new(GuiInbox::default())));
 
-        PageEventRouter {
+        let event_receiver = PageEventReceiver {
             inbox: Rc::clone(&inbox),
             channel: channel.clone(),
-        }
-        .attach(channel);
+        };
+
+        channel.subscribe::<protocol::GuiEvent<'static>>(move |message, _next| {
+            event_receiver.receive(message);
+        });
 
         Self {
             channel: channel.clone(),
@@ -47,7 +50,7 @@ impl<D: Driver> PageGuiChannel<D> {
     }
 }
 
-pub struct PageGui<D: Driver = PostMessageDriver> {
+pub struct PageGui<D: Driver> {
     channel: Channel<Program, D>,
     inbox: Rc<GuiInbox>,
 }
@@ -76,16 +79,16 @@ impl<D: Driver> GuiHost for PageGui<D> {
     }
 
     fn report(&self, report: GuiEventReport) {
-        PageEventRouter::send_report(&self.channel, report);
+        PageEventReceiver::send_report(&self.channel, report);
     }
 }
 
-struct PageEventRouter<D: Driver> {
+struct PageEventReceiver<D: Driver> {
     inbox: Rc<RefCell<Rc<GuiInbox>>>,
     channel: Channel<Program, D>,
 }
 
-impl<D: Driver> PageEventRouter<D> {
+impl<D: Driver> PageEventReceiver<D> {
     fn send_report(channel: &Channel<Program, D>, report: GuiEventReport) {
         let _ = channel.send(&protocol::GuiEventReport {
             window: report.window,
@@ -95,14 +98,8 @@ impl<D: Driver> PageEventRouter<D> {
             drop: report.drop,
         });
     }
-}
 
-impl<D: Driver> ProgramRouter for PageEventRouter<D> {
-    fn handle_gui_event(
-        &self,
-        message: GuiEventRef<'_>,
-        _next: NextNotification<protocol::GuiEvent<'static>>,
-    ) {
+    fn receive(&self, message: GuiEventRef<'_>) {
         let message = message.into_owned();
         let inbox = Rc::clone(&self.inbox.borrow());
         let event = GuiEvent {

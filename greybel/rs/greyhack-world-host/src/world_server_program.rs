@@ -2,9 +2,8 @@ use std::io;
 use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
-use duplex_driver_process::Worker;
-use duplex_driver_stream::StreamDriver;
-use greybel_daemon_client::TaskReporter;
+use duplex_provider_driver_worker::process::Worker;
+use greybel_daemon_client::{NativeDriver, NativeTransport, TaskReporter};
 use tokio::task::LocalSet;
 
 use crate::store::{WorldStore, WorldStoreServer};
@@ -55,7 +54,7 @@ impl WorldServerProgram {
     }
 
     fn serve_store(options: &ServeOptions) -> ExitCode {
-        if !TaskReporter::<StreamDriver>::has_supervisor() {
+        if !TaskReporter::<NativeDriver>::has_supervisor() {
             eprintln!("the store serves only as a task of the daemon");
 
             return ExitCode::FAILURE;
@@ -71,16 +70,18 @@ impl WorldServerProgram {
             return ExitCode::FAILURE;
         };
 
-        Worker::new().serve(|transport| async move {
-            let reporter = TaskReporter::from_env(&transport);
-            let server = WorldStoreServer::new(&transport, folder)?;
+        Worker::new().serve(NativeTransport::create_roles(), |transport| {
+            let reporter = TaskReporter::from_env(transport);
+            let server = WorldStoreServer::new(transport, folder)?;
 
-            tokio::select! {
-                () = server.serve() => {}
-                () = reporter.await_stop_request() => {}
-            }
+            Ok::<_, io::Error>(async move {
+                tokio::select! {
+                    () = server.serve() => {}
+                    () = reporter.await_stop_request() => {}
+                }
 
-            Ok::<(), io::Error>(())
+                Ok(())
+            })
         })
     }
 }

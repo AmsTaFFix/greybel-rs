@@ -1,5 +1,5 @@
-use duplex_core::Error;
-use duplex_test_support::local::run_local;
+use duplex_transport::Error;
+use greybel_test_support::local::run_local;
 
 use crate::support::program::{
     CoinGetReward, CoinSetAddress, EconomyFailure, Failure, ScriptFailure,

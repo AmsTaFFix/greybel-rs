@@ -16,7 +16,7 @@ pub enum TestClientError {
     #[error("the plugin refused the channel: {0:?}")]
     Refusal(ErrorCode),
     #[error(transparent)]
-    Channel(#[from] duplex_core::Error),
+    Channel(#[from] duplex_transport::Error),
     #[error("didn't receive response within {}ms", .0.as_millis())]
     Timeout(Duration),
     #[error("unexpected response {0}")]

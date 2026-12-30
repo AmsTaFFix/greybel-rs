@@ -1,7 +1,5 @@
 use clap::{Args, Subcommand};
-use greybel_daemon_client::{
-    ConnectFailure, DaemonClient, DaemonHostClient, RequestFailure, UpdateRefusal,
-};
+use greybel_daemon_client::{ConnectFailure, DaemonClient, DaemonHostClient, DaemonUpdate};
 use greybel_daemon_server::DaemonAccess;
 use greybel_daemon_server::protocol::client::{TaskEnd, TaskOverview};
 
@@ -68,7 +66,14 @@ impl DaemonCommand {
             DaemonAction::Kill(command) => command.run(runtime),
             DaemonAction::Toolchain(command) => command.run(runtime),
             DaemonAction::Stop { port } => runtime.block_on(async {
-                Self::connect_host(port).await?.shutdown().await;
+                let is_stopped = DaemonHostClient::stop(&DaemonAccess::from_port(port))
+                    .await
+                    .map_err(|failure| Self::connect_failure(port, failure))?;
+
+                if !is_stopped {
+                    return Err(Self::connect_failure(port, ConnectFailure::Absent { port }));
+                }
+
                 println!("The daemon on port {port} stopped.");
 
                 Ok(())
@@ -82,19 +87,16 @@ impl DaemonCommand {
     }
 
     async fn update(port: u16, version: Option<&str>, force: bool) -> Result<(), Failure> {
-        let host = Self::connect_host(port).await?;
-        let previous = host.description().version.clone();
-        let result = host.update(version, None, force).await.map_err(|failure| {
-            let refusal = UpdateRefusal {
-                port,
-                failure: match failure {
-                    RequestFailure::Refusal(failure) => Some(failure),
-                    RequestFailure::Connection => None,
-                },
-            };
-
-            Failure::new("Daemon error", refusal.to_string())
-        })?;
+        let update = DaemonUpdate {
+            version,
+            requirement: None,
+            force,
+        }
+        .run(&DaemonAccess::from_port(port))
+        .await
+        .map_err(|failure| Self::connect_failure(port, failure))?;
+        let previous = update.previous_version;
+        let result = update.result;
 
         if result.is_replacement {
             println!(
@@ -109,12 +111,6 @@ impl DaemonCommand {
         }
 
         Ok(())
-    }
-
-    async fn connect_host(port: u16) -> Result<DaemonHostClient, Failure> {
-        DaemonHostClient::connect(&DaemonAccess::from_port(port))
-            .await
-            .map_err(|failure| Self::connect_failure(port, failure))
     }
 
     async fn connect(port: u16) -> Result<DaemonClient, Failure> {

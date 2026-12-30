@@ -13,6 +13,10 @@ doctest = false
 
 [dependencies]
 duplex-core.workspace = true
+duplex-client.workspace = true
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
 futures-channel.workspace = true
 greybel-daemon-server = { workspace = true, features = ["protocol"] }
 typecast-binary.workspace = true
@@ -22,15 +26,13 @@ wasm-bindgen = { workspace = true, optional = true }
 web-sys = { workspace = true, optional = true, features = ["EventTarget", "MessageEvent"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-duplex-driver-stream.workspace = true
 greybel-daemon-server = { workspace = true, features = ["launch"] }
 greybel-toolchain.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "net", "process", "io-util", "time"] }
 
 [dev-dependencies]
-duplex-driver-memory.workspace = true
-duplex-test-support.workspace = true
+greybel-test-support = { workspace = true, features = ["memory"] }
 
 [features]
 web = ["dep:js-sys", "dep:wasm-bindgen", "dep:web-sys"]

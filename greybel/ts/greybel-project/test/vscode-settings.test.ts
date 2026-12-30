@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ValueKind } from '@typeport/typedef-core';
 
 import { ListFormat, VsCodeSettingTable } from '../src/index.js';
 
@@ -32,7 +33,7 @@ describe('the greybel-vs settings that mirror greybel.json', () => {
   });
 
   it('should carry the type of each value', () => {
-    expect(settings.find((setting) => setting.key === 'syntax')?.type.kind).toBe('record');
+    expect(settings.find((setting) => setting.key === 'syntax')?.type.kind).toBe(ValueKind.Record);
   });
 
   it('should name every setting once', () => {

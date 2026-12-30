@@ -1,4 +1,5 @@
-import { ErrorCode, type NextHandler } from '@typeport/duplex-core';
+import type { NextHandler } from '@typeport/duplex-channel';
+import { ErrorCode } from '@typeport/duplex-core';
 import {
   AbstractMessageReader,
   AbstractMessageWriter,

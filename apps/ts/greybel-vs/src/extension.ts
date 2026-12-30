@@ -78,7 +78,7 @@ export async function activate(context: ExtensionContext) {
       daemonUpdatePrompt
     );
 
-    if (startError instanceof DaemonFailure && startError.versionRefusal?.isProviderUpdate) {
+    if (startError instanceof DaemonFailure && startError.incompatibility?.isDaemonOlder) {
       daemonUpdatePrompt.show(startError);
     } else if (startError === undefined) {
       void toolchainPrompt.show();

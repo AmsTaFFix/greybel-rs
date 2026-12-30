@@ -13,6 +13,10 @@ doctest = false
 
 [dependencies]
 duplex-core.workspace = true
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-client = { workspace = true, optional = true }
 greybel-source-map = { workspace = true, features = ["json"] }
 greybel-bundler = { workspace = true, optional = true }
 greybel-deploy = { workspace = true, optional = true }
@@ -32,7 +36,8 @@ typedef-core.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 clap = { workspace = true, optional = true }
-duplex-driver-process = { workspace = true, optional = true, features = ["worker"] }
+duplex-client-driver-worker = { workspace = true, optional = true, features = ["child"] }
+duplex-provider-driver-worker = { workspace = true, optional = true, features = ["child"] }
 greybel-daemon-client = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["sync", "rt", "macros"] }
 
@@ -41,6 +46,7 @@ default = ["program"]
 protocol = []
 program = [
     "protocol",
+    "dep:duplex-client",
     "dep:greybel-bundler",
     "dep:greybel-deploy",
     "dep:greybel-core",
@@ -52,7 +58,7 @@ program = [
     "dep:thiserror",
     "dep:tokio",
     "dep:clap",
-    "dep:duplex-driver-process",
+    "dep:duplex-client-driver-worker", "dep:duplex-provider-driver-worker",
     "dep:greybel-daemon-client",
 ]
 game = ["program", "greybel-deploy/game", "dep:greyhack-message-hook-client"]
@@ -60,13 +66,14 @@ game = ["program", "greybel-deploy/game", "dep:greyhack-message-hook-client"]
 game-tests = ["game"]
 
 [dev-dependencies]
+duplex-client.workspace = true
 png.workspace = true
 greybel-daemon-client.workspace = true
-duplex-driver-stream.workspace = true
-duplex-test-support = { workspace = true, features = ["tokio"] }
+duplex-client-driver-stream.workspace = true
+duplex-provider-driver-stream.workspace = true
 greybel-io-web = { workspace = true, features = ["program"] }
 greybel-runtime = { workspace = true, features = ["game"] }
-greybel-test-support = { workspace = true, features = ["file-editor", "game", "message-hook", "runtime-world", "terminal"] }
+greybel-test-support = { workspace = true, features = ["file-editor", "game", "memory", "message-hook", "runtime-world", "terminal"] }
 tokio = { workspace = true, features = ["rt", "time", "macros"] }
 
 [[test]]

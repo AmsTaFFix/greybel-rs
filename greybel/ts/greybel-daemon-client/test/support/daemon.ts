@@ -20,7 +20,7 @@ import { UnusedPort } from './port.js';
 
 export const BUILD_TIMEOUT = 600_000;
 
-export const EXAMPLES = ['example-daemon', 'endpoint-service'];
+export const EXAMPLES = ['example-daemon', 'endpoint-service', 'older-daemon'];
 
 const SERVICE_STAND_IN = { example: 'endpoint-service', program: Program.WorldServer };
 
@@ -46,7 +46,8 @@ export function buildExamples(): void {
   );
 }
 
-const TOOLCHAIN_VERSION = '0.0.1';
+export const TOOLCHAIN_VERSION = '0.0.1';
+
 const EXECUTABLE_SUFFIX = process.platform === 'win32' ? '.exe' : '';
 /** A store version is complete only with all of greybel-toolchain's `ReleaseArchive::PROGRAMS`. */
 const RELEASE_PROGRAMS = [
@@ -60,11 +61,9 @@ const RELEASE_PROGRAMS = [
   'greybel-lsp'
 ];
 
-let store: string | undefined;
+let sharedStore: string | undefined;
 
-function createToolchainStore(): string {
-  if (store !== undefined) return store;
-
+export function createToolchainStore(): string {
   const folder = mkdtempSync(join(tmpdir(), 'greybel-daemon-client-toolchains-'));
   const versionFolder = join(folder, TOOLCHAIN_VERSION);
 
@@ -73,21 +72,16 @@ function createToolchainStore(): string {
   for (const program of RELEASE_PROGRAMS) copyExample('example-daemon', join(versionFolder, program));
   copyExample(SERVICE_STAND_IN.example, join(versionFolder, ProgramName.get(SERVICE_STAND_IN.program)));
 
-  store = folder;
-
   return folder;
 }
 
-function copyExample(example: string, program: string): void {
+export function copyExample(example: string, program: string): void {
   copyFileSync(join(getExamplesFolder(), example + EXECUTABLE_SUFFIX), program + EXECUTABLE_SUFFIX);
 }
 
 /** The store's `greybel-daemon` is the example daemon. */
-export function createDaemonCommand(): DaemonCommand {
-  return DaemonCommand.fromToolchain(
-    new ClientToolchain(new ToolchainStore(createToolchainStore()), TOOLCHAIN_VERSION),
-    30
-  );
+export function createDaemonCommand(store = (sharedStore ??= createToolchainStore())): DaemonCommand {
+  return DaemonCommand.fromToolchain(new ClientToolchain(new ToolchainStore(store), TOOLCHAIN_VERSION), 30);
 }
 
 export async function createUnusedPortAccess(): Promise<DaemonAccess> {

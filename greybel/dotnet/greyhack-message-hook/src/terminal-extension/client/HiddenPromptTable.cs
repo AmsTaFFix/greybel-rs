@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using GreyHackMessageHook.Game;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using NetworkMessages;
 
 namespace GreyHackMessageHook.TerminalExtension

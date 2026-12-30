@@ -2,7 +2,7 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread;
 
-use duplex_driver_stream::StreamDriver;
+use duplex_provider_driver_stream::{ProviderStream, StreamOptions};
 use duplex_scheduler::TokioScheduler;
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_operations::WorldServer;
@@ -33,7 +33,13 @@ pub fn serve() -> String {
             loop {
                 let (stream, _) = listener.accept().await.expect("accepts");
 
-                server.attach(&StreamDriver::from_tcp(stream).expect("the connection is set up"));
+                let transport = ProviderStream::prepare_tcp(stream, StreamOptions::default())
+                    .expect("the connection is set up");
+
+                server
+                    .attach(transport.transport())
+                    .expect("the server listens");
+                transport.start().expect("the transport starts");
             }
         });
     });

@@ -1,7 +1,7 @@
 use greybel_source_map::{Mapping, SourceMap};
 use greyhack_behaviour::{BASH_PATH, GUEST_USER, path};
-use greyhack_world_core::{Access, AccessHandle, AccessKind, ObjectTableExt as _};
-use greyhack_world_programs::TerminalInfo;
+use greyhack_world_core::{Access, AccessHandle, AccessKind, ComputerId, ObjectTableExt as _};
+use greyhack_world_programs::{TerminalConnection, TerminalInfo};
 use greyhack_world_router::RouteTable;
 
 use crate::routes::protocol::{
@@ -330,7 +330,7 @@ fn register_shell_launch<
     );
 }
 
-fn prepare_terminal<
+async fn prepare_terminal<
     W: greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
 >(
     ctx: &greyhack_world_router::RouteContext<'_, W>,
@@ -346,6 +346,23 @@ fn prepare_terminal<
         .expect("dispatch checked the active program");
     let launcher_bounces = ctx.trees.objects(call.tree).session(launcher)?.bounces;
     let shell = ctx.trees.objects(call.tree).shell(shell_id)?.clone();
+    let sessions: Vec<_> = ctx
+        .trees
+        .get(call.tree)
+        .expect("the indexed tree exists")
+        .launcher_sessions(program)
+        .collect();
+    let launcher_hosts = sessions
+        .into_iter()
+        .map(|session| Ok(ctx.trees.objects(call.tree).session(session)?.computer))
+        .collect::<Result<Vec<_>>>()?;
+    let source = find_terminal_source(
+        &*ctx.modules,
+        &shell,
+        &launcher_hosts,
+        &ctx.terminal_computers(call),
+    )
+    .await?;
 
     ctx.trees
         .get_mut(call.tree)
@@ -356,9 +373,40 @@ fn prepare_terminal<
     ctx.trees
         .get_mut(call.tree)
         .expect("the indexed tree exists")
-        .add_remote_terminal(shell.computer);
+        .add_remote_terminal(TerminalConnection {
+            source,
+            remote: shell.computer,
+        });
 
     Ok((launcher_bounces, shell))
+}
+
+/// Grey Hack `HelperScript.GetTerminalSourceNetID`.
+/// `launcher_hosts` includes the calling program's host and is innermost first.
+async fn find_terminal_source(
+    world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
+    shell: &Access,
+    launcher_hosts: &[ComputerId],
+    terminals: &[ComputerId],
+) -> Result<ComputerId> {
+    let Some(&host) = launcher_hosts.iter().find(|&&host| host != shell.computer) else {
+        return Ok(shell.computer);
+    };
+    let core = world.module::<greyhack_world_core::CoreModule>();
+    let topology = &core.networks.topology;
+    let player = core.world.player();
+
+    if shell.computer != player && shell.prev_ip == topology.read_public_ip(player).await? {
+        return Ok(player);
+    }
+
+    for &terminal in terminals.iter().rev() {
+        if terminal != shell.computer && shell.prev_ip == topology.read_public_ip(terminal).await? {
+            return Ok(terminal);
+        }
+    }
+
+    Ok(host)
 }
 
 fn register_shell_terminal<
@@ -383,7 +431,7 @@ fn register_shell_terminal<
                     async move |ctx: &greyhack_world_router::RouteContext<'_, W>, call| {
                         let world = &*ctx.modules;
                         let (launcher_bounces, shell) =
-                            prepare_terminal(ctx, call, program, message.shell)?;
+                            prepare_terminal(ctx, call, program, message.shell).await?;
 
                         Ok(
                             match world

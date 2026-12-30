@@ -1,4 +1,4 @@
-use core 1.0;
+use core 2.0;
 
 /// Opened on the program's stdin/stdout when the daemon sets `GREYBEL_TASK`, or on a web worker's connection to its
 /// daemon.

@@ -1,4 +1,4 @@
-import { MessageTargetDriver } from '@typeport/duplex-driver-worker';
+import { ProviderWorkerDriver } from '@typeport/duplex-provider-driver-worker';
 import { openApiReference } from 'greybel-api-reference-web';
 import { EditorChannel, EditorRouter, type OpenDocument } from 'greybel-api-reference-web/editor';
 import referenceWasm from 'greybel-api-reference-web/greybel-api-reference-web.wasm?url';
@@ -33,7 +33,11 @@ export function ReferencePanel({ editor }: ReferencePanelConfiguration) {
 
     const closeReference = wasm.load('API reference', referenceWasm).then((module) => {
       const { port1, port2 } = new MessageChannel();
-      const examplesChannel = new EditorChannel(new MessageTargetDriver(port1)).use(new ExampleRouter(editor));
+      const examples = ProviderWorkerDriver.adopt(port1);
+      const examplesChannel = new EditorChannel(examples.transport, { routers: [new ExampleRouter(editor)] });
+
+      examples.start();
+
       const reference = openApiReference(root, {
         wasm: module,
         editor: port2,
@@ -43,6 +47,7 @@ export function ReferencePanel({ editor }: ReferencePanelConfiguration) {
       return () => {
         reference.close();
         examplesChannel.close();
+        examples.dispose();
       };
     });
 

@@ -6,6 +6,7 @@ mod gatekeeper;
 #[cfg(windows)]
 mod handle_inheritance;
 mod lock;
+mod older_daemon;
 mod program;
 mod relay;
 mod service;

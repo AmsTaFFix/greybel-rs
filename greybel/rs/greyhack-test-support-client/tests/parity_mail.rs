@@ -151,7 +151,7 @@ async fn should_match_intrinsics_for_mail_spam_filters() {
 
         let snapshot = client.network_state().await.unwrap();
         let script = format!(
-            "mail = mail_login(\"{sender}\", \"mailpass\"); print mail.send(\"{recipient}\", \"x\", \"body\")"
+            "wait(2.1); mail = mail_login(\"{sender}\", \"mailpass\"); print mail.send(\"{recipient}\", \"x\", \"body\")"
         );
 
         compare_with_label(&client, &user, &snapshot, fixture, &[script]).await;

@@ -1,5 +1,5 @@
-use duplex_core::{Driver, NextMessage, Responder};
-use duplex_driver_process::HandlerThread;
+use duplex_channel::{HandlerThread, NextMessage, Responder};
+use duplex_transport::Driver;
 use greyhack_setup::StatusReport;
 
 use super::work::DoctorWork;

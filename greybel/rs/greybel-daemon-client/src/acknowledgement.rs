@@ -2,7 +2,9 @@ use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 
-use duplex_core::{Channel, Driver, ErrorCode, Peer, Protocol, VersionRefusal};
+use duplex_client::{ClientChannel, VersionRefusal};
+use duplex_core::{ClientSide, ErrorCode, Peer, Protocol};
+use duplex_transport::Driver;
 use futures_channel::oneshot;
 
 pub type Ack<P> = <<P as Peer>::Protocol as Protocol>::Ack;
@@ -34,9 +36,12 @@ impl fmt::Display for OpenFailure {
 }
 
 impl Acknowledgement {
-    pub async fn receive<P: Peer, D: Driver>(
-        channel: &Channel<P, D>,
-    ) -> Result<Option<Ack<P>>, OpenFailure> {
+    pub async fn receive<P: Peer<Side = ClientSide>, D: Driver>(
+        channel: &ClientChannel<P, D>,
+    ) -> Result<Option<Ack<P>>, OpenFailure>
+    where
+        Ack<P>: Clone,
+    {
         let (sender, receiver) = oneshot::channel();
         let sender = Rc::new(RefCell::new(Some(sender)));
         let settle = move |result: Result<Option<Ack<P>>, OpenFailure>| {

@@ -7,7 +7,7 @@ using BepInEx;
 using CompressString;
 using GreyHackMessageHook.Greybel;
 using GreyHackMessageHook.Payloads;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using Miniscript;
 #if BEPINEX6
 using BepInEx.Unity.Mono;

@@ -1,4 +1,9 @@
-import { MessageTargetDriver, WorkerHost, type MessageTarget } from '@typeport/duplex-driver-worker';
+import {
+  ClientWorkerDriver,
+  type MessageTarget,
+  type PreparedPort,
+  type WorkerHost
+} from '@typeport/duplex-client-driver-worker';
 import { render } from 'preact';
 import { serveWasm, type WasmSource } from 'wasm-host/worker';
 
@@ -51,6 +56,7 @@ class ApiReferenceView implements ApiReference {
 
   readonly #root: HTMLElement;
   readonly #host: WorkerHost<{ reader: ReaderChannel }>;
+  readonly #editor?: PreparedPort;
   readonly #editorChannel?: PageChannel;
   readonly #documentationUrl?: string;
 
@@ -63,11 +69,13 @@ class ApiReferenceView implements ApiReference {
 
     serveWasm(worker, options.wasm);
 
-    this.#host = new WorkerHost(worker, { reader: { channelClass: ReaderChannel } });
+    this.#host = ClientWorkerDriver.connect(worker, { reader: (transport) => new ReaderChannel(transport) });
+    this.#editor = editor === undefined ? undefined : ClientWorkerDriver.adopt(editor);
 
-    const editorChannel = editor === undefined ? undefined : new PageChannel(new MessageTargetDriver(editor));
+    const editorChannel = this.#editor === undefined ? undefined : new PageChannel(this.#editor.transport);
 
     this.#editorChannel = editorChannel;
+    this.#editor?.start();
 
     this.#adoptStyles(root.ownerDocument);
     root.classList.add('api-reference');
@@ -101,6 +109,7 @@ class ApiReferenceView implements ApiReference {
   close(): void {
     render(null, this.#root);
     this.#editorChannel?.close();
+    this.#editor?.dispose();
     this.#host.close();
   }
 

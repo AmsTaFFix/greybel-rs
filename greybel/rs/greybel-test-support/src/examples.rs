@@ -41,12 +41,8 @@ const EXAMPLES: [ExampleProgram; 10] = [
         "relayed-builder",
         "relayed-builder",
     ),
-    (
-        "greybel-daemon-server",
-        "relayed-calculator",
-        "relayed-calculator",
-    ),
     ("greybel-daemon-server", "task-reporter", "task-reporter"),
+    ("greybel-daemon-server", "older-daemon", "older-daemon"),
     ("greybel-runtime", "stdio-runtime", "greybel-runtime"),
     ("greybel-builder", "stdio-builder", "greybel-builder"),
     (

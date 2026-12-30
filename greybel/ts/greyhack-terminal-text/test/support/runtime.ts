@@ -2,7 +2,7 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 
-import { StreamDriver } from '@typeport/duplex-driver-stream';
+import { ClientStreamDriver } from '@typeport/duplex-client-driver-stream';
 import { inject } from 'vitest';
 
 import { TerminalChannel } from '../../src/index.js';
@@ -19,5 +19,10 @@ export function start(): TerminalChannel {
 
   processes.push(child);
 
-  return new TerminalChannel(StreamDriver.createFromChild(child));
+  const owner = ClientStreamDriver.adoptChild(child);
+  const terminal = new TerminalChannel(owner.transport);
+
+  owner.start();
+
+  return terminal;
 }

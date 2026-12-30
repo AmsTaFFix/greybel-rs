@@ -1,16 +1,17 @@
-use std::convert::Infallible;
 use std::path::PathBuf;
 use std::pin::pin;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Args;
-use duplex_core::{Channel, ChannelOptions, Transport};
-use duplex_driver_process::Worker;
-use duplex_driver_stream::StreamDriver;
+use duplex_channel::ChannelOptions;
+use duplex_provider::{ListenError, Provider};
+use duplex_provider_driver_worker::process::{ProviderProcess, Worker};
+use duplex_transport::Transport;
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
 
+use crate::protocol::RendererDriver;
 use crate::protocol::renderer::{Ready, Renderer, RendererNotification};
 use crate::renderer::{Engine, Outbox, ParentWatch, RendererExit, Sandbox, Ultralight};
 
@@ -50,35 +51,41 @@ impl RendererProgram {
             return RendererExit::Renderer.into();
         };
 
-        Worker::new().serve(|transport| Self::serve(engine, transport))
+        Worker::new().serve(ProviderProcess, |transport| Self::serve(engine, transport))
     }
 
-    async fn serve(
+    fn serve(
         mut engine: Engine,
-        transport: Transport<StreamDriver>,
-    ) -> Result<(), Infallible> {
-        let channel = Channel::<Renderer, _>::new(&transport, ChannelOptions::default());
+        transport: &Transport<RendererDriver>,
+    ) -> Result<impl Future<Output = Result<(), ListenError>> + use<>, ListenError> {
+        let mut provider = Provider::<Renderer, _>::new(transport, ChannelOptions::default());
         let (sender, mut notifications) = mpsc::unbounded_channel();
-        let mut close = pin!(channel.close_event());
-        let mut tick = tokio::time::interval(Self::FRAME_DURATION);
 
-        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        RendererNotification::attach(&channel, move |notification| {
+        RendererNotification::attach(&mut provider, move |notification| {
             let _ = sender.send(notification);
         });
-        Outbox::push(Ready {});
 
-        while Outbox::flush(&channel) {
-            tokio::select! {
-                notification = notifications.recv() => match notification {
-                    Some(notification) => engine.handle(notification),
-                    None => break,
-                },
-                _ = tick.tick(), if engine.has_views() => engine.render(),
-                _ = &mut close => break,
+        let channel = provider.listen()?;
+
+        Ok(async move {
+            let mut close = pin!(channel.close_event());
+            let mut tick = tokio::time::interval(Self::FRAME_DURATION);
+
+            tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            Outbox::push(Ready {});
+
+            while Outbox::flush(&channel) {
+                tokio::select! {
+                    notification = notifications.recv() => match notification {
+                        Some(notification) => engine.handle(notification),
+                        None => break,
+                    },
+                    _ = tick.tick(), if engine.has_views() => engine.render(),
+                    _ = &mut close => break,
+                }
             }
-        }
 
-        Ok(())
+            Ok(())
+        })
     }
 }

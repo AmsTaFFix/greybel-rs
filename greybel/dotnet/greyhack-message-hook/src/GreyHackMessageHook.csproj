@@ -54,12 +54,12 @@
   <!-- Unity loads one assembly per plugin, so the sources are compiled in. -->
   <ItemGroup>
     <PackageReference
-      Include="Typeport.Duplex.Core.Sources"
+      Include="Typeport.Duplex.Provider.Sources"
       Version="$(TypeportVersion)"
       PrivateAssets="all"
     />
     <PackageReference
-      Include="Typeport.Duplex.Driver.Stream.Sources"
+      Include="Typeport.Duplex.Provider.Driver.Stream.Sources"
       Version="$(TypeportVersion)"
       PrivateAssets="all"
     />

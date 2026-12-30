@@ -1,6 +1,6 @@
 import vscode, { Uri } from 'vscode';
-import { Transport } from '@typeport/duplex-core';
-import { MessageTargetDriver } from '@typeport/duplex-driver-worker';
+import { ClientWorkerDriver } from '@typeport/duplex-client-driver-worker';
+import { providerWorkerAttachment } from '@typeport/duplex-provider-driver-worker';
 import type { Output } from 'greybel-io-web';
 import { OutputBatch, ProgramChannel, ShowScreen } from 'greybel-io-web/program';
 import type { TerminalLineLimits } from 'greybel-project';
@@ -90,10 +90,13 @@ export class Preview extends Feature implements SourceListObserver {
 
     panel.webview.html = createPreviewPage(panel.webview, this.#extensionUri);
 
-    const transport = new Transport(new MessageTargetDriver(new WebviewTarget(panel.webview)));
-    const channel = new ProgramChannel(transport);
-    const pageChannel = new EditorChannel(transport).use(new PageRequestRouter(this));
+    const page = ClientWorkerDriver.adopt(new WebviewTarget(panel.webview), {
+      additionalAttachments: [providerWorkerAttachment]
+    });
+    const channel = new ProgramChannel(page.transport);
+    const pageChannel = new EditorChannel(page.transport, { routers: [new PageRequestRouter(this)] });
 
+    page.start();
     this.#panel = panel;
     this.#channel = channel;
     this.#page = pageChannel;
@@ -103,6 +106,7 @@ export class Preview extends Feature implements SourceListObserver {
     panel.onDidDispose(() => {
       pageChannel.close();
       channel.close();
+      page.dispose();
       this.#panel = null;
       this.#channel = null;
       this.#page = null;

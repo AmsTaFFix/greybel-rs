@@ -1,4 +1,4 @@
-use greyhack_behaviour::{LogAction, MAX_LOG_ENTRIES, SystemLog, resolve_previous_address};
+use greyhack_behaviour::{LogAction, MAX_LOG_ENTRIES, SystemLog};
 
 use crate::support::system_log::create_entry;
 
@@ -47,17 +47,5 @@ fn should_keep_the_newest_entries() {
     assert_eq!(
         log.content_log.last().unwrap().ip,
         (MAX_LOG_ENTRIES + 2).to_string()
-    );
-}
-
-#[test]
-fn should_name_the_address_a_shell_came_from() {
-    assert_eq!(
-        resolve_previous_address("1.1.1.1", "2.2.2.2", "9.9.9.9"),
-        "1.1.1.1"
-    );
-    assert_eq!(
-        resolve_previous_address("1.1.1.1", "1.1.1.1", "9.9.9.9"),
-        "9.9.9.9"
     );
 }

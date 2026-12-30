@@ -23,7 +23,7 @@
     "test": "vite build --mode test && vitest run"
   },
   "dependencies": {
-    "@typeport/typecast-binary": "^0.6.1",
+    "@typeport/typecast-binary": "^1.0.1",
     "greybel-io-web": "workspace:*"
   },
   "devDependencies": {

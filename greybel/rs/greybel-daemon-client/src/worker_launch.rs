@@ -17,7 +17,8 @@ pub struct WorkerLaunch {
 }
 
 impl WorkerLaunch {
-    /// Call during module initialization, before the host's first message arrives.
+    /// Call during module initialization, before the host's first message arrives. The launch resumes the future
+    /// before the worker receives the ports, so install the ports' `WorkerBootstrap` right after it.
     pub fn accept() -> impl Future<Output = Self> {
         let (sender, receiver) = oneshot::channel();
         let sender = RefCell::new(Some(sender));

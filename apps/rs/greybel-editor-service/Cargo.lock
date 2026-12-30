@@ -1349,6 +1349,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "simdutf8"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1857,9 +1863,9 @@ dependencies = [
 
 [[package]]
 name = "typecast-core"
-version = "0.6.1"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb167a7da44b633215bd110b033ff1a1fb4ef158a673251964e7423d698cdfbb"
+checksum = "62cb2702cecb639b4686ed42b831c26478134664d9a734a07ae7940f8966b6fd"
 dependencies = [
  "thiserror",
  "typedef-core",
@@ -1867,14 +1873,15 @@ dependencies = [
 
 [[package]]
 name = "typecast-json"
-version = "0.6.1"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "133009174a6cf5ab7fbb45615df81337ca43683c97a64c748a19cc42078d2d4b"
+checksum = "79213142dec554a63899875d14df744ad6559c07da6e8d7b6309c4bf427c8a02"
 dependencies = [
  "base64",
  "itoa",
  "memchr",
  "ryu",
+ "simdutf8",
  "thiserror",
  "typecast-core",
  "typedef-core",
@@ -1882,9 +1889,9 @@ dependencies = [
 
 [[package]]
 name = "typedef-core"
-version = "0.6.1"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce63b6d3fd72a2023ac7c53c6d6bc51189d636bbebef7dc1a6f98437a03d2545"
+checksum = "559179ed8f780076b4394e53b08b210c67bdc4ed4098d3131ca58e7139768635"
 dependencies = [
  "thiserror",
 ]

@@ -23,10 +23,15 @@
     "test": "vite build --mode test && vitest run"
   },
   "dependencies": {
-    "@typeport/duplex-core": "^0.6.1",
-    "@typeport/duplex-driver-worker": "^0.6.1",
-    "@typeport/typecast-binary": "^0.6.1",
-    "@typeport/typedef-core": "^0.6.1",
+    "@typeport/duplex-channel": "^1.0.1",
+    "@typeport/duplex-client": "^1.0.1",
+    "@typeport/duplex-client-driver-worker": "^1.0.1",
+    "@typeport/duplex-core": "^1.0.1",
+    "@typeport/duplex-provider-driver-worker": "^1.0.1",
+    "@typeport/duplex-relay": "^1.0.1",
+    "@typeport/duplex-transport": "^1.0.1",
+    "@typeport/typecast-binary": "^1.0.1",
+    "@typeport/typedef-core": "^1.0.1",
     "greybel-io-web": "workspace:*"
   },
   "devDependencies": {

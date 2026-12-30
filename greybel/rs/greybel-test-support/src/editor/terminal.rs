@@ -2,9 +2,10 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use duplex_core::{Channel, Driver};
+use duplex_channel::Channel;
+use duplex_transport::Driver;
 use greybel_io::{GameFrame, Key, Output, ReadFailure};
-use greybel_io_web::protocol::{OutputBatch, Page, ReadKey, ReadLine};
+use greybel_io_web::protocol::provider::{OutputBatch, Page, ReadKey, ReadLine};
 
 use crate::editor::io::PrintLog;
 

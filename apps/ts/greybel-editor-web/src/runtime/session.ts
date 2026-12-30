@@ -1,4 +1,4 @@
-import { ChannelError } from '@typeport/duplex-core';
+import { ChannelError } from '@typeport/duplex-transport';
 import { ChannelRole, type DaemonSession, Program, RelayChannel, TaskKind } from 'greybel-daemon-client/web';
 import { Documents, EditorChannel as DocumentsChannel, MemoryEditor } from 'greybel-documents-host-provider';
 import { Io, PageChannel } from 'greybel-io-web';
@@ -119,11 +119,11 @@ export class RuntimeSession {
         const page = new PageChannel(session.transport);
 
         page.use(terminal, terminal.createGui(page));
-        new DocumentsChannel(session.transport).use(this.#documents);
+        new DocumentsChannel(session.transport, { routers: [this.#documents] });
 
         return {
           session,
-          runtime: new EditorChannel(session.transport).use(new ListenerRouter(listener)),
+          runtime: new EditorChannel(session.transport, { routers: [new ListenerRouter(listener)] }),
           text: new TerminalChannel(session.transport)
         };
       });

@@ -4,7 +4,7 @@ use std::pin::pin;
 use std::rc::Rc;
 use std::task::Poll;
 
-use duplex_core::Error;
+use duplex_transport::Error;
 use greybel_bundler::AssetBundle;
 use greybel_documents::Uri;
 use greybel_runtime::Yielder;

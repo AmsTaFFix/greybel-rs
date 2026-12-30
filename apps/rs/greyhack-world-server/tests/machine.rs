@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use duplex_test_support::local::run_local;
+use greybel_test_support::local::run_local;
 use tokio::time::{sleep, timeout};
 
 use crate::support::{

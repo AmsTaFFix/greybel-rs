@@ -1,4 +1,4 @@
-use core 1.0;
+use core 2.0;
 
 /// Uses the io protocol for stdin/stdout and the documents protocol for files on the same transport.
 protocol Runtime = "greybel-runtime" {

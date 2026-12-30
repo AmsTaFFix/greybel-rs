@@ -1,15 +1,20 @@
 use greybel_test_support::game::headless::Game;
-use greyhack_behaviour::Reward;
+use greyhack_behaviour::{LogAction, Reward};
 
-use crate::support::game::{connect_test_client, create_ssh_network, join_fixture, setup_player};
+use crate::support::game::{
+    connect_test_client, create_ssh_network, create_two_computer_network, join_fixture,
+    setup_player,
+};
 use crate::support::metaxploit::{
     build_fixture_weakness, build_overflow_script, find_computer_library,
     resolve_fixture_reply_weakness,
 };
+use crate::support::parity::collect_game_outcomes;
 use crate::support::parity_logs::{
-    LOG_DATE, build_connect_script, compare_logs, compare_typed_logs,
+    LOG_DATE, build_connect_script, collect_game_interactive_outcomes, collect_log_entries,
+    compare_logs, compare_typed_logs,
 };
-use crate::support::remote::build_fixture_account;
+use crate::support::remote::{ServiceAccount, build_fixture_account};
 
 #[tokio::test]
 async fn should_match_intrinsics_for_connection_logs() {
@@ -203,5 +208,83 @@ async fn should_match_intrinsics_for_terminal_close_logs() {
         compare_typed_logs(&client, &user, script, inputs).await;
     }
 
+    client.shutdown();
+}
+
+#[tokio::test]
+async fn should_log_the_address_before_the_last_hop() {
+    let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
+    let client = connect_test_client(&game).await;
+
+    setup_player(&client).await;
+
+    let player_ip = client
+        .network_state()
+        .await
+        .expect("the network is read")
+        .public_ip;
+    let network = create_two_computer_network(&client).await;
+    let entry = build_fixture_account(&network, "first", "ssh", true);
+    let first = build_fixture_account(&network, "first", "ssh", false);
+    let second = build_fixture_account(&network, "second", "ssh", false);
+    let public_second = build_fixture_account(&network, "second", "ssh", true);
+    let connect_script =
+        build_connect_script(&entry.address, entry.port, "root", &entry.root_password);
+    let format_login = |target: &ServiceAccount| {
+        format!(
+            "connect_service(\"{}\", {}, \"root\", \"{}\", \"ssh\")",
+            target.address, target.port, target.root_password
+        )
+    };
+
+    for (name, target) in [
+        ("same", &first),
+        ("local", &second),
+        ("public", &public_second),
+    ] {
+        let login = format_login(target);
+        let script = format!(
+            "{connect_script}\npc = shell.{login}.host_computer\npc.touch(\"/root\", \"{name}.txt\")\nprint pc.File(\"/root/{name}.txt\").delete"
+        );
+        let outcomes = collect_game_outcomes(&client, &[&script]).await;
+
+        assert!(!outcomes[0].is_failure, "{outcomes:?}");
+    }
+
+    let login = format_login(&first).replace('"', "\"\"");
+    let script = format!(
+        "{connect_script}\npc = shell.host_computer\npc.touch(\"/root\", \"connect.src\")\npc.File(\"/root/connect.src\").set_content(\"get_shell.{login}.start_terminal\")\nshell.build(\"/root/connect.src\", \"/root\")\nshell.start_terminal\nprint \"back\""
+    );
+    let inputs = ["/root/connect", "exit", "exit"].map(str::to_owned);
+    let outcomes = collect_game_interactive_outcomes(&client, &script, &inputs).await;
+
+    assert!(!outcomes[0].is_failure, "{outcomes:?}");
+
+    let public_ip = &network.public_ip;
+    let entries = collect_log_entries(&join_fixture(&client, &network).await);
+    let find_addresses = |target: &ServiceAccount, action: LogAction| -> Vec<(&str, &str)> {
+        entries[&target.address]
+            .iter()
+            .filter(|entry| entry.action == action)
+            .map(|entry| (&*entry.file, &*entry.ip))
+            .collect()
+    };
+
+    assert_ne!(&*player_ip, &**public_ip);
+    assert_eq!(
+        find_addresses(&first, LogAction::Remove),
+        [("/root/same.txt", &*player_ip)]
+    );
+    assert_eq!(
+        find_addresses(&second, LogAction::Remove),
+        [
+            ("/root/local.txt", &**public_ip),
+            ("/root/public.txt", &**public_ip)
+        ]
+    );
+    assert_eq!(
+        find_addresses(&first, LogAction::Close),
+        [("", &*player_ip), ("", &*player_ip)]
+    );
     client.shutdown();
 }

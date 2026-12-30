@@ -238,7 +238,7 @@ pub fn build_connect_script(address: &str, port: u16, user: &str, password: &str
     )
 }
 
-async fn collect_game_interactive_outcomes(
+pub async fn collect_game_interactive_outcomes(
     client: &TestClient,
     script: &str,
     inputs: &[String],

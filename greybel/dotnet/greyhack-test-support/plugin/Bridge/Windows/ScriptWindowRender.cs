@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 using UI.Dialogs;
 using UnityEngine;
 using UnityEngine.EventSystems;

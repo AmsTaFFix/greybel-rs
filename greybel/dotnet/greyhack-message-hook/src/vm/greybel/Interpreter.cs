@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using GreyHackMessageHook.Payloads;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using HarmonyLib;
 using Miniscript;
 using NetworkMessages;

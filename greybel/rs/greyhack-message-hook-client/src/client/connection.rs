@@ -1,11 +1,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::thread;
 use std::time::Duration;
+use std::{io, thread};
 
-use duplex_core::{Channel, ChannelOptions, Driver, ErrorCode, Transport};
-use duplex_driver_stream::StreamDriver;
+use duplex_channel::ChannelOptions;
+use duplex_client::{Client, ClientChannel};
+use duplex_client_driver_stream::{ClientStream, StreamDriver, StreamOptions};
+use duplex_core::ErrorCode;
+use duplex_transport::Transport;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::LocalSet;
@@ -15,12 +18,14 @@ use super::{ClientError, ClientOptions};
 use crate::protocol::GreybelNotification;
 use crate::protocol::greyhack::Greybel;
 
-pub(crate) type SendOperation =
-    Box<dyn FnOnce(&Channel<Greybel, StreamDriver>) -> Result<(), duplex_core::Error> + Send>;
+type HookDriver = StreamDriver<ClientStream>;
+
+pub(crate) type SendOperation = Box<
+    dyn FnOnce(&ClientChannel<Greybel, HookDriver>) -> Result<(), duplex_transport::Error> + Send,
+>;
 
 /// A hook that stops reading must not block shutdown.
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
-const FLUSH_INTERVAL: Duration = Duration::from_millis(1);
 
 type Delivery = (SendOperation, oneshot::Sender<Result<(), ClientError>>);
 
@@ -91,18 +96,8 @@ impl Connection {
 }
 
 /// Dropping the transport discards what its driver has not written yet.
-async fn flush(transport: &Transport<StreamDriver>) {
-    let _ = tokio::time::timeout(FLUSH_TIMEOUT, async {
-        loop {
-            // The channel passes messages to the driver in a deferred task.
-            tokio::time::sleep(FLUSH_INTERVAL).await;
-
-            if transport.driver().queued_bytes() == 0 {
-                break;
-            }
-        }
-    })
-    .await;
+async fn flush(transport: &Transport<HookDriver>) {
+    let _ = tokio::time::timeout(FLUSH_TIMEOUT, transport.drain()).await;
 }
 
 async fn connect(options: &ClientOptions) -> Result<TcpStream, ClientError> {
@@ -134,24 +129,24 @@ async fn run(
     mut deliveries: mpsc::UnboundedReceiver<Delivery>,
     ready: oneshot::Sender<Result<(), ClientError>>,
 ) -> Option<ErrorCode> {
-    let transport = match connect(&options)
+    let owner = match connect(&options)
         .await
-        .and_then(|stream| Ok(StreamDriver::from_tcp(stream)?))
+        .and_then(|stream| Ok(ClientStream::prepare_tcp(stream, StreamOptions::default())?))
     {
-        Ok(transport) => transport,
+        Ok(owner) => owner,
         Err(error) => {
             let _ = ready.send(Err(error));
 
             return None;
         }
     };
-    let channel = Channel::<Greybel, StreamDriver>::new(&transport, ChannelOptions::default());
+    let mut client = Client::<Greybel, _>::new(owner.transport(), ChannelOptions::default());
 
-    GreybelNotification::attach(&channel, move |notification| hub.dispatch(&notification));
+    GreybelNotification::attach(&mut client, move |notification| hub.dispatch(&notification));
 
     let ready = Rc::new(RefCell::new(Some(ready)));
 
-    channel.subscribe_ack({
+    client.subscribe_ack({
         let ready = Rc::clone(&ready);
 
         move |_| {
@@ -160,7 +155,7 @@ async fn run(
             }
         }
     });
-    channel.subscribe_failure({
+    client.subscribe_failure({
         let ready = Rc::clone(&ready);
 
         move |failure| {
@@ -169,6 +164,22 @@ async fn run(
             }
         }
     });
+
+    let connection = client
+        .connect()
+        .map_err(io::Error::other)
+        .and_then(|channel| Ok((channel, owner.start().map_err(io::Error::other)?)));
+    let (channel, transport) = match connection {
+        Ok(connection) => connection,
+        Err(error) => {
+            if let Some(ready) = ready.borrow_mut().take() {
+                let _ = ready.send(Err(ClientError::Io(error)));
+            }
+
+            return None;
+        }
+    };
+
     loop {
         tokio::select! {
             item = deliveries.recv() => match item {

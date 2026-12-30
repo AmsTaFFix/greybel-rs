@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 
-import { findDirtyNewDocuments } from './workspace';
+import { findDirtyNewDocuments, waitFor } from './workspace';
 
 const TYPE = 'greyscript';
 
@@ -22,6 +22,7 @@ export class DebugRecorder {
   #stopResolve: ((stop: Stop) => void) | undefined;
   #endResolve: (() => void) | undefined;
   #ended = false;
+  #isClosed = false;
   readonly #disposables: vscode.Disposable[] = [];
 
   constructor() {
@@ -29,6 +30,7 @@ export class DebugRecorder {
       vscode.debug.registerDebugAdapterTrackerFactory(TYPE, {
         createDebugAdapterTracker: (session) => {
           this.#session = session;
+          this.#isClosed = false;
 
           return {
             onDidSendMessage: (message: {
@@ -57,6 +59,9 @@ export class DebugRecorder {
             }
           };
         }
+      }),
+      vscode.debug.onDidTerminateDebugSession((session) => {
+        this.#isClosed ||= session.id === this.#session?.id;
       })
     );
   }
@@ -103,7 +108,16 @@ export class DebugRecorder {
     });
   }
 
-  awaitEnd(): Promise<void> {
+  /** VS Code closes the session some time after its program has ended. */
+  async awaitEnd(): Promise<void> {
+    await this.awaitProgramEnd();
+    await waitFor(
+      'the debug session to close',
+      () => this.#isClosed && vscode.debug.activeDebugSession?.id !== this.#session?.id
+    );
+  }
+
+  awaitProgramEnd(): Promise<void> {
     if (this.#ended) return Promise.resolve();
 
     return new Promise((resolve) => {

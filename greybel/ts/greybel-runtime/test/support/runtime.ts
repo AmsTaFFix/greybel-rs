@@ -2,8 +2,8 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 
-import { Transport } from '@typeport/duplex-core';
-import { StreamDriver } from '@typeport/duplex-driver-stream';
+import { ClientStreamDriver } from '@typeport/duplex-client-driver-stream';
+import { providerStreamAttachment } from '@typeport/duplex-provider-driver-stream';
 import { EditorChannel as DocumentsChannel, MemoryEditor } from 'greybel-documents-host-provider';
 import { Output, PageChannel, PageRouter, type OutputBatch } from 'greybel-io-web';
 import { inject } from 'vitest';
@@ -66,15 +66,16 @@ export function start(files: Array<[string, string]>, createRouters: (page: Page
 
   children.push(child);
 
-  const transport = Transport.resolve(StreamDriver.createFromChild(child));
+  const owner = ClientStreamDriver.adoptChild(child, { additionalAttachments: [providerStreamAttachment] });
   const recorder = new StopRecorder();
   const screen = new Screen();
-  const editor = new EditorChannel(transport).use(recorder);
+  const editor = new EditorChannel(owner.transport, { routers: [recorder] });
 
-  const page = new PageChannel(transport);
+  const page = new PageChannel(owner.transport);
 
   page.use(screen, ...createRouters(page));
-  new DocumentsChannel(transport).use(new MemoryEditor(files));
+  new DocumentsChannel(owner.transport, { routers: [new MemoryEditor(files)] });
+  owner.start();
 
   return { editor, recorder, screen };
 }

@@ -9,7 +9,8 @@ export {
 export { DaemonAccess, DaemonCommand, DaemonConnection, DataManager } from './connection.js';
 export { ControlledTask, TaskStartupFailure } from './controlled-task.js';
 export { ProgramName } from './program-name.js';
-export { DaemonHost } from './host.js';
+export { DaemonHost, type DaemonUpdater } from './host.js';
 export { ProgramBlock, type ProgramSystem } from './program-block.js';
-export { DaemonFailure, DaemonSession } from './session.js';
+export { DaemonFailure, DaemonSession, Incompatibility } from './session.js';
 export { ClientToolchain, ToolchainStore } from './toolchain.js';
+export { UpdateRefusal } from './update-refusal.js';

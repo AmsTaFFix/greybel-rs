@@ -1,3 +1,4 @@
+mod error;
 mod router;
 mod state;
 mod task;
@@ -5,7 +6,10 @@ mod task;
 use std::pin::pin;
 use std::rc::Rc;
 
-use duplex_core::{Driver, Transport};
+use duplex_channel::ChannelOptions;
+use duplex_provider::Provider;
+use duplex_transport::{Driver, Transport};
+pub use error::SetupError;
 use futures_util::future::select;
 use router::BuilderHandler;
 pub(crate) use state::BuilderState;
@@ -20,14 +24,16 @@ pub struct Builder<D: Driver> {
 }
 
 impl<D: Driver> Builder<D> {
-    #[must_use]
-    pub fn new(transport: &Transport<D>) -> Self {
+    pub fn new(transport: &Transport<D>) -> Result<Self, SetupError> {
         let (task_sender, tasks) = mpsc::unbounded_channel();
-        let state = Rc::new(BuilderState::new(transport));
+        let mut provider = Provider::new(transport, ChannelOptions::default());
 
-        BuilderHandler { tasks: task_sender }.attach(&state.builder);
+        BuilderHandler { tasks: task_sender }.attach(&mut provider);
 
-        Self { state, tasks }
+        Ok(Self {
+            state: Rc::new(BuilderState::new(transport, provider)?),
+            tasks,
+        })
     }
 
     pub async fn serve(self) {

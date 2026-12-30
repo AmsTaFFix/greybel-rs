@@ -1,5 +1,5 @@
 using GreyHackMessageHook.Game;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 
 namespace GreyHackMessageHook.TerminalExtension
 {

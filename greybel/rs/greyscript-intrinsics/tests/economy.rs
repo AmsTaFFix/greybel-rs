@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
 use duplex_scheduler::ManualClock;
-use duplex_test_support::local::run_local;
 use greybel_test_support::future::block_on;
 use greybel_test_support::greyhack;
 use greybel_test_support::interpreter::create_snapshot_options;
+use greybel_test_support::local::run_local;
 use greyhack_behaviour::ServiceId;
 use greyhack_world::{PlayerOptions, World, WorldDatabase};
 use greyhack_world_core::Database;

@@ -1,16 +1,14 @@
 use std::rc::Rc;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_test_support::local::run_local;
 use greybel_interpreter::{InterpreterError, InterpreterOptions, Stdout};
 use greyhack_world::{World, WorldDatabase};
 use greyhack_world_core::Database;
 use greyhack_world_operations::WorldServer;
-use greyscript_intrinsics::protocol::Program;
 use greyscript_intrinsics::{GreyHackError, GreyHackInterpreter, ServerConnection};
 
 use crate::editor::io::MarkedStdout;
 use crate::interpreter::{create_constant_clock, create_inline_provider};
+use crate::local::run_local;
 
 pub struct HostRun {
     pub output: String,
@@ -233,8 +231,5 @@ pub async fn run_in_server_at_safe_terminal(
 
 #[must_use]
 pub fn connect(server: &WorldServer) -> ServerConnection {
-    ServerConnection::new(Channel::<Program, _>::new(
-        &server.connect_on_tokio(),
-        ChannelOptions::default(),
-    ))
+    ServerConnection::open(&server.connect_on_tokio()).expect("the program connects")
 }

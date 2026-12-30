@@ -2,12 +2,13 @@
 
 use std::rc::Rc;
 
-use duplex_core::Channel;
-use duplex_test_support::{Memory, MemoryQueue};
+use duplex_channel::Channel;
 use greybel_documents::{PathResolution, Uri};
 use greybel_documents_host_provider::HostProvider;
-use greybel_documents_host_provider::protocol::{Editor, ReadFile, Server};
+use greybel_documents_host_provider::protocol::client::Server;
+use greybel_documents_host_provider::protocol::provider::{Editor, ReadFile};
 use greybel_test_support::editor::files::FileEditor;
+use greybel_test_support::memory::{Memory, MemoryQueue};
 
 /// The editor channel stays open for the harness lifetime.
 pub struct HostHarness {
@@ -28,16 +29,19 @@ pub fn connect(files: &[(&str, &str)]) -> HostHarness {
 }
 
 pub fn connect_with_resolution(files: &[(&str, &str)], extensions: &[&str]) -> HostHarness {
-    let (provider, editor, queue) = Memory::create_connected_pair::<Server, Editor>();
+    let (provider, editor, queue) = Memory::create_channel_pair::<Server, Editor>();
     let files = FileEditor::serve(&editor, files);
-    let provider = HostProvider::new(provider, PathResolution::new(extensions.iter().copied()))
-        .with_folders([parse_uri("file:///work")]);
+    let provider = HostProvider::new(
+        provider.into_channel(),
+        PathResolution::new(extensions.iter().copied()),
+    )
+    .with_folders([parse_uri("file:///work")]);
 
     HostHarness {
         provider,
         files,
         queue,
-        editor,
+        editor: editor.into_channel(),
     }
 }
 
@@ -46,14 +50,14 @@ pub fn connect_with_extensions() -> HostHarness {
 }
 
 pub fn connect_to_failing_editor() -> (HostProvider<Memory>, MemoryQueue, Channel<Editor, Memory>) {
-    let (provider, editor, queue) = Memory::create_connected_pair::<Server, Editor>();
+    let (provider, editor, queue) = Memory::create_channel_pair::<Server, Editor>();
 
     editor.handle(|_: ReadFile, response, _next| drop(response));
 
     (
-        HostProvider::new(provider, PathResolution::new(["src"])),
+        HostProvider::new(provider.into_channel(), PathResolution::new(["src"])),
         queue,
-        editor,
+        editor.into_channel(),
     )
 }
 

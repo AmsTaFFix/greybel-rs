@@ -1,10 +1,13 @@
 use greybel_test_support::future::block_on;
 use greyhack_world::World;
 
+use crate::support::create_world_options;
+use crate::support::network::{SERVICE_SEED, list_remote_services};
 use crate::support::scripts::run_on_host;
 use crate::support::system_log::{
-    ADDRESS, UNSEC_VALUE, create_world_with_service, create_world_with_shell_weakness,
-    find_router_computer, format_connect_script, read_entries, read_public_ip, run_typing,
+    ADDRESS, DELETED_FILE, UNSEC_VALUE, create_world_with_service,
+    create_world_with_shell_weakness, find_router_computer, format_connect_script,
+    format_delete_script, read_entries, read_public_ip, run_typing,
 };
 
 #[test]
@@ -129,6 +132,48 @@ fn should_log_a_file_deleted_through_a_remote_shell() {
 }
 
 #[test]
+fn should_log_the_first_address_after_a_connection_to_the_same_computer() {
+    let (world, target) = create_world_with_service();
+    let player_ip = read_public_ip(&world, world.handle.player());
+    let script = format_delete_script(&target, "shell.host_computer.local_ip", &target);
+
+    let (_, error, world) = run_on_host(&script, world, true);
+
+    assert_eq!(error, None);
+    assert_eq!(
+        read_entries(&world, target.computer).last(),
+        Some(&(3, player_ip, 0, DELETED_FILE.to_owned(), String::new()))
+    );
+}
+
+#[test]
+fn should_log_the_public_address_of_another_computer_in_the_same_network() {
+    let world =
+        block_on(World::generate(&create_world_options(SERVICE_SEED, 16))).expect("a world");
+    let services: Vec<_> = list_remote_services(&world)
+        .into_iter()
+        .filter(|service| service.service == "ssh")
+        .collect();
+    let (source, target) = services
+        .iter()
+        .flat_map(|source| services.iter().map(move |target| (source, target)))
+        .find(|(source, target)| {
+            source.router == target.router && source.computer != target.computer
+        })
+        .expect("two computers with services in one network");
+    let public_ip = read_public_ip(&world, source.computer);
+    let script = format_delete_script(source, &format!("\"{}\"", target.address), target);
+
+    let (_, error, world) = run_on_host(&script, world, true);
+
+    assert_eq!(error, None);
+    assert_eq!(
+        read_entries(&world, target.computer).last(),
+        Some(&(3, public_ip, 0, DELETED_FILE.to_owned(), String::new()))
+    );
+}
+
+#[test]
 fn should_log_a_net_session_on_a_service() {
     let (world, target) = create_world_with_service();
     let player = world.handle.player();
@@ -229,6 +274,38 @@ fn should_log_a_terminal_left_with_exit() {
         Some(&(1, player_ip, 0, String::new(), String::new()))
     );
     assert_eq!(on_target.len(), 3, "{on_target:?}");
+}
+
+#[test]
+fn should_log_the_first_address_after_leaving_a_terminal_within_a_terminal_of_the_same_computer() {
+    let (world, target) = create_world_with_service();
+    let player_ip = read_public_ip(&world, world.handle.player());
+    let login = format!(
+        "{port}, \"{user}\", \"{password}\", \"{service}\"",
+        port = target.port,
+        user = target.user,
+        password = target.password,
+        service = target.service,
+    );
+    let script = format!(
+        "shell = get_shell.connect_service(\"{}\", {login})\npc = shell.host_computer\npc.touch(\"/home/guest\", \"connect.src\")\npc.File(\"/home/guest/connect.src\").set_content(\"get_shell.connect_service(get_shell.host_computer.local_ip, {}).start_terminal\")\nshell.build(\"/home/guest/connect.src\", \"/home/guest\")\nshell.start_terminal\nprint \"back\"",
+        target.address,
+        login.replace('"', "\"\""),
+    );
+
+    let (output, error, world) =
+        run_typing(&script, world, &["/home/guest/connect", "exit", "exit"]);
+
+    assert_eq!(error, None);
+    assert!(output.trim_end().ends_with("back"), "{output}");
+
+    let addresses: Vec<_> = read_entries(&world, target.computer)
+        .into_iter()
+        .filter(|entry| entry.0 == 1)
+        .map(|entry| entry.1)
+        .collect();
+
+    assert_eq!(addresses, [player_ip.clone(), player_ip]);
 }
 
 #[test]

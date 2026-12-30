@@ -6,7 +6,7 @@ using BepInEx;
 using GreyHackMessageHook.Game;
 using GreyHackMessageHook.Greybel;
 using GreyHackMessageHook.Payloads;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using HarmonyLib;
 using Miniscript;
 using NetworkMessages;

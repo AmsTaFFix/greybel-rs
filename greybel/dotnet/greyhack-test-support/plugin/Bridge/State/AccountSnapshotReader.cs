@@ -1,6 +1,6 @@
 using System;
 using System.Linq;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 using MailConfig;
 using MiniscriptChallengeGenerator;
 using Newtonsoft.Json;

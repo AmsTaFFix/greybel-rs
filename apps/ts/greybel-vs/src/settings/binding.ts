@@ -1,3 +1,4 @@
+import { ValueKind } from '@typeport/typedef-core';
 import { ListFormat, type VsCodeSetting, VsCodeSettingTable } from 'greybel-project';
 import { get, has, isEmpty, isPlainObject, set, unset } from 'lodash-es';
 import type { JsonObject, JsonValue } from 'type-fest';
@@ -13,7 +14,7 @@ export class SettingBinding {
     this.key = setting.key;
     this.#path = setting.path;
     this.#format = setting.format;
-    this.#hasTextValues = setting.type.kind === 'record' && setting.type.value.kind === 'string';
+    this.#hasTextValues = setting.type.kind === ValueKind.Record && setting.type.value.kind === ValueKind.String;
   }
 
   read(manifest: JsonObject): JsonValue | undefined {

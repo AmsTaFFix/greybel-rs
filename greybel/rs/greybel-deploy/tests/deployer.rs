@@ -1,10 +1,10 @@
 use std::cell::RefCell;
 
-use duplex_test_support::future::block_on;
 use greybel_deploy::{
     Command, DeployFailure, DeployFile, DeployInput, DeployLine, DeployPlan, DeployReport,
     DeployScript, DeployStep, DeployTarget, Deployer, Progress, Response, TargetFailure,
 };
+use greybel_test_support::future::block_on;
 
 use crate::support::deploy::{create_bundle, describe};
 

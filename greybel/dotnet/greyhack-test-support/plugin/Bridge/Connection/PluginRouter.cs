@@ -4,7 +4,7 @@ using GreyHackTestSupport.Plugin.Bridge.Scripts;
 using GreyHackTestSupport.Plugin.Bridge.Setup;
 using GreyHackTestSupport.Plugin.Bridge.State;
 using GreyHackTestSupport.Plugin.Bridge.Windows;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Connection;
 

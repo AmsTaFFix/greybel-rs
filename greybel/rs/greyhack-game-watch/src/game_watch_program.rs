@@ -2,11 +2,10 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Args;
-use duplex_driver_stream::StreamDriver;
-use greybel_daemon_client::TaskReporter;
+use greybel_daemon_client::{NativeDriver, TaskReporter};
 use tokio::task::LocalSet;
 
-use crate::WatchServer;
+use crate::{ServeError, WatchServer};
 
 #[derive(Debug, Args)]
 pub struct GameWatchProgram {
@@ -20,7 +19,7 @@ pub struct GameWatchProgram {
 
 impl GameWatchProgram {
     pub fn run(self) -> ExitCode {
-        if !TaskReporter::<StreamDriver>::has_supervisor() {
+        if !TaskReporter::<NativeDriver>::has_supervisor() {
             eprintln!("the game watch serves only as a service of the Greybel daemon");
 
             return ExitCode::FAILURE;
@@ -40,12 +39,12 @@ impl GameWatchProgram {
         let result = LocalSet::new().block_on(&runtime, async {
             let server =
                 WatchServer::bind(self.port, Duration::from_secs(self.idle_timeout)).await?;
-            let reporter = TaskReporter::from_env(&StreamDriver::from_stdio());
+            let reporter = TaskReporter::from_stdio().map_err(ServeError::Supervision)?;
 
             reporter.report_ready(Some(&server.endpoint()?));
             server.serve(Some(&reporter)).await;
 
-            Ok::<(), crate::ServeError>(())
+            Ok::<(), ServeError>(())
         });
 
         match result {

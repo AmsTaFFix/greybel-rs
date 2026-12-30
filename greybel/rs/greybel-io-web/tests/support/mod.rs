@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
-use duplex_test_support::binary::parse_hex;
 use greybel_io::{Key, Side};
+use greybel_test_support::binary::parse_hex;
 use serde_json::Value;
 
 /// Shared with the TypeScript package's tests.

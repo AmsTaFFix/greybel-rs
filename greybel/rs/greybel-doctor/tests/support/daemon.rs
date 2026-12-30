@@ -1,10 +1,12 @@
 use std::sync::{Arc, Mutex};
 
+use duplex_core::Protocol;
+use greybel_daemon_server::protocol::client::Daemon;
 use greybel_doctor::{
     DaemonDescription, DaemonHost, DaemonState, DoctorError, TaskPolicy, TaskSummary, UpdateResult,
 };
 
-pub const MAJOR: u16 = 1;
+pub const MAJOR: u16 = <Daemon as Protocol>::VERSION.major;
 
 #[derive(Clone)]
 pub struct FakeDaemonHost {
@@ -84,6 +86,19 @@ impl DaemonHost for FakeDaemonHost {
 
     fn update(&self, version: &str, tasks: TaskPolicy) -> Result<UpdateResult, DoctorError> {
         let mut description = self.description.lock().expect("the description");
+        let mut state = self.failure_state.lock().expect("the state");
+
+        if let Some(DaemonState::OlderCore { .. }) = *state {
+            *state = None;
+            *description = Some(DaemonDescription {
+                version: String::new(),
+                pid: 1,
+                daemon_majors: Vec::new(),
+                tasks: Vec::new(),
+                toolchain_folder: None,
+            });
+        }
+
         let current = description
             .as_mut()
             .ok_or_else(|| DoctorError::Daemon("no daemon runs".to_owned()))?;

@@ -17,17 +17,20 @@ path = "tests/main.rs"
 required-features = ["examples"]
 
 [features]
+binary = ["dep:typecast-binary", "dep:typecast-core"]
+local = ["dep:tokio", "tokio/rt"]
+memory = ["dep:duplex-channel", "dep:duplex-client", "dep:duplex-core", "dep:duplex-provider", "dep:duplex-scheduler", "dep:duplex-transport", "dep:typecast-binary", "dep:typecast-stream"]
 interpreter = ["io", "dep:duplex-scheduler", "dep:greybel-core", "dep:greybel-documents", "dep:greybel-documents-fs-provider", "dep:greybel-documents-memory-provider", "dep:greybel-interpreter", "dep:indexmap"]
-greyhack = ["interpreter", "world", "dep:greyscript-intrinsics", "dep:greyhack-world-operations", "dep:duplex-core", "duplex-test-support/tokio"]
-runtime-world = ["world", "dep:duplex-core", "dep:futures-util", "dep:greybel-interpreter", "dep:greybel-runtime", "dep:greyscript-intrinsics", "dep:greyhack-world-operations", "dep:duplex-scheduler"]
+greyhack = ["interpreter", "local", "world", "dep:greyscript-intrinsics", "dep:greyhack-world-operations", "dep:duplex-core", "dep:duplex-transport", "dep:duplex-channel"]
+runtime-world = ["world", "dep:duplex-core", "dep:duplex-transport", "dep:duplex-channel", "dep:futures-util", "dep:greybel-interpreter", "dep:greybel-runtime", "dep:greyscript-intrinsics", "dep:greyhack-world-operations", "dep:duplex-scheduler"]
 examples = ["dep:serde_json", "dep:greybel-toolchain"]
 programs = ["examples", "dep:greybel-daemon-client", "dep:greybel-daemon-server"]
 world = ["dep:greyhack-world", "dep:greyhack-world-core", "dep:greyhack-world-economy", "dep:greyhack-world-effects", "dep:greyhack-world-libraries", "dep:greyhack-world-traces"]
 game = ["dep:greyhack-message-hook-client", "dep:tokio", "tokio/time", "dep:typecast-core", "dep:typecast-json", "dep:typedef-core"]
-message-hook = ["dep:greyhack-message-hook-client", "dep:typecast-binary", "greyhack-message-hook-client/provider", "dep:duplex-core", "dep:duplex-driver-stream", "dep:tokio", "duplex-test-support/tokio", "tokio/net", "tokio/sync", "tokio/macros"]
-file-editor = ["dep:duplex-core", "dep:greybel-documents", "dep:greybel-documents-host-provider"]
+message-hook = ["local", "dep:greyhack-message-hook-client", "dep:typecast-binary", "greyhack-message-hook-client/provider", "dep:duplex-core", "dep:duplex-transport", "dep:duplex-channel", "dep:duplex-provider", "dep:duplex-provider-driver-stream", "dep:tokio", "tokio/net", "tokio/sync", "tokio/macros"]
+file-editor = ["dep:duplex-core", "dep:duplex-transport", "dep:duplex-channel", "dep:greybel-documents", "dep:greybel-documents-host-provider"]
 lsp = ["dep:serde_json"]
-terminal = ["io", "dep:duplex-core", "dep:greybel-io-web"]
+terminal = ["io", "dep:duplex-core", "dep:duplex-transport", "dep:duplex-channel", "dep:greybel-io-web"]
 io = ["dep:greybel-io"]
 meta = ["dep:meta-utils", "dep:serde_json"]
 textmate = ["dep:meta-utils", "dep:serde_json"]
@@ -36,8 +39,12 @@ node-depth = ["dep:greybel-core"]
 
 [dependencies]
 duplex-core = { workspace = true, optional = true }
-duplex-driver-stream = { workspace = true, optional = true }
-duplex-test-support.workspace = true
+duplex-transport = { workspace = true, optional = true }
+duplex-channel = { workspace = true, optional = true }
+duplex-client = { workspace = true, optional = true }
+duplex-provider = { workspace = true, optional = true }
+duplex-provider-driver-stream = { workspace = true, optional = true }
+duplex-protocol.workspace = true
 greybel-core = { workspace = true, optional = true }
 greybel-documents = { workspace = true, optional = true }
 greybel-documents-fs-provider = { workspace = true, optional = true }
@@ -48,7 +55,7 @@ greybel-runtime = { workspace = true, optional = true, features = ["program"] }
 greybel-daemon-client = { workspace = true, optional = true }
 greybel-daemon-server = { workspace = true, optional = true, features = ["protocol"] }
 greybel-toolchain = { workspace = true, optional = true }
-futures-util = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true, features = ["alloc"] }
 greybel-io = { workspace = true, optional = true }
 greybel-io-web = { workspace = true, optional = true, features = ["protocol"] }
 greyhack-message-hook-client = { workspace = true, optional = true }
@@ -69,6 +76,7 @@ typedef-schema.workspace = true
 typecast-binary = { workspace = true, optional = true }
 typecast-core = { workspace = true, optional = true }
 typecast-json = { workspace = true, optional = true }
+typecast-stream = { workspace = true, optional = true }
 typedef-core = { workspace = true, optional = true }
 
 [lints]

@@ -1,6 +1,6 @@
 using System;
 using System.Diagnostics;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 using UnityEngine.Profiling;
 
 namespace GreyHackTestSupport.Plugin.Bridge.State;

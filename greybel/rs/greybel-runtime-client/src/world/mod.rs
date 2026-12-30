@@ -6,7 +6,9 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use duplex_core::{Channel, ChannelOptions, ErrorCode, Protocol};
+use duplex_channel::ChannelOptions;
+use duplex_client::Client;
+use duplex_core::{ErrorCode, Protocol};
 use greybel_daemon_client::{
     Acknowledgement, ConnectFailure, DaemonClient, DaemonCommand, OpenFailure, ProgramLauncher,
     RequestFailure,
@@ -279,7 +281,11 @@ impl WorldService {
                 message: failure.to_string(),
             })?;
 
-        let admin = Channel::<Admin, _>::new(client.transport(), ChannelOptions::default());
+        let admin = Client::<Admin, _>::new(client.transport(), ChannelOptions::default())
+            .connect()
+            .map_err(|_| WorldServiceFailure::Unresponsive {
+                address: address.clone(),
+            })?;
 
         Self::await_response(&address, Acknowledgement::receive(&admin)).await?;
 
@@ -291,7 +297,7 @@ impl WorldService {
 
         match reset.await {
             Ok(_) => Ok(()),
-            Err(duplex_core::Error::Failure(ResetFailure::Persistent)) => {
+            Err(duplex_transport::Error::Failure(ResetFailure::Persistent)) => {
                 Err(WorldServiceFailure::Persistent {
                     seed: seed.to_owned(),
                 })

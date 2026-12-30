@@ -14,7 +14,11 @@ game = []
 
 [dependencies]
 duplex-core.workspace = true
-duplex-driver-stream.workspace = true
+duplex-client.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-client-driver-stream.workspace = true
+duplex-provider-driver-stream.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "io-util", "sync", "time", "rt", "macros"] }
@@ -23,7 +27,6 @@ typecast-core.workspace = true
 typedef-core.workspace = true
 
 [dev-dependencies]
-duplex-test-support.workspace = true
 greybel-interpreter.workspace = true
 greybel-test-support = { workspace = true, features = ["game", "greyhack"] }
 greyhack-behaviour.workspace = true

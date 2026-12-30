@@ -4,7 +4,7 @@ use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
 
-use duplex_core::NextNotification;
+use duplex_channel::NextNotification;
 use greybel_interpreter::Stdout;
 use tokio::sync::Notify;
 

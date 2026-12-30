@@ -804,7 +804,11 @@ fn should_send_the_windows_changes_and_lines_when_the_program_pauses() {
     run_game_test(env!("CARGO_TARGET_TMPDIR"), |port| async move {
         let page = Rc::new(ScriptPage::default());
         let mut harness = Harness::new(&[(MAIN, code)]);
-        let _server = PageGuiServer::serve(&harness.page(), Rc::clone(&page) as Rc<dyn GuiHost>);
+        let _server = PageGuiServer::serve(
+            &harness.page(),
+            &harness.scheduler(),
+            Rc::clone(&page) as Rc<dyn GuiHost>,
+        );
 
         set_breakpoints_on_io(&mut harness, vec![create_breakpoint(5)]).await;
 

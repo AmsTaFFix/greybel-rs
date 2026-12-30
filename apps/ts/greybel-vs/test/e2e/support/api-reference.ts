@@ -17,15 +17,11 @@ export class ApiReferencePage {
       enableScripts: true,
       localResourceRoots: [extension.extensionUri]
     });
-    new PageConnection(this.panel, (driver) => {
-      const channel = new EditorChannel(driver);
-
-      channel.subscribeOpen(() => {
+    new PageConnection(this.panel, (transport) => {
+      new EditorChannel(transport).subscribeAck(() => {
         this.#opens++;
         this.#waiting?.();
       });
-
-      return channel;
     });
     this.panel.webview.html = createApiReferencePage(this.panel.webview, extension.extensionUri);
   }

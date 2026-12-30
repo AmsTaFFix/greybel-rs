@@ -1,5 +1,6 @@
-import { ErrorCode, type NextHandler } from '@typeport/duplex-core';
-import { WorkerHost } from '@typeport/duplex-driver-worker';
+import type { NextHandler } from '@typeport/duplex-channel';
+import { ClientWorkerDriver } from '@typeport/duplex-client-driver-worker';
+import { ErrorCode } from '@typeport/duplex-core';
 import { serveWasm } from 'wasm-host/worker';
 import { CancellationTokenSource, createMessageConnection, type MessageConnection } from 'vscode-jsonrpc/browser.js';
 
@@ -57,7 +58,7 @@ function createServerChannel(): ClientChannel {
 
   serveWasm(worker, workerWasm);
 
-  const host = new WorkerHost(worker, { server: { channelClass: ClientChannel } });
+  const host = ClientWorkerDriver.connect(worker, { server: (transport) => new ClientChannel(transport) });
 
   void host.channels.server.closeEvent.then(() => host.close());
 

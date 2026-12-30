@@ -8,12 +8,12 @@ typeport = "https://github.com/ayecue/typeport/releases/latest/download/reman-ca
 
 [workers.reman-dotnet]
 catalog = "reman"
-version = "1.3.0"
+version = "2.0.1"
 
 [workers.reman-dotnet.protocols]
-reman-ecosystem = "1.0"
-reman-package-manager = "1.1"
-reman-registry = "1.0"
+reman-ecosystem = "2.0"
+reman-package-manager = "2.0"
+reman-registry = "2.0"
 
 [workers.reman-dotnet.serves]
 ecosystem = ["dotnet"]
@@ -21,129 +21,129 @@ package-manager = ["dotnet"]
 registry = ["nuget"]
 
 [workers.reman-dotnet.targets.aarch64-apple-darwin]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-dotnet-aarch64-apple-darwin"
-sha256 = "d8fd9f92f6d8d24740191ad68b946cff279c20f7bad4b2a294e59481f7487398"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-dotnet-aarch64-apple-darwin"
+sha256 = "5ef7835d73dc68d78c4c8c0fbab3ecc5686bf1bc7257e001b5362b142bccce2e"
 
 [workers.reman-dotnet.targets.aarch64-pc-windows-msvc]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-dotnet-aarch64-pc-windows-msvc.exe"
-sha256 = "efcd38ad21f0bad0babcf7c0d5a753923185403f879771508e73bd9154c73d1a"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-dotnet-aarch64-pc-windows-msvc.exe"
+sha256 = "2e00004ad31dfc10d8965d36063eef8ae0deac3d998306207daf1ffa255041eb"
 
 [workers.reman-dotnet.targets.aarch64-unknown-linux-gnu]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-dotnet-aarch64-unknown-linux-gnu"
-sha256 = "3a8d3196cdc25e147155228ebaf93d8508e38f263ca25af8478d685f78e5a92d"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-dotnet-aarch64-unknown-linux-gnu"
+sha256 = "2ccf5007f19dfd80f196ddcad095468443f53e6bbd3070161094a96cab8c212a"
 
 [workers.reman-dotnet.targets.aarch64-unknown-linux-musl]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-dotnet-aarch64-unknown-linux-musl"
-sha256 = "916ecd76c35e9008ed7d4ea585ec037f4685837012fff56921694e33030ac6ec"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-dotnet-aarch64-unknown-linux-musl"
+sha256 = "bdce05da76b7c35681c4b72523b535278234c938c58fe7c14c53e70bda9c89dd"
 
 [workers.reman-dotnet.targets.x86_64-apple-darwin]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-dotnet-x86_64-apple-darwin"
-sha256 = "2d01d8ee9f716fc1967bda10421d8af7837144f22a093591020f255e06be728b"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-dotnet-x86_64-apple-darwin"
+sha256 = "1d630b9a319ac74a7bb1336afcf3a9692ac0b6859daabf2408d3dd978335edb0"
 
 [workers.reman-dotnet.targets.x86_64-pc-windows-msvc]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-dotnet-x86_64-pc-windows-msvc.exe"
-sha256 = "d206da43ffbc221582a7b964bfdd106184b0539f42154798dda75f3722f97f62"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-dotnet-x86_64-pc-windows-msvc.exe"
+sha256 = "c4677e0fb3cd24aa0bf99ca50c0adff83b6a960686dc382bfdce6837341b79d9"
 
 [workers.reman-dotnet.targets.x86_64-unknown-linux-gnu]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-dotnet-x86_64-unknown-linux-gnu"
-sha256 = "61db60fbfc487f11c53c21ddd7930ebeb7dd3eb19878f9e3c734a7dab8c3f12a"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-dotnet-x86_64-unknown-linux-gnu"
+sha256 = "8171c64b57141f2696146370e5055fc959a5e933bedc686e69a134527495745d"
 
 [workers.reman-dotnet.targets.x86_64-unknown-linux-musl]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-dotnet-x86_64-unknown-linux-musl"
-sha256 = "0863bca0b24a49022d8d9c67cc2c797655b40d8dd93a20b2592ce35ddefb5b5d"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-dotnet-x86_64-unknown-linux-musl"
+sha256 = "8a1e721a82cdaa2fbeae30aa7805844a36d368ba16926cae8033c38c9659f0e3"
 
 [workers.reman-git]
 catalog = "reman"
-version = "1.3.0"
+version = "2.0.1"
 
 [workers.reman-git.protocols]
-reman-vcs = "1.0"
+reman-vcs = "2.1"
 
 [workers.reman-git.serves]
 version-control = ["git"]
 
 [workers.reman-git.targets.aarch64-apple-darwin]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-git-aarch64-apple-darwin"
-sha256 = "96d858a28824785eee3c6ffc0344de1cdbb4bc7b91d2277de89694ac1c33c9ed"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-git-aarch64-apple-darwin"
+sha256 = "3e8226a5b18423a47d4fbfcf3150d3e557e3c05bb9292b16bb34f8bc42d90f92"
 
 [workers.reman-git.targets.aarch64-pc-windows-msvc]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-git-aarch64-pc-windows-msvc.exe"
-sha256 = "ba915841c726796c78b69b63725ad9b44cf2d6943e49be578f9da9913d7e1fc7"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-git-aarch64-pc-windows-msvc.exe"
+sha256 = "1d2bfc809389b777a9d50fb79bd00721893ab6194592852df97d1fe835873455"
 
 [workers.reman-git.targets.aarch64-unknown-linux-gnu]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-git-aarch64-unknown-linux-gnu"
-sha256 = "4a48c833bee3ec8f4b9c039e1021c3a1f0f0c1ce4e2a3d82cabd123d0ee4ff7e"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-git-aarch64-unknown-linux-gnu"
+sha256 = "bc1e38de5bbce816459118da3185e09c278896a4b61a26fc9ab57aec053d06fe"
 
 [workers.reman-git.targets.aarch64-unknown-linux-musl]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-git-aarch64-unknown-linux-musl"
-sha256 = "902533ebfc7aa2904cd081055b75a7b540cb0b2d5ee3aea44fbf39f0413558e2"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-git-aarch64-unknown-linux-musl"
+sha256 = "c33ef8f37dbee8901f99a33592c728fb5f806abf4323a9c1836eb20867a025e0"
 
 [workers.reman-git.targets.x86_64-apple-darwin]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-git-x86_64-apple-darwin"
-sha256 = "dddd6d1424fbf88a173700f6088e3c675a263a1c1c9726cca0c8f76ccedb116e"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-git-x86_64-apple-darwin"
+sha256 = "43b4c895c17c7a45abec3a2b659cb02dc6e12e5090ec5379d51ed65631894d89"
 
 [workers.reman-git.targets.x86_64-pc-windows-msvc]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-git-x86_64-pc-windows-msvc.exe"
-sha256 = "334a50408d5fb575ad31a814dc349549d30a4fc217bda02e7fbe012c74ad0807"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-git-x86_64-pc-windows-msvc.exe"
+sha256 = "9548e7883c2cff3962849bc535a222a2596d487b29ec410dd38dec62062c1418"
 
 [workers.reman-git.targets.x86_64-unknown-linux-gnu]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-git-x86_64-unknown-linux-gnu"
-sha256 = "f34143051c48282ced057fb15cf4ed4fb0a0f4d92e721f99689716ccf2cbe560"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-git-x86_64-unknown-linux-gnu"
+sha256 = "0f83bcfc378bef0c74fd06af06d1cd2fcd70a565fa616a7ead5964812278b6e4"
 
 [workers.reman-git.targets.x86_64-unknown-linux-musl]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-git-x86_64-unknown-linux-musl"
-sha256 = "e1edf35bb485322a5d633555246474fcca70e269a5a66a9245ffed21b598ad30"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-git-x86_64-unknown-linux-musl"
+sha256 = "658c188a45f75a5eb3827c9d71f7ace52c1567a75bbbc48459fe5ea841fd9100"
 
 [workers.reman-github]
 catalog = "reman"
-version = "1.3.0"
+version = "2.0.1"
 
 [workers.reman-github.protocols]
-reman-host = "1.0"
+reman-host = "2.0"
 
 [workers.reman-github.serves]
 host = ["github"]
 
 [workers.reman-github.targets.aarch64-apple-darwin]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-github-aarch64-apple-darwin"
-sha256 = "0e1f6d54cb82209df25044f0a7724218550741e3c08a5e1808c9b8f818314b06"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-github-aarch64-apple-darwin"
+sha256 = "2fe8dc1737433e7fac4148ef06ff20cc84df5ff9ffee8e66bc967f4779e5aadb"
 
 [workers.reman-github.targets.aarch64-pc-windows-msvc]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-github-aarch64-pc-windows-msvc.exe"
-sha256 = "ddce274e38e913e3cadb2a1e7a9fadf2c731031699f6a7b3342dee8ff966aa42"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-github-aarch64-pc-windows-msvc.exe"
+sha256 = "0039fd37aeb861ffd4b2ef7f5195fd2ba95c294e4649a14de719d98198c0b435"
 
 [workers.reman-github.targets.aarch64-unknown-linux-gnu]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-github-aarch64-unknown-linux-gnu"
-sha256 = "ae23fbd63be273b31741aa27b35247ff5213e954b7fadcd097e350f29f88db96"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-github-aarch64-unknown-linux-gnu"
+sha256 = "30a68c0faa315eb3969acd82af7f6e28a42cd7db1d2c19ec1e06a285b655468b"
 
 [workers.reman-github.targets.aarch64-unknown-linux-musl]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-github-aarch64-unknown-linux-musl"
-sha256 = "ec10cd5bae524aead76d2d5f4b71e3909cc0967749fcad37c1a502e7e02f72d1"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-github-aarch64-unknown-linux-musl"
+sha256 = "76502b3d258b68c99f85fec353d14a148bb7b9aab01f048f93a5f2c4a8809a59"
 
 [workers.reman-github.targets.x86_64-apple-darwin]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-github-x86_64-apple-darwin"
-sha256 = "51faba0eb3b656c90255d2da518957979e489c13e1a41f957fa3dd08360f3a32"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-github-x86_64-apple-darwin"
+sha256 = "9eaa21d2a2364bf0a26927241d1ba535684fcfa5dc13585bcfa2e405da916962"
 
 [workers.reman-github.targets.x86_64-pc-windows-msvc]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-github-x86_64-pc-windows-msvc.exe"
-sha256 = "a777ecc9dce6e0678806e4e07fbfcf5ee331496972694fd54e137bf189fd465a"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-github-x86_64-pc-windows-msvc.exe"
+sha256 = "b43b9275595f7a90ef56a7a4cde0bbfbcade8abf91b75faf971c78ebc003862f"
 
 [workers.reman-github.targets.x86_64-unknown-linux-gnu]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-github-x86_64-unknown-linux-gnu"
-sha256 = "f6cc6b9173cd6827748e56054ee7c0d18c9527ccf5ca0feca68bff8565d3b837"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-github-x86_64-unknown-linux-gnu"
+sha256 = "d9b517af1913b62b9da4fb814def5c996cc5b4839bd6a51f0708ab51e36eb449"
 
 [workers.reman-github.targets.x86_64-unknown-linux-musl]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-github-x86_64-unknown-linux-musl"
-sha256 = "bd418df406fd25ab422e732ca49476ae689d01bdd26a0cf440fb70fde51789c4"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-github-x86_64-unknown-linux-musl"
+sha256 = "03171e78c3b23f7efa81127d9db462c057e605ba0ad7eb6435f7cfa5405b9265"
 
 [workers.reman-rust]
 catalog = "reman"
-version = "1.3.0"
+version = "2.0.1"
 
 [workers.reman-rust.protocols]
-reman-ecosystem = "1.0"
-reman-package-manager = "1.1"
-reman-registry = "1.0"
+reman-ecosystem = "2.0"
+reman-package-manager = "2.0"
+reman-registry = "2.0"
 
 [workers.reman-rust.serves]
 ecosystem = ["rust"]
@@ -151,87 +151,87 @@ package-manager = ["cargo"]
 registry = ["crates.io"]
 
 [workers.reman-rust.targets.aarch64-apple-darwin]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-rust-aarch64-apple-darwin"
-sha256 = "53b3cd39f0c98a9655cd741f9748e45a353669a18ac876473aea63e6bf485d64"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-rust-aarch64-apple-darwin"
+sha256 = "409bbf2b12048ee9727e1addb8351db6c7b72776e5c4c7adf3c868d34e590bca"
 
 [workers.reman-rust.targets.aarch64-pc-windows-msvc]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-rust-aarch64-pc-windows-msvc.exe"
-sha256 = "d7a0ce49e65707d1c6b6c20895680b4a28fc1a9b7c346dd8d74115734bd7cb43"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-rust-aarch64-pc-windows-msvc.exe"
+sha256 = "0a8f070a81180ddae3b187e0eec9f5ccb426eb2f9e41d69d83255ddbe300d7bb"
 
 [workers.reman-rust.targets.aarch64-unknown-linux-gnu]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-rust-aarch64-unknown-linux-gnu"
-sha256 = "6c9cad46090753225a266f9261df85b4adcd6c384e8dea86e2d4970d1f543d23"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-rust-aarch64-unknown-linux-gnu"
+sha256 = "48e9223737908de7d1ce9bcd4a3c5447eec7e40bb776ea7abcc7f5e437587170"
 
 [workers.reman-rust.targets.aarch64-unknown-linux-musl]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-rust-aarch64-unknown-linux-musl"
-sha256 = "beff66a9652f1d8b15709dd13492fab08f0804734043cf77139466863cfb3766"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-rust-aarch64-unknown-linux-musl"
+sha256 = "294d0873af421b5da9cd4b68048382b7a4702477abb09870a34b901c068ac4fb"
 
 [workers.reman-rust.targets.x86_64-apple-darwin]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-rust-x86_64-apple-darwin"
-sha256 = "3e744de94ee3d9b3ae287ddc379dd0e3002b82380b7cfe261ac7438292468b2a"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-rust-x86_64-apple-darwin"
+sha256 = "be7302eaeba15f3d8a320b186169b0a1f3bce405f2404fb7370d697e27e1f418"
 
 [workers.reman-rust.targets.x86_64-pc-windows-msvc]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-rust-x86_64-pc-windows-msvc.exe"
-sha256 = "f44da8c7132adb303d0e383e345fa6244a66e66b7d06186fb8cd32b1cc5206e0"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-rust-x86_64-pc-windows-msvc.exe"
+sha256 = "4cbf014805b3941c6a4b22003980d45254aa4f53ea52cf0aacf10ce86495aded"
 
 [workers.reman-rust.targets.x86_64-unknown-linux-gnu]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-rust-x86_64-unknown-linux-gnu"
-sha256 = "5daaf9955f92273f4473a065b4db5b5cd389f0a67d343ef62accb8bc0008effd"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-rust-x86_64-unknown-linux-gnu"
+sha256 = "3bbfb12a0e5f6f2e29a5a9e9a65424e8df28a82aefd4f771d16358f3d416c35c"
 
 [workers.reman-rust.targets.x86_64-unknown-linux-musl]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-rust-x86_64-unknown-linux-musl"
-sha256 = "97b546e0a919ce430178050fe6d6a3bfbb6c67425dd3f79499f7b3009b7be302"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-rust-x86_64-unknown-linux-musl"
+sha256 = "ee825fad4524ea4c66be4a0ac2ca4395db24cf0c544cecb7987ba6dec710d939"
 
 [workers.reman-typeport]
 catalog = "typeport"
-version = "0.6.1"
+version = "1.0.2"
 
 [workers.reman-typeport.protocols]
-reman-ecosystem = "1.0"
+reman-ecosystem = "2.0"
 
 [workers.reman-typeport.serves]
 ecosystem = ["schema", "duplex"]
 
 [workers.reman-typeport.targets.aarch64-apple-darwin]
-url = "https://github.com/ayecue/typeport/releases/download/v0.6.1/reman-typeport-aarch64-apple-darwin"
-sha256 = "d1e98a02b6df025b41e0327314e9e0777bed059ed15790160e998c100ee5ab56"
+url = "https://github.com/ayecue/typeport/releases/download/reman-typeport/v1.0.2/reman-typeport-aarch64-apple-darwin"
+sha256 = "ae41aec72d02e7db60800c1bb2747ac6e690cc4db5c23a966fe3b326f0bf4a50"
 
 [workers.reman-typeport.targets.aarch64-pc-windows-msvc]
-url = "https://github.com/ayecue/typeport/releases/download/v0.6.1/reman-typeport-aarch64-pc-windows-msvc.exe"
-sha256 = "d7f5eb0dd88152173718b56675f064699211271846bce9908a2a728a2d01cda1"
+url = "https://github.com/ayecue/typeport/releases/download/reman-typeport/v1.0.2/reman-typeport-aarch64-pc-windows-msvc.exe"
+sha256 = "534763fb9fd9a9be05336c34c4ac8a70b6b308ae90618a0d75456e700ad3f137"
 
 [workers.reman-typeport.targets.aarch64-unknown-linux-gnu]
-url = "https://github.com/ayecue/typeport/releases/download/v0.6.1/reman-typeport-aarch64-unknown-linux-gnu"
-sha256 = "0ab2da993cce26c8a5f5b8cf1bca5ca8cee443fabbdb0ee8cb11a6075521aee0"
+url = "https://github.com/ayecue/typeport/releases/download/reman-typeport/v1.0.2/reman-typeport-aarch64-unknown-linux-gnu"
+sha256 = "255c6ae34126950e8377aa156045608333b3d9767636945fe137f6135e06c278"
 
 [workers.reman-typeport.targets.aarch64-unknown-linux-musl]
-url = "https://github.com/ayecue/typeport/releases/download/v0.6.1/reman-typeport-aarch64-unknown-linux-musl"
-sha256 = "d95f64f0e9190bf0f4afda6d2545a71583ec47513e730a75e2a99e3b1d41a3ad"
+url = "https://github.com/ayecue/typeport/releases/download/reman-typeport/v1.0.2/reman-typeport-aarch64-unknown-linux-musl"
+sha256 = "bfd388e88e985c2eae6b6284df13415edd6947d976475512f4326448651abea0"
 
 [workers.reman-typeport.targets.x86_64-apple-darwin]
-url = "https://github.com/ayecue/typeport/releases/download/v0.6.1/reman-typeport-x86_64-apple-darwin"
-sha256 = "62f55bba17ea417e3d7b7da3e19368711bb39f98a1c60312a2d0ad3ab3509690"
+url = "https://github.com/ayecue/typeport/releases/download/reman-typeport/v1.0.2/reman-typeport-x86_64-apple-darwin"
+sha256 = "176954a240779097c8b8bc27ee8616de2e7eca4db9c367e7e1a58c8341ab8366"
 
 [workers.reman-typeport.targets.x86_64-pc-windows-msvc]
-url = "https://github.com/ayecue/typeport/releases/download/v0.6.1/reman-typeport-x86_64-pc-windows-msvc.exe"
-sha256 = "e9db74402f2a7ce06201d002acc9ab9ef468d51e7685a4222485ea1aeaf0f4e4"
+url = "https://github.com/ayecue/typeport/releases/download/reman-typeport/v1.0.2/reman-typeport-x86_64-pc-windows-msvc.exe"
+sha256 = "023176d2f1ff5dbfda050320c90272f99d471674623786abd50fdda1d17fb785"
 
 [workers.reman-typeport.targets.x86_64-unknown-linux-gnu]
-url = "https://github.com/ayecue/typeport/releases/download/v0.6.1/reman-typeport-x86_64-unknown-linux-gnu"
-sha256 = "aa16f830abede7798d0653c04f70cb54119a1bfcff5212bb30e054abb8e1aebb"
+url = "https://github.com/ayecue/typeport/releases/download/reman-typeport/v1.0.2/reman-typeport-x86_64-unknown-linux-gnu"
+sha256 = "3e62d3f4bdf3e9ad1abe45295ac4de87f34a8f39f4e064995fc0a2a848356267"
 
 [workers.reman-typeport.targets.x86_64-unknown-linux-musl]
-url = "https://github.com/ayecue/typeport/releases/download/v0.6.1/reman-typeport-x86_64-unknown-linux-musl"
-sha256 = "b5977ba4aa07829042403105eafbde2c0765f2fbd31c77a8ec8f8a3ede2abfe8"
+url = "https://github.com/ayecue/typeport/releases/download/reman-typeport/v1.0.2/reman-typeport-x86_64-unknown-linux-musl"
+sha256 = "1f0123254d4c6ed1c07879c365a9e3eadd5b4134147791899ca5c1b03218c9a4"
 
 [workers.reman-typescript]
 catalog = "reman"
-version = "1.3.0"
+version = "2.0.1"
 
 [workers.reman-typescript.protocols]
-reman-ecosystem = "1.0"
-reman-package-manager = "1.1"
-reman-registry = "1.0"
+reman-ecosystem = "2.0"
+reman-package-manager = "2.0"
+reman-registry = "2.0"
 
 [workers.reman-typescript.serves]
 ecosystem = ["typescript"]
@@ -239,33 +239,33 @@ package-manager = ["npm", "pnpm"]
 registry = ["npm"]
 
 [workers.reman-typescript.targets.aarch64-apple-darwin]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-typescript-aarch64-apple-darwin"
-sha256 = "f641b58c1743df53334cd43655f3e846192e650710ac6208f4d0a18c4bc4f2ca"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-typescript-aarch64-apple-darwin"
+sha256 = "a099caad50d9a4ed63a7f7b7dc89a71f2b9b7b813746079c122eb70a183ab26c"
 
 [workers.reman-typescript.targets.aarch64-pc-windows-msvc]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-typescript-aarch64-pc-windows-msvc.exe"
-sha256 = "3f70cd6ae23f61b51455b29844a00da049efbdad7a05d374a7acbb72c5ad8321"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-typescript-aarch64-pc-windows-msvc.exe"
+sha256 = "8815c5896b52bd296653333a741f25e5b8517c99f76fb13e94b01be11ebd17ec"
 
 [workers.reman-typescript.targets.aarch64-unknown-linux-gnu]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-typescript-aarch64-unknown-linux-gnu"
-sha256 = "bddd0521100b9f236f33146a82f7be4aa5b2f9946e452ebff166c38204e29a27"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-typescript-aarch64-unknown-linux-gnu"
+sha256 = "48bb68258a490b060ee1cadf6c7ebf5ec0e41a66453b3e0f91bdac92b65738c7"
 
 [workers.reman-typescript.targets.aarch64-unknown-linux-musl]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-typescript-aarch64-unknown-linux-musl"
-sha256 = "7cab1f1679f60c95e4fccbcd9498340b8dd3324f7256800ad3bcc0a7eed13025"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-typescript-aarch64-unknown-linux-musl"
+sha256 = "da9864895a3e12def3bbe902d569265ca1cd34e924bd465b61508b9ca2fa3b6d"
 
 [workers.reman-typescript.targets.x86_64-apple-darwin]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-typescript-x86_64-apple-darwin"
-sha256 = "7c5bdebbd60b1fc781bf277db5f5dedabfd1e37af34a331d1c8f3b5a9aea6584"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-typescript-x86_64-apple-darwin"
+sha256 = "9b4cdf29f0f026e3f7f16ff3e4102d580d678ba487c1c6d7dd27ac4dadcec1a3"
 
 [workers.reman-typescript.targets.x86_64-pc-windows-msvc]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-typescript-x86_64-pc-windows-msvc.exe"
-sha256 = "715c6a7e328c1359ee32629716072fd427b4855d2c176962ffc6d1c7835881fb"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-typescript-x86_64-pc-windows-msvc.exe"
+sha256 = "5cb3c6d84cad4ef551854139952a9de1091deb529e7796b8386d31199809bd8b"
 
 [workers.reman-typescript.targets.x86_64-unknown-linux-gnu]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-typescript-x86_64-unknown-linux-gnu"
-sha256 = "6729c81b4629111d3d19af90c21546cbf8b9336fb4a3a5d3befa58e8e5235606"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-typescript-x86_64-unknown-linux-gnu"
+sha256 = "3648992bcabdadd5d46060c74219d5131ad6123d3b0cf20084fd7772d58924b0"
 
 [workers.reman-typescript.targets.x86_64-unknown-linux-musl]
-url = "https://github.com/ayecue/reman/releases/download/v1.3.0/reman-typescript-x86_64-unknown-linux-musl"
-sha256 = "40308dca0f8c9cd4ff92f1c5ca84f4a95c0030d845c7545bf9b7582fe00d7793"
+url = "https://github.com/ayecue/reman/releases/download/v2.0.1/reman-typescript-x86_64-unknown-linux-musl"
+sha256 = "7efc028a531259ef7d8c67ec2c399e56f08ee26c1d18803094c6bf2ff506bc15"

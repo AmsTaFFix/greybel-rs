@@ -19,22 +19,25 @@ use std::rc::Rc;
 use std::task::Poll;
 use std::time::Duration;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_driver_web::EventLoop;
+use duplex_channel::ChannelOptions;
+use duplex_client::{Client, ClientChannel};
+use duplex_core::Role;
+use duplex_provider::{Provider, ProviderChannel};
+use duplex_provider_driver_worker::EventLoop;
 use duplex_scheduler::{Clock as _, WebScheduler};
-use duplex_test_support::future::poll;
-use duplex_test_support::{Memory, MemoryQueue};
-use greybel_documents_host_provider::protocol::Editor;
+use duplex_transport::Driver as _;
+use greybel_documents_host_provider::protocol::provider::Editor;
 use greybel_io::{CensorMode, GuiEventKind, GuiHost, GuiInbox, GuiOp};
 use greybel_io_web::PageGuiServer;
-use greybel_io_web::protocol::Page;
+use greybel_io_web::protocol::provider::Page;
 use greybel_runtime::Runtime;
 use greybel_test_support::editor::files::FileEditor;
 use greybel_test_support::editor::terminal::TerminalRecorder;
+use greybel_test_support::future::poll;
+use greybel_test_support::memory::{Memory, MemoryQueue};
 use greyhack_world::{PlayerOptions, World, WorldOptions};
 use greyhack_world_operations::WorldServer;
 use greyscript_intrinsics::ServerConnection;
-use greyscript_intrinsics::protocol::Program;
 use wasm_bindgen_test::wasm_bindgen_test;
 
 mod editor {
@@ -87,13 +90,13 @@ impl GuiHost for ScriptPage {
 }
 
 struct WorkerRun {
-    editor: Channel<editor::Editor, Memory>,
+    editor: ClientChannel<editor::Editor, Memory>,
     queue: MemoryQueue,
     terminal: Rc<TerminalRecorder>,
     page: Rc<ScriptPage>,
     serve: Pin<Box<dyn Future<Output = ()>>>,
-    _documents: Channel<Editor, Memory>,
-    _page: Channel<Page, Memory>,
+    _documents: ProviderChannel<Editor, Memory>,
+    _page: ProviderChannel<Page, Memory>,
     _gui: PageGuiServer,
     _world: WorldServer,
 }
@@ -110,20 +113,28 @@ impl WorkerRun {
         let server = WorldServer::new(world, Rc::new(WebScheduler))
             .await
             .expect("a world server");
-        let connection = ServerConnection::new(Channel::<Program, _>::new(
-            &server.connect(WebScheduler),
-            ChannelOptions::default(),
-        ));
+        let connection =
+            ServerConnection::open(&server.connect(WebScheduler)).expect("the program connects");
         let (editor_transport, runtime_transport, queue) = Memory::create_transports();
         let runtime = Runtime::with_world(&runtime_transport, connection)
+            .expect("the runtime is set up")
             .with_yielder(Rc::new(|| Box::pin(EventLoop::yield_now())));
-        let editor =
-            Channel::<editor::Editor, _>::new(&editor_transport, ChannelOptions::default());
-        let page_channel = Channel::new(&editor_transport, ChannelOptions::default());
-        let documents = Channel::new(&editor_transport, ChannelOptions::default());
+        let editor = Client::new(&editor_transport, ChannelOptions::default())
+            .connect()
+            .expect("the editor connects");
+        let page_channel = Provider::new(&editor_transport, ChannelOptions::default())
+            .listen()
+            .expect("the page listens");
+        let documents = Provider::new(&editor_transport, ChannelOptions::default())
+            .listen()
+            .expect("the documents' editor listens");
         let terminal = TerminalRecorder::serve(&page_channel);
         let page = Rc::new(page);
-        let gui = PageGuiServer::serve(&page_channel, Rc::clone(&page) as Rc<dyn GuiHost>);
+        let gui = PageGuiServer::serve(
+            &page_channel,
+            queue.transport(Role::Client).driver().scheduler(),
+            Rc::clone(&page) as Rc<dyn GuiHost>,
+        );
 
         FileEditor::serve(&documents, &[(MAIN, code)]);
 
@@ -142,7 +153,7 @@ impl WorkerRun {
 
     fn launch(
         &self,
-    ) -> impl Future<Output = Result<editor::Exit, duplex_core::Error<editor::LaunchFailure>>> + use<>
+    ) -> impl Future<Output = Result<editor::Exit, duplex_transport::Error<editor::LaunchFailure>>> + use<>
     {
         self.editor
             .send(&editor::Launch {

@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use duplex_core::{Channel, Driver};
+use duplex_channel::WeakChannel;
 use duplex_tokio::LocalCaller;
+use duplex_transport::Driver;
 use greyhack_setup::{Platform, StatusReport};
 
 use super::ServerOptions;
@@ -14,11 +15,14 @@ use crate::report::{DoctorReport, Fix};
 
 pub(super) struct DoctorWork<D: Driver> {
     options: ServerOptions,
-    progress: LocalCaller<Channel<Checker, D>>,
+    progress: LocalCaller<WeakChannel<Checker, D>>,
 }
 
 impl<D: Driver> DoctorWork<D> {
-    pub(super) fn new(options: ServerOptions, progress: LocalCaller<Channel<Checker, D>>) -> Self {
+    pub(super) fn new(
+        options: ServerOptions,
+        progress: LocalCaller<WeakChannel<Checker, D>>,
+    ) -> Self {
         Self { options, progress }
     }
 
@@ -77,7 +81,9 @@ impl<D: Driver> DoctorWork<D> {
 
     fn report_progress(&self, text: String) {
         let _ = self.progress.call_sync(move |channel| async move {
-            let _ = channel.send(&Progress { text: text.into() });
+            if let Some(channel) = channel.upgrade() {
+                let _ = channel.send(&Progress { text: text.into() });
+            }
         });
     }
 

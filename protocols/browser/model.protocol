@@ -1,4 +1,4 @@
-use core 1.0;
+use core 2.0;
 
 /// The browser plugin's renderer: Ultralight in a sandboxed process that the bridge in the game starts, on the
 /// process's standard input and output.

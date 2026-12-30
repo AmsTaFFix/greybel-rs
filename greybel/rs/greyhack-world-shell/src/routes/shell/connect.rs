@@ -1,4 +1,4 @@
-use greyhack_behaviour::{find_forbidden_param_token, resolve_previous_address};
+use greyhack_behaviour::find_forbidden_param_token;
 use greyhack_world_core::routes::require_connection;
 use greyhack_world_core::{Access, ComputerId};
 
@@ -98,7 +98,7 @@ pub async fn connect_service(
         computer: target,
         user: user.to_owned(),
         ftp: service.eq_ignore_ascii_case("ftp"),
-        prev_ip: resolve_previous_address(&origin, address, &shell.prev_ip),
+        prev_ip: resolve_previous_address(shell, target, origin),
         bounces: shell.bounces + 1,
     };
 
@@ -186,8 +186,17 @@ pub async fn complete_encrypted_login(
             computer: target.computer,
             user: login.user.to_string(),
             ftp: login.service.eq_ignore_ascii_case("ftp"),
-            prev_ip: resolve_previous_address(&origin, &login.address, &source.prev_ip),
+            prev_ip: resolve_previous_address(source, target.computer, origin),
             bounces: source.bounces + 1,
         }),
     })
+}
+
+/// Grey Hack `PlayerUtils.ConnectService`: a connection to the same computer isn't a hop.
+fn resolve_previous_address(source: &Access, target: ComputerId, origin: String) -> String {
+    if source.computer == target {
+        source.prev_ip.clone()
+    } else {
+        origin
+    }
 }

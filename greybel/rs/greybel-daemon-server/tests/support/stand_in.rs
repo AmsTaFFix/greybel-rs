@@ -6,14 +6,12 @@ pub struct ProgramStandIn;
 
 impl ProgramStandIn {
     pub const ENDPOINT_SERVICE: client::Program = client::Program::WorldServer;
-    const EXAMPLES: [(&str, client::Program); 4] = [
+    const EXAMPLES: [(&str, client::Program); 3] = [
         ("task-reporter", Self::TASK_REPORTER),
         ("relayed-builder", Self::RELAYED_BUILDER),
-        ("relayed-calculator", Self::RELAYED_CALCULATOR),
         ("endpoint-service", Self::ENDPOINT_SERVICE),
     ];
     pub const RELAYED_BUILDER: client::Program = client::Program::Builder;
-    pub const RELAYED_CALCULATOR: client::Program = client::Program::Doctor;
     pub const TASK_REPORTER: client::Program = client::Program::Runtime;
 
     /// Uses a new file because macOS cannot start an executable overwritten in place.

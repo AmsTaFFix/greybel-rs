@@ -19,8 +19,14 @@ ultralight = []
 [dependencies]
 clap.workspace = true
 duplex-core.workspace = true
-duplex-driver-process = { workspace = true, features = ["host", "worker"] }
-duplex-driver-stream.workspace = true
+duplex-provider.workspace = true
+duplex-client.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-client-driver-worker = { workspace = true, features = ["host", "child"] }
+duplex-provider-driver-worker = { workspace = true, features = ["host", "child"] }
+duplex-client-driver-stream.workspace = true
+duplex-provider-driver-stream.workspace = true
 duplex-tokio.workspace = true
 libloading.workspace = true
 thiserror.workspace = true

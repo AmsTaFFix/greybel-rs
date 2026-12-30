@@ -3,15 +3,17 @@ use std::pin::{Pin, pin};
 use std::rc::Rc;
 use std::task::Poll;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_test_support::future::poll;
-use duplex_test_support::local::run_local;
-use greybel_documents_host_provider::protocol::Editor as DocumentsEditor;
-use greybel_io_web::protocol::Page;
+use duplex_channel::ChannelOptions;
+use duplex_client::Client;
+use duplex_provider::Provider;
+use greybel_documents_host_provider::protocol::provider::Editor as DocumentsEditor;
+use greybel_io_web::protocol::provider::Page;
 use greybel_runtime::Runtime;
 use greybel_test_support::editor::files::FileEditor;
 use greybel_test_support::editor::terminal::TerminalRecorder;
+use greybel_test_support::future::poll;
 use greybel_test_support::game::headless::RUN_TIME;
+use greybel_test_support::local::run_local;
 use greybel_test_support::world::local::LocalWorldFactory;
 
 use super::MAIN;
@@ -27,20 +29,25 @@ pub fn run_in_mock(
     files: &[(&str, &str)],
     user: Option<RunUser>,
 ) -> (
-    Result<editor::Exit, duplex_core::Error<editor::LaunchFailure>>,
+    Result<editor::Exit, duplex_transport::Error<editor::LaunchFailure>>,
     Vec<String>,
 ) {
     run_local(async {
         let (editor_transport, runtime_transport, queue) =
-            duplex_test_support::Memory::create_transports();
-        let mut serve: Pin<Box<dyn Future<Output = ()>>> = Box::pin(
-            Runtime::with_world_factory(&runtime_transport, Rc::new(LocalWorldFactory)).serve(),
-        );
-        let editor: Channel<editor::Editor, _> =
-            Channel::new(&editor_transport, ChannelOptions::default());
-        let page: Channel<Page, _> = Channel::new(&editor_transport, ChannelOptions::default());
-        let documents: Channel<DocumentsEditor, _> =
-            Channel::new(&editor_transport, ChannelOptions::default());
+            greybel_test_support::memory::Memory::create_transports();
+        let runtime = Runtime::with_world_factory(&runtime_transport, Rc::new(LocalWorldFactory))
+            .expect("the runtime is set up");
+        let mut serve: Pin<Box<dyn Future<Output = ()>>> = Box::pin(runtime.serve());
+        let editor = Client::<editor::Editor, _>::new(&editor_transport, ChannelOptions::default())
+            .connect()
+            .expect("the editor connects");
+        let page = Provider::<Page, _>::new(&editor_transport, ChannelOptions::default())
+            .listen()
+            .expect("the page listens");
+        let documents =
+            Provider::<DocumentsEditor, _>::new(&editor_transport, ChannelOptions::default())
+                .listen()
+                .expect("the documents' editor listens");
         let terminal = TerminalRecorder::serve(&page);
 
         FileEditor::serve(&documents, files);

@@ -1,7 +1,9 @@
 use std::time::Duration;
 
-use duplex_core::{Channel, ChannelOptions, ErrorCode, Transport};
-use duplex_driver_stream::StreamDriver;
+use duplex_channel::ChannelOptions;
+use duplex_client::ClientChannel;
+use duplex_core::ErrorCode;
+use duplex_transport::Transport;
 use greybel_daemon_server::protocol::client::{
     AttachFailure, AttachTask, Client, ConnectService, DaemonCredentials, DaemonInfo, DescribeTask,
     DetachTask, FindService, FindToolchain, ListTasks, ListToolchains, ListWorkspaces,
@@ -11,14 +13,18 @@ use greybel_daemon_server::protocol::client::{
     ToolchainFailure, ToolchainInfo, ToolchainLookupFailure, ToolchainRequest, WatchTasks,
     Workspace,
 };
-use greybel_daemon_server::{DaemonAccess, DaemonProcess, DaemonRun, ProgramBlock};
+use greybel_daemon_server::{
+    DaemonAccess, DaemonProcess, DaemonRun, NativeDriver, NativeTransport, ProgramBlock,
+};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
 use crate::acknowledgement::{Acknowledgement, OpenFailure};
 use crate::host::DaemonHostClient;
 use crate::token::TokenHandshake;
-use crate::{DaemonCommand, DaemonStart, Incompatibility, UpdateRefusal};
+use crate::{
+    DaemonCommand, DaemonStart, DaemonToolchainError, DaemonUpdate, Incompatibility, UpdateRefusal,
+};
 
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -35,6 +41,12 @@ pub enum ConnectFailure {
          GREYBEL_DAEMON_PORT, or with greybel.daemon.port in VS Code"
     )]
     NotDaemon { port: u16 },
+    #[error("the daemon on port {port} couldn't be stopped: {error}")]
+    Stop {
+        port: u16,
+        #[source]
+        error: DaemonToolchainError,
+    },
     #[error("the daemon on port {port} closed the connection during shutdown")]
     Shutdown { port: u16 },
     #[error(
@@ -133,7 +145,8 @@ pub enum RequestFailure<F: std::fmt::Debug> {
 
 #[derive(Clone)]
 pub struct DaemonClient {
-    channel: Channel<Client, StreamDriver>,
+    channel: ClientChannel<Client, NativeDriver>,
+    transport: Transport<NativeDriver>,
     info: DaemonInfo,
 }
 
@@ -197,14 +210,15 @@ impl DaemonClient {
         token: String,
     ) -> Result<Self, ConnectFailure> {
         let port = access.port;
-        let transport =
-            StreamDriver::from_tcp(stream).map_err(|_| ConnectFailure::NotDaemon { port })?;
-        let channel = Channel::<Client, _>::open(
-            &transport,
-            ChannelOptions::default(),
-            &DaemonCredentials { token },
-        )
-        .map_err(|_| ConnectFailure::NotDaemon { port })?;
+        let owner =
+            NativeTransport::prepare_tcp(stream).map_err(|_| ConnectFailure::NotDaemon { port })?;
+        let channel =
+            duplex_client::Client::<Client, _>::new(owner.transport(), ChannelOptions::default())
+                .open(&DaemonCredentials { token })
+                .map_err(|_| ConnectFailure::NotDaemon { port })?;
+        let transport = owner
+            .start()
+            .map_err(|_| ConnectFailure::NotDaemon { port })?;
         let info = match timeout(RESPONSE_TIMEOUT, Acknowledgement::receive(&channel)).await {
             Ok(Ok(Some(info))) => info,
             Ok(Err(
@@ -213,10 +227,11 @@ impl DaemonClient {
                     ..
                 },
             )) => {
-                let version = DaemonHostClient::connect(access)
-                    .await
-                    .ok()
-                    .map(|host| host.description().version.clone());
+                let version = match DaemonHostClient::connect(access).await {
+                    Ok(host) => Some(host.description().version.clone()),
+                    Err(ConnectFailure::Incompatible(incompatibility)) => incompatibility.version,
+                    Err(_) => None,
+                };
 
                 return Err(ConnectFailure::Incompatible(Incompatibility {
                     port,
@@ -242,7 +257,11 @@ impl DaemonClient {
             _ => return Err(ConnectFailure::NotDaemon { port }),
         };
 
-        Ok(Self { channel, info })
+        Ok(Self {
+            channel,
+            transport,
+            info,
+        })
     }
 
     pub async fn connect_or_start(
@@ -278,31 +297,23 @@ impl DaemonClient {
         command: &DaemonCommand,
         incompatibility: Incompatibility,
     ) -> Result<Self, ConnectFailure> {
-        let is_provider_update = incompatibility
-            .failure
-            .version_refusal
-            .as_ref()
-            .is_some_and(duplex_core::VersionRefusal::is_provider_update);
-        let Some(version) = command.automatic_update().filter(|_| is_provider_update) else {
+        let Some(version) = command
+            .automatic_update()
+            .filter(|_| incompatibility.is_daemon_older())
+        else {
             return Err(ConnectFailure::Incompatible(Incompatibility {
                 is_update_automatic: command.automatic_update().is_some(),
                 ..incompatibility
             }));
         };
-        let host = DaemonHostClient::connect(access).await?;
-        let requirement = format!("^{version}");
 
-        host.update(Some(version), Some(&requirement), false)
-            .await
-            .map_err(|failure| {
-                ConnectFailure::UpdateRefusal(UpdateRefusal {
-                    port: access.port,
-                    failure: match failure {
-                        RequestFailure::Refusal(failure) => Some(failure),
-                        RequestFailure::Connection => None,
-                    },
-                })
-            })?;
+        DaemonUpdate {
+            version: Some(version),
+            requirement: Some(&format!("^{version}")),
+            force: false,
+        }
+        .run(access)
+        .await?;
 
         Self::connect(access).await
     }
@@ -313,12 +324,12 @@ impl DaemonClient {
     }
 
     #[must_use]
-    pub fn transport(&self) -> &Transport<StreamDriver> {
-        self.channel.transport()
+    pub const fn transport(&self) -> &Transport<NativeDriver> {
+        &self.transport
     }
 
     #[must_use]
-    pub const fn channel(&self) -> &Channel<Client, StreamDriver> {
+    pub const fn channel(&self) -> &ClientChannel<Client, NativeDriver> {
         &self.channel
     }
 
@@ -405,11 +416,14 @@ impl DaemonClient {
     }
 
     async fn await_response<T, F: std::fmt::Debug>(
-        request: Result<impl Future<Output = Result<T, duplex_core::Error<F>>>, duplex_core::Error>,
+        request: Result<
+            impl Future<Output = Result<T, duplex_transport::Error<F>>>,
+            duplex_transport::Error,
+        >,
     ) -> Result<T, RequestFailure<F>> {
         match request.map_err(|_| RequestFailure::Connection)?.await {
             Ok(value) => Ok(value),
-            Err(duplex_core::Error::Failure(failure)) => Err(RequestFailure::Refusal(failure)),
+            Err(duplex_transport::Error::Failure(failure)) => Err(RequestFailure::Refusal(failure)),
             Err(_) => Err(RequestFailure::Connection),
         }
     }

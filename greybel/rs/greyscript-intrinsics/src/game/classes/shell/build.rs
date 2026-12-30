@@ -1,4 +1,4 @@
-use duplex_core::Error;
+use duplex_transport::Error;
 use greybel_core::ErrorKind;
 use greybel_documents::DocumentError;
 use greybel_interpreter::{

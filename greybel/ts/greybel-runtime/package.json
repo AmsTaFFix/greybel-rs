@@ -22,12 +22,16 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@typeport/duplex-core": "^0.6.1",
-    "@typeport/typecast-binary": "^0.6.1",
-    "@typeport/typedef-core": "^0.6.1"
+    "@typeport/duplex-channel": "^1.0.1",
+    "@typeport/duplex-client": "^1.0.1",
+    "@typeport/duplex-core": "^1.0.1",
+    "@typeport/duplex-transport": "^1.0.1",
+    "@typeport/typecast-binary": "^1.0.1",
+    "@typeport/typedef-core": "^1.0.1"
   },
   "devDependencies": {
-    "@typeport/duplex-driver-stream": "^0.6.1",
+    "@typeport/duplex-client-driver-stream": "^1.0.1",
+    "@typeport/duplex-provider-driver-stream": "^1.0.1",
     "greybel-documents-host-provider": "workspace:*",
     "greybel-io-web": "workspace:*"
   }

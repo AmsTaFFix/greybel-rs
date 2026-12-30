@@ -243,9 +243,18 @@ impl ServiceRegistry {
             .ok_or_else(|| ServiceConnectionFailure::Connection {
                 message: "the connection closed".to_owned(),
             })?;
-        let bridge = Rc::new(ChannelBridge::new(service, relays));
+        let bridge = Rc::new(ChannelBridge::new(service.transport().clone(), relays));
 
-        bridge.attach(&client, &daemon.platform.scheduler()).await;
+        bridge
+            .connect(&client, &daemon.platform.scheduler())
+            .map_err(|error| ServiceConnectionFailure::Connection {
+                message: ChannelBridge::<P::Driver>::describe_error(error).to_owned(),
+            })?;
+        service
+            .start()
+            .map_err(|error| ServiceConnectionFailure::Connection {
+                message: error.to_string(),
+            })?;
         daemon.connections.add_service_bridge(connection, bridge);
 
         if let Some(task) = daemon.connections.take_service_retention(connection, key) {

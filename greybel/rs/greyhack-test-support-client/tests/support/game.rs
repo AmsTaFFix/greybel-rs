@@ -73,6 +73,30 @@ pub async fn create_service_network(
         .expect("the service fixture is created")
 }
 
+pub async fn create_two_computer_network(client: &TestClient) -> FixtureNetworkReply {
+    let targets = [("first", 10_022), ("second", 10_023)]
+        .into_iter()
+        .map(|(name, port)| FixtureTarget {
+            name: name.to_owned(),
+            device: "COMPUTER".to_owned(),
+            location: "main".to_owned(),
+            root_password: String::new(),
+            library_state: String::new(),
+            services: vec![FixtureService {
+                service: "ssh".to_owned(),
+                internal_port: port,
+                public_port: Some(port),
+                oldest_library: false,
+            }],
+        })
+        .collect();
+
+    client
+        .create_fixture_network(DEFAULT_NETWORK_KIND, "flat", false, targets)
+        .await
+        .expect("the network with two computers is created")
+}
+
 pub async fn create_old_ssh_network(client: &TestClient) -> FixtureNetworkReply {
     client
         .create_fixture_network(

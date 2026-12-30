@@ -4,7 +4,7 @@ use std::io::Write;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use greybel_io::{CensorMode, GuiOp, GuiWidget};
-use greybel_io_web::protocol::ApplyGuiOps;
+use greybel_io_web::protocol::client::ApplyGuiOps;
 use greyhack_script_window::GuiOp as GameOp;
 use greyhack_script_window_web::ScriptWindowView;
 use typecast_binary::Binary;

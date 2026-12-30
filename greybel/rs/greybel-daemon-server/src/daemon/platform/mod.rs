@@ -4,7 +4,7 @@ mod replacement;
 mod toolchain;
 
 pub use connection_policy::ConnectionPolicy;
-use duplex_core::Driver;
+use duplex_transport::Driver;
 use futures_util::future::LocalBoxFuture;
 pub use launcher::{ProgramEnd, ProgramInstance, ProgramLauncher, ProgramLocation, ServiceLink};
 pub use replacement::{DaemonReplacement, UpdateTarget};

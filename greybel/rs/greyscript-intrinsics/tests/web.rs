@@ -2,14 +2,12 @@
 
 use std::rc::Rc;
 
-use duplex_core::{Channel, ChannelOptions};
 use duplex_scheduler::{ManualClock, WebScheduler};
 use greybel_documents_memory_provider::MemoryProvider;
 use greybel_interpreter::{InterpreterOptions, Stdout};
 use greybel_symbols::names::UNNAMED_SOURCE;
 use greyhack_world::{PlayerOptions, World, WorldOptions};
 use greyhack_world_operations::WorldServer;
-use greyscript_intrinsics::protocol::Program;
 use greyscript_intrinsics::{GreyHackInterpreter, ServerConnection};
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -29,10 +27,8 @@ async fn should_launch_the_games_commands_on_the_web() {
     let server = WorldServer::new(world, Rc::new(ManualClock::new_constant()))
         .await
         .unwrap();
-    let connection = ServerConnection::new(Channel::<Program, _>::new(
-        &server.connect(WebScheduler),
-        ChannelOptions::default(),
-    ));
+    let connection =
+        ServerConnection::open(&server.connect(WebScheduler)).expect("the program connects");
     let lines = Rc::new(Lines::default());
     let options = InterpreterOptions {
         stdout: Rc::clone(&lines) as Rc<dyn Stdout>,

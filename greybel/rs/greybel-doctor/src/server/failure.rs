@@ -1,4 +1,4 @@
-use duplex_driver_process::HandlerError;
+use duplex_channel::HandlerError;
 
 use crate::protocol::DoctorFailure;
 

@@ -14,7 +14,11 @@
 
   <ItemGroup>
     <PackageReference Include="Typeport.Duplex.Core" Version="$(TypeportVersion)" />
-    <PackageReference Include="Typeport.Duplex.Driver.Stream" Version="$(TypeportVersion)" />
+    <PackageReference Include="Typeport.Duplex.Provider" Version="$(TypeportVersion)" />
+    <PackageReference
+      Include="Typeport.Duplex.Provider.Driver.Stream"
+      Version="$(TypeportVersion)"
+    />
     <PackageReference Include="Typeport.Typecast.Binary" Version="$(TypeportVersion)" />
     <PackageReference Include="Typeport.Typecast.Core" Version="$(TypeportVersion)" />
     <PackageReference Include="Typeport.Typecast.Stream" Version="$(TypeportVersion)" />

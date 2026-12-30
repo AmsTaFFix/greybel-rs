@@ -27,7 +27,7 @@ pub enum GreyHackError {
     #[error(transparent)]
     Interpreter(#[from] InterpreterError),
     #[error("the game server is unreachable: {0}")]
-    GameServer(#[from] duplex_core::Error<ScriptFailure>),
+    GameServer(#[from] duplex_transport::Error<ScriptFailure>),
     #[error("the program has not started")]
     NoProgram,
     #[error("the game world is not set up")]
@@ -42,8 +42,8 @@ pub enum GreyHackError {
     FileInPlace(String),
 }
 
-impl From<duplex_core::Error> for GreyHackError {
-    fn from(error: duplex_core::Error) -> Self {
+impl From<duplex_transport::Error> for GreyHackError {
+    fn from(error: duplex_transport::Error) -> Self {
         Self::GameServer(error.cast_failure())
     }
 }

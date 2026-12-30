@@ -26,6 +26,12 @@ role = "client"
 
 [[target]]
 language = "rs"
+folders = ["protocols/io"]
+output = "greybel/rs/greybel-io-web/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
 folders = ["schemas/terminal-extension"]
 output = "greybel/rs/greybel-terminal-extension/src/bindings"
 codecs = ["binary", "termbase", "json"]
@@ -77,6 +83,12 @@ language = "rs"
 folders = ["protocols/documents"]
 output = "greybel/rs/greybel-documents-host-provider/src/bindings"
 role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/documents"]
+output = "greybel/rs/greybel-documents-host-provider/src/bindings"
+role = "provider"
 
 [[target]]
 language = "rs"
@@ -203,13 +215,6 @@ language = "rs"
 folders = ["schemas/message-hook"]
 output = "greybel/rs/greyhack-message-hook-client/src/bindings"
 codecs = ["json"]
-
-[[target]]
-language = "rs"
-folders = ["protocols/greyhack"]
-output = "greybel/rs/greyhack-message-hook-client/tests/bindings"
-role = "provider"
-major = 1
 
 [[target]]
 language = "rs"

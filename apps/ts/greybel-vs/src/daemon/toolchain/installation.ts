@@ -1,5 +1,5 @@
 import { Uri, workspace } from 'vscode';
-import { ChannelError } from '@typeport/duplex-core';
+import { ChannelError } from '@typeport/duplex-transport';
 import {
   ClientToolchain,
   DaemonAccess,

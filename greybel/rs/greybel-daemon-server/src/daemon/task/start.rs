@@ -1,7 +1,9 @@
 use std::rc::{Rc, Weak};
 
-use duplex_core::{Channel, ChannelOptions, Transport};
+use duplex_channel::ChannelOptions;
+use duplex_provider::Provider;
 use duplex_scheduler::Scheduler as _;
+use duplex_transport::Transport;
 use futures_util::StreamExt as _;
 
 use super::super::bridge::ChannelBridge;
@@ -38,16 +40,16 @@ impl<P: Platform> TaskStart<'_, P> {
             pid,
             transport,
             mut log,
-            end,
+            start,
             kill_callback,
         } = daemon
             .platform
             .launcher()
             .launch(id, program, &description, services)?;
         let scheduler = daemon.platform.scheduler();
-        let reports = Channel::<Supervisor, _>::new(&transport, ChannelOptions::default());
+        let mut reports = Provider::<Supervisor, _>::new(&transport, ChannelOptions::default());
 
-        TaskReportHandler::new(Rc::downgrade(daemon), id).attach(&reports);
+        TaskReportHandler::new(Rc::downgrade(daemon), id).attach(&mut reports);
         reports.subscribe_close({
             let daemon = Rc::downgrade(daemon);
 
@@ -58,17 +60,21 @@ impl<P: Platform> TaskStart<'_, P> {
             }
         });
 
+        let reports = reports
+            .listen()
+            .expect("a new transport has no task channel")
+            .into_channel();
         let bridge = Rc::new(ChannelBridge::new(transport, &message.relays));
         let controller = controller.filter(|_| !bridge.is_empty());
 
-        if let Some(transport) = controller {
-            let bridge = Rc::clone(&bridge);
-            let transport = transport.clone();
-            let relay_scheduler = scheduler.clone();
+        if let Some(controller) = controller
+            && let Err(error) = bridge.connect(controller, &scheduler)
+        {
+            kill_callback();
 
-            scheduler.spawn(Box::pin(async move {
-                bridge.attach(&transport, &relay_scheduler).await;
-            }));
+            return Err(StartFailure::Spawn {
+                message: ChannelBridge::<P::Driver>::describe_error(error).to_owned(),
+            });
         }
 
         daemon.tasks.insert(TaskEntry {
@@ -113,6 +119,9 @@ impl<P: Platform> TaskStart<'_, P> {
                 }
             }
         }));
+
+        let end = start();
+
         scheduler.spawn(Box::pin(async move {
             let end = end.await;
 

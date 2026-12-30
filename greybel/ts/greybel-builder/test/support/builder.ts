@@ -2,8 +2,8 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 
-import { Transport } from '@typeport/duplex-core';
-import { StreamDriver } from '@typeport/duplex-driver-stream';
+import { ClientStreamDriver } from '@typeport/duplex-client-driver-stream';
+import { providerStreamAttachment } from '@typeport/duplex-provider-driver-stream';
 import { EditorChannel as DocumentsChannel, MemoryEditor } from 'greybel-documents-host-provider';
 import { inject } from 'vitest';
 
@@ -38,10 +38,11 @@ export function start(files: Array<[string, string]>): EditorChannel {
 
   children.push(child);
 
-  const transport = Transport.resolve(StreamDriver.createFromChild(child));
-  const editor = new EditorChannel(transport).use(new SilentEditor());
+  const owner = ClientStreamDriver.adoptChild(child, { additionalAttachments: [providerStreamAttachment] });
+  const editor = new EditorChannel(owner.transport, { routers: [new SilentEditor()] });
 
-  new DocumentsChannel(transport).use(new MemoryEditor(files));
+  new DocumentsChannel(owner.transport, { routers: [new MemoryEditor(files)] });
+  owner.start();
 
   return editor;
 }

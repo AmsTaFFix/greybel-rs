@@ -1,4 +1,4 @@
-import type { WorkerLike } from '@typeport/duplex-driver-worker';
+import type { WorkerLike } from '@typeport/duplex-client-driver-worker';
 import { Disposable, Uri } from 'vscode';
 import { BaseLanguageClient, LanguageClientOptions, MessageTransports } from 'vscode-languageclient/lib/browser/main';
 

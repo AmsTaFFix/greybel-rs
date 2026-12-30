@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use duplex_core::{Channel, ChannelOptions};
 use duplex_scheduler::Scheduler;
 use futures_util::future::LocalBoxFuture;
 use greybel_interpreter::Clock;
@@ -28,18 +27,12 @@ impl LocalWorld {
 
     #[must_use]
     pub fn connect<S: Scheduler>(&self, scheduler: S) -> ServerConnection {
-        ServerConnection::new(Channel::new(
-            &self.server.connect(scheduler),
-            ChannelOptions::default(),
-        ))
+        ServerConnection::open(&self.server.connect(scheduler)).expect("the program connects")
     }
 
     #[must_use]
     pub fn connect_on_tokio(&self) -> ServerConnection {
-        ServerConnection::new(Channel::new(
-            &self.server.connect_on_tokio(),
-            ChannelOptions::default(),
-        ))
+        ServerConnection::open(&self.server.connect_on_tokio()).expect("the program connects")
     }
 }
 

@@ -68,7 +68,7 @@ fn collect_world_traces_while_waiting(
 ) -> TraceState {
     let world = build_mirrored_world(user, snapshot, guilds);
 
-    duplex_test_support::local::run_local(async move {
+    greybel_test_support::local::run_local(async move {
         let server = WorldServer::with_database(
             world,
             Database::open_in_memory()

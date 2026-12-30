@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
-use duplex_core::{Channel, ChannelOptions, Message};
-use duplex_driver_stream::StreamDriver;
-use duplex_test_support::local::run_local;
+use duplex_channel::{Channel, ChannelOptions};
+use duplex_core::Message;
+use duplex_provider::Provider;
+use duplex_provider_driver_stream::{ProviderStream, StreamDriver, StreamOptions};
 use greyhack_message_hook_client::protocol::provider::{
     MessageHook, MessageHookNotification, StatusRpc,
 };
@@ -10,11 +11,15 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 
-pub type Reply = Box<dyn FnOnce(&Channel<MessageHook, StreamDriver>)>;
+use crate::local::run_local;
+
+type HookChannel = Channel<MessageHook, StreamDriver<ProviderStream>>;
+
+pub type Reply = Box<dyn FnOnce(&HookChannel)>;
 
 pub type Handler = Arc<dyn Fn(&MessageHookNotification) -> Vec<Reply> + Send + Sync>;
 
-pub type Push = Box<dyn FnOnce(&Channel<MessageHook, StreamDriver>) + Send>;
+pub type Push = Box<dyn FnOnce(&HookChannel) + Send>;
 
 enum HookCommand {
     Push(Push),
@@ -32,7 +37,7 @@ impl MockMessageHook {
     pub fn create_reply<M>(message: M) -> Reply
     where
         M: Message<Sender = MessageHook>
-            + duplex_core::OutboundMessage<typecast_binary::Binary>
+            + duplex_channel::OutboundMessage<typecast_binary::Binary>
             + 'static,
     {
         Box::new(move |channel| {
@@ -61,20 +66,25 @@ impl MockMessageHook {
             run_local(async move {
                 let listener = TcpListener::from_std(listener).unwrap();
                 let (socket, _) = listener.accept().await.unwrap();
-                let transport = StreamDriver::from_tcp(socket).unwrap();
-                let channel = Channel::<MessageHook, StreamDriver>::new(
-                    &transport,
+                let transport =
+                    ProviderStream::prepare_tcp(socket, StreamOptions::default()).unwrap();
+                let mut provider = Provider::<MessageHook, _>::new(
+                    transport.transport(),
                     ChannelOptions::default(),
                 );
                 let (close_sender, mut close_receiver) = unbounded_channel::<()>();
                 let count = std::rc::Rc::new(std::cell::Cell::new(0));
 
-                MessageHookNotification::attach(&channel, {
-                    let channel = channel.clone();
+                let weak_channel = provider.weak_channel();
 
+                MessageHookNotification::attach(&mut provider, {
                     move |request| {
-                        for reply in handler(&request) {
-                            reply(&channel);
+                        let replies = handler(&request);
+
+                        if let Some(channel) = weak_channel.upgrade() {
+                            for reply in replies {
+                                reply(&channel);
+                            }
                         }
 
                         let _ = sender.send(request);
@@ -85,6 +95,9 @@ impl MockMessageHook {
                         }
                     }
                 });
+
+                let channel = provider.listen().unwrap();
+                let _transport = transport.start().unwrap();
 
                 // Dropping the `MockMessageHook` does not close the connection.
                 let commands = async {
@@ -119,7 +132,7 @@ impl MockMessageHook {
     pub fn push<M>(&self, message: M)
     where
         M: Message<Sender = MessageHook>
-            + duplex_core::OutboundMessage<typecast_binary::Binary>
+            + duplex_channel::OutboundMessage<typecast_binary::Binary>
             + Send
             + 'static,
     {

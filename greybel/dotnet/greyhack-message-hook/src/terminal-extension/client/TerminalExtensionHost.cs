@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using BepInEx;
 using GreyHackMessageHook.Game;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using NetworkMessages;
 #if BEPINEX6
 using BepInEx.Unity.Mono;

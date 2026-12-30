@@ -1,4 +1,4 @@
-use core 1.0;
+use core 2.0;
 
 /// VS Code's output preview: a webview page with a Grey Hack terminal that shows a run's output. The output itself
 /// uses the io protocol on the same transport.

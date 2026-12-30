@@ -22,7 +22,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@typeport/typedef-core": "^0.6.1"
+    "@typeport/typedef-core": "^1.0.1"
   },
   "devDependencies": {
     "@types/node": "^24.19.2"

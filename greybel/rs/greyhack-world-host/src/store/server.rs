@@ -1,8 +1,9 @@
 use std::io;
 use std::path::PathBuf;
 
-use duplex_core::{Channel, ChannelOptions, Driver, NextMessage, Responder, Transport};
-use duplex_driver_process::{HandlerError, HandlerThread};
+use duplex_channel::{ChannelOptions, HandlerError, HandlerThread, NextMessage, Responder};
+use duplex_provider::{Provider, ProviderChannel};
+use duplex_transport::{Driver, Transport};
 
 use super::{StoreError, WorldStore};
 use crate::bindings::world_list::WorldListEntry;
@@ -11,7 +12,7 @@ use crate::bindings::world_store_provider::{
 };
 
 pub(crate) struct WorldStoreServer<D: Driver> {
-    channel: Channel<Store, D>,
+    channel: ProviderChannel<Store, D>,
 }
 
 struct StoreHandler {
@@ -20,12 +21,14 @@ struct StoreHandler {
 
 impl<D: Driver> WorldStoreServer<D> {
     pub(crate) fn new(transport: &Transport<D>, folder: PathBuf) -> io::Result<Self> {
-        let channel = Channel::new(transport, ChannelOptions::default());
+        let mut provider = Provider::new(transport, ChannelOptions::default());
         let thread = HandlerThread::start("greyhack-world-store", move || WorldStore::new(folder))?;
 
-        StoreHandler { thread }.attach(&channel);
+        StoreHandler { thread }.attach(&mut provider);
 
-        Ok(Self { channel })
+        Ok(Self {
+            channel: provider.listen().map_err(io::Error::other)?,
+        })
     }
 
     pub(crate) async fn serve(self) {

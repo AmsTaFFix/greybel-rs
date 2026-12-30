@@ -1,5 +1,5 @@
-import { Transport } from '@typeport/duplex-core';
-import { MessageTargetDriver, type WorkerLike } from '@typeport/duplex-driver-worker';
+import { ClientWorkerDriver, type WorkerLike } from '@typeport/duplex-client-driver-worker';
+import { providerWorkerAttachment } from '@typeport/duplex-provider-driver-worker';
 
 import type { Program } from './daemon.client.generated.js';
 import { ProgramName } from './program-name.js';
@@ -42,9 +42,9 @@ export class WebDaemon {
 
     this.#daemon.postMessage(new Uint32Array(), [port2]);
 
-    return DaemonSession.open(new Transport(new MessageTargetDriver(port1)), '', "the page's daemon", () =>
-      port1.close()
-    );
+    const owner = ClientWorkerDriver.adopt(port1, { additionalAttachments: [providerWorkerAttachment] });
+
+    return DaemonSession.open(owner, '', "the page's daemon", () => port1.close());
   }
 
   dispose(): void {

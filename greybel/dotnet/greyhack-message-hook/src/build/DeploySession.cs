@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 using BepInEx;
 using GreyHackMessageHook.Game;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using GreyHackMessageHook.TerminalExtension;
 using NetworkMessages;
 #if BEPINEX6

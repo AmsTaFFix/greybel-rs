@@ -9,15 +9,16 @@ pub mod search;
 use std::future::Future;
 use std::pin::Pin;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_test_support::future::poll;
-use duplex_test_support::{Memory, MemoryQueue};
+use duplex_channel::ChannelOptions;
+use duplex_client::{Client, ClientChannel};
 use greybel_api_reference::Documentation;
+use greybel_test_support::future::poll;
+use greybel_test_support::memory::{Memory, MemoryQueue};
 use reader::{Block, Overview, Reader, Reference, Render, Search, SearchResult, Section};
 
 pub struct Harness {
     queue: MemoryQueue,
-    pub reader: Channel<Reader, Memory>,
+    pub reader: ClientChannel<Reader, Memory>,
     serve: Pin<Box<dyn Future<Output = ()>>>,
 }
 
@@ -30,13 +31,16 @@ impl Default for Harness {
 impl Harness {
     pub fn new() -> Self {
         let (reader_transport, documentation_transport, queue) = Memory::create_transports();
-        let serve = Box::pin(Documentation::new(&documentation_transport).serve());
-        let reader = Channel::new(&reader_transport, ChannelOptions::default());
+        let documentation =
+            Documentation::new(&documentation_transport).expect("the documentation listens");
+        let reader = Client::new(&reader_transport, ChannelOptions::default())
+            .connect()
+            .expect("the reader connects");
 
         Self {
             queue,
             reader,
-            serve,
+            serve: Box::pin(documentation.serve()),
         }
     }
 

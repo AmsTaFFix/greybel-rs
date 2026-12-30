@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
-use duplex_core::{Channel, Driver};
+use duplex_channel::Channel;
+use duplex_transport::Driver;
 use greybel_io::{KeyPollResult, Output, ReadFailure, Stdin, Stdout};
-use greybel_io_web::protocol::{
+use greybel_io_web::protocol::provider::{
     OutputBatch, OutputLimit, Page, PollKey, ReadKey, ReadLine, TransactionEnd,
 };
 use greybel_terminal_extension::{Failure, TransactionResult, TransactionStatus};

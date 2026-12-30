@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use connection::Connection;
-use duplex_core::{Message, OutboundMessage};
+use duplex_channel::OutboundMessage;
+use duplex_core::Message;
 pub use event::{EVENTS, Event, EventQueue, LoadFailure, LoadStage, LogLevel, MessageLevel};
 pub use frame::{FrameCopy, FrameTable};
 #[cfg(windows)]

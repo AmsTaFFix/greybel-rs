@@ -1,8 +1,11 @@
 use std::time::Duration;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_driver_memory::MemoryDriver;
+use duplex_channel::ChannelOptions;
+use duplex_client_driver_worker::{ClientWorker, MemoryPair};
+use duplex_provider::Provider;
+use duplex_provider_driver_worker::ProviderWorker;
 use duplex_scheduler::{ManualClock, TokioScheduler};
+use duplex_transport::TransportOptions;
 use greyhack_world_programs::protocol::{
     EndProgram, GameServer, ObjectId, ProgramId, ProgramSession, ProgramThrottle, StartProgram,
 };
@@ -24,8 +27,13 @@ pub async fn pass(clock: &ManualClock, milliseconds: u64) {
 }
 
 pub fn create_throttling_server(milliseconds: u32) -> ServerConnection {
-    let (server, runtime) = MemoryDriver::create_pair(TokioScheduler::new());
-    let server = Channel::<GameServer, _>::new(&server, ChannelOptions::default());
+    let (runtime, server_transport) =
+        MemoryPair::new(TokioScheduler::new(), ClientWorker, ProviderWorker)
+            .prepare(TransportOptions::default(), TransportOptions::default());
+    let server =
+        Provider::<GameServer, _>::new(server_transport.transport(), ChannelOptions::default())
+            .listen()
+            .expect("the game server listens");
     let notifier = server.clone();
 
     server.handle(move |_: StartProgram, responder, _next| {
@@ -44,9 +52,13 @@ pub fn create_throttling_server(milliseconds: u32) -> ServerConnection {
     });
     server.handle(|_: EndProgram, responder, _next| responder.respond(true));
 
-    let connection = ServerConnection::new(Channel::new(&runtime, ChannelOptions::default()));
+    let connection = ServerConnection::open(runtime.transport()).expect("the runtime connects");
 
-    std::mem::forget(server);
+    std::mem::forget((
+        server,
+        server_transport.start().expect("the server's end starts"),
+        runtime.start().expect("the runtime's end starts"),
+    ));
 
     connection
 }

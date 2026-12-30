@@ -1,4 +1,5 @@
-use duplex_core::{Driver, NextMessage, NextNotification, Responder};
+use duplex_channel::{NextMessage, NextNotification, Responder};
+use duplex_transport::Driver;
 use greybel_terminal_extension::TerminalSize;
 
 use super::EditorHost;

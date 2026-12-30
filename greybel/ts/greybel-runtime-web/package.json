@@ -1,7 +1,7 @@
 {
   "name": "greybel-runtime-web",
   "version": "0.1.4",
-  "description": "greybel-runtime as a browser worker script: new Worker('greybel-runtime-web/dist/index.js'), hand it its WebAssembly (greybel-runtime-web.wasm) with wasm-host's serveWasm, then a port as duplex-driver-worker's hosts do",
+  "description": "greybel-runtime as a browser worker script: new Worker('greybel-runtime-web/dist/index.js'), hand it its WebAssembly (greybel-runtime-web.wasm) with wasm-host's serveWasm, then a port as duplex-client-driver-worker's hosts do",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

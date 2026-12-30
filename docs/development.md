@@ -104,7 +104,7 @@ reman change rs/greybel-core:minor -m "Describe the change"
 reman change rs/greybel-core:none -m "Update internal tests"
 ```
 
-Use `major`, `minor`, or `patch` for released changes and `none` when no release is required. `reman check` reports released projects whose changes lack a pending change file; CI's `changes` job runs it against a pull request's base. See the [reman reference](https://github.com/ayecue/reman) for syntax and project identifiers.
+The first paragraph of the note is its title, with at most 100 characters; put details after a blank line. Use `major`, `minor`, or `patch` for released changes and `none` when no release is required. `reman check` reports released projects whose changes lack a pending change file; CI's `changes` job runs it against a pull request's base. See the [reman reference](https://github.com/ayecue/reman) for syntax and project identifiers.
 
 ## Releases
 

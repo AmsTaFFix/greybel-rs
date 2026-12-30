@@ -2,7 +2,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Waker};
 
-use duplex_core::Error;
+use duplex_transport::Error;
 
 use super::editor::{
     Breakpoint, Continue, Evaluate, Exit, LaunchFailure, SetBreakpoints, SourceBreakpoint,

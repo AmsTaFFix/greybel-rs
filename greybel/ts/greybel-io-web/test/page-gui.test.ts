@@ -1,6 +1,7 @@
 import { describe, expect, it, onTestFinished } from 'vitest';
 
-import { MessageTargetDriver } from '@typeport/duplex-driver-worker';
+import { ClientWorkerDriver } from '@typeport/duplex-client-driver-worker';
+import { ProviderWorkerDriver } from '@typeport/duplex-provider-driver-worker';
 import { BinaryWriter } from '@typeport/typecast-binary';
 
 import { CensorMode, GuiEventKind, GuiOp, PageChannel, PageGui, type GuiBatch } from '../src/index.js';
@@ -16,8 +17,10 @@ interface Connection {
 
 function connect(): Connection {
   const { port1, port2 } = new MessageChannel();
-  const page = new PageChannel(new MessageTargetDriver(port1), { healthCheck: false });
-  const program = new programProtocol.ProgramChannel(new MessageTargetDriver(port2), { healthCheck: false });
+  const pageOwner = ProviderWorkerDriver.adopt(port1);
+  const programOwner = ClientWorkerDriver.adopt(port2);
+  const page = new PageChannel(pageOwner.transport, { healthCheck: false });
+  const program = new programProtocol.ProgramChannel(programOwner.transport, { healthCheck: false });
   const batches: GuiBatch[] = [];
   const events: programProtocol.GuiEvent[] = [];
   const gui = new PageGui(page, (batch) => batches.push(batch));
@@ -34,6 +37,8 @@ function connect(): Connection {
       }
     })()
   );
+  pageOwner.start();
+  programOwner.start();
 
   return { gui, program, batches, events };
 }

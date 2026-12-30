@@ -28,7 +28,7 @@ typedef-core.workspace = true
 game = ["dep:greyhack-message-hook-client"]
 
 [dev-dependencies]
-duplex-test-support.workspace = true
+greybel-test-support.workspace = true
 fastrand.workspace = true
 greybel-core.workspace = true
 greybel-documents-memory-provider.workspace = true

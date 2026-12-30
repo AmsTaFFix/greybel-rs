@@ -1,7 +1,8 @@
 use greyhack_world_programs::protocol::{ObjectId, ProgramId};
-use greyhack_world_programs::{ProgramKind, ProgramTree, TerminalInfo};
+use greyhack_world_programs::{ProgramKind, ProgramTree, TerminalConnection, TerminalInfo};
 
 pub(crate) const SESSION: ObjectId = ObjectId { id: 0 };
+pub(crate) const PLAYER: u32 = 1;
 
 pub(crate) fn id(id: u32) -> ProgramId {
     ProgramId { id }
@@ -34,7 +35,12 @@ pub(crate) fn terminal(
 ) -> ProgramId {
     let program = self::id(id);
 
-    tree.add_remote_terminal(host);
+    let source = tree.terminal_host(self::id(parent)).unwrap_or(PLAYER);
+
+    tree.add_remote_terminal(TerminalConnection {
+        source,
+        remote: host,
+    });
     tree.push(
         program,
         None,

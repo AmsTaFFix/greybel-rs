@@ -39,15 +39,6 @@ pub fn derive_token_trace(seed: u64, generation: u32) -> String {
 
 pub const MAX_LOG_ENTRIES: usize = 275;
 
-#[must_use]
-pub fn resolve_previous_address(origin: &str, address: &str, previous: &str) -> String {
-    if address == origin {
-        previous.to_owned()
-    } else {
-        origin.to_owned()
-    }
-}
-
 define_enum! {
     #[derive(Serialize, Deserialize)]
     #[serde(into = "i64", try_from = "i64")]

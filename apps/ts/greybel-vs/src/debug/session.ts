@@ -11,7 +11,7 @@ import {
   Thread
 } from '@vscode/debugadapter';
 import { DebugProtocol } from '@vscode/debugprotocol';
-import { ChannelError, ChannelErrorKind } from '@typeport/duplex-core';
+import { ChannelError, ChannelErrorKind } from '@typeport/duplex-transport';
 import type { ControlledTask } from 'greybel-daemon-client/web';
 import type { Project } from 'greybel-project';
 import {

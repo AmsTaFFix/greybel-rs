@@ -105,7 +105,7 @@ fn run_in_snapshot(
 ) -> Vec<(String, Option<String>)> {
     let world = build_world_from_snapshot(user, snapshot);
 
-    duplex_test_support::local::run_local(async move {
+    greybel_test_support::local::run_local(async move {
         let server = WorldServer::with_database(
             world,
             Database::open_in_memory()

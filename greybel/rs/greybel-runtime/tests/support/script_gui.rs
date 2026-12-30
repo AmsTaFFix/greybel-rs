@@ -46,7 +46,11 @@ impl GuiParity {
 
     fn create_harness(code: &str, page: &Rc<ScriptPage>) -> (Harness, PageGuiServer) {
         let harness = Harness::new(&[(MAIN, code)]);
-        let server = PageGuiServer::serve(&harness.page(), Rc::clone(page) as Rc<dyn GuiHost>);
+        let server = PageGuiServer::serve(
+            &harness.page(),
+            &harness.scheduler(),
+            Rc::clone(page) as Rc<dyn GuiHost>,
+        );
 
         (harness, server)
     }

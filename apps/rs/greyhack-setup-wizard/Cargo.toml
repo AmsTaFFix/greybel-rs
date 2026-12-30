@@ -24,7 +24,9 @@ greyhack-setup = { workspace = true, features = ["cli"] }
 rfd = { version = "0.18", optional = true }
 
 [dev-dependencies]
+duplex-core.workspace = true
 egui_kittest = { version = "0.37", features = ["eframe"] }
+greybel-daemon-server.workspace = true
 greybel-toolchain.workspace = true
 
 [[test]]

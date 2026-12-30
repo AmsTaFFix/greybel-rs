@@ -1,4 +1,4 @@
-import { WorkerHost, type WorkerLike } from '@typeport/duplex-driver-worker';
+import { ClientWorkerDriver, type WorkerLike } from '@typeport/duplex-client-driver-worker';
 import { ClientChannel, LanguageServerConnection } from 'greybel-lsp-web';
 import { Uri } from 'vscode';
 import type { BaseLanguageClient, MessageTransports } from 'vscode-languageclient';
@@ -7,7 +7,7 @@ import { WorkspaceDocumentProvider } from '../workspace/document-provider';
 
 export class LanguageServerWorker {
   static connect(worker: WorkerLike): MessageTransports {
-    const host = new WorkerHost(worker, { server: { channelClass: ClientChannel } });
+    const host = ClientWorkerDriver.connect(worker, { server: (transport) => new ClientChannel(transport) });
 
     void host.channels.server.closeEvent.then(() => host.close());
 

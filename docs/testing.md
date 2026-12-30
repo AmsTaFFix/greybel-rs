@@ -96,6 +96,7 @@ From `greybel/rs`:
 ```sh
 cargo test -p greyscript-intrinsics --target wasm32-unknown-unknown --test web
 cargo test -p greyhack-world --target wasm32-unknown-unknown --test web
+cargo test -p greybel-runtime-web --target wasm32-unknown-unknown --test web
 ```
 
 The runner must match the `wasm-bindgen` version in `Cargo.lock`; development setup installs `wasm-bindgen-cli` 0.2.130.

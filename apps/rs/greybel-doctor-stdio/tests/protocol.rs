@@ -1,12 +1,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use duplex_core::Error;
+use duplex_transport::Error;
 use greybel_doctor::schema::{CheckId, CheckState, DoctorReport, Fix};
 use greyhack_setup::schema::StatusReport;
 
 use crate::support::protocol::{
-    ApplyFix, ChangeGame, Check, DescribeGame, DoctorFailure, EditorNotification, GameChange,
+    ApplyFix, ChangeGame, Check, DescribeGame, DoctorFailure, GameChange, Progress,
 };
 use crate::support::{DoctorConnection, FakeGame, TestDaemon};
 
@@ -32,10 +32,8 @@ impl DoctorConnection {
         let texts = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&texts);
 
-        EditorNotification::attach(&self.editor, move |notification| {
-            let EditorNotification::Progress(progress) = notification;
-
-            sink.borrow_mut().push(progress.text.into_owned());
+        self.editor.subscribe::<Progress>(move |progress, _next| {
+            sink.borrow_mut().push(progress.text.to_owned());
         });
 
         texts

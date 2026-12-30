@@ -31,7 +31,7 @@ impl fmt::Display for HookUnreachable {
         if self.is_version_refusal() {
             write!(
                 formatter,
-                "Grey Hack's message hook on port {port} speaks another protocol version than Greybel; \
+                "Grey Hack's message hook on port {port} is incompatible with this version of Greybel; \
                  `greybel game hook install` updates it."
             )
         } else {

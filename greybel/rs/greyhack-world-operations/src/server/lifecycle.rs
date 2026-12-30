@@ -6,7 +6,7 @@ use greyhack_world_programs::protocol::{
     ClientEnd, EndReason, ObjectId, ProgramEnd, ProgramId, ScriptFailure,
 };
 use greyhack_world_programs::{
-    Process, ProgramEnd as TreeProgramEnd, ProgramTree, TerminalClose, TreeId,
+    Process, ProgramEnd as TreeProgramEnd, ProgramTree, TerminalConnection, TreeId,
 };
 
 use super::{ConnectionChannel, ServerState, ServerWorld};
@@ -244,11 +244,11 @@ impl ServerState {
         }
 
         let player = state.world.handle.player();
-        let terminal_close = state
+        let terminal_connection = state
             .tree_mut(key)
             .expect("the indexed tree exists")
             .exit_terminal(program, player);
-        let Some(TerminalClose { source, remote }) = terminal_close else {
+        let Some(TerminalConnection { source, remote }) = terminal_connection else {
             return Ok(());
         };
 

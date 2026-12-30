@@ -8,6 +8,7 @@ use typecast_core::{Decode, Encode};
 use typecast_termbase::{Termbase, TermbaseReader, TermbaseWriter};
 
 use super::batch::{Batch, BatchError};
+use super::image_batch::ImageBatchReader;
 use crate::{Command, CommandError, Response, SceneModel};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -21,7 +22,7 @@ pub enum Compression {
     /// Codec value 0: uncompressed termbase numbers and strings.
     #[default]
     None,
-    /// Codec value 1: binary commands compressed as raw DEFLATE (RFC 1951) at level 0 to 9, packed 15 bits per
+    /// Codec value 2: binary commands compressed as raw DEFLATE (RFC 1951) at level 0 to 9, packed 15 bits per
     /// termbase unit. The header adds the compressed byte count; termbase numbers are empty.
     Deflate { level: u8 },
 }
@@ -30,12 +31,13 @@ pub enum Compression {
 struct Header {
     compression: u64,
     count: u64,
-    /// Present only for DEFLATE compression.
     byte_count: Option<u64>,
 }
 
 impl Compression {
-    const DEFLATE: u64 = 1;
+    const DEFLATE: u64 = 2;
+    /// Decode-only.
+    const IMAGE_BATCH: u64 = 1;
     const MAX_LEVEL: u8 = 9;
     const NONE: u64 = 0;
 }
@@ -47,7 +49,7 @@ impl Header {
                 compression: self.compression,
                 count: numbers,
             },
-            Compression::DEFLATE => BatchError::HeaderLength {
+            Compression::IMAGE_BATCH | Compression::DEFLATE => BatchError::HeaderLength {
                 compression: self.compression,
                 count: numbers + 1,
             },
@@ -196,10 +198,25 @@ impl CommandBatch {
                     byte_count: None,
                 } => Self::read_termbase_commands(count, reader),
                 Header {
+                    compression: Compression::IMAGE_BATCH,
+                    count,
+                    byte_count: Some(byte_count),
+                } => Self::inflate(byte_count, reader).map_or_else(
+                    |error| vec![Err(error)],
+                    |bytes| Self::read_image_batch(count, &bytes),
+                ),
+                Header {
                     compression: Compression::DEFLATE,
                     count,
                     byte_count: Some(byte_count),
-                } => Self::read_deflate_commands(count, byte_count, reader),
+                } => {
+                    let minor = reader.minor();
+
+                    Self::inflate(byte_count, reader).map_or_else(
+                        |error| vec![Err(error)],
+                        |bytes| Self::read_binary_commands(count, &bytes, minor),
+                    )
+                }
                 header => vec![Err(header.create_error(Self::COMMAND_NUMBERS))],
             },
             Err(error) => vec![Err(error)],
@@ -332,34 +349,68 @@ impl CommandBatch {
         commands
     }
 
-    fn read_deflate_commands(
-        count: u64,
-        byte_count: u64,
-        mut reader: TermbaseReader<'_>,
-    ) -> Vec<Result<Command, BatchError>> {
+    fn inflate(byte_count: u64, mut reader: TermbaseReader<'_>) -> Result<Vec<u8>, BatchError> {
         if reader.unread_values() > 0 {
-            return vec![Err(BatchError::DeflateValues)];
+            return Err(BatchError::DeflateValues);
         }
 
-        let minor = reader.minor();
-        let deflate_stream = match usize::try_from(byte_count)
+        let deflate_stream = usize::try_from(byte_count)
             .map_err(|_| {
                 typecast_termbase::Error::Decode(typecast_termbase::DecodeFailure::IntegerOverflow)
             })
             .and_then(|count| reader.read_packed_bytes(count))
             .and_then(|bytes| reader.verify_end().map(|()| bytes))
-        {
-            Ok(deflate_stream) => deflate_stream,
-            Err(error) => return vec![Err(Self::create_encoding_error(error))],
-        };
-        let bytes = match decompress_to_vec_with_limit(&deflate_stream, Self::INFLATED_LIMIT) {
-            Ok(bytes) => bytes,
-            Err(error) if error.status == TINFLStatus::HasMoreOutput => {
-                return vec![Err(BatchError::InflationLimit(Self::INFLATED_LIMIT))];
+            .map_err(Self::create_encoding_error)?;
+
+        decompress_to_vec_with_limit(&deflate_stream, Self::INFLATED_LIMIT).map_err(|error| {
+            if error.status == TINFLStatus::HasMoreOutput {
+                BatchError::InflationLimit(Self::INFLATED_LIMIT)
+            } else {
+                BatchError::Deflate
             }
-            Err(_) => return vec![Err(BatchError::Deflate)],
+        })
+    }
+
+    fn read_image_batch(count: u64, bytes: &[u8]) -> Vec<Result<Command, BatchError>> {
+        let mut reader = ImageBatchReader::new(bytes);
+        let batch_count = match reader.read_length() {
+            Ok(batch_count) => batch_count,
+            Err(error) => return vec![Err(error)],
         };
-        let mut reader = BinaryReader::new(&bytes).with_minor(minor);
+
+        if u64::try_from(batch_count).ok() != Some(count) {
+            return vec![Err(BatchError::CommandCount {
+                header: count,
+                batch: batch_count,
+            })];
+        }
+
+        let mut commands = Vec::with_capacity(batch_count.min(reader.unread_len()));
+
+        for _ in 0..batch_count {
+            let command = reader.read_image();
+            let is_failure = command.is_err();
+
+            commands.push(command);
+
+            if is_failure {
+                return commands;
+            }
+        }
+
+        if let Err(error) = reader.verify_end() {
+            commands.push(Err(error));
+        }
+
+        commands
+    }
+
+    fn read_binary_commands(
+        count: u64,
+        bytes: &[u8],
+        minor: u16,
+    ) -> Vec<Result<Command, BatchError>> {
+        let mut reader = BinaryReader::new(bytes).with_minor(minor);
         let batch_count = match reader.read_length() {
             Ok(batch_count) => batch_count,
             Err(error) => return vec![Err(Self::create_binary_error(error))],

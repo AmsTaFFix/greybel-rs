@@ -2,10 +2,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use duplex_core::Driver as _;
 use duplex_scheduler::Clock as _;
 use greybel_io::{Key, KeyPollResult};
-use greybel_io_web::protocol::PollKey;
+use greybel_io_web::protocol::provider::PollKey;
 
 use crate::support::editor::{Environment, Exit, Launch, LaunchFailure};
 use crate::support::game::{run_game_frame_interval_test, run_game_test};
@@ -199,10 +198,10 @@ async fn run_with_terminal_characters(
     source: &str,
     port: u16,
     characters: Vec<(u64, Key)>,
-) -> (Result<Exit, duplex_core::Error<LaunchFailure>>, String) {
+) -> (Result<Exit, duplex_transport::Error<LaunchFailure>>, String) {
     let mut harness = Harness::new(&[(MAIN, source)]);
     let print_log = Rc::clone(&harness.terminal.print_log);
-    let clock = harness.page().driver().scheduler().clone();
+    let clock = harness.scheduler();
     let ready = Cell::new(None::<Duration>);
     let previous_time = Cell::new(0);
 

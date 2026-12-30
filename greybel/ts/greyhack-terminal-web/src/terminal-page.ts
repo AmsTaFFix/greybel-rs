@@ -1,6 +1,8 @@
-import { WorkerHost, type WorkerLike } from '@typeport/duplex-driver-worker';
-import type { Transport } from '@typeport/duplex-core';
-import { Io, IoPeer } from 'greybel-io-web';
+import { ClientWorkerDriver, type WorkerHost, type WorkerLike } from '@typeport/duplex-client-driver-worker';
+import { Role } from '@typeport/duplex-core';
+import { Relay } from '@typeport/duplex-relay';
+import type { Transport } from '@typeport/duplex-transport';
+import { Io } from 'greybel-io-web';
 
 import { REGION_BAR_HEIGHT, getRegionBarLayout } from './region-bar.js';
 import {
@@ -58,23 +60,25 @@ export class TerminalPage {
   };
 
   constructor(canvas: HTMLCanvasElement, worker: WorkerLike, program: Transport) {
+    const relay = Relay.attach(program, Io.channelId, Role.Provider);
+
     this.#canvas = canvas;
-    this.#host = new WorkerHost(
+    this.#host = ClientWorkerDriver.connect(
       worker,
       {
-        view: {
-          channelClass: PageChannel,
-          routers: [
-            new ViewEventRouter(
-              () => this.#requestDraw(),
-              (text) => {
-                for (const listener of this.#textListeners) listener(text);
-              }
-            )
-          ]
-        }
+        view: (transport) =>
+          new PageChannel(transport, {
+            routers: [
+              new ViewEventRouter(
+                () => this.#requestDraw(),
+                (text) => {
+                  for (const listener of this.#textListeners) listener(text);
+                }
+              )
+            ]
+          })
       },
-      { relays: [{ transport: program, protocol: Io, peer: IoPeer.Page }] }
+      { ports: [{ channelId: Io.channelId, port: relay.port, owner: relay }] }
     );
 
     const painter = WebGlPainter.create(canvas, this.#host.channels.view) ?? CanvasPainter.create(canvas);

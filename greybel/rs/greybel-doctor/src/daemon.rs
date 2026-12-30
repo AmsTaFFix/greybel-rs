@@ -1,6 +1,6 @@
 use duplex_core::Protocol;
-use greybel_daemon_client::{ConnectFailure, DaemonHostClient, RequestFailure, UpdateRefusal};
-use greybel_daemon_server::protocol::admin::{DaemonDescription, UpdateFailure, UpdateResult};
+use greybel_daemon_client::{ConnectFailure, DaemonHostClient, DaemonToolchain, DaemonUpdate};
+use greybel_daemon_server::protocol::admin::{DaemonDescription, UpdateResult};
 use greybel_daemon_server::protocol::client::Daemon;
 use greybel_daemon_server::{DaemonAccess, DaemonRun};
 use greybel_toolchain::{ReleaseVersion, ToolchainName};
@@ -27,9 +27,13 @@ pub enum DaemonState {
     Stuck {
         pid: u32,
     },
+    /// The daemon's older duplex core major version is incompatible with this program.
+    OlderCore {
+        pid: u32,
+        version: String,
+    },
 }
 
-/// Every daemon version implements this daemon-host protocol.
 pub trait DaemonHost: Send + Sync {
     fn port(&self) -> u16;
 
@@ -64,6 +68,16 @@ impl DaemonHost for LocalDaemonHost {
                 Err(ConnectFailure::Absent { .. }) => Ok(DaemonState::Absent),
                 Err(ConnectFailure::ClosedPort { pid, .. }) => Ok(DaemonState::ClosedPort { pid }),
                 Err(ConnectFailure::Stuck { pid, .. }) => Ok(DaemonState::Stuck { pid }),
+                Err(ConnectFailure::Incompatible(incompatibility))
+                    if incompatibility.is_daemon_older() =>
+                {
+                    DaemonToolchain::find(&self.access)
+                        .map(|toolchain| DaemonState::OlderCore {
+                            pid: toolchain.pid,
+                            version: toolchain.version,
+                        })
+                        .ok_or_else(|| incompatibility.to_string())
+                }
                 Err(failure) => Err(failure.to_string()),
             }
         })
@@ -84,30 +98,20 @@ impl DaemonHost for LocalDaemonHost {
     }
 
     fn update(&self, version: &str, tasks: TaskPolicy) -> Result<UpdateResult, DoctorError> {
-        let port = self.access.port;
+        let update = DaemonUpdate {
+            version: Some(version),
+            requirement: None,
+            force: tasks == TaskPolicy::Stop,
+        };
 
-        LocalRuntime::block_on(async {
-            let host = DaemonHostClient::connect(&self.access)
-                .await
-                .map_err(|failure| DoctorError::Daemon(failure.to_string()))?;
-
-            host.update(Some(version), None, tasks == TaskPolicy::Stop)
-                .await
-                .map_err(|failure| {
-                    let failure = match failure {
-                        RequestFailure::Refusal(failure) => Some(failure),
-                        RequestFailure::Connection => None,
-                    };
-                    let is_busy = matches!(failure, Some(UpdateFailure::Busy { .. }));
-                    let message = UpdateRefusal { port, failure }.to_string();
-
-                    if is_busy {
-                        DoctorError::DaemonBusy(message)
-                    } else {
-                        DoctorError::Daemon(message)
-                    }
-                })
-        })
+        LocalRuntime::block_on(update.run(&self.access))
+            .map(|report| report.result)
+            .map_err(|failure| match failure {
+                ConnectFailure::UpdateRefusal(refusal) if refusal.is_busy() => {
+                    DoctorError::DaemonBusy(refusal.to_string())
+                }
+                failure => DoctorError::Daemon(failure.to_string()),
+            })
     }
 }
 
@@ -161,6 +165,18 @@ impl<'a> DaemonCheck<'a> {
                     .with_fix(Fix::StopDaemon { pid }),
                 ];
             }
+            Ok(DaemonState::OlderCore {
+                pid,
+                version: daemon_version,
+            }) => {
+                let mut checks = vec![Self::create_daemon_check(port, &daemon_version, pid)];
+
+                if let Some(version) = version {
+                    checks.push(Self::create_refusal_check(&daemon_version, version));
+                }
+
+                return checks;
+            }
             Err(failure) => {
                 return vec![Check::new(
                     CheckId::Daemon,
@@ -170,14 +186,10 @@ impl<'a> DaemonCheck<'a> {
                 )];
             }
         };
-        let mut checks = vec![Check::new(
-            CheckId::Daemon,
-            CheckState::Ok,
-            Self::TITLE,
-            format!(
-                "The daemon of greybel {} runs on port {port} (process {}).",
-                description.version, description.pid
-            ),
+        let mut checks = vec![Self::create_daemon_check(
+            port,
+            &description.version,
+            description.pid,
         )];
 
         if let Some(version) = version {
@@ -185,6 +197,29 @@ impl<'a> DaemonCheck<'a> {
         }
 
         checks
+    }
+
+    fn create_daemon_check(port: u16, version: &str, pid: u32) -> Check {
+        Check::new(
+            CheckId::Daemon,
+            CheckState::Ok,
+            Self::TITLE,
+            format!("The daemon of greybel {version} runs on port {port} (process {pid})."),
+        )
+    }
+
+    fn create_refusal_check(daemon_version: &str, version: &str) -> Check {
+        Check::new(
+            CheckId::DaemonVersion,
+            CheckState::Problem,
+            Self::VERSION_TITLE,
+            format!(
+                "The daemon is greybel {daemon_version}, which doesn't accept the requests of greybel {version}."
+            ),
+        )
+        .with_fix(Fix::UpdateDaemon {
+            version: version.to_owned(),
+        })
     }
 
     fn check_version(description: &DaemonDescription, version: &str) -> Check {
@@ -239,15 +274,7 @@ impl<'a> DaemonCheck<'a> {
                 format!("The daemon is greybel {daemon_version}, older than {version}."),
             )
             .with_fix(fix),
-            (_, false) => Check::new(
-                CheckId::DaemonVersion,
-                CheckState::Problem,
-                Self::VERSION_TITLE,
-                format!(
-                    "The daemon is greybel {daemon_version}, which doesn't accept the requests of greybel {version}."
-                ),
-            )
-            .with_fix(fix),
+            (_, false) => Self::create_refusal_check(daemon_version, version),
         }
     }
 }

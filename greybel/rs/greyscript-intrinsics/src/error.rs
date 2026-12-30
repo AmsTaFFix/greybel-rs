@@ -35,7 +35,7 @@ pub enum IntrinsicError {
     #[error("the game world is not set up")]
     NoGame,
     #[error("the game server is unreachable: {0}")]
-    GameServer(duplex_core::Error<ScriptFailure>),
+    GameServer(duplex_transport::Error<ScriptFailure>),
     #[error("the game server failed unexpectedly: {0:?}")]
     UnexpectedFailure(ScriptFailure),
     #[error("{intrinsic}: refused with a failure it can't return: {failure:?}")]

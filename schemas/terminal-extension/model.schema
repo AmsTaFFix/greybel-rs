@@ -292,11 +292,13 @@ enum TransactionStatus {
 }
 
 /// A terminal extension command. A batch is one line: `ESC ] gb ;`, header, `|`, numbers, `|`, strings, BEL.
-/// The decimal header contains schema minor, sequence number, compression and command count; compression 1 adds a
-/// byte count. `f64` uses Grey Hack's `str` format and nearest-double parsing. Compression 0 uses termbase commands.
-/// Compression 1 uses empty numbers and DEFLATE-compressed binary commands packed 15 bits per termbase unit. The
-/// terminal reads a line at its header's minor, refuses a newer minor than it knows, and writes responses and
-/// snapshots at the minor of the program's last request line.
+/// The decimal header contains schema minor, sequence number, compression and command count; compressions 1 and 2 add
+/// a byte count. `f64` uses Grey Hack's `str` format and nearest-double parsing. Compression 0 uses termbase commands.
+/// Compression 2 uses empty numbers and DEFLATE-compressed binary commands packed 15 bits per termbase unit.
+/// Compression 1 has the same form, but only `Image` commands in typeport's binary encoding revision 0: terminals read
+/// it for the upload files of `greybel pack` 1.0.0 to 1.0.3, and nothing writes it. The terminal reads a line at its
+/// header's minor, refuses a newer minor than it knows, and writes responses and snapshots at the minor of the
+/// program's last request line.
 ///
 /// The sequence number detects printed lines that never arrive, such as the unsent prints `clear_screen` discards.
 /// A program numbers its printed lines 1, 2, 3 and so on from each `Hello`; 0 is an unnumbered line, as request

@@ -2,13 +2,13 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use clap::Args;
-use duplex_core::Transport;
-use duplex_driver_process::Worker;
-use duplex_driver_stream::StreamDriver;
+use duplex_provider::ListenError;
+use duplex_provider_driver_worker::process::Worker;
 use duplex_scheduler::TokioScheduler;
-use greybel_daemon_client::TaskReporter;
+use duplex_transport::Transport;
+use greybel_daemon_client::{NativeDriver, NativeTransport, TaskReporter};
 
-use crate::{Runtime, WorldFactory, connect_over_tcp};
+use crate::{EditorHost, Runtime, WorldFactory, connect_over_tcp};
 
 #[derive(Debug, Args)]
 pub struct RuntimeProgram {
@@ -17,7 +17,7 @@ pub struct RuntimeProgram {
     world: Option<String>,
 }
 
-type TransportAttachment = Box<dyn FnOnce(&Transport<StreamDriver>)>;
+type TransportAttachment = Box<dyn FnOnce(&Transport<NativeDriver>) -> Result<(), ListenError>>;
 
 #[derive(Default)]
 pub struct RuntimeServiceContainer {
@@ -29,7 +29,7 @@ impl RuntimeServiceContainer {
     #[must_use]
     pub fn with_attachment(
         mut self,
-        attach: impl FnOnce(&Transport<StreamDriver>) + 'static,
+        attach: impl FnOnce(&Transport<NativeDriver>) -> Result<(), ListenError> + 'static,
     ) -> Self {
         self.attach = Some(Box::new(attach));
 
@@ -46,38 +46,41 @@ impl RuntimeServiceContainer {
 
 impl RuntimeProgram {
     pub fn run(self, services: RuntimeServiceContainer) -> ExitCode {
-        Worker::new().serve(|transport| self.serve(services, transport))
+        Worker::new().serve(NativeTransport::create_roles(), |transport| {
+            let reporter = TaskReporter::from_env(transport);
+            let runtime = self.create_runtime(services, transport)?;
+
+            Ok::<_, String>(async move {
+                tokio::select! {
+                    () = runtime.serve() => {}
+                    () = reporter.await_stop_request() => {}
+                }
+
+                Ok(())
+            })
+        })
     }
 
-    async fn serve(
+    fn create_runtime(
         self,
         services: RuntimeServiceContainer,
-        transport: Transport<StreamDriver>,
-    ) -> Result<(), String> {
-        let reporter = TaskReporter::from_env(&transport);
-
+        transport: &Transport<NativeDriver>,
+    ) -> Result<Runtime<EditorHost<NativeDriver>>, String> {
         if let Some(attach) = services.attach {
-            attach(&transport);
+            attach(transport).map_err(|error| error.to_string())?;
         }
 
-        let runtime = match (self.world, services.worlds) {
-            (Some(endpoint), _) => match connect_over_tcp(&endpoint).await {
-                Ok(world) => Runtime::with_world(&transport, world),
-                Err(error) => {
-                    return Err(format!(
-                        "the world server at {endpoint} is unreachable: {error}"
-                    ));
-                }
-            },
-            (None, Some(worlds)) => Runtime::with_world_factory(&transport, worlds),
-            (None, None) => Runtime::new(&transport),
-        };
+        match (self.world, services.worlds) {
+            (Some(endpoint), _) => {
+                let world = connect_over_tcp(&endpoint).map_err(|error| {
+                    format!("the world server at {endpoint} is unreachable: {error}")
+                })?;
 
-        tokio::select! {
-            () = runtime.serve() => {}
-            () = reporter.await_stop_request() => {}
+                Runtime::with_world(transport, world)
+            }
+            (None, Some(worlds)) => Runtime::with_world_factory(transport, worlds),
+            (None, None) => Runtime::new(transport),
         }
-
-        Ok(())
+        .map_err(|error| error.to_string())
     }
 }

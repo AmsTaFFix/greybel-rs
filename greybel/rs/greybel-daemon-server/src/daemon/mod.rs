@@ -13,8 +13,10 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use connection::{ConnectionHandler, ConnectionTable};
-use duplex_core::{Channel, ChannelOptions, Transport};
+use duplex_channel::ChannelOptions;
+use duplex_provider::Provider;
 use duplex_scheduler::Clock as _;
+use duplex_transport::Transport;
 use futures_channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures_util::StreamExt as _;
 use futures_util::future::{Either, select};
@@ -139,13 +141,14 @@ impl<P: Platform> Daemon<P> {
         let _ = self.tasks.create_idle_event().await;
     }
 
-    pub fn attach(self: &Rc<Self>, transport: Transport<P::Driver>) {
+    /// Call before the transport starts: messages of unregistered channels are dropped.
+    pub fn attach(self: &Rc<Self>, transport: &Transport<P::Driver>) {
         let id = self.connections.reserve_id();
-        let channel = Channel::<Server, _>::new(&transport, ChannelOptions::default());
-        let host = Channel::<Host, _>::new(&transport, ChannelOptions::default());
+        let mut server = Provider::<Server, _>::new(transport, ChannelOptions::default());
+        let mut host = Provider::<Host, _>::new(transport, ChannelOptions::default());
 
-        ConnectionHandler::new(Rc::downgrade(self), id).attach(&channel);
-        HostHandler::new(Rc::downgrade(self), id).attach(&host);
+        ConnectionHandler::new(Rc::downgrade(self), id).attach(&mut server);
+        HostHandler::new(Rc::downgrade(self), id).attach(&mut host);
         host.subscribe_close({
             let daemon = Rc::downgrade(self);
 
@@ -156,7 +159,7 @@ impl<P: Platform> Daemon<P> {
                 }
             }
         });
-        channel.subscribe_close({
+        server.subscribe_close({
             let daemon = Rc::downgrade(self);
 
             move |_| {
@@ -165,7 +168,17 @@ impl<P: Platform> Daemon<P> {
                 }
             }
         });
-        self.connections.add(id, transport, channel, host);
+
+        let channel = server
+            .listen()
+            .expect("a new transport has no daemon channel")
+            .into_channel();
+        let host = host
+            .listen()
+            .expect("a new transport has no daemon host channel")
+            .into_channel();
+
+        self.connections.add(id, transport.clone(), channel, host);
         self.notify_activity();
     }
 

@@ -92,7 +92,7 @@ impl<C: Copy> TerminalStack<C> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TerminalClose<C> {
+pub struct TerminalConnection<C> {
     pub source: C,
     pub remote: C,
 }
@@ -119,7 +119,7 @@ pub struct ProgramTree<C> {
     connection: u32,
     programs: Vec<Program<C>>,
     pub terminals: TerminalStack<C>,
-    remote_terminals: Vec<C>,
+    remote_terminals: Vec<TerminalConnection<C>>,
     safe_terminal: bool,
     states: StateMap,
     effects: RouteEffect,
@@ -216,8 +216,16 @@ impl<C: Copy + PartialEq> ProgramTree<C> {
         self.safe_terminal = true;
     }
 
-    pub fn add_remote_terminal(&mut self, computer: C) {
-        self.remote_terminals.push(computer);
+    pub fn add_remote_terminal(&mut self, connection: TerminalConnection<C>) {
+        self.remote_terminals.push(connection);
+    }
+
+    /// Includes `program` itself; innermost first.
+    pub fn launcher_sessions(&self, program: ProgramId) -> impl Iterator<Item = ObjectId> + '_ {
+        std::iter::successors(self.program(program), |entry| {
+            entry.parent.and_then(|parent| self.program(parent))
+        })
+        .map(|entry| entry.session)
     }
 
     #[must_use]
@@ -252,16 +260,30 @@ impl<C: Copy + PartialEq> ProgramTree<C> {
         self.terminals.last_shell(player)
     }
 
-    pub fn exit_terminal(&mut self, program: ProgramId, player: C) -> Option<TerminalClose<C>> {
+    /// Grey Hack `HelperScript.CloseRemotePrograms`.
+    pub fn exit_terminal(
+        &mut self,
+        program: ProgramId,
+        player: C,
+    ) -> Option<TerminalConnection<C>> {
         let info = self.program(program)?.terminal_info()?;
 
         self.terminals.remove_last();
 
-        let remote = self.remote_terminals.pop()?;
-        let source = self.remote_terminals.last().copied().unwrap_or(player);
+        let TerminalConnection { source, remote } = self.remote_terminals.pop()?;
+        let previous = self
+            .remote_terminals
+            .last()
+            .map_or(player, |connection| connection.remote);
 
-        (remote != source || info.bounces != info.launcher_bounces)
-            .then_some(TerminalClose { source, remote })
+        if remote == previous && info.bounces == info.launcher_bounces {
+            return None;
+        }
+
+        Some(TerminalConnection {
+            source: if source == remote { previous } else { source },
+            remote,
+        })
     }
 
     #[must_use]

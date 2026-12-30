@@ -147,13 +147,13 @@ namespace GreyHackMessageHook
         public static void ProcessReceivedData(RawMessage raw, PlayerClient playerClient)
         {
             Typeport.Duplex.Message message = Proxy.Decode(raw);
-            if (message is GreyHackMessageHook.Protocol.ClearScreenClientRpc clear)
+            if (message is GreyHackMessageHook.Protocol.Provider.ClearScreenClientRpc clear)
             {
                 TerminalExtension.TerminalExtensionHost.ProcessClear(clear.TerminalPid);
             }
 
             if (
-                message is GreyHackMessageHook.Protocol.InputSentClientRpc input
+                message is GreyHackMessageHook.Protocol.Provider.InputSentClientRpc input
                 && (
                     TerminalExtension.HiddenPromptTable.Process(input)
                     || TerminalExtension.TerminalExtensionHost.ProcessPrompt(input, playerClient)
@@ -164,13 +164,16 @@ namespace GreyHackMessageHook
             }
 
             // Sent when the VM returns to bash: the program that registered ended.
-            if (message is GreyHackMessageHook.Protocol.UpdateTerminalRemoteClientRpc status)
+            if (
+                message
+                is GreyHackMessageHook.Protocol.Provider.UpdateTerminalRemoteClientRpc status
+            )
             {
                 TerminalExtension.TerminalExtensionHost.EndProgram(status.WindowPid);
             }
 
             if (
-                message is GreyHackMessageHook.Protocol.PrintSentClientRpc deployPrint
+                message is GreyHackMessageHook.Protocol.Provider.PrintSentClientRpc deployPrint
                 && DeployRegistry.ProcessPrint(deployPrint, playerClient)
             )
             {
@@ -178,7 +181,7 @@ namespace GreyHackMessageHook
             }
 
             if (
-                message is GreyHackMessageHook.Protocol.PrintSentClientRpc print
+                message is GreyHackMessageHook.Protocol.Provider.PrintSentClientRpc print
                 && TerminalExtension.TerminalExtensionHost.ProcessPrint(print, playerClient)
             )
             {

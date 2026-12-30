@@ -1,4 +1,4 @@
-use duplex_test_support::local::run_local;
+use greybel_test_support::local::run_local;
 use greybel_test_support::world::read_persistent_fingerprint;
 use greyhack_world::World;
 

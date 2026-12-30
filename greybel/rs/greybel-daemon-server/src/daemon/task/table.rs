@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use duplex_core::Driver;
 use duplex_scheduler::{Clock as _, Scheduler as _};
+use duplex_transport::Driver;
 use futures_channel::oneshot;
 
 use super::super::bridge::ChannelBridge;

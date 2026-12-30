@@ -1,8 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using Typeport.Duplex;
-using Typeport.Typedef.Core.Tags;
 
 namespace GreyHackMessageHook
 {
@@ -121,10 +120,14 @@ namespace GreyHackMessageHook
         public static RequestRefusalRpc CreateRefusal(Message message, string reason)
         {
             MessageType type = message.GetMessageType();
-            FieldType keyField = type.Fields.FirstOrDefault(field =>
-                KeyFields.Contains(field.Name)
-            );
-            string key = keyField?.Get(message) as string ?? "";
+            MessageOperations operations = GreyHack.Binding.GetMessage(type);
+            string key =
+                Enumerable
+                    .Range(0, type.Fields.Count)
+                    .Where(index => KeyFields.Contains(type.Fields[index].Name))
+                    .Select(index => operations.GetField(message, index))
+                    .FirstOrDefault() as string
+                ?? "";
 
             return new RequestRefusalRpc((int)type.Id, key, reason);
         }

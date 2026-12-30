@@ -2,10 +2,11 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::io;
 
-use duplex_core::{Channel, Driver, Error};
+use duplex_channel::Channel;
+use duplex_transport::{Driver, Error};
 use greybel_documents::{AsyncResourceProvider, PathResolution, Uri};
 
-use crate::protocol::{FindFiles, ReadBinaryFile, ReadFile, Server};
+use crate::protocol::client::{FindFiles, ReadBinaryFile, ReadFile, Server};
 
 pub struct HostProvider<D: Driver> {
     channel: Channel<Server, D>,

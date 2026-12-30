@@ -1,4 +1,4 @@
-import { Tag, type FieldMetadata, type StructMetadata, type ValueType } from '@typeport/typedef-core';
+import { Tag, ValueKind, type FieldMetadata, type StructMetadata, type ValueType } from '@typeport/typedef-core';
 
 import { ListFormat, Manifest } from './greybel.generated.js';
 
@@ -59,8 +59,8 @@ export class VsCodeSettingTable {
   }
 
   #findStruct(type: ValueType): StructMetadata | undefined {
-    if (type.kind === 'nullable') return this.#findStruct(type.value);
+    if (type.kind === ValueKind.Nullable) return this.#findStruct(type.value);
 
-    return type.kind === 'struct' ? type.resolve() : undefined;
+    return type.kind === ValueKind.Struct ? type.resolve() : undefined;
   }
 }

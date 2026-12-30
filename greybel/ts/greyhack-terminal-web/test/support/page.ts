@@ -1,6 +1,6 @@
 const PIXEL_LIMIT = 8;
 
-import { MessageTargetDriver } from '@typeport/duplex-driver-worker';
+import { ClientWorkerDriver } from '@typeport/duplex-client-driver-worker';
 import { Output } from 'greybel-io-web';
 import { OutputBatch, ProgramChannel, ShowScreen } from 'greybel-io-web/program';
 
@@ -125,8 +125,10 @@ export async function open(wasm: string): Promise<void> {
 
   recordDraws();
 
-  const channel = new ProgramChannel(new MessageTargetDriver(port2));
+  const program = ClientWorkerDriver.adopt(port2);
+  const channel = new ProgramChannel(program.transport);
 
+  program.start();
   await new Promise<void>((resolve) => channel.subscribeAck(() => resolve()));
   activeConnection = { terminal: page, program: channel };
 }

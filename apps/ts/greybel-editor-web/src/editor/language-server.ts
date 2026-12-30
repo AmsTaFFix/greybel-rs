@@ -1,5 +1,5 @@
 import { LSPClient, languageServerExtensions } from '@codemirror/lsp-client';
-import { WorkerHost } from '@typeport/duplex-driver-worker';
+import { ClientWorkerDriver, type WorkerHost } from '@typeport/duplex-client-driver-worker';
 import { ClientChannel } from 'greybel-lsp-web';
 import serverScript from 'greybel-lsp-web/worker.js?url';
 import serverWasm from 'greybel-lsp-web/greybel-lsp-web.wasm?url';
@@ -37,7 +37,7 @@ export class LanguageServer {
     this.workspace = this.client.workspace as ProjectWorkspace;
     this.#host = wasm
       .startWorker('language server', serverScript, serverWasm)
-      .then((worker) => new WorkerHost(worker, { server: { channelClass: ClientChannel } }));
+      .then((worker) => ClientWorkerDriver.connect(worker, { server: (transport) => new ClientChannel(transport) }));
     wasm.track('language server', this.client.initializing);
     void this.#host.then((host) => {
       if (this.#isInactive) return;

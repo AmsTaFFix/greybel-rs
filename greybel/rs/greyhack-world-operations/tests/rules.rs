@@ -1,4 +1,4 @@
-use duplex_test_support::local::run_local;
+use greybel_test_support::local::run_local;
 
 use crate::support::program::{
     ComputerCreateFolder, ComputerTouch, Failure, FileSetContent, FileSetOwner, NameKind, Outcome,
@@ -94,7 +94,9 @@ fn should_fail_an_operation_whose_refusal_the_program_raises() {
 
         assert!(matches!(
             change_outcome,
-            Err(duplex_core::Error::Failure(ScriptFailure::InvalidArguments))
+            Err(duplex_transport::Error::Failure(
+                ScriptFailure::InvalidArguments
+            ))
         ));
     });
 }

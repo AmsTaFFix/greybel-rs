@@ -13,8 +13,10 @@ use std::rc::Rc;
 
 use budget::BudgetTable;
 use deferred_jobs::DeferredJob;
-use duplex_core::{Channel, ChannelOptions, Driver, Transport};
+use duplex_channel::ChannelOptions;
+use duplex_provider::{ListenError, Provider, ProviderChannel};
 use duplex_scheduler::Clock;
+use duplex_transport::{Driver, Transport};
 use greyhack_world::World;
 use greyhack_world_core::{ComputerId, Database, RebootEvent, WorldError};
 use greyhack_world_effects::{WorkCompletion, WorkEnvelope};
@@ -181,22 +183,34 @@ impl WorldServer {
         }
     }
 
-    pub fn attach<D: Driver>(&self, transport: &Transport<D>) -> Channel<GameServer, D> {
-        let channel = Channel::new(transport, ChannelOptions::default());
-        let output: ConnectionChannel = Rc::new(channel.clone());
-        let connection = self.0.index.borrow_mut().add_connection(Rc::clone(&output));
-        let state = Rc::downgrade(&self.0);
-        let spawn = connection::create_spawner(&channel);
+    pub fn attach<D: Driver>(
+        &self,
+        transport: &Transport<D>,
+    ) -> Result<ProviderChannel<GameServer, D>, ListenError> {
+        let mut provider = Provider::new(transport, ChannelOptions::default());
+        let connection = self.0.index.borrow_mut().create_connection_id();
+        let spawn = connection::create_spawner(transport);
 
-        self.0.start_ticks(&spawn);
-        channel.subscribe_close(move |_| {
-            if let Some(state) = state.upgrade() {
-                state.end_connection(connection, &spawn);
+        provider.subscribe_close({
+            let (state, spawn) = (Rc::downgrade(&self.0), Rc::clone(&spawn));
+
+            move |_| {
+                if let Some(state) = state.upgrade() {
+                    state.end_connection(connection, &spawn);
+                }
             }
         });
-        connection::attach(&self.0, connection, &channel, Rc::downgrade(&output));
+        connection::attach(&self.0, connection, &mut provider, &spawn);
 
-        channel
+        let channel = provider.listen()?;
+
+        self.0
+            .index
+            .borrow_mut()
+            .add_connection(connection, Rc::new(channel.clone()));
+        self.0.start_ticks(&spawn);
+
+        Ok(channel)
     }
 
     pub async fn object_count(&self) -> usize {

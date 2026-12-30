@@ -3,10 +3,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_driver_stream::StreamDriver;
+use duplex_client::ClientChannel;
 use greybel_daemon_client::{
-    DaemonClient, DaemonCommand, ProgramConnection, ProgramLauncher, ProgramRequest,
+    DaemonClient, DaemonCommand, NativeDriver, ProgramConnection, ProgramLauncher, ProgramRequest,
 };
 use greybel_daemon_server::DaemonAccess;
 use greybel_daemon_server::protocol::client::{ChannelRole, Program, TaskKind};
@@ -121,7 +120,9 @@ impl TestDaemon {
         })
         .await
         .unwrap_or_else(|error| panic!("the daemon starts greybel-doctor: {error}"));
-        let editor = Channel::new(connection.transport(), ChannelOptions::default());
+        let editor = connection
+            .open_channel()
+            .unwrap_or_else(|error| panic!("the doctor's channel opens: {error}"));
 
         DoctorConnection {
             editor,
@@ -169,7 +170,7 @@ impl Drop for TestDaemon {
 }
 
 pub struct DoctorConnection {
-    pub editor: Channel<Editor, StreamDriver>,
+    pub editor: ClientChannel<Editor, NativeDriver>,
     _connection: ProgramConnection,
 }
 

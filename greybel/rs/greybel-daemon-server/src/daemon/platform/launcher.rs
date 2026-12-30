@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use duplex_core::{Driver, Transport};
+use duplex_transport::{Driver, PreparedTransport, Transport};
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::future::LocalBoxFuture;
 
@@ -33,7 +33,7 @@ pub trait ProgramLauncher {
         &'a self,
         task: u64,
         endpoint: Option<&'a str>,
-    ) -> LocalBoxFuture<'a, Result<Transport<Self::Driver>, String>>;
+    ) -> LocalBoxFuture<'a, Result<PreparedTransport<Self::Driver>, String>>;
 }
 
 pub struct ProgramLocation {
@@ -52,7 +52,8 @@ pub struct ProgramInstance<D: Driver> {
     pub transport: Transport<D>,
     /// The lines the program writes to standard error.
     pub log: UnboundedReceiver<String>,
-    pub end: LocalBoxFuture<'static, ProgramEnd>,
+    /// Starts the transport once the daemon attached its channels, and resolves when the program ends.
+    pub start: Box<dyn FnOnce() -> LocalBoxFuture<'static, ProgramEnd>>,
     /// Also ends the programs it started.
     pub kill_callback: Box<dyn FnOnce()>,
 }

@@ -1,9 +1,9 @@
 use std::path::Path;
 
-use duplex_test_support::generation::OutputFolder;
 use greybel_deploy::{DeployLine, LineError, Progress};
 use greybel_documents_memory_provider::MemoryProvider;
 use greybel_terminal_extension::{Batch, BatchError};
+use greybel_test_support::definition::output_folder::OutputFolder;
 use greybel_transpiler::{BuildMode, TranspileOptions, UglifyOptions};
 use typedef_schema::{Schema, VersionHistory};
 

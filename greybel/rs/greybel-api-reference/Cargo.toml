@@ -13,6 +13,9 @@ doctest = false
 
 [dependencies]
 duplex-core.workspace = true
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
 futures-util.workspace = true
 greybel-core.workspace = true
 greybel-documents.workspace = true
@@ -29,8 +32,8 @@ typecast-core.workspace = true
 typedef-core.workspace = true
 
 [dev-dependencies]
-duplex-test-support = { workspace = true, features = ["tokio"] }
-greybel-test-support.workspace = true
+duplex-client.workspace = true
+greybel-test-support = { workspace = true, features = ["memory"] }
 serde_json.workspace = true
 
 [[test]]

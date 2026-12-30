@@ -3,7 +3,9 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use duplex_core::Protocol;
 use egui_kittest::Harness;
+use greybel_daemon_server::protocol::client::Daemon;
 use greybel_doctor::{
     DaemonDescription, DaemonHost, DaemonState, DataFolder, DataFolderRole, DataFolderSource,
     Doctor, DoctorError, DoctorOptions, HookPort, TaskPolicy, UpdateResult,
@@ -128,7 +130,7 @@ impl DaemonHost for FakeDaemonHost {
         Ok(DaemonState::Responsive(DaemonDescription {
             version: self.version.lock().expect("the version").clone(),
             pid: 1,
-            daemon_majors: vec![1],
+            daemon_majors: vec![<Daemon as Protocol>::VERSION.major],
             tasks: Vec::new(),
             toolchain_folder: None,
         }))

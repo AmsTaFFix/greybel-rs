@@ -29,7 +29,7 @@ pub enum BatchError {
         command: Option<&'static str>,
         message: String,
     },
-    #[error("compression {0} isn't 0 (none) or 1 (DEFLATE)")]
+    #[error("compression {0} isn't 0 (none), 1 (packed images) or 2 (DEFLATE)")]
     Compression(u64),
     #[error("the compressed batch isn't valid DEFLATE data")]
     Deflate,

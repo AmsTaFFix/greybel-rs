@@ -1,22 +1,25 @@
-//! The daemon-host protocol is implemented by every daemon version.
+//! Every daemon version implements this protocol; a different duplex core major version is incompatible.
 
 use std::time::Duration;
 
-use duplex_core::{Channel, ChannelOptions, ErrorCode};
-use duplex_driver_stream::StreamDriver;
-use greybel_daemon_server::DaemonAccess;
+use duplex_channel::ChannelOptions;
+use duplex_client::ClientChannel;
+use duplex_core::ErrorCode;
+use duplex_transport::Transport;
 use greybel_daemon_server::protocol::admin::{
     Admin, DaemonDescription, HostCredentials, Shutdown, Update, UpdateFailure, UpdateResult,
 };
+use greybel_daemon_server::{DaemonAccess, NativeDriver, NativeTransport};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
-use crate::acknowledgement::Acknowledgement;
+use crate::acknowledgement::{Acknowledgement, OpenFailure};
 use crate::token::TokenHandshake;
-use crate::{ConnectFailure, RequestFailure};
+use crate::{ConnectFailure, DaemonToolchain, Incompatibility, RequestFailure};
 
 pub struct DaemonHostClient {
-    channel: Channel<Admin, StreamDriver>,
+    channel: ClientChannel<Admin, NativeDriver>,
+    _transport: Transport<NativeDriver>,
     description: DaemonDescription,
 }
 
@@ -45,14 +48,15 @@ impl DaemonHostClient {
         token: String,
     ) -> Result<Self, ConnectFailure> {
         let port = access.port;
-        let transport =
-            StreamDriver::from_tcp(stream).map_err(|_| ConnectFailure::NotDaemon { port })?;
-        let channel = Channel::<Admin, _>::open(
-            &transport,
-            ChannelOptions::default(),
-            &HostCredentials { token },
-        )
-        .map_err(|_| ConnectFailure::NotDaemon { port })?;
+        let owner =
+            NativeTransport::prepare_tcp(stream).map_err(|_| ConnectFailure::NotDaemon { port })?;
+        let channel =
+            duplex_client::Client::<Admin, _>::new(owner.transport(), ChannelOptions::default())
+                .open(&HostCredentials { token })
+                .map_err(|_| ConnectFailure::NotDaemon { port })?;
+        let transport = owner
+            .start()
+            .map_err(|_| ConnectFailure::NotDaemon { port })?;
         let description =
             match timeout(Self::RESPONSE_TIMEOUT, Acknowledgement::receive(&channel)).await {
                 Ok(Ok(Some(description))) => description,
@@ -70,12 +74,26 @@ impl DaemonHostClient {
                 {
                     return Err(ConnectFailure::from_closure(access));
                 }
+                Ok(Err(
+                    failure @ OpenFailure {
+                        code: ErrorCode::VersionMismatch | ErrorCode::UnsupportedVersion,
+                        ..
+                    },
+                )) => {
+                    return Err(ConnectFailure::Incompatible(Incompatibility {
+                        port,
+                        version: DaemonToolchain::find(access).map(|toolchain| toolchain.version),
+                        failure,
+                        is_update_automatic: false,
+                    }));
+                }
                 Err(_) => return Err(ConnectFailure::from_timeout(access)),
                 _ => return Err(ConnectFailure::NotDaemon { port }),
             };
 
         Ok(Self {
             channel,
+            _transport: transport,
             description,
         })
     }
@@ -89,6 +107,20 @@ impl DaemonHostClient {
                 Ok(true)
             }
             Err(ConnectFailure::Absent { .. }) => Ok(false),
+            Err(ConnectFailure::Incompatible(incompatibility)) => {
+                let Some(toolchain) = DaemonToolchain::find(access) else {
+                    return Err(ConnectFailure::Incompatible(incompatibility));
+                };
+
+                toolchain
+                    .stop(access)
+                    .await
+                    .map(|()| true)
+                    .map_err(|error| ConnectFailure::Stop {
+                        port: access.port,
+                        error,
+                    })
+            }
             Err(failure) => Err(failure),
         }
     }
@@ -115,7 +147,9 @@ impl DaemonHostClient {
 
         match timeout(Self::UPDATE_TIMEOUT, request).await {
             Ok(Ok(result)) => Ok(result),
-            Ok(Err(duplex_core::Error::Failure(failure))) => Err(RequestFailure::Refusal(failure)),
+            Ok(Err(duplex_transport::Error::Failure(failure))) => {
+                Err(RequestFailure::Refusal(failure))
+            }
             _ => Err(RequestFailure::Connection),
         }
     }

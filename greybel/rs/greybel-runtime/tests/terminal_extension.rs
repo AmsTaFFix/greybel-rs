@@ -3,7 +3,7 @@ use std::pin::pin;
 use std::time::Duration;
 
 use greybel_io::{Key, KeyPollResult};
-use greybel_io_web::protocol::PollKey;
+use greybel_io_web::protocol::provider::PollKey;
 use greybel_terminal_extension::{
     Area, Batch, Column, Command, CommandBatch, DockSide, Failure, FailureEntry, FailureHistory,
     InputSection, KeyHistory, KeyPress, Line, ObjectContent, Placement, Point, Response,

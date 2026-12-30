@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use greybel_daemon_server::{DaemonAccess, DaemonControl, DaemonProcess, DaemonShutdown};
+use greybel_daemon_server::{
+    DaemonAccess, DaemonControl, DaemonProcess, DaemonRun, DaemonShutdown,
+};
 use tokio::task::LocalSet;
 
 use crate::{DaemonCommand, DaemonHostClient, DaemonStart};
@@ -54,7 +56,8 @@ impl DaemonControl for HostControl {
         Self::block_on(DaemonHostClient::stop(access)).map_err(|failure| failure.to_string())
     }
 
-    /// A token file can remain after its daemon is killed, and another program can reuse its port.
+    /// A token file can remain after its daemon is killed, and another program can reuse its port, so the run lock
+    /// identifies the daemon.
     fn stop_version(
         &self,
         folder: &Path,
@@ -65,18 +68,13 @@ impl DaemonControl for HostControl {
             let mut shutdowns = Vec::new();
 
             for access in Self::list_access(folder) {
-                let Ok(host) = DaemonHostClient::connect(&access).await else {
+                let Ok(Some(run)) = DaemonRun::find(&access.run_lock()) else {
                     continue;
                 };
-
-                let description = host.description();
-                let is_target = description.version == version
-                    && description
+                let is_target = run.toolchain == version
+                    && run
                         .toolchain_folder
-                        .as_deref()
-                        .is_some_and(|folder| {
-                            Self::is_same_folder(Path::new(folder), toolchain_folder)
-                        });
+                        .is_some_and(|folder| Self::is_same_folder(&folder, toolchain_folder));
 
                 if !is_target {
                     continue;
@@ -89,11 +87,17 @@ impl DaemonControl for HostControl {
                     .ok()
                     .flatten();
 
-                host.shutdown().await;
-                shutdowns.push(DaemonShutdown {
-                    port: access.port,
-                    start_lock,
-                });
+                match DaemonHostClient::stop(&access).await {
+                    Ok(true) => shutdowns.push(DaemonShutdown {
+                        port: access.port,
+                        start_lock,
+                    }),
+                    _ => {
+                        if let Some(start_lock) = start_lock {
+                            let _ = start_lock.remove();
+                        }
+                    }
+                }
             }
 
             shutdowns

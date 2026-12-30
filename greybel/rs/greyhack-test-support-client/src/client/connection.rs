@@ -1,10 +1,12 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::thread;
+use std::{io, thread};
 
-use duplex_core::{Channel, ChannelOptions, ErrorCode};
-use duplex_driver_stream::StreamDriver;
+use duplex_channel::ChannelOptions;
+use duplex_client::{Client, ClientChannel};
+use duplex_client_driver_stream::{ClientStream, StreamDriver, StreamOptions};
+use duplex_core::ErrorCode;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::LocalSet;
@@ -35,6 +37,7 @@ use crate::protocol::test_support::{
 };
 use crate::{TestClientError, TestClientOptions};
 
+type TestChannel = ClientChannel<TestProtocol, StreamDriver<ClientStream>>;
 type ReplyTable = Rc<RefCell<HashMap<u32, oneshot::Sender<Result<Reply, TestClientError>>>>>;
 
 #[derive(Clone)]
@@ -88,6 +91,23 @@ impl Connection {
         }
     }
 
+    fn attach_replies(
+        client: &mut Client<TestProtocol, StreamDriver<ClientStream>>,
+        replies: ReplyTable,
+    ) {
+        TestClientNotification::attach(client, move |TestClientNotification::ReplyRpc(reply)| {
+            if let Some(response) = replies.borrow_mut().remove(&reply.request) {
+                let result = match reply.reply {
+                    Reply::TestFailure(failure) => {
+                        Err(TestClientError::Bridge(failure.message.clone()))
+                    }
+                    other => Ok(other),
+                };
+                let _ = response.send(result);
+            }
+        });
+    }
+
     async fn run(
         options: TestClientOptions,
         mut deliveries: mpsc::UnboundedReceiver<Request>,
@@ -106,36 +126,22 @@ impl Connection {
                 return;
             }
         };
-        let transport = match StreamDriver::from_tcp(stream) {
-            Ok(transport) => transport,
+        let owner = match ClientStream::prepare_tcp(stream, StreamOptions::default()) {
+            Ok(owner) => owner,
             Err(error) => {
                 let _ = ready.send(Err(TestClientError::Io(error)));
 
                 return;
             }
         };
-        let channel =
-            Channel::<TestProtocol, StreamDriver>::new(&transport, ChannelOptions::default());
+        let mut client =
+            Client::<TestProtocol, _>::new(owner.transport(), ChannelOptions::default());
 
-        TestClientNotification::attach(&channel, {
-            let replies = Rc::clone(&replies);
-
-            move |TestClientNotification::ReplyRpc(reply)| {
-                if let Some(response) = replies.borrow_mut().remove(&reply.request) {
-                    let result = match reply.reply {
-                        Reply::TestFailure(failure) => {
-                            Err(TestClientError::Bridge(failure.message.clone()))
-                        }
-                        other => Ok(other),
-                    };
-                    let _ = response.send(result);
-                }
-            }
-        });
+        Self::attach_replies(&mut client, Rc::clone(&replies));
 
         let ready = Rc::new(RefCell::new(Some(ready)));
 
-        channel.subscribe_ack({
+        client.subscribe_ack({
             let ready = Rc::clone(&ready);
 
             move |_| {
@@ -144,7 +150,7 @@ impl Connection {
                 }
             }
         });
-        channel.subscribe_failure({
+        client.subscribe_failure({
             let ready = Rc::clone(&ready);
 
             move |failure| {
@@ -154,6 +160,20 @@ impl Connection {
             }
         });
 
+        let connection = client
+            .connect()
+            .map_err(io::Error::other)
+            .and_then(|channel| Ok((channel, owner.start().map_err(io::Error::other)?)));
+        let (channel, _transport) = match connection {
+            Ok(connection) => connection,
+            Err(error) => {
+                if let Some(ready) = ready.borrow_mut().take() {
+                    let _ = ready.send(Err(TestClientError::Io(error)));
+                }
+
+                return;
+            }
+        };
         let mut last_request = 0u32;
 
         loop {
@@ -199,7 +219,7 @@ impl Connection {
 }
 
 fn send_bootstrap(
-    channel: &Channel<TestProtocol, StreamDriver>,
+    channel: &TestChannel,
     request: u32,
     kind: RequestKind,
 ) -> Result<(), TestClientError> {
@@ -283,7 +303,7 @@ fn send_bootstrap(
     reason = "Test-support request kinds share one protocol-dispatch table"
 )]
 fn send_execution(
-    channel: &Channel<TestProtocol, StreamDriver>,
+    channel: &TestChannel,
     request: u32,
     kind: RequestKind,
 ) -> Result<(), TestClientError> {
@@ -413,7 +433,7 @@ fn send_execution(
 }
 
 fn send_network(
-    channel: &Channel<TestProtocol, StreamDriver>,
+    channel: &TestChannel,
     request: u32,
     kind: RequestKind,
 ) -> Result<(), TestClientError> {
@@ -472,7 +492,7 @@ fn send_network(
 }
 
 fn send_network_admin(
-    channel: &Channel<TestProtocol, StreamDriver>,
+    channel: &TestChannel,
     request: u32,
     kind: RequestKind,
 ) -> Result<(), TestClientError> {
@@ -541,7 +561,7 @@ fn send_network_admin(
     reason = "Every test-support operation has its own typed protocol request"
 )]
 fn send_economy(
-    channel: &Channel<TestProtocol, StreamDriver>,
+    channel: &TestChannel,
     request: u32,
     kind: RequestKind,
 ) -> Result<(), TestClientError> {
@@ -657,7 +677,7 @@ fn send_economy(
 }
 
 fn send_player(
-    channel: &Channel<TestProtocol, StreamDriver>,
+    channel: &TestChannel,
     request: u32,
     kind: RequestKind,
 ) -> Result<(), TestClientError> {
@@ -722,7 +742,7 @@ fn send_player(
 }
 
 fn send_window(
-    channel: &Channel<TestProtocol, StreamDriver>,
+    channel: &TestChannel,
     request: u32,
     kind: RequestKind,
 ) -> Result<(), TestClientError> {
@@ -777,7 +797,7 @@ fn send_window(
 }
 
 fn send_hook(
-    channel: &Channel<TestProtocol, StreamDriver>,
+    channel: &TestChannel,
     request: u32,
     kind: RequestKind,
 ) -> Result<(), TestClientError> {

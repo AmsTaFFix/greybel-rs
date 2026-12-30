@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
-use duplex_core::{Error, PendingResponse};
+use duplex_channel::PendingResponse;
+use duplex_transport::Error;
 use greybel_interpreter::{IntoNativeResult, NativeFuture, NativeOutput, Value, Vm};
 use greyhack_behaviour::Refusal;
 

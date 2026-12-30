@@ -1,8 +1,8 @@
 use std::time::Duration;
 
-use duplex_test_support::local::run_local;
 use greybel_test_support::game::GameDisplay;
 use greybel_test_support::game::headless::Game;
+use greybel_test_support::local::run_local;
 use greyhack_test_support_client::{TestClient, TestClientOptions};
 
 use crate::bindings::game_watch_client::{GameSession, GameState};

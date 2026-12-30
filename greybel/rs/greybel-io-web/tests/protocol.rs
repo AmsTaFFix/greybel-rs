@@ -1,15 +1,15 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use duplex_test_support::binary::{decode, encode_bytes};
 use greybel_io::{
     CensorMode, Echo, GameFrame, GuiEventDrop, GuiEventKind, GuiOp, GuiWidget, Key, KeyPollResult,
     Output, PrintOptions, Side, TerminalUpdate,
 };
-use greybel_io_web::protocol::{
+use greybel_io_web::protocol::client::{
     ApplyGuiOps, GuiEvent, GuiEventReport, OutputBatch, OutputLimit, PollKey, ProgramStart,
     ReadGuiEvents, ReadKey, ReadLine, ShowScreen, TransactionEnd,
 };
+use greybel_test_support::binary::{decode, encode_bytes};
 use greybel_test_support::editor::io::print;
 
 use crate::support::{keys, read_fixture};

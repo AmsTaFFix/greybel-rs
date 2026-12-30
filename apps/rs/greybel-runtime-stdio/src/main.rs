@@ -17,7 +17,9 @@ fn main() -> ExitCode {
         .program
         .run(
             RuntimeServiceContainer::default().with_attachment(|transport| {
-                drop(tokio::task::spawn_local(Renderer::new(transport).serve()))
+                drop(tokio::task::spawn_local(Renderer::new(transport)?.serve()));
+
+                Ok(())
             }),
         )
 }

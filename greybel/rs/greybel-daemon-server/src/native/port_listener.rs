@@ -1,13 +1,13 @@
 use std::io;
 use std::rc::Rc;
 
-use duplex_driver_stream::StreamDriver;
 use futures_channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures_channel::oneshot;
 use futures_util::StreamExt as _;
 use tokio::net::TcpListener;
 
 use super::daemon::NativeDaemon;
+use super::driver::NativeTransport;
 use crate::Daemon;
 
 enum PortRequest {
@@ -100,8 +100,11 @@ impl AcceptLoop {
             tokio::select! {
                 accept_result = active_listener.accept() => match accept_result {
                     Ok((stream, _)) => {
-                        if let Ok(transport) = StreamDriver::from_tcp(stream) {
-                            daemon.attach(transport);
+                        if let Ok(transport) = NativeTransport::prepare_tcp(stream) {
+                            daemon.attach(transport.transport());
+
+                            // A failed start closes both channels, which removes the connection.
+                            let _ = transport.start();
                         }
                     }
                     Err(_) => tokio::time::sleep(Self::ACCEPT_RETRY_DELAY).await,

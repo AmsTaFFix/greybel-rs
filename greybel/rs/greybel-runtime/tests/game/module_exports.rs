@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use duplex_core::Error;
+use duplex_transport::Error;
 
 use crate::support::editor::{Exit, LaunchFailure};
 use crate::support::game::run_game_test;

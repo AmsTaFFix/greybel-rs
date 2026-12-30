@@ -1,9 +1,8 @@
 use std::cell::{Cell, OnceCell};
 
-use duplex_core::Driver as _;
 use duplex_scheduler::Clock as _;
 use greybel_io::{Key, KeyPollResult};
-use greybel_io_web::protocol::PollKey;
+use greybel_io_web::protocol::provider::PollKey;
 
 use super::Harness;
 
@@ -25,7 +24,7 @@ impl TerminalKeySource {
     }
 
     pub fn serve(harness: &Harness, characters: Vec<(u64, Key)>) {
-        let clock = harness.page().driver().scheduler().clone();
+        let clock = harness.scheduler();
         let start = OnceCell::new();
         let previous_time = Cell::new(None);
 

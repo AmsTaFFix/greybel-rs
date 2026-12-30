@@ -2,15 +2,15 @@ import * as assert from 'assert';
 import { renameSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import * as vscode from 'vscode';
-import { Transform, TranspileMode, TranspileSettings } from 'greybel-builder';
 
 import { ToolchainVersion } from '../../src/daemon/toolchain/version';
 import type { FeatureContainer } from '../../src/feature-container';
 import { DebugRecorder, PROGRAM } from './support/debug';
 import { UnusedPort } from './support/port';
 import { RUNS_WEB_ASSEMBLY } from './support/programs';
+import { ErrorMessageStub } from './support/setup';
 import { extensionUnderTest } from './support/webview';
-import { TIMEOUT, fixture } from './support/workspace';
+import { TIMEOUT, fixture, openFixture, waitFor } from './support/workspace';
 
 /** Below the 20 s a channel waits for its acknowledgement. */
 const STARTUP_LIMIT_MS = 10_000;
@@ -88,28 +88,21 @@ describe('a program that ends while it starts', function () {
       'greybel-builder',
       () => '#!/bin/sh\necho "the builder test failure" >&2\nexit 3\n',
       async () => {
-        const features = (await extensionUnderTest().activate()) as FeatureContainer;
+        await openFixture(PROGRAM);
+
+        const messages = new ErrorMessageStub();
         const start = Date.now();
-        const transform = new Transform({
-          code: 'print 1',
-          transpile: new TranspileSettings({
-            mode: new TranspileMode.Default(),
-            obfuscation: false,
-            strictMode: false,
-            variables: {},
-            nameExclusions: []
-          })
-        });
-        const failure = await features.builderTasks.transform(transform).then(
-          () => undefined,
-          (error: unknown) => error
-        );
+
+        try {
+          await vscode.commands.executeCommand('greybel.transform.clipboard');
+          await waitFor('the failure of the request', () => messages.errors.length > 0);
+        } finally {
+          messages.restore();
+        }
+
         const duration = Date.now() - start;
 
-        assert.strictEqual(
-          failure instanceof Error ? failure.message : String(failure),
-          'greybel-builder exited with code 3: the builder test failure'
-        );
+        assert.deepStrictEqual(messages.errors, ['greybel-builder exited with code 3: the builder test failure']);
         assert.ok(duration < STARTUP_LIMIT_MS, `the request ended after ${duration} ms`);
       }
     );

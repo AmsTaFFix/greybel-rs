@@ -1,20 +1,20 @@
 use std::io;
 use std::rc::Rc;
 
-use duplex_core::Driver;
-use duplex_test_support::Memory;
 use greybel_io::{
     DEFAULT_INTERVAL, Echo, Key, KeyPollResult, NullIo, PrintOptions, Screen, Stdin, Stdout,
 };
-use greybel_io_web::protocol::{Page, PollKey, Program, ReadKey, ReadLine};
+use greybel_io_web::protocol::client::Program;
+use greybel_io_web::protocol::provider::{Page, PollKey, ReadKey, ReadLine};
 use greybel_io_web::{PageScreen, PageStdin, PageStdout};
 use greybel_test_support::editor::io::{Recorder, create_line, print};
 use greybel_test_support::editor::terminal::TerminalRecorder;
 use greybel_test_support::future::poll_ready_output;
+use greybel_test_support::memory::Memory;
 
 #[test]
 fn should_send_output_batches_to_the_page() {
-    let (program, page, queue) = Memory::create_connected_pair::<Program, Page>();
+    let (program, page, queue) = Memory::create_channel_pair::<Program, Page>();
     let terminal = TerminalRecorder::serve(&page);
     let batch = [create_line("hello")];
 
@@ -25,12 +25,9 @@ fn should_send_output_batches_to_the_page() {
 
 #[test]
 fn should_batch_output_by_the_driver_clock() {
-    let (program, page, queue) = Memory::create_connected_pair::<Program, Page>();
+    let (program, page, queue) = Memory::create_channel_pair::<Program, Page>();
     let terminal = TerminalRecorder::serve(&page);
-    let stdout = PageStdout::new(
-        PageScreen::new(&program),
-        program.driver().scheduler().clone(),
-    );
+    let stdout = PageStdout::new(PageScreen::new(&program), queue.scheduler().clone());
 
     stdout.print("a", PrintOptions::default());
     stdout.print("b", PrintOptions::default());
@@ -48,7 +45,7 @@ fn should_batch_output_by_the_driver_clock() {
 
 #[test]
 fn should_read_lines_through_the_page() {
-    let (program, page, queue) = Memory::create_connected_pair::<Program, Page>();
+    let (program, page, queue) = Memory::create_channel_pair::<Program, Page>();
 
     page.handle(|read: ReadLine<'static>, response, _next| {
         response.respond(
@@ -62,7 +59,7 @@ fn should_read_lines_through_the_page() {
     });
     page.handle(|_: ReadKey<'static>, response, _next| response.respond(Key::Up));
 
-    let stdin = PageStdin::new(&program, Rc::new(NullIo));
+    let stdin = PageStdin::new(&program, queue.scheduler().clone(), Rc::new(NullIo));
     let line = stdin.read_line("password: ", Echo::Masked);
     let _key = stdin.read_key("");
 
@@ -75,7 +72,7 @@ fn should_read_lines_through_the_page() {
 
 #[test]
 fn should_read_keys_through_the_page() {
-    let (program, page, queue) = Memory::create_connected_pair::<Program, Page>();
+    let (program, page, queue) = Memory::create_channel_pair::<Program, Page>();
 
     page.handle(|read: ReadLine<'static>, response, _next| {
         response.respond(
@@ -89,7 +86,7 @@ fn should_read_keys_through_the_page() {
     });
     page.handle(|_: ReadKey<'static>, response, _next| response.respond(Key::Up));
 
-    let stdin = PageStdin::new(&program, Rc::new(NullIo));
+    let stdin = PageStdin::new(&program, queue.scheduler().clone(), Rc::new(NullIo));
     let _line = stdin.read_line("password: ", Echo::Masked);
     let key = stdin.read_key("");
 
@@ -102,7 +99,7 @@ fn should_read_keys_through_the_page() {
 
 #[test]
 fn should_poll_keys_through_the_page() {
-    let (program, page, queue) = Memory::create_connected_pair::<Program, Page>();
+    let (program, page, queue) = Memory::create_channel_pair::<Program, Page>();
     let keys = std::cell::RefCell::new(vec![Key::Char('w')]);
 
     page.handle(move |_: PollKey, response, _next| {
@@ -113,7 +110,7 @@ fn should_poll_keys_through_the_page() {
         });
     });
 
-    let stdin = PageStdin::new(&program, Rc::new(NullIo));
+    let stdin = PageStdin::new(&program, queue.scheduler().clone(), Rc::new(NullIo));
     let first = stdin.try_read_key("");
     let second = stdin.try_read_key("");
 
@@ -130,11 +127,11 @@ fn should_poll_keys_through_the_page() {
 
 #[test]
 fn should_poll_no_key_from_a_page_without_key_polling() {
-    let (program, page, queue) = Memory::create_connected_pair::<Program, Page>();
+    let (program, page, queue) = Memory::create_channel_pair::<Program, Page>();
 
     TerminalRecorder::serve(&page);
 
-    let key = PageStdin::new(&program, Rc::new(NullIo)).try_read_key("");
+    let key = PageStdin::new(&program, queue.scheduler().clone(), Rc::new(NullIo)).try_read_key("");
 
     queue.deliver();
 
@@ -143,11 +140,11 @@ fn should_poll_no_key_from_a_page_without_key_polling() {
 
 #[test]
 fn should_interrupt_an_input_the_page_fails() {
-    let (program, page, queue) = Memory::create_connected_pair::<Program, Page>();
+    let (program, page, queue) = Memory::create_channel_pair::<Program, Page>();
 
     TerminalRecorder::serve(&page);
 
-    let key = PageStdin::new(&program, Rc::new(NullIo)).read_key("");
+    let key = PageStdin::new(&program, queue.scheduler().clone(), Rc::new(NullIo)).read_key("");
 
     queue.deliver();
 
@@ -160,11 +157,15 @@ fn should_interrupt_an_input_the_page_fails() {
 
 #[test]
 fn should_show_queued_output_before_an_input() {
-    let (program, _page, queue) = Memory::create_connected_pair::<Program, Page>();
+    let (program, _page, queue) = Memory::create_channel_pair::<Program, Page>();
     let stdout = Rc::new(Recorder::default());
-    let stdin = PageStdin::new(&program, Rc::clone(&stdout) as Rc<dyn Stdout>);
+    let stdin = PageStdin::new(
+        &program,
+        queue.scheduler().clone(),
+        Rc::clone(&stdout) as Rc<dyn Stdout>,
+    );
     let _line = stdin.read_line("", Echo::Visible);
 
     assert_eq!(stdout.calls(), ["flush"]);
-    assert_eq!(queue.queued_batches().len(), 1);
+    assert_eq!(queue.batches().len(), 1);
 }

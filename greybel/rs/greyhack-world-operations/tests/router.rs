@@ -1,7 +1,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use duplex_test_support::local::run_local;
 use greybel_test_support::future::block_on;
+use greybel_test_support::local::run_local;
 use greyhack_behaviour::SYSTEM_LOG_PATH;
 
 use crate::support::program::{

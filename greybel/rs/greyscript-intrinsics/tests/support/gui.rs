@@ -3,13 +3,13 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use duplex_scheduler::ManualClock;
-use duplex_test_support::local::run_local;
 use greybel_interpreter::{Clock, InterpreterError, InterpreterOptions};
 use greybel_io::{CensorMode, GuiEvent, GuiEventKind, GuiHost, GuiInbox, GuiOp};
 use greybel_test_support::greyhack::connect;
 use greybel_test_support::interpreter::{
     create_constant_clock, create_inline_provider, create_snapshot_options,
 };
+use greybel_test_support::local::run_local;
 use greyhack_world::{PlayerOptions, World, WorldDatabase};
 use greyhack_world_core::Database;
 use greyhack_world_operations::WorldServer;

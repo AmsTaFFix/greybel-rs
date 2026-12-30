@@ -2,9 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using Typeport.Duplex;
-using Typeport.Duplex.Driver.Stream;
+using Typeport.Duplex.Provider.Driver.Stream;
 
 namespace GreyHackMessageHook;
 
@@ -15,7 +15,7 @@ public sealed class MessageProxy : IDisposable
     private readonly object gate = new object();
     private readonly Hub hub = new Hub();
     private readonly List<MessageHookChannel> channels = new List<MessageHookChannel>();
-    private TcpProvider? provider;
+    private TcpServer? server;
     private int connectionCount;
 
     public MessageProxy(IGame game, IProxyLog log)
@@ -25,7 +25,7 @@ public sealed class MessageProxy : IDisposable
     }
 
     public IPEndPoint Endpoint =>
-        (provider ?? throw new InvalidOperationException("the proxy isn't started")).Endpoint;
+        (server ?? throw new InvalidOperationException("the proxy isn't started")).Endpoint;
 
     public int GetConnectionCount()
     {
@@ -36,20 +36,20 @@ public sealed class MessageProxy : IDisposable
     {
         lock (gate)
         {
-            if (provider != null)
+            if (server != null)
             {
                 throw new InvalidOperationException("the proxy is already started");
             }
-            provider = new TcpProvider(hub, endpoint, Accept);
+            server = new TcpServer(hub, endpoint, Accept);
             hub.Start("greybel proxy hub");
-            provider.Start();
+            server.Start();
         }
         log.LogInfo("Proxy - listening on " + Endpoint);
     }
 
     public void Publish(Message message)
     {
-        if (provider == null)
+        if (server == null)
         {
             return;
         }
@@ -78,10 +78,10 @@ public sealed class MessageProxy : IDisposable
         });
     }
 
-    private void Accept(StreamDriver driver)
+    private void Accept(Transport transport)
     {
         var router = new GameRouter(this);
-        var channel = new MessageHookChannel(driver.Transport, router);
+        var channel = new MessageHookChannel(transport, router);
         channels.Add(channel);
         System.Threading.Interlocked.Increment(ref connectionCount);
         channel.OnClose += reason =>
@@ -110,11 +110,11 @@ public sealed class MessageProxy : IDisposable
     {
         lock (gate)
         {
-            if (provider == null)
+            if (server == null)
             {
                 return;
             }
-            provider.Dispose();
+            server.Dispose();
             hub.Post(() =>
             {
                 foreach (MessageHookChannel channel in channels.ToArray())

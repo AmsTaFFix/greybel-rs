@@ -2,6 +2,7 @@
 
 pub mod game;
 pub mod host;
+pub mod older_hook;
 
 use std::borrow::Cow;
 use std::time::Duration;
@@ -84,7 +85,7 @@ pub trait OutgoingMessage {
     fn create_message<M>(message: M) -> Self
     where
         M: Message<Sender = MessageHook>
-            + duplex_core::OutboundMessage<typecast_binary::Binary>
+            + duplex_channel::OutboundMessage<typecast_binary::Binary>
             + Metadata
             + FieldAccess
             + 'static;
@@ -118,7 +119,7 @@ impl OutgoingMessage for Reply {
     fn create_message<M>(message: M) -> Self
     where
         M: Message<Sender = MessageHook>
-            + duplex_core::OutboundMessage<typecast_binary::Binary>
+            + duplex_channel::OutboundMessage<typecast_binary::Binary>
             + Metadata
             + FieldAccess
             + 'static,

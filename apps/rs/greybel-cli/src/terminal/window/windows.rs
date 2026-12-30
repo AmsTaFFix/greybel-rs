@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use greybel_io::{CensorMode, GuiEventReport, GuiHost, GuiInbox, GuiOp};
-use greybel_io_web::protocol::ApplyGuiOps;
+use greybel_io_web::protocol::client::ApplyGuiOps;
 use greyhack_script_window::{
     Appearance, Censor, ScheduleDriver, ScriptWindow, WindowEventClock, WindowHost, WindowSchedule,
 };

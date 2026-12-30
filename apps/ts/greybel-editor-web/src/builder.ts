@@ -1,4 +1,4 @@
-import { ChannelError } from '@typeport/duplex-core';
+import { ChannelError } from '@typeport/duplex-transport';
 import { ChannelRole, type DaemonSession, Program, RelayChannel, TaskKind } from 'greybel-daemon-client/web';
 import { Documents, EditorChannel as DocumentsChannel, MemoryEditor } from 'greybel-documents-host-provider';
 import { BuildFailure, Builds, type BuildResult, EditorChannel, EditorRouter, Transform } from 'greybel-builder';
@@ -31,9 +31,9 @@ export class Builder {
         ]
       })
       .then((session) => {
-        new DocumentsChannel(session.transport).use(this.#documents);
+        new DocumentsChannel(session.transport, { routers: [this.#documents] });
 
-        return { session, builder: new EditorChannel(session.transport).use(new SilentEditor()) };
+        return { session, builder: new EditorChannel(session.transport, { routers: [new SilentEditor()] }) };
       });
   }
 
