@@ -133,6 +133,8 @@ describe('the page greybel execute serves', () => {
 
     await page.goto(url!);
     await expect.poll(() => page.evaluate(() => window.windowPage.getDisplayList() !== undefined)).toBe(true);
+    // The window's first frame links the focus order that Tab follows.
+    await page.evaluate(() => new Promise(requestAnimationFrame));
 
     await page.keyboard.press('Tab');
     await page.keyboard.type('web');
