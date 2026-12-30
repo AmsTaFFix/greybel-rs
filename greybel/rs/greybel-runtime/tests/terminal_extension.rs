@@ -1,4 +1,5 @@
 use std::fmt::Write as _;
+use std::pin::pin;
 use std::time::Duration;
 
 use greybel_io::{Key, KeyPollResult};
@@ -927,7 +928,7 @@ end for"#;
             .cloned()
             .collect()
     };
-    let mut termination = Box::pin(harness.send_launch(&create_mock_launch(false, false)));
+    let mut termination = pin!(harness.send_launch(&create_mock_launch(false, false)));
 
     while uploads(&harness).is_empty() {
         harness.advance(Duration::from_millis(10));

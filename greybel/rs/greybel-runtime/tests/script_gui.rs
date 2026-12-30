@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::pin::pin;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -266,7 +267,7 @@ fn should_terminate_a_loop_of_natives_that_return_at_once() {
 
         page.send_on(PageTrigger::Show, GuiEventKind::Close, None, &[]);
 
-        let mut launch = Box::pin(harness.send_launch(&create_mock_launch(false, false)));
+        let mut launch = pin!(harness.send_launch(&create_mock_launch(false, false)));
 
         harness.run_for(20);
         harness.editor.send(&Terminate {}).expect("sent");
@@ -287,7 +288,7 @@ fn should_send_the_windows_changes_and_lines_when_the_program_pauses() {
 
     set_breakpoints(&mut harness, MAIN, &[5]);
 
-    let _launch = Box::pin(harness.launch(true, false));
+    let _launch = pin!(harness.launch(true, false));
 
     harness.await_stops(1);
     harness.run_for(20);

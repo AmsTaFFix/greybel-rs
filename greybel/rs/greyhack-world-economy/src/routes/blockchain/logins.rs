@@ -26,8 +26,8 @@ pub(super) async fn login_coin(
         .coins
         .login_coin(name, user, password)
         .await?
-        .map_or_else(
-            || Login::Failure(Failure::Economy(EconomyFailure::IncorrectCredentials)),
+        .map_or(
+            Login::Failure(Failure::Economy(EconomyFailure::IncorrectCredentials)),
             Login::Object,
         ))
 }
@@ -52,8 +52,8 @@ pub(super) async fn login_wallet(
         .wallets
         .login_wallet(user, password)
         .await?
-        .map_or_else(
-            || Login::Failure(Failure::Economy(EconomyFailure::IncorrectCredentials)),
+        .map_or(
+            Login::Failure(Failure::Economy(EconomyFailure::IncorrectCredentials)),
             Login::Object,
         ))
 }
