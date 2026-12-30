@@ -8,5 +8,6 @@ mod name_table;
 mod namespaces;
 mod once_load;
 mod path_mapping;
+mod shared_dependencies;
 mod source_map;
 mod support;

@@ -16,7 +16,7 @@ pub(super) struct Bundler<'a, E> {
     namespaces: Vec<String>,
     constants: ConstantTable,
     once_file_visits: FxHashSet<ModuleId>,
-    wrapper_modules: FxHashSet<ModuleId>,
+    collected_modules: FxHashSet<ModuleId>,
 }
 
 impl<'a, E: Emitter> Bundler<'a, E> {
@@ -35,7 +35,7 @@ impl<'a, E: Emitter> Bundler<'a, E> {
             namespaces: module_namespaces(graph, options.obfuscation),
             constants: ConstantTable::from_asts(graph.ids().map(|id| &*graph.module(id).ast)),
             once_file_visits: FxHashSet::default(),
-            wrapper_modules: FxHashSet::default(),
+            collected_modules: FxHashSet::default(),
         })
     }
 
@@ -121,7 +121,7 @@ impl<'a, E: Emitter> Bundler<'a, E> {
     }
 
     fn collect(&mut self, root: ModuleId, id: ModuleId, parts: &mut Vec<Part>) -> Result<()> {
-        if self.wrapper_modules.contains(&id) {
+        if id != root && !self.collected_modules.insert(id) {
             return Ok(());
         }
 
@@ -129,8 +129,6 @@ impl<'a, E: Emitter> Bundler<'a, E> {
         let module = graph.module(id);
 
         if id != root && module.is_imported() {
-            self.wrapper_modules.insert(id);
-
             let code = self.emit_module(id)?;
 
             parts.push(self.template.fill(&self.namespaces[id.index()], &code));
