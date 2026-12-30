@@ -170,11 +170,13 @@ impl ModuleGraph {
         &self.native_imports[id.index()]
     }
 
+    /// The file and every file it loads, at any depth, in load order. A file repeats for each `#include` that inserts
+    /// it; `#import`, `#include_once` and `import_code` each add it only the first time.
     #[must_use]
     pub fn dependency_order(&self, id: ModuleId) -> Vec<&Ast> {
         let mut asts = Vec::new();
 
-        self.push_dependency_order(id, &mut Vec::new(), &mut asts);
+        self.push_dependency_order(id, &mut Vec::new(), &mut FxHashSet::default(), &mut asts);
 
         asts
     }
@@ -183,18 +185,19 @@ impl ModuleGraph {
         &'g self,
         id: ModuleId,
         stack: &mut Vec<ModuleId>,
+        loads: &mut FxHashSet<(ModuleId, ImportKind)>,
         asts: &mut Vec<&'g Ast>,
     ) {
-        if stack.contains(&id) {
-            return;
-        }
-
         let module = self.module(id);
 
         asts.push(&module.ast);
         stack.push(id);
         for edge in module.dependencies() {
-            self.push_dependency_order(edge.module, stack, asts);
+            if !stack.contains(&edge.module)
+                && (edge.kind == ImportKind::Include || loads.insert((edge.module, edge.kind)))
+            {
+                self.push_dependency_order(edge.module, stack, loads, asts);
+            }
         }
 
         stack.pop();

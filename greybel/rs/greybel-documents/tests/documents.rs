@@ -100,6 +100,43 @@ fn should_record_a_cycle_not_fail_on_it() {
 }
 
 #[test]
+fn should_repeat_only_the_files_that_an_include_inserts() {
+    let shared =
+        "#import once from \"once.src\"\n#include_once \"util.src\"\n#include \"part.src\"";
+    let files = [
+        (
+            "/main.src",
+            "#import a from \"a.src\"\n#import b from \"b.src\"",
+        ),
+        ("/a.src", shared),
+        ("/b.src", shared),
+        ("/once.src", "print \"once\""),
+        ("/util.src", "print \"util\""),
+        ("/part.src", "print \"part\""),
+    ];
+    let graph = load_graph(&files).expect("loads");
+
+    let sources: Vec<&str> = graph
+        .dependency_order(graph.entry().expect("entry"))
+        .into_iter()
+        .map(|ast| ast.source())
+        .collect();
+
+    assert_eq!(
+        sources,
+        [
+            files[0].1,
+            shared,
+            "print \"once\"",
+            "print \"util\"",
+            "print \"part\"",
+            shared,
+            "print \"part\"",
+        ]
+    );
+}
+
+#[test]
 fn should_name_who_asked_for_a_missing_file() {
     let projects: [&[(&str, &str)]; 3] = [
         &[("/main.src", "#include \"missing\"")],

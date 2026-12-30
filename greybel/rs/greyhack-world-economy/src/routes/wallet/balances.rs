@@ -58,8 +58,8 @@ pub(super) async fn read_balance(
         .wallets
         .balance(wallet, coin)
         .await?
-        .map_or_else(
-            || Figure::Failure(Failure::Economy(EconomyFailure::NoCoinBalance)),
+        .map_or(
+            Figure::Failure(Failure::Economy(EconomyFailure::NoCoinBalance)),
             Figure::Number,
         ))
 }

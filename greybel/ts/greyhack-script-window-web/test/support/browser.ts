@@ -8,7 +8,7 @@ import type * as bundle from '../../src/index.js';
 const SCRIPT = new URL('../../dist-test/index.iife.js', import.meta.url);
 const WASM = new URL('../../dist-test/greyhack-script-window-web.wasm', import.meta.url);
 
-export const FORM_OPS = JSON.stringify([
+const FORM_OPS = JSON.stringify([
   { op: 0, window: 4, text: 'Form', program: 'ask', width: 300, height: 200 },
   { op: 1, window: 4, id: 'name', widget: 2, value: 'bob' },
   { op: 1, window: 4, id: 'ok', widget: 1, text: 'OK' },
@@ -52,6 +52,12 @@ export async function openPage(): Promise<Page> {
   }, readFileSync(WASM).toString('base64'));
 
   return page;
+}
+
+/** Opens the form's window and waits for its first frame, which links the focus order that Tab follows. */
+export async function showForm(page: Page): Promise<void> {
+  await page.evaluate((ops) => window.scriptWindow.applyGame(ops), FORM_OPS);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
 }
 
 /** The centre of a widget's hit region, in page pixels. */

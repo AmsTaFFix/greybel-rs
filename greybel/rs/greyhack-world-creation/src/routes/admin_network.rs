@@ -61,8 +61,8 @@ async fn add_computer(
         .network_generation
         .add_computer_to(router, &computer.into())
         .await?
-        .map_or_else(
-            || Creation::Failure(AdminFailure::LanAddressTaken),
+        .map_or(
+            Creation::Failure(AdminFailure::LanAddressTaken),
             Creation::Object,
         ))
 }

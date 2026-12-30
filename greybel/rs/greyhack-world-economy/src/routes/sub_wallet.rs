@@ -281,8 +281,8 @@ pub async fn read_balance(
 ) -> Result<Figure> {
     Ok(read_sub_wallet_value(world, sub_wallet, |sub| sub.balance)
         .await?
-        .map_or_else(
-            || Figure::Failure(Failure::Economy(EconomyFailure::UnknownSubwallet)),
+        .map_or(
+            Figure::Failure(Failure::Economy(EconomyFailure::UnknownSubwallet)),
             Figure::Number,
         ))
 }

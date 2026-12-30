@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FORM_OPS, findWidgetCentre, openPage, readPixel } from './support/browser.js';
+import { findWidgetCentre, openPage, readPixel, showForm } from './support/browser.js';
 
 const CLICK = 0;
 const SUBMIT = 2;
@@ -9,8 +9,7 @@ describe('a mounted window', () => {
   it("should paint the game's ops once the window shows", async () => {
     const page = await openPage();
 
-    await page.evaluate((ops) => window.scriptWindow.applyGame(ops), FORM_OPS);
-    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await showForm(page);
 
     const size = await page.locator('canvas').evaluate((canvas: HTMLCanvasElement) => [canvas.width, canvas.height]);
     // The title bar's middle, under the dialog's 8 pixel glow.
@@ -24,7 +23,7 @@ describe('a mounted window', () => {
   it('should edit a field in a native input and submit it with Enter', async () => {
     const page = await openPage();
 
-    await page.evaluate((ops) => window.scriptWindow.applyGame(ops), FORM_OPS);
+    await showForm(page);
     await page.keyboard.press('Tab');
 
     const input = page.locator('#host input');
@@ -44,7 +43,7 @@ describe('a mounted window', () => {
   it('should give the typed values before any event sends them', async () => {
     const page = await openPage();
 
-    await page.evaluate((ops) => window.scriptWindow.applyGame(ops), FORM_OPS);
+    await showForm(page);
     await page.keyboard.press('Tab');
     await page.keyboard.press('End');
     await page.keyboard.type('!');
@@ -56,7 +55,7 @@ describe('a mounted window', () => {
   it('should click a button through the core', async () => {
     const page = await openPage();
 
-    await page.evaluate((ops) => window.scriptWindow.applyGame(ops), FORM_OPS);
+    await showForm(page);
 
     const { x, y } = await findWidgetCentre(page, 'ok');
 

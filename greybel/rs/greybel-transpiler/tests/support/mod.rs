@@ -5,6 +5,7 @@ pub mod greybel;
 pub mod greyscript;
 pub mod name_table;
 pub mod path_mapping;
+pub mod shared_dependencies;
 pub mod source_map;
 
 use std::fmt::Write;
