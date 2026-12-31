@@ -100,6 +100,16 @@ impl Inference<'_> {
                     continue;
                 }
 
+                if let Some(ty) = self
+                    .model
+                    .custom_type(self.position.document, ast.slice(span))
+                {
+                    let type_map = ty.map;
+                    let (class, target) = (self.object_type(map), self.object_type(type_map));
+
+                    self.add_conformance(class, target);
+                }
+
                 let implementation = Implementation {
                     map,
                     document: self.position.document,

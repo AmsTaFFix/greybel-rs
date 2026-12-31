@@ -65,6 +65,7 @@ pub struct TypeDoc {
 pub struct PropertyDoc {
     pub line: usize,
     pub path: Vec<String>,
+    pub path_positions: Vec<TextPosition>,
     pub ty: TypeExpr,
     pub description: Option<String>,
     pub optional: bool,
@@ -75,6 +76,7 @@ pub struct PropertyDoc {
 pub struct FunctionDoc {
     pub line: usize,
     pub name: String,
+    pub name_position: TextPosition,
     pub params: Vec<ParamDoc>,
     pub returns: Option<TypeExpr>,
     pub mutated_parameter: Option<String>,
@@ -187,8 +189,8 @@ impl Reader {
             Some(Tag::Template) => self.read_template(index, remainder),
             Some(Tag::Typedef) => self.read_typedef(index, remainder),
             Some(Tag::Extends) => self.read_extends(index, remainder),
-            Some(Tag::Property | Tag::Prop) => self.read_property(index, remainder),
-            Some(Tag::Function) => self.read_function(index, remainder),
+            Some(Tag::Property | Tag::Prop) => self.read_property(index, line, remainder),
+            Some(Tag::Function) => self.read_function(index, line, remainder),
             Some(Tag::Description) => Some(self.read_description(remainder)),
             Some(Tag::Example) => Some(self.read_example(remainder)),
             Some(Tag::Deprecated) => {
@@ -260,14 +262,9 @@ impl Reader {
             return self.report_invalid(index, &Self::tag_message(Tag::Param, "requires a name"));
         }
 
-        let start = self.line_start + (name.as_ptr().addr() - line.as_ptr().addr());
         let param = ParamDoc {
             name: name.to_owned(),
-            name_position: TextPosition {
-                line: index,
-                start,
-                end: start + name.len(),
-            },
+            name_position: self.position_of(index, line, name),
             ty,
             description: Self::trimmed_text(text),
             optional,
@@ -282,6 +279,17 @@ impl Reader {
         self.doc.params.push(param);
 
         Some(Section::Param(self.doc.params.len() - 1))
+    }
+
+    /// `name` must be a slice of `line`.
+    fn position_of(&self, index: usize, line: &str, name: &str) -> TextPosition {
+        let start = self.line_start + (name.as_ptr().addr() - line.as_ptr().addr());
+
+        TextPosition {
+            line: index,
+            start,
+            end: start + name.len(),
+        }
     }
 
     fn read_returns(&mut self, index: usize, remainder: &str) -> Option<Section> {
@@ -483,13 +491,14 @@ impl Reader {
         Some(Section::Type(ty))
     }
 
-    fn read_property(&mut self, index: usize, remainder: &str) -> Option<Section> {
+    fn read_property(&mut self, index: usize, line: &str, remainder: &str) -> Option<Section> {
         let ty = self.type_section(Tag::Property, index)?;
         let braced_remainder = remainder
             .strip_prefix("{readonly ")
             .map(|remainder| format!("{{{remainder}"));
-        let (expr, remainder) =
+        let (expr, text) =
             TypeExpr::parse_braced_prefix(braced_remainder.as_deref().unwrap_or(remainder));
+        let remainder = &remainder[remainder.len() - text.len()..];
         let Ok(Some(expr)) = expr else {
             return self
                 .report_invalid(index, &Self::tag_message(Tag::Property, "requires a type"));
@@ -498,20 +507,22 @@ impl Reader {
             .split_once(char::is_whitespace)
             .unwrap_or((remainder, ""));
         let optional = path.starts_with('[');
-        let path: Vec<String> = path
-            .trim_matches(['[', ']'])
-            .split('.')
-            .map(str::to_owned)
-            .collect();
+        let path: Vec<&str> = path.trim_matches(['[', ']']).split('.').collect();
 
-        if path.iter().any(String::is_empty) {
+        if path.iter().any(|name| name.is_empty()) {
             return self
                 .report_invalid(index, &Self::tag_message(Tag::Property, "requires a name"));
         }
 
+        let path_positions = path
+            .iter()
+            .map(|name| self.position_of(index, line, name))
+            .collect();
+
         self.doc.types[ty].properties.push(PropertyDoc {
             line: index,
-            path,
+            path_positions,
+            path: path.into_iter().map(str::to_owned).collect(),
             ty: expr,
             description: Self::trimmed_text(text),
             optional,
@@ -521,7 +532,7 @@ impl Reader {
         Some(Section::Type(ty))
     }
 
-    fn read_function(&mut self, index: usize, remainder: &str) -> Option<Section> {
+    fn read_function(&mut self, index: usize, line: &str, remainder: &str) -> Option<Section> {
         let ty = self.type_section(Tag::Function, index)?;
         let name = remainder.split_whitespace().next().unwrap_or_default();
 
@@ -530,11 +541,13 @@ impl Reader {
                 .report_invalid(index, &Self::tag_message(Tag::Function, "requires a name"));
         }
 
+        let name_position = self.position_of(index, line, name);
         let functions = &mut self.doc.types[ty].functions;
 
         functions.push(FunctionDoc {
             line: index,
             name: name.to_owned(),
+            name_position,
             params: Vec::new(),
             returns: None,
             mutated_parameter: None,

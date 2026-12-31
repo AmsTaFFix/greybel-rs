@@ -74,7 +74,7 @@ impl Inference<'_> {
         }
     }
 
-    fn is_assignable(&self, actual: TypeId, target: TypeId) -> bool {
+    pub(super) fn is_assignable(&self, actual: TypeId, target: TypeId) -> bool {
         self.types.variants(actual).any(|actual| {
             self.types
                 .variants(target)

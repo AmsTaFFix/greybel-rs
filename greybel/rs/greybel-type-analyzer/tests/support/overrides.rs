@@ -1,9 +1,9 @@
-use greybel_core::Position;
+use greybel_core::{Position, Range};
 use greybel_documents_memory_provider::MemoryProvider;
 use greybel_type_analyzer::{Analyzer, CallHierarchyItem, Dialect, MemberLink};
 
 use super::call_hierarchy::summary;
-use super::import_references::{ImportProject, places};
+use super::import_references::{ImportProject, apply, places};
 use super::type_scope::load_files;
 use super::uri;
 use super::workspace::load;
@@ -180,6 +180,23 @@ impl OverrideProject {
             .collect()
     }
 
+    pub fn prepare_rename(&self, index: usize) -> Option<Range> {
+        let (path, position) = self.0.at(index);
+
+        self.analyzer().prepare_rename(&uri(path), position)
+    }
+
+    pub fn rename_source(&self, index: usize, source: &str, name: &str) -> String {
+        let (path, position) = self.0.at(index);
+        let edit = self
+            .analyzer()
+            .rename(&uri(path), position, name)
+            .expect("renameable");
+        let mut files = apply(&[(path.to_owned(), source.to_owned())], &edit);
+
+        files.remove(0).1
+    }
+
     pub fn definition(&self, index: usize) -> Vec<(u32, u32)> {
         let (path, position) = self.0.at(index);
 
@@ -198,6 +215,9 @@ impl OverrideProject {
                 let start = definition.location.range.start;
                 let link = match definition.link {
                     MemberLink::Override => None,
+                    MemberLink::TypeDeclaration { name } => {
+                        Some((name, (start.line, start.character)))
+                    }
                     MemberLink::Use { text, location } => Some((
                         text,
                         (location.range.start.line, location.range.start.character),

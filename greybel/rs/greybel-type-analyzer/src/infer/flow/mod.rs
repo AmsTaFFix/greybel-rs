@@ -85,6 +85,8 @@ impl FactList {
 pub(crate) struct FlowState {
     facts: FactList,
     members: MemberFactList,
+    /// Sorted, because loops compare flow states.
+    container_targets: Vec<(SlotId, TypeId)>,
     has_no_assignment_default: bool,
     reachable: bool,
 }
@@ -94,6 +96,7 @@ impl Default for FlowState {
         Self {
             facts: FactList::default(),
             members: MemberFactList::default(),
+            container_targets: Vec::new(),
             has_no_assignment_default: false,
             reachable: true,
         }
@@ -121,6 +124,24 @@ impl FlowState {
         } else {
             Fact::DECLARED_TYPE
         }
+    }
+
+    pub(crate) fn container_targets(&self, slot: SlotId) -> impl Iterator<Item = TypeId> + '_ {
+        self.container_targets
+            .iter()
+            .filter(move |&&(candidate, _)| candidate == slot)
+            .map(|&(_, target)| target)
+    }
+
+    pub(crate) fn add_container_target(&mut self, slot: SlotId, target: TypeId) {
+        if let Err(index) = self.container_targets.binary_search(&(slot, target)) {
+            self.container_targets.insert(index, (slot, target));
+        }
+    }
+
+    pub(crate) fn clear_container_targets(&mut self, slot: SlotId) {
+        self.container_targets
+            .retain(|&(candidate, _)| candidate != slot);
     }
 
     pub(crate) fn is_reachable(&self) -> bool {
@@ -204,7 +225,7 @@ impl Inference<'_> {
         self.restricted_type(ty, fact)
     }
 
-    pub(crate) fn join_flows(&mut self, left: FlowState, right: &FlowState) -> FlowState {
+    pub(crate) fn join_flows(&mut self, mut left: FlowState, right: &FlowState) -> FlowState {
         if !left.reachable {
             return right.clone();
         }
@@ -220,6 +241,11 @@ impl Inference<'_> {
         } else {
             Fact::DECLARED_TYPE
         };
+
+        for &(slot, target) in &right.container_targets {
+            left.add_container_target(slot, target);
+        }
+
         let (left_default, right_default) = (left.default_fact(), right.default_fact());
         let mut facts = Vec::with_capacity(left.facts.0.len().max(right.facts.0.len()));
         let mut left_facts = left.facts.0.into_iter().peekable();
@@ -267,6 +293,7 @@ impl Inference<'_> {
         FlowState {
             facts,
             members,
+            container_targets: left.container_targets,
             has_no_assignment_default,
             reachable: true,
         }

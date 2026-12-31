@@ -1,8 +1,9 @@
-use greybel_core::{BinaryOp, NodeId, NodeKind};
+use greybel_core::{BinaryOp, NodeId};
 
 use super::MessagePart;
 use crate::diagnostic::DiagnosticKind;
 use crate::infer::Inference;
+use crate::member_access::MemberAccess;
 use crate::types::{LiteralType, Type, TypeId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,7 +209,9 @@ impl Inference<'_> {
     ) {
         let site = self.position.site(node);
         let has_prior_report = operands.iter().any(|&(operand, _)| {
-            let site = self.position.site(self.without_parentheses(operand));
+            let site = self
+                .position
+                .site(MemberAccess::strip_parentheses(self.ast(), operand));
 
             self.pass.visits.invalid_operations.contains(&site)
         });
@@ -239,13 +242,5 @@ impl Inference<'_> {
         ));
 
         self.defer_diagnostic(DiagnosticKind::InvalidOperation, node, message);
-    }
-
-    fn without_parentheses(&self, mut node: NodeId) -> NodeId {
-        while let NodeKind::Parenthesis(parenthesis) = self.ast().kind(node) {
-            node = parenthesis.expression;
-        }
-
-        node
     }
 }

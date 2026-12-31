@@ -262,6 +262,7 @@ impl SemanticModel {
 
     pub(crate) fn member_entries(&self) -> FxHashMap<SlotId, (MapId, &str)> {
         self.class_maps()
+            .chain(self.maps().filter(|&map| self.is_custom_type_map(map)))
             .flat_map(|map| {
                 self.map(map)
                     .entries

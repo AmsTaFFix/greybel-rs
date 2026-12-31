@@ -15,6 +15,8 @@ pub(crate) struct DeclarationTable {
     readonly_members: FxHashSet<(MapId, Box<str>)>,
     optional_members: FxHashSet<(MapId, Box<str>)>,
     pub property_slots: FxHashSet<SlotId>,
+    /// Written types of variables and parameters.
+    pub variable_types: FxHashMap<SlotId, TypeId>,
     pub enum_types: FxHashMap<TypeNameId, TypeId>,
     /// Statement type IDs by syntax site.
     pub statement_types: FxHashMap<Site, TypeNameId>,

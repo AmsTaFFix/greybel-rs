@@ -990,6 +990,27 @@ visit(new Box, @print)";
 }
 
 #[test]
+fn should_find_the_members_of_both_maps_of_an_addition() {
+    let source = "read = function(id)
+  if id then return {\"ok\": true, \"id\": id}
+  return {\"ok\": false}
+end function
+a = {\"error\": \"\"} + read(1)
+a.error
+a.ok
+a.id
+a.other";
+    let workspace = with_document(Dialect::GreyScript, source);
+
+    let messages = messages_of_kind(&workspace, DiagnosticKind::UnknownMember);
+
+    assert_eq!(
+        messages,
+        to_owned_messages(&[(9, "Cannot find \"other\" in this map.")])
+    );
+}
+
+#[test]
 fn should_not_report_members_of_the_custom_object() {
     let source = "get_custom_object.a = 1\nx = get_custom_object.setElsewhere";
     let workspace = with_document(Dialect::GreyScript, source);

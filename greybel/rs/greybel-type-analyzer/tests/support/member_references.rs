@@ -32,6 +32,18 @@ slots = save_slots.SaveSlots.create(\"saves\")
 window = launcher.Launcher.create(slots)
 print window.remove_slot(1)";
 
+pub const TOOL: &str = "Tool = {}
+Tool.|run = function()
+  return 1
+end function";
+
+pub const TOOL_REPLACEMENT: &str = "#include_once \"tool.src\"
+Tool = {}
+Tool.run = function()
+  return \"text\"
+end function
+#include_once \"part.src\"";
+
 pub type PlaceTable = Vec<(String, u32, u32)>;
 
 pub struct MemberProject {
@@ -88,4 +100,11 @@ impl MemberProject {
 
         places(find(&Analyzer::new(&self.workspace), path, *position))
     }
+}
+
+pub fn member_places<const N: usize>(places: [(&str, u32, u32); N]) -> Vec<(String, u32, u32)> {
+    places
+        .iter()
+        .map(|&(path, line, character)| (path.to_owned(), line, character))
+        .collect()
 }

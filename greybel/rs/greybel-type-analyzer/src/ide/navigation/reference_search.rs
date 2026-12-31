@@ -221,6 +221,16 @@ impl<'w> ReferenceSearch<'w> {
             .locations
             .extend(analyzer.class_name_locations(analysis, slots));
 
+        for (file, span, location) in analyzer.member_declaration_locations(analysis, slots) {
+            let start = (file, Start::Offset(span.start));
+
+            self.set.locations.push(location);
+
+            if !self.starts.contains(&start) {
+                self.starts.push(start);
+            }
+        }
+
         let (names, is_method) = Analyzer::member_names(analysis, slots);
 
         self.set

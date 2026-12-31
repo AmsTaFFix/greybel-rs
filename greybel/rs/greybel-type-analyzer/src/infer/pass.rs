@@ -5,7 +5,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::flow::{SideEffect, SideEffectTable};
 use super::validation::DeferredDiagnostic;
 use crate::diagnostic::Diagnostic;
-use crate::model::{CallContextId, DocumentIndex, GenericInstanceId, Site};
+use crate::model::{CallContextId, DocumentIndex, GenericInstanceId, Site, SlotId};
+use crate::types::TypeId;
 
 #[derive(Default)]
 pub(crate) struct Pass {
@@ -16,6 +17,18 @@ pub(crate) struct Pass {
     pub function_side_effects: SideEffectTable,
     pub document_side_effects: FxHashMap<DocumentIndex, SideEffect>,
     pub visits: PassVisitTable,
+    /// `(value, target)` type pairs used to link `type` member slots after inference.
+    pub conformances: FxHashSet<(TypeId, TypeId)>,
+    pub container_targets: FxHashSet<ContainerUse>,
+    pub container_mutations: FxHashSet<ContainerUse>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ContainerUse {
+    pub slot: SlotId,
+    pub container_type: TypeId,
+    /// `slot` is a direct variable of the scope where the use was recorded.
+    pub is_local: bool,
 }
 
 #[derive(Default)]

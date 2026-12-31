@@ -177,6 +177,7 @@ impl Inference<'_> {
             return None;
         }
 
+        self.add_conformance(container_type, current);
         self.widen_targets(node, container_type);
 
         Some(container_type)
@@ -184,6 +185,7 @@ impl Inference<'_> {
 
     fn widen_targets(&mut self, node: NodeId, container_type: TypeId) {
         for slot in self.target_slots(node) {
+            self.add_container_conformances(slot, container_type);
             self.widen_by_write(slot, container_type);
             self.widen_fact(slot, container_type);
             self.flow.add_mutation(&self.model, slot);
@@ -197,6 +199,10 @@ impl Inference<'_> {
     /// by a type of its own shape that contains `any`, such as `list<any>` for `list<string>`. Of a union, only these
     /// variants are ignored.
     pub(super) fn widen_by_write(&mut self, slot: SlotId, ty: TypeId) {
+        if self.declarations.property_slots.contains(&slot) {
+            self.add_conformance(ty, self.model.slot_type(slot));
+        }
+
         if !self.declarations.property_slots.contains(&slot) || !self.has_any(ty) {
             self.widen(slot, ty);
 
@@ -348,7 +354,7 @@ impl Inference<'_> {
         })
     }
 
-    fn target_slots(&mut self, node: NodeId) -> Vec<SlotId> {
+    pub(super) fn target_slots(&mut self, node: NodeId) -> Vec<SlotId> {
         let ast = self.ast();
 
         match ast.kind(node) {
@@ -435,6 +441,7 @@ impl Inference<'_> {
 
         let container_type = self.types.union_all(container_types);
 
+        self.add_conformance(container_type, base);
         self.widen_targets(target, container_type);
     }
 

@@ -1,6 +1,7 @@
 mod annotation;
 mod assignment;
 mod call;
+mod conformance;
 mod constant;
 mod context;
 mod custom;
@@ -220,6 +221,7 @@ impl<'a> Inference<'a> {
     }
 
     fn finish(mut self) -> Analysis {
+        self.link_members();
         self.validate_variables();
         self.validate_deprecated_uses();
         self.validate_declarations();

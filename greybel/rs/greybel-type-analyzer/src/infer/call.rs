@@ -80,6 +80,7 @@ impl Inference<'_> {
         };
 
         self.apply_call_side_effect(function);
+        self.add_argument_conformances(function, site);
 
         let mutation = self.call_mutation(function, site);
 
