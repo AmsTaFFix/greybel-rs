@@ -64,18 +64,18 @@ const CODE_PLACEHOLDER: &str = "\"__MODULE_CODE__\"";
 pub(crate) fn emit_multiline_string_function<'a, E: Emitter>(
     emitter: &mut E,
     mut asts: impl Iterator<Item = &'a Ast>,
+    mut injections: impl Iterator<Item = &'a str>,
     options: &TranspileOptions,
 ) -> Result<Option<String>> {
     let helper = multiline_string_helper(options);
     let has_rewrites = options.multiline_string_style != MultilineStringStyle::Replace
         && LineBreakStyle::from_options(options, helper).rewrites()
-        && asts.any(|ast| {
-            !ast.injects.is_empty()
-                || ast.literals.iter().any(|&id| {
-                    matches!(ast.kind(id), NodeKind::Literal(literal) if matches!(literal.value, LiteralValue::String(_)))
-                        && LiteralText::is_multiline(ast.text(id).unwrap_or_default())
-                })
-        });
+        && (asts.any(|ast| {
+            ast.literals.iter().any(|&id| {
+                matches!(ast.kind(id), NodeKind::Literal(literal) if matches!(literal.value, LiteralValue::String(_)))
+                    && LiteralText::is_multiline(ast.text(id).unwrap_or_default())
+            })
+        }) || (!options.dev_mode && injections.any(LiteralText::is_multiline)));
 
     if !has_rewrites {
         return Ok(None);

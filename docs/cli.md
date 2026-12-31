@@ -151,7 +151,7 @@ There is no `greybel transform` subcommand. Builds transform files and resolve d
 
 Uglify supports `--obfuscation` / `-o`, `--disable-literals-optimization`, `--disable-namespaces-optimization`, and `--exclude-namespaces NAME...` to preserve selected names. Obfuscation draws the short names from an expanded, non-ASCII character set.
 
-`build.multilineStrings` or `--multiline-strings concatenation|join` selects how builds write strings with line breaks. The default `Replace` writes a file about the size of the source; the other two can push a file with a long string past Grey Hack's 160,000 characters. Beautify supports `--beautify-keep-parentheses`, `--beautify-indentation tab|whitespace`, and `--beautify-indentation-spaces N`. Use `--strict-mode`, `--file-extensions EXT...`, and `--silent` for source and reporting controls.
+`build.multilineStrings` or `--multiline-strings concatenation|join` selects how builds write strings with line breaks, including files inserted with `#inject`. The default `Replace` writes a file about the size of the source; the other two can push a file with a long string past Grey Hack's 160,000 characters. Beautify supports `--beautify-keep-parentheses`, `--beautify-indentation tab|whitespace`, and `--beautify-indentation-spaces N`. Use `--strict-mode`, `--file-extensions EXT...`, and `--silent` for source and reporting controls.
 
 ## Source imports and directives
 
