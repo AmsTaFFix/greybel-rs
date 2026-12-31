@@ -15,6 +15,7 @@ type World extends map
 	noise: number
 	kills: number
 	is_finished: number
+	actors: list<map>
 	movers: list<map>
 	switches: list<map>
 	line_changes: map<number, Line>
@@ -34,12 +35,19 @@ type World extends map
 	tic(command: map)
 end type
 
+// The face of the status bar.
+type FaceState extends map
+	picture(player: PlayerState): string
+end type
+
 type PlayerState extends map
 	game: World
 	x: number
 	y: number
 	z: number
 	angle: number
+	sector: Sector
+	view_z: number
 	health: number
 	armor: number
 	armor_class: number
@@ -56,6 +64,9 @@ type PlayerState extends map
 	damage_count: number
 	bonus_count: number
 	attacker: map|null
+	message: string
+	message_tics: number
+	face: FaceState
 	show_message(text: string)
 	give_ammo(kind: number, amount: number): number
 	select_weapon(name: string)

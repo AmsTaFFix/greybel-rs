@@ -210,10 +210,7 @@ impl Inference<'_> {
     /// Declared types are closed like map literals; `extends map` names their kind, not an open key set.
     fn is_closed(&self, map: MapId) -> bool {
         let data = self.model.map(map);
-        let is_declared = matches!(
-            data.origin,
-            MapOrigin::Custom { .. } | MapOrigin::GenericInstance(_)
-        );
+        let is_declared = self.is_declared(map);
 
         (is_declared
             || matches!(
@@ -235,6 +232,13 @@ impl Inference<'_> {
             })
     }
 
+    fn is_declared(&self, map: MapId) -> bool {
+        matches!(
+            self.model.map(map).origin,
+            MapOrigin::Custom { .. } | MapOrigin::GenericInstance(_)
+        )
+    }
+
     pub(crate) fn add_opaque_call_maps(&mut self, site: &CallSite<'_>, with_receiver: bool) {
         let mut types: Vec<TypeId> = site.arguments.to_vec();
 
@@ -251,7 +255,7 @@ impl Inference<'_> {
 
             match *self.types.get(ty) {
                 Type::Object(map) => {
-                    if self.declarations.opaque_call_maps.insert(map) {
+                    if !self.is_declared(map) && self.declarations.opaque_call_maps.insert(map) {
                         self.pass.has_changes = true;
                     }
                 }

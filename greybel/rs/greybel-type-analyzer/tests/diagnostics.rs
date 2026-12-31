@@ -964,6 +964,32 @@ fn should_not_report_members_of_maps_with_unknown_keys() {
 }
 
 #[test]
+fn should_report_unknown_members_of_a_declared_type_after_an_opaque_call() {
+    let source = "// @type Box
+// @extends map
+// @property {string} ip
+Box = {}
+Box.ping = function
+  return self.ip
+end function
+// @param {Box} box
+// @param {function} callback
+visit = function(box, callback)
+  callback(box)
+  return box.pingg
+end function
+visit(new Box, @print)";
+    let workspace = with_document(Dialect::GreyScript, source);
+
+    let messages = messages_of_kind(&workspace, DiagnosticKind::UnknownMember);
+
+    assert_eq!(
+        messages,
+        to_owned_messages(&[(12, "Cannot find \"pingg\" in \"Box\"; did you mean `ping`?")])
+    );
+}
+
+#[test]
 fn should_find_the_members_of_both_maps_of_an_addition() {
     let source = "read = function(id)
   if id then return {\"ok\": true, \"id\": id}
