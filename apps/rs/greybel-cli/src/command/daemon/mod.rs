@@ -23,14 +23,14 @@ enum DaemonAction {
     Toolchain(ToolchainCommand),
     /// Ends every task and stops the daemon.
     Stop {
-        #[arg(long, value_name = "PORT", default_value_t = DaemonAccess::DEFAULT_PORT)]
-        port: u16,
+        #[command(flatten)]
+        port: DaemonPortOption,
     },
     /// Replaces the daemon with the daemon of the newest release, or of `--version`, which it installs. Refuses while
     /// tasks other than world servers run, unless `--force` stops them.
     Update {
-        #[arg(long, value_name = "PORT", default_value_t = DaemonAccess::DEFAULT_PORT)]
-        port: u16,
+        #[command(flatten)]
+        port: DaemonPortOption,
         /// A version such as `0.4.1`; the newest release when omitted.
         #[arg(long, value_name = "VERSION")]
         version: Option<String>,
@@ -41,10 +41,16 @@ enum DaemonAction {
 }
 
 #[derive(Debug, Args)]
-struct TaskListCommand {
+struct DaemonPortOption {
     /// Port of the daemon.
-    #[arg(long, value_name = "PORT", default_value_t = DaemonAccess::DEFAULT_PORT)]
-    port: u16,
+    #[arg(long = "daemon-port", visible_alias = "port", value_name = "PORT", env = "GREYBEL_DAEMON_PORT", default_value_t = DaemonAccess::DEFAULT_PORT)]
+    number: u16,
+}
+
+#[derive(Debug, Args)]
+struct TaskListCommand {
+    #[command(flatten)]
+    port: DaemonPortOption,
     /// Also lists tasks that ended.
     #[arg(long)]
     all: bool,
@@ -54,9 +60,8 @@ struct TaskListCommand {
 struct TaskKillCommand {
     /// ID of the task, as `greybel daemon tasks` lists it.
     task: u64,
-    /// Port of the daemon.
-    #[arg(long, value_name = "PORT", default_value_t = DaemonAccess::DEFAULT_PORT)]
-    port: u16,
+    #[command(flatten)]
+    port: DaemonPortOption,
 }
 
 impl DaemonCommand {
@@ -65,25 +70,27 @@ impl DaemonCommand {
             DaemonAction::Tasks(command) => command.run(runtime),
             DaemonAction::Kill(command) => command.run(runtime),
             DaemonAction::Toolchain(command) => command.run(runtime),
-            DaemonAction::Stop { port } => runtime.block_on(async {
-                let is_stopped = DaemonHostClient::stop(&DaemonAccess::from_port(port))
-                    .await
-                    .map_err(|failure| Self::connect_failure(port, failure))?;
-
-                if !is_stopped {
-                    return Err(Self::connect_failure(port, ConnectFailure::Absent { port }));
-                }
-
-                println!("The daemon on port {port} stopped.");
-
-                Ok(())
-            }),
+            DaemonAction::Stop { port } => runtime.block_on(Self::stop(port.number)),
             DaemonAction::Update {
                 port,
                 version,
                 force,
-            } => runtime.block_on(Self::update(port, version.as_deref(), force)),
+            } => runtime.block_on(Self::update(port.number, version.as_deref(), force)),
         }
+    }
+
+    async fn stop(port: u16) -> Result<(), Failure> {
+        let is_stopped = DaemonHostClient::stop(&DaemonAccess::from_port(port))
+            .await
+            .map_err(|failure| Self::connect_failure(port, failure))?;
+
+        if !is_stopped {
+            return Err(Self::connect_failure(port, ConnectFailure::Absent { port }));
+        }
+
+        println!("The daemon on port {port} stopped.");
+
+        Ok(())
     }
 
     async fn update(port: u16, version: Option<&str>, force: bool) -> Result<(), Failure> {
@@ -132,7 +139,7 @@ impl DaemonCommand {
 impl TaskListCommand {
     pub fn run(self, runtime: &CommandRuntime) -> Result<(), Failure> {
         runtime.block_on(async {
-            let client = DaemonCommand::connect(self.port).await?;
+            let client = DaemonCommand::connect(self.port.number).await?;
             let tasks = client
                 .list_tasks()
                 .await
@@ -185,7 +192,7 @@ impl TaskListCommand {
 impl TaskKillCommand {
     pub fn run(self, runtime: &CommandRuntime) -> Result<(), Failure> {
         runtime.block_on(async {
-            let client = DaemonCommand::connect(self.port).await?;
+            let client = DaemonCommand::connect(self.port.number).await?;
 
             client.stop_task(self.task).await.map_err(|failure| {
                 Failure::new(

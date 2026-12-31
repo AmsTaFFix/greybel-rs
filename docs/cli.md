@@ -352,6 +352,8 @@ greybel daemon toolchain path 0.4.0 --requirement ^0.4
 greybel daemon toolchain remove 0.4.1
 ```
 
+These commands select the daemon with `--daemon-port PORT` or `GREYBEL_DAEMON_PORT`; the default port is 41741. `tasks`, `kill`, `stop` and `update` also accept `--port`.
+
 A command connecting to an incompatible daemon reports both versions. `greybel daemon update` or doctor's `update-daemon` replaces it; active runs and builds require `--force` or confirmation. Updates stop world servers after saving their worlds.
 
 ## Import files without building

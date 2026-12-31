@@ -271,8 +271,10 @@ fn should_run_programs_of_separate_processes_as_daemon_tasks_in_the_shared_world
     assert_eq!(read.stdout(), "from the writer\n");
     assert!(worlds.join("worlds.json").exists(), "the world is saved");
 
-    let tasks =
-        project.run_in_machine_world(&["daemon", "tasks", "--all", "--port", &port], &worlds);
+    let tasks = project.run_in_machine_world(
+        &["daemon", "tasks", "--all", "--daemon-port", &port],
+        &worlds,
+    );
     let stop_result = project.run_in_machine_world(&["daemon", "stop", "--port", &port], &worlds);
 
     assert_eq!(
@@ -284,6 +286,19 @@ fn should_run_programs_of_separate_processes_as_daemon_tasks_in_the_shared_world
         tasks.stdout().contains("World of seed \"test\""),
         "{tasks:?}"
     );
+    assert!(stop_result.success(), "{stop_result:?}");
+}
+
+#[test]
+fn should_manage_the_daemon_on_the_port_of_the_environment_variable() {
+    let project = Project::new(&[("main.src", "print(\"done\")")]);
+
+    let run = project.run(&["execute", "main.src"], "");
+    let tasks = project.run(&["daemon", "tasks", "--all"], "");
+    let stop_result = project.run(&["daemon", "stop"], "");
+
+    assert!(run.success(), "{run:?}");
+    assert!(tasks.stdout().contains("greybel run"), "{tasks:?}");
     assert!(stop_result.success(), "{stop_result:?}");
 }
 
