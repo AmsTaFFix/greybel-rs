@@ -1,6 +1,6 @@
 {
   "name": "greybel-runtime-client",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Client side of the Greybel runtime: the world services of the daemon that runtimes run their programs in, described as the Rust greybel-runtime-client describes them, and resetting their worlds",
   "license": "MIT",
   "type": "module",

@@ -1,5 +1,15 @@
 # greybel-documents-memory-provider
 
+## 0.1.5 · 2026-12-31
+
+### Dependencies
+
+- Update `greybel-documents` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+  - Programs whose files share many dependencies build much faster.
+- Update `greybel-core` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+
 ## 0.1.4 · 2026-12-19
 
 ### Patch changes

@@ -1,6 +1,6 @@
 {
   "name": "greybel-io-web",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The page side of the greybel-io-web crate: its protocol, and routers showing a program's output and reading its input",
   "license": "MIT",
   "type": "module",

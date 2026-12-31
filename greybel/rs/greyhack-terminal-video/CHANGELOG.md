@@ -1,5 +1,12 @@
 # greyhack-terminal-video
 
+## 1.0.3 · 2026-12-31
+
+### Dependencies
+
+- Update `greybel-terminal-extension`, `greybel-io`, `rs/greyhack-terminal-text` with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+
 ## 1.0.2 · 2026-12-19
 
 ### Patch changes

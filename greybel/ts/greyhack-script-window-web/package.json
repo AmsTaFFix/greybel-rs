@@ -1,6 +1,6 @@
 {
   "name": "greyhack-script-window-web",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Grey Hack's script window (create_window) on a page: the greyhack-script-window-web crate on the page's thread applies the program's GuiOps as the game's client does and paints the window, a native field over the edited text field takes the caret, IME, selection and clipboard, and the window's events go to a callback",
   "license": "MIT",
   "type": "module",

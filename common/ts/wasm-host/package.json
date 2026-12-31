@@ -1,6 +1,6 @@
 {
   "name": "wasm-host",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "The TypeScript side of the repository's wasm-bindgen crates: the Vite plugin building a crate to WebAssembly next to its bindings, the worker script instantiating a crate whose start function serves the worker, and serveWasm, with which a worker's host serves it the WebAssembly",
   "license": "MIT",
   "private": true,

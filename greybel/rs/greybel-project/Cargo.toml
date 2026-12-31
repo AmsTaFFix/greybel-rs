@@ -1,7 +1,7 @@
 [package]
 name = "greybel-project"
 description = "A GreyScript project's greybel.json: its settings with their defaults, generated from schemas/greybel, where it is found, and the builds and runs it describes"
-version = "1.0.2"
+version = "1.0.3"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

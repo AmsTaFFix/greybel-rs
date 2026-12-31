@@ -1,6 +1,6 @@
 {
   "name": "greybel-editor-service-client",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Client of greybel-editor-service, which stores the projects the web editor and greybel-vs share: its request and response types and the web editor's project document, generated from schemas/editor-service",
   "license": "MIT",
   "type": "module",

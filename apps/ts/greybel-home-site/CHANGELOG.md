@@ -1,5 +1,12 @@
 # greybel-home-site
 
+## 0.1.3 · 2026-12-31
+
+### Dependencies
+
+- Update `rs/greybel-endpoints` 1.0.2 to 1.0.3, `ts/greybel-endpoints` 0.2.2 to 0.2.3 with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+
 ## 0.1.2 · 2026-12-19
 
 ### Patch changes

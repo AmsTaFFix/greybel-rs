@@ -1,5 +1,35 @@
 # greybel-deploy
 
+## 1.0.3 · 2026-12-31
+
+### Patch changes
+
+- **Update the message hook too: run `greybel doctor --fix`.**
+
+  Hook 3.0.0 is incompatible with this version.
+
+  Greybel's programs, editors and the message hook use typeport 1.0.1.
+
+  - A running daemon from Greybel 1.0.0 to 1.0.3 is incompatible with this version. The CLI tells you to run `greybel daemon update`, and VS Code shows **Update the daemon**. With `--daemon-auto-update` or `greybel.daemon.autoUpdate`, programs update it when it has no running tasks.
+  - Images that Greybel 1.0.0 to 1.0.3 packed into your scripts still draw.
+  - A connection to Grey Hack's message hook that stops reading no longer blocks the hook's other connections.
+  - When the program on the other end of a connection stops reading, messages waiting to be sent are limited to 16 MiB. New messages then fail instead of using more and more memory.
+
+### Dependencies
+
+- Update `greybel-documents` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+  - Programs whose files share many dependencies build much faster.
+- Update `greybel-transpiler` 1.0.2 to 1.0.3 with the following changes:
+  - Builds write the line breaks of `#inject` files so Grey Hack accepts them.
+  - Programs whose files share many dependencies build much faster.
+- Update `greyhack-message-hook-client` with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+  - The message hook client sends its waiting messages before it closes the connection to Grey Hack.
+- Update `greybel-core` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+- Update `greybel-bundler` 1.0.2 to 1.0.3.
+
 ## 1.0.2 · 2026-12-19
 
 ### Patch changes

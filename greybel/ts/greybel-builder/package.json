@@ -1,6 +1,6 @@
 {
   "name": "greybel-builder",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The editor side of the greybel-builder crate: its protocol, for building projects, importing files into Grey Hack and transforming code",
   "license": "MIT",
   "type": "module",

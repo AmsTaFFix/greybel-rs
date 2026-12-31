@@ -1,6 +1,6 @@
 {
   "name": "greybel-documents-host-provider",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The host side of the greybel-documents-host-provider crate: its protocol, and a router serving files held in memory",
   "license": "MIT",
   "type": "module",

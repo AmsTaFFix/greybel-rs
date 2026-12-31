@@ -1,5 +1,56 @@
 # greybel-lsp
 
+## 1.0.3 · 2026-12-31
+
+### Patch changes
+
+- Opening a file no longer reanalyzes unchanged programs that import it.
+
+  The language server caches the diagnostics of closed programs until one of their files or settings changes. Analyzing a program with many imports is also faster.
+- Unknown members of a declared type are reported again after a call of an unknown function.
+
+  One value of the type passed to a function the analyzer doesn't know, such as a callback parameter, turned the check off for the type in the whole program. A map without a declared type still counts as open after such a call, since the function may add keys.
+- `map + map` has the members of both maps.
+
+  Reading a key of the right map was an `unknown-member` warning.
+- References and renames find more uses of a member.
+
+  They now include members of an object that a call creates, and uses in a function called with objects of more than eight types. A property declared in a `type` block no longer loses its type when a program writes a value of unknown type to it. Renaming a member no longer renames a variable that has its name as a value, as in `map[key] = 1`.
+- References, definitions and renames are much faster in projects with many imports.
+
+  The language server analyzed every file that imports the current one, directly or indirectly, as a program of its own. It now skips those that already run in another analyzed program.
+- Renaming a member of a `type` also renames it in values stored as that type.
+
+  Values stored as the type in arguments, list items, map values, properties, results and parameter defaults are now included, along with members linked by `extends` or `implements`. Items added later to a list or map that is stored as that type are included too. The rename also changes the name in the `type` block or in `@property` and `@function` comments, and can start there. Find references lists the same places. Before, the rename changed only some of the uses and the program stopped working.
+
+  References and renames now include string keys, as in `line["front"]`, `line.hasIndex("front")` and `line.remove("front")`. A rename no longer removes the quotes around such a key, and can't start on a number key such as `scores[1]`. Renames do not change computed keys such as `line[side + "_box"]`.
+- **Update the message hook too: run `greybel doctor --fix`.**
+
+  Hook 3.0.0 is incompatible with this version.
+
+  Greybel's programs, editors and the message hook use typeport 1.0.1.
+
+  - A running daemon from Greybel 1.0.0 to 1.0.3 is incompatible with this version. The CLI tells you to run `greybel daemon update`, and VS Code shows **Update the daemon**. With `--daemon-auto-update` or `greybel.daemon.autoUpdate`, programs update it when it has no running tasks.
+  - Images that Greybel 1.0.0 to 1.0.3 packed into your scripts still draw.
+  - A connection to Grey Hack's message hook that stops reading no longer blocks the hook's other connections.
+  - When the program on the other end of a connection stops reading, messages waiting to be sent are limited to 16 MiB. New messages then fail instead of using more and more memory.
+
+### Dependencies
+
+- Update `greybel-documents` 1.0.2 to 1.0.3 with the following changes:
+  - Programs whose files share many dependencies build much faster.
+- Update `greybel-documents-fs-provider` 0.2.2 to 0.2.3, `greybel-library` 1.0.2 to 1.0.3, `greyscript-meta` 1.0.2 to 1.0.3, `greybel-core` 1.0.2 to 1.0.3, `rs/greybel-project` 1.0.2 to 1.0.3.
+- Update `greybel-transpiler` 1.0.2 to 1.0.3 with the following changes:
+  - Builds write the line breaks of `#inject` files so Grey Hack accepts them.
+  - Programs whose files share many dependencies build much faster.
+- Update `greyhack-message-hook-client` 1.0.2 to 1.0.3 with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+  - The message hook client sends its waiting messages before it closes the connection to Grey Hack.
+- Update `greyhack-behaviour` 1.0.2 to 1.0.3 with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+- Update `greybel-type-analyzer` 1.0.2 to 1.1.0 with the following changes:
+  - Type hints and completion show only named variables; the Overview shows full profile numbers.
+
 ## 1.0.2 · 2026-12-19
 
 ### Patch changes

@@ -1,5 +1,17 @@
 # greybel-core
 
+## 1.0.3 · 2026-12-31
+
+### Patch changes
+
+- Opening a file no longer reanalyzes unchanged programs that import it.
+
+  The language server caches the diagnostics of closed programs until one of their files or settings changes. Analyzing a program with many imports is also faster.
+
+### Dependencies
+
+- Update `greybel-core-macros` 1.0.2 to 1.0.3, `greybel-symbols` 1.0.2 to 1.0.3.
+
 ## 1.0.2 · 2026-12-19
 
 ### Patch changes

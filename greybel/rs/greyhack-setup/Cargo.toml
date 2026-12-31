@@ -1,7 +1,7 @@
 [package]
 name = "greyhack-setup"
 description = "Sets up Grey Hack for the message hook: finds the game, installs BepInEx, the message hook and its port"
-version = "1.0.2"
+version = "1.0.3"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

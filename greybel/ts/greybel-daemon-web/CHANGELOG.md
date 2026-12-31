@@ -1,5 +1,16 @@
 # greybel-daemon-web
 
+## 0.2.3 · 2026-12-31
+
+### Dependencies
+
+- Update `greybel-daemon-server` 1.0.2 to 1.0.3, `rs/greybel-daemon-web` 1.0.2 to 1.0.3, `rs/greybel-endpoints` 1.0.2 to 1.0.3, `greybel-source-map` 1.0.2 to 1.0.3, `greybel-toolchain` 1.0.2 to 1.0.3, `rs/greyhack-setup` 1.0.2 to 1.0.3 with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+- Update `greyhack-message-hook-client` 1.0.2 to 1.0.3 with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+  - The message hook client sends its waiting messages before it closes the connection to Grey Hack.
+  - **Update the message hook too: run `greybel doctor --fix`.**
+
 ## 0.2.2 · 2026-12-19
 
 ### Patch changes

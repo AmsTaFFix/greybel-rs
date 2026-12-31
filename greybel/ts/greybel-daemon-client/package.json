@@ -1,6 +1,6 @@
 {
   "name": "greybel-daemon-client",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Client of the Greybel daemon: its protocol, connecting to the machine's daemon with its token, and (`greybel-daemon-client/web`) hosting the daemon in a web worker",
   "license": "MIT",
   "type": "module",

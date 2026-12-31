@@ -1,5 +1,14 @@
 # greyhack-world-missions
 
+## 1.0.3 · 2026-12-31
+
+### Dependencies
+
+- Update `greybel-source-map` with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+- Update `greyhack-behaviour` with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+
 ## 1.0.2 · 2026-12-19
 
 ### Patch changes

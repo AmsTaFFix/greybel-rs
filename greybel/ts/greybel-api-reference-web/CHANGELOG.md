@@ -1,5 +1,31 @@
 # greybel-api-reference-web
 
+## 0.2.3 · 2026-12-31
+
+### Patch changes
+
+- Diagrams in the guide render once they scroll into view.
+
+  Opening the documentation no longer loads Mermaid or blocks on its layout.
+
+### Dependencies
+
+- Update `greybel-documents` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+  - Programs whose files share many dependencies build much faster.
+- Update `rs/greybel-endpoints` 1.0.2 to 1.0.3, `ts/greybel-endpoints` 0.2.2 to 0.2.3, `greybel-api-reference` 1.0.2 to 1.0.3, `rs/greybel-api-reference-web` 0.1.4 to 0.1.5 with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+- Update `greybel-core` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+- Update `greybel-type-analyzer` 1.0.2 to 1.1.0 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+  - Unknown members of a declared type are reported again after a call of an unknown function.
+  - Type hints and completion show only named variables; the Overview shows full profile numbers.
+  - `map + map` has the members of both maps.
+  - References and renames find more uses of a member.
+  - References, definitions and renames are much faster in projects with many imports.
+  - Renaming a member of a `type` also renames it in values stored as that type.
+
 ## 0.2.2 · 2026-12-19
 
 ### Patch changes

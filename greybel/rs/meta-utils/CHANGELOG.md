@@ -1,5 +1,9 @@
 # meta-utils
 
+## 1.0.3 · 2026-12-31
+
+No changes in this package.
+
 ## 1.0.2 · 2026-12-19
 
 ### Patch changes

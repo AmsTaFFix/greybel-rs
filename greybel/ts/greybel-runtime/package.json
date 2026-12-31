@@ -1,6 +1,6 @@
 {
   "name": "greybel-runtime",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "The editor side of the greybel-runtime crate: its protocol, for running and debugging programs in the runtime",
   "license": "MIT",
   "type": "module",

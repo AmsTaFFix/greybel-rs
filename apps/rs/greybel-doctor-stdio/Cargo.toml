@@ -1,7 +1,7 @@
 [package]
 name = "greybel-doctor-stdio"
 description = "Stdio binary `greybel-doctor` that checks and sets up Greybel and Grey Hack for editors, as a task of the Greybel daemon"
-version = "0.2.2"
+version = "0.2.3"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

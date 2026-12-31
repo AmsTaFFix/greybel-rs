@@ -1,6 +1,6 @@
 {
   "name": "greyhack-world-operations",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The host side of the greyhack-world-operations crate: its world protocol, to hand program runtimes a connection to the game server whose world they share",
   "license": "MIT",
   "type": "module",

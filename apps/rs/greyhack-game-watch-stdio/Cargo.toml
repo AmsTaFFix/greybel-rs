@@ -1,7 +1,7 @@
 [package]
 name = "greyhack-game-watch-stdio"
 description = "Stdio binary `greyhack-game-watch` that watches the Grey Hack session on one message-hook port, as a service of the Greybel daemon"
-version = "0.2.2"
+version = "0.2.3"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

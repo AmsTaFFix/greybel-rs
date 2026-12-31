@@ -1,6 +1,6 @@
 {
   "name": "greyhack-terminal-web",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Grey Hack's terminal on a canvas, drawn with WebGL2 like the game's TextMesh Pro, or in software without WebGL2: the greyhack-terminal-web crate, in a worker, lays out the output of the program at the other end of a message target, whose io channel the page relays to it, and gives the page what to draw",
   "license": "MIT",
   "type": "module",

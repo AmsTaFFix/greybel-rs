@@ -1,6 +1,6 @@
 {
   "name": "greybel-home-site",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "The entry page of main.greyscript.org: links to the web editor, the API reference, the VS Code extension and the downloads, with the latest GitHub release of each, built to dist/ for Netlify",
   "license": "MIT",

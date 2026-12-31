@@ -1,7 +1,7 @@
 [package]
 name = "greybel-runtime-stdio"
 description = "Stdio binary `greybel-runtime` for one editor, with terminal rendering, in the world server the Greybel daemon gives it"
-version = "0.2.2"
+version = "0.2.3"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

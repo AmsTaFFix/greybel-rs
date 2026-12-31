@@ -1,5 +1,21 @@
 # greybel-bundler
 
+## 1.0.3 · 2026-12-31
+
+### Dependencies
+
+- Update `greybel-documents` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+  - Programs whose files share many dependencies build much faster.
+- Update `greybel-source-map` 1.0.2 to 1.0.3, `greybel-terminal-extension` 1.0.2 to 1.0.3 with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+- Update `greybel-transpiler` 1.0.2 to 1.0.3 with the following changes:
+  - Builds write the line breaks of `#inject` files so Grey Hack accepts them.
+  - Programs whose files share many dependencies build much faster.
+- Update `greyscript-meta` 1.0.2 to 1.0.3, `miniscript-meta` 1.0.2 to 1.0.3.
+- Update `greybel-core` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+
 ## 1.0.2 · 2026-12-19
 
 ### Patch changes

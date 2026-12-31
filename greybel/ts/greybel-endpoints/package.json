@@ -1,6 +1,6 @@
 {
   "name": "greybel-endpoints",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "The addresses of Greybel's repository, sites, release feed and downloads, generated from schemas/endpoints, and the Vite plugin that writes them into the sites' index.html",
   "license": "MIT",
   "type": "module",

@@ -1,5 +1,17 @@
 # greyhack-world-smart-devices
 
+## 1.0.3 · 2026-12-31
+
+### Dependencies
+
+- Update `greybel-source-map`, `greyhack-world-router`, `greyhack-world-storage`, `greyhack-world-core` with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+- Update `greyhack-world-programs` with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+  - **Update the message hook too: run `greybel doctor --fix`.**
+- Update `greyhack-behaviour` with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+
 ## 1.0.2 · 2026-12-19
 
 ### Patch changes

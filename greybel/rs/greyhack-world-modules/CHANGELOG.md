@@ -1,5 +1,15 @@
 # greyhack-world-modules
 
+## 1.0.3 · 2026-12-31
+
+### Dependencies
+
+- Update `greyhack-world-programs` with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+  - **Update the message hook too: run `greybel doctor --fix`.**
+- Update `greyhack-world-router`, `greyhack-world-storage` with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+
 ## 1.0.2 · 2026-12-19
 
 ### Patch changes

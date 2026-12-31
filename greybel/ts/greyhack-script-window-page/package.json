@@ -1,6 +1,6 @@
 {
   "name": "greyhack-script-window-page",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "The page `greybel execute --gui browser` serves for a program's script window: greyhack-script-window-web mounted on it, the program's ops arriving as server-sent events and the window's events posted back",
   "license": "MIT",

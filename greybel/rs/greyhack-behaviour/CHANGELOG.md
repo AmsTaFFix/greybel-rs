@@ -1,5 +1,21 @@
 # greyhack-behaviour
 
+## 1.0.3 · 2026-12-31
+
+### Patch changes
+
+- Greybel supports Grey Hack 0.9.7452.
+
+  The simulated world follows two changes to the game's system logs:
+
+  - After a shell connects to its own computer, the logs name the address you originally came from. A connection to another computer in the same network now counts as a new hop, even through the network's public address.
+  - Exiting a terminal logs the address of the computer it was opened from.
+
+### Dependencies
+
+- Update `greybel-source-map` with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+
 ## 1.0.2 · 2026-12-19
 
 ### Patch changes

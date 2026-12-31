@@ -1,6 +1,6 @@
 {
   "name": "greybel-builder-web",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "greybel-builder as a browser worker script: new Worker('greybel-builder-web/dist/index.js'), hand it its WebAssembly (greybel-builder-web.wasm) with wasm-host's serveWasm, then a port as duplex-client-driver-worker's hosts do",
   "license": "MIT",
   "type": "module",

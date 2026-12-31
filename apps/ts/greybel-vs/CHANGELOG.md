@@ -2,6 +2,60 @@
 
 Releases before 3.0.0: [greybel-vs's changelog](https://github.com/ayecue/greybel-rs/blob/02aaff4745e345ea2ca0d125be2fe0883b6e4b51/apps/ts/greybel-vs/CHANGELOG.md).
 
+## 4.1.2 · 2026-12-31
+
+### Patch changes
+
+- Type hints and completion show only named variables; the Overview shows full profile numbers.
+
+  - `[name, value] = ...` no longer has a type hint before its opening bracket.
+  - Completion and **Change to "..."** no longer offer the variables the parser adds for destructuring assignments, `for` loops over a pattern and `switch`, such as `__d0`.
+  - **Overview → Profiler** sizes its columns to their numbers instead of cutting them off, and scrolls when the sidebar is too narrow for them.
+  - **Overview → Project → Create launch configurations** has an icon.
+- **Update the message hook too: run `greybel doctor --fix`.**
+
+  Hook 3.0.0 is incompatible with this version.
+
+  Greybel's programs, editors and the message hook use typeport 1.0.1.
+
+  - A running daemon from Greybel 1.0.0 to 1.0.3 is incompatible with this version. The CLI tells you to run `greybel daemon update`, and VS Code shows **Update the daemon**. With `--daemon-auto-update` or `greybel.daemon.autoUpdate`, programs update it when it has no running tasks.
+  - Images that Greybel 1.0.0 to 1.0.3 packed into your scripts still draw.
+  - A connection to Grey Hack's message hook that stops reading no longer blocks the hook's other connections.
+  - When the program on the other end of a connection stops reading, messages waiting to be sent are limited to 16 MiB. New messages then fail instead of using more and more memory.
+
+### Dependencies
+
+- Update `greybel-documents` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+  - Programs whose files share many dependencies build much faster.
+- Update `greybel-toolchain` 1.0.2 to 1.0.3, `rs/greyhack-setup` 1.0.2 to 1.0.3, `ts/greybel-builder-web` 0.1.4 to 0.1.5, `ts/greybel-daemon-client` 0.2.0 to 0.2.1, `ts/greybel-daemon-web` 0.2.2 to 0.2.3, `ts/greybel-documents-host-provider` 0.1.1 to 0.1.2, `ts/greybel-builder` 1.0.0 to 1.0.1, `greybel-editor-service-client` 0.2.0 to 0.2.1, `ts/greybel-endpoints` 0.2.2 to 0.2.3, `ts/greybel-io-web` 1.0.0 to 1.0.1, `ts/greybel-runtime` 0.2.0 to 0.2.1, `ts/greyhack-terminal-text` 0.2.0 to 0.2.1, `ts/greyhack-world-operations` 0.1.1 to 0.1.2, `ts/greybel-runtime-client` 0.2.0 to 0.2.1, `ts/greyhack-world-operations-web` 0.1.3 to 0.1.4, `ts/greybel-lsp-web` 0.1.4 to 0.1.5, `ts/greybel-project` 0.2.2 to 0.2.3, `ts/greybel-runtime-web` 0.1.4 to 0.1.5, `ts/greyhack-script-window-web` 0.2.2 to 0.2.3, `ts/greyhack-terminal-web` 0.2.2 to 0.2.3.
+- Update `greybel-transpiler` 1.0.2 to 1.0.3 with the following changes:
+  - Builds write the line breaks of `#inject` files so Grey Hack accepts them.
+  - Programs whose files share many dependencies build much faster.
+- Update `greyhack-message-hook-client` 1.0.2 to 1.0.3 with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+  - The message hook client sends its waiting messages before it closes the connection to Grey Hack.
+- Update `greyhack-world-programs` 1.0.2 to 1.0.3, `greyhack-behaviour` 1.0.2 to 1.0.3, `rs/greyhack-world-operations` 1.0.2 to 1.0.3, `greyhack-world-shell` 1.0.2 to 1.0.3 with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+- Update `greybel-core` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+- Update `greybel-type-analyzer` 1.0.2 to 1.1.0, `greybel-lsp` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+  - Unknown members of a declared type are reported again after a call of an unknown function.
+  - `map + map` has the members of both maps.
+  - References and renames find more uses of a member.
+  - References, definitions and renames are much faster in projects with many imports.
+  - Renaming a member of a `type` also renames it in values stored as that type.
+- Update `ts/greybel-api-reference-web` 0.2.2 to 0.2.3 with the following changes:
+  - Diagrams in the guide render once they scroll into view.
+- Update `greybel-mcp` 1.0.2 to 1.1.0 with the following changes:
+  - MCP: instructions, tool descriptions and skill references drop security-flavoured phrasing.
+  - `greybel mcp --tools` selects the toolsets the MCP server lists, by default fewer than before.
+  - Renaming a member of a `type` also renames it in values stored as that type.
+- Update `greybel-cli` 1.0.3 to 1.1.0 with the following changes:
+  - `greybel daemon tasks|kill|stop|update` use the daemon port from `GREYBEL_DAEMON_PORT`.
+  - `greybel mcp --tools` selects the toolsets the MCP server lists, by default fewer than before.
+
 ## 4.1.1 · 2026-12-20
 
 ### Patch changes

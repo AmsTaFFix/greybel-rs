@@ -1,5 +1,42 @@
 # greybel-lsp-stdio
 
+## 1.0.3 · 2026-12-31
+
+### Dependencies
+
+- Update `rs/greybel-daemon-client` 1.0.2 to 1.0.3, `greybel-daemon-server` 1.0.2 to 1.0.3, `greybel-documents-fs-provider` 0.2.2 to 0.2.3, `rs/greybel-documents-host-provider` 0.2.2 to 0.2.3, `rs/greybel-endpoints` 1.0.2 to 1.0.3, `greybel-io-terminal` 1.0.2 to 1.0.3, `greybel-source-map` 1.0.2 to 1.0.3, `rs/greybel-builder` 1.0.2 to 1.0.3, `greybel-terminal-extension` 1.0.2 to 1.0.3, `greybel-deploy` 1.0.2 to 1.0.3, `greybel-io` 1.0.2 to 1.0.3, `rs/greybel-io-web` 1.0.2 to 1.0.3, `greybel-toolchain` 1.0.2 to 1.0.3, `rs/greyhack-setup` 1.0.2 to 1.0.3, `greybel-interpreter` 0.2.2 to 0.2.3, `greyscript-intrinsics` 1.0.2 to 1.0.3, `rs/greybel-runtime` 1.0.2 to 1.0.3, `rs/greybel-project` 1.0.2 to 1.0.3 with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+- Update `greybel-documents` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+  - Programs whose files share many dependencies build much faster.
+- Update `greybel-transpiler` 1.0.2 to 1.0.3 with the following changes:
+  - Builds write the line breaks of `#inject` files so Grey Hack accepts them.
+  - Programs whose files share many dependencies build much faster.
+- Update `greyhack-message-hook-client` 1.0.2 to 1.0.3 with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+  - The message hook client sends its waiting messages before it closes the connection to Grey Hack.
+  - **Update the message hook too: run `greybel doctor --fix`.**
+- Update `greybel-core` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+- Update `greyhack-behaviour` 1.0.2 to 1.0.3 with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+- Update `greybel-type-analyzer` 1.0.2 to 1.1.0 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+  - Unknown members of a declared type are reported again after a call of an unknown function.
+  - Type hints and completion show only named variables; the Overview shows full profile numbers.
+  - `map + map` has the members of both maps.
+  - References and renames find more uses of a member.
+  - References, definitions and renames are much faster in projects with many imports.
+  - Renaming a member of a `type` also renames it in values stored as that type.
+- Update `greybel-lsp` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+  - Unknown members of a declared type are reported again after a call of an unknown function.
+  - `map + map` has the members of both maps.
+  - References and renames find more uses of a member.
+  - References, definitions and renames are much faster in projects with many imports.
+  - Renaming a member of a `type` also renames it in values stored as that type.
+  - **Update the message hook too: run `greybel doctor --fix`.**
+
 ## 1.0.2 · 2026-12-19
 
 ### Patch changes

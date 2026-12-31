@@ -1,5 +1,24 @@
 # greybel-builder-stdio
 
+## 0.2.3 · 2026-12-31
+
+### Dependencies
+
+- Update `rs/greybel-daemon-client` 1.0.2 to 1.0.3, `greybel-daemon-server` 1.0.2 to 1.0.3, `rs/greybel-documents-host-provider` 0.2.2 to 0.2.3, `rs/greybel-endpoints` 1.0.2 to 1.0.3, `greybel-source-map` 1.0.2 to 1.0.3, `rs/greybel-builder` 1.0.2 to 1.0.3, `greybel-terminal-extension` 1.0.2 to 1.0.3, `greybel-deploy` 1.0.2 to 1.0.3, `greybel-toolchain` 1.0.2 to 1.0.3, `rs/greyhack-setup` 1.0.2 to 1.0.3 with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+- Update `greybel-documents` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+  - Programs whose files share many dependencies build much faster.
+- Update `greybel-transpiler` 1.0.2 to 1.0.3 with the following changes:
+  - Builds write the line breaks of `#inject` files so Grey Hack accepts them.
+  - Programs whose files share many dependencies build much faster.
+- Update `greyhack-message-hook-client` 1.0.2 to 1.0.3 with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+  - The message hook client sends its waiting messages before it closes the connection to Grey Hack.
+  - **Update the message hook too: run `greybel doctor --fix`.**
+- Update `greybel-core` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+
 ## 0.2.2 · 2026-12-19
 
 ### Patch changes

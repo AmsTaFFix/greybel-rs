@@ -1,5 +1,12 @@
 # GreyHackBrowser
 
+## 0.2.1 · 2026-12-31
+
+### Dependencies
+
+- Update `greyhack-browser-bridge` 0.2.0 to 0.2.1 with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+
 ## 0.2.0 · 2026-12-18
 
 ### Minor changes

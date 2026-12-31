@@ -1,6 +1,6 @@
 {
   "name": "greyhack-terminal-text",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "The terminal side of the greyhack-terminal-text crate: its protocol, for rendering Grey Hack's rich text as ANSI escape sequences, served by the runtime",
   "license": "MIT",
   "type": "module",

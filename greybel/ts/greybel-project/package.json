@@ -1,6 +1,6 @@
 {
   "name": "greybel-project",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Reads a GreyScript project's greybel.json, as greybel-project in Rust: types and their JSON codec generated from schemas/greybel, profiles, #envar files, a new project's greybel.json, and the runtime's and builder's requests made from it",
   "license": "MIT",
   "type": "module",

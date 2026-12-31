@@ -1,5 +1,24 @@
 # greybel-transpiler
 
+## 1.0.3 · 2026-12-31
+
+### Patch changes
+
+- Builds write the line breaks of `#inject` files so Grey Hack accepts them.
+
+  Files inserted with `#inject` follow `build.multilineStrings`, like other strings with line breaks. Their line breaks were written unchanged, which Grey Hack rejects with "missing closing quote".
+- Programs whose files share many dependencies build much faster.
+
+  Building or running a program no longer takes twice as long for every level of files that share their dependencies through `#import`, `#include_once` or `import_code`. Uglify builds now decide which literals and native functions to shorten by how often the build writes them.
+
+### Dependencies
+
+- Update `greybel-documents` 1.0.2 to 1.0.3, `greybel-core` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+- Update `greybel-library` 1.0.2 to 1.0.3, `greybel-symbols` 1.0.2 to 1.0.3.
+- Update `greybel-source-map` 1.0.2 to 1.0.3 with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+
 ## 1.0.2 · 2026-12-19
 
 ### Patch changes

@@ -1,5 +1,51 @@
 # greybel-mcp
 
+## 1.1.0 · 2026-12-31
+
+### Minor changes
+
+- `greybel mcp --tools` selects the toolsets the MCP server lists, by default fewer than before.
+
+  The option (or `GREYBEL_MCP_TOOLS`) accepts `code`, `build`, `run`, `session`, `world`, `setup` or `all`. The default is now `code,build,world,setup`, about 4,500 tokens of tool schemas instead of 31,000, so the server fits clients with small context windows; add `--tools all` to list the `run` and `session` tools as before. The server's instructions name the omitted toolsets and how to enable them, `--allow-game` still adds the game tools, and `greybel mcp call` reaches every tool. Tool and field descriptions are shorter, with each enum value described once per field and behaviour details moved into the skill references: `--tools all --allow-game` lists its 38 tools in 85 KB of JSON instead of 128 KB, and the default in 18 KB instead of 25 KB.
+
+### Patch changes
+
+- MCP: instructions, tool descriptions and skill references drop security-flavoured phrasing.
+
+  The instructions frame the simulated world's accounts through `run.user` (`Root` or `User`) and the shell that user's `get_shell` call opens, instead of "root shell" (the `ROOT_SHELL` const becomes `WORLD_SHELL`); `guide_search`'s topic list and query example, the `greyhack-assistant` skill's trigger examples, the `world` reference and the MCP basics reference follow the same wording.
+- Renaming a member of a `type` also renames it in values stored as that type.
+
+  Values stored as the type in arguments, list items, map values, properties, results and parameter defaults are now included, along with members linked by `extends` or `implements`. Items added later to a list or map that is stored as that type are included too. The rename also changes the name in the `type` block or in `@property` and `@function` comments, and can start there. Find references lists the same places. Before, the rename changed only some of the uses and the program stopped working.
+
+  References and renames now include string keys, as in `line["front"]`, `line.hasIndex("front")` and `line.remove("front")`. A rename no longer removes the quotes around such a key, and can't start on a number key such as `scores[1]`. Renames do not change computed keys such as `line[side + "_box"]`.
+
+### Dependencies
+
+- Update `rs/greybel-daemon-client` 1.0.2 to 1.0.3, `greybel-daemon-server` 1.0.2 to 1.0.3, `greybel-documents-fs-provider` 0.2.2 to 0.2.3, `rs/greybel-documents-host-provider` 0.2.2 to 0.2.3, `rs/greybel-endpoints` 1.0.2 to 1.0.3, `greybel-io-terminal` 1.0.2 to 1.0.3, `greybel-source-map` 1.0.2 to 1.0.3, `rs/greybel-builder` 1.0.2 to 1.0.3, `greybel-builder-client` 1.0.2 to 1.0.3, `greybel-terminal-extension` 1.0.2 to 1.0.3, `greybel-deploy` 1.0.2 to 1.0.3, `greybel-io` 1.0.2 to 1.0.3, `rs/greybel-io-web` 1.0.2 to 1.0.3, `greybel-toolchain` 1.0.2 to 1.0.3, `rs/greyhack-setup` 1.0.2 to 1.0.3, `greybel-doctor` 1.0.2 to 1.0.3, `greybel-interpreter` 0.2.2 to 0.2.3, `greyscript-intrinsics` 1.0.2 to 1.0.3, `greybel-api-reference` 1.0.2 to 1.0.3, `rs/greybel-runtime` 1.0.2 to 1.0.3, `rs/greybel-project` 1.0.2 to 1.0.3, `rs/greybel-runtime-client` 1.0.2 to 1.0.3, `rs/greyhack-terminal-text` 1.0.2 to 1.0.3 with the following changes:
+  - **Update the message hook too: run `greybel doctor --fix`.**
+- Update `greybel-documents` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+  - Programs whose files share many dependencies build much faster.
+- Update `greybel-library` 1.0.2 to 1.0.3, `greyhack-script-window` 1.0.2 to 1.0.3, `greyhack-terminal-video` 1.0.2 to 1.0.3.
+- Update `greybel-transpiler` 1.0.2 to 1.0.3 with the following changes:
+  - Builds write the line breaks of `#inject` files so Grey Hack accepts them.
+  - Programs whose files share many dependencies build much faster.
+- Update `greyhack-message-hook-client` 1.0.2 to 1.0.3 with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+  - The message hook client sends its waiting messages before it closes the connection to Grey Hack.
+  - **Update the message hook too: run `greybel doctor --fix`.**
+- Update `greybel-core` 1.0.2 to 1.0.3 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+- Update `greyhack-behaviour` 1.0.2 to 1.0.3 with the following changes:
+  - Greybel supports Grey Hack 0.9.7452.
+- Update `greybel-type-analyzer` 1.0.2 to 1.1.0 with the following changes:
+  - Opening a file no longer reanalyzes unchanged programs that import it.
+  - Unknown members of a declared type are reported again after a call of an unknown function.
+  - Type hints and completion show only named variables; the Overview shows full profile numbers.
+  - `map + map` has the members of both maps.
+  - References and renames find more uses of a member.
+  - References, definitions and renames are much faster in projects with many imports.
+
 ## 1.0.2 · 2026-12-19
 
 ### Patch changes
