@@ -46,13 +46,55 @@ impl Inference<'_> {
 
         self.declare_types();
         self.declare_statement_types();
-        for &document in &reachable {
+        for document in self.execution_order() {
             self.position.document = document;
             self.declare_document();
         }
 
         self.position.document = 0;
         self.declare_constants(reachable);
+    }
+
+    /// Reachable documents in execution order: `SlotId`s then ascend, so `FactList` appends instead of shifting entries.
+    fn execution_order(&self) -> Vec<DocumentIndex> {
+        let mut order = Vec::new();
+        let mut visits = FxHashSet::from_iter([0]);
+        let mut stack = vec![(0, self.runtime_dependencies(0))];
+
+        while let Some((document, targets)) = stack.last_mut() {
+            match targets.next() {
+                Some(target) if visits.insert(target) => {
+                    stack.push((target, self.runtime_dependencies(target)));
+                }
+                Some(_) => {}
+                None => {
+                    order.push(*document);
+                    stack.pop();
+                }
+            }
+        }
+
+        order
+    }
+
+    fn runtime_dependencies(&self, document: DocumentIndex) -> std::vec::IntoIter<DocumentIndex> {
+        let ast = self.program.ast(document);
+        let mut targets: Vec<_> = self
+            .program
+            .document(document)
+            .dependencies
+            .iter()
+            .filter(|(_, (kind, _))| kind.runs_code())
+            .map(|(&node, &(_, target))| (ast.span(node).start, target))
+            .collect();
+
+        targets.sort_unstable();
+
+        targets
+            .into_iter()
+            .map(|(_, target)| target)
+            .collect::<Vec<_>>()
+            .into_iter()
     }
 
     fn declare_document(&mut self) {

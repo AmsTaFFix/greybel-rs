@@ -2,7 +2,7 @@ use greybel_core::ParserOptions;
 
 use crate::provider::PathResolution;
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct DocumentOptions {
     pub parser: ParserOptions,
     pub unsafe_mode: bool,

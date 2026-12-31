@@ -1,7 +1,7 @@
 use gen_lsp_types as lsp;
 use greybel_documents::Uri;
 use greybel_library::Library;
-use greybel_type_analyzer::{Analyzer, Diagnostic};
+use greybel_type_analyzer::{Analyzer, Diagnostic, RootKind};
 
 use crate::server::Server;
 use crate::to_lsp::{DiagnosticOmission, ToLsp};
@@ -31,11 +31,17 @@ impl Server {
                 continue;
             }
 
+            let (programs, modules) = self.split_module_roots(&uri, programs);
+
+            if can_report && !self.analyze_roots(&programs, &modules) {
+                return;
+            }
+
             let Some(document) = self.documents.get(&uri) else {
                 continue;
             };
             let diagnostics = if can_report {
-                self.collect_diagnostics(&uri, &programs)
+                self.collect_diagnostics(&uri, &programs, &modules)
             } else {
                 Vec::new()
             };
@@ -68,21 +74,57 @@ impl Server {
         programs
     }
 
-    fn collect_diagnostics(&self, uri: &Uri, programs: &[Uri]) -> Vec<lsp::Diagnostic> {
-        let analyzer = self.analyzer();
-        let options = self.settings_for(uri).diagnostic_options();
+    fn split_module_roots(&self, uri: &Uri, programs: Vec<Uri>) -> (Vec<Uri>, Vec<Uri>) {
         let entries = self
             .projects
             .select(uri)
             .map_or(&[][..], |project| &project.entries);
-        let (programs, modules) = Analyzer::split_module_roots(programs.to_vec(), entries);
+
+        Analyzer::split_module_roots(programs, entries)
+    }
+
+    /// Returns `false` if queued input interrupts the analysis.
+    fn analyze_roots(&mut self, programs: &[Uri], modules: &[Uri]) -> bool {
+        let programs = programs.iter().map(|root| (root, RootKind::Program));
+        let modules = modules.iter().map(|root| (root, RootKind::Module));
+
+        for (root, kind) in programs.chain(modules) {
+            let analyzer = Analyzer::with_sidx(&self.workspace, &self.sidx);
+
+            if self.diagnostic_cache.is_current(analyzer, root, kind) {
+                continue;
+            }
+
+            if self.has_queued_input() {
+                return false;
+            }
+
+            self.diagnostic_cache.update(analyzer, root, kind);
+        }
+
+        true
+    }
+
+    fn collect_diagnostics(
+        &self,
+        uri: &Uri,
+        programs: &[Uri],
+        modules: &[Uri],
+    ) -> Vec<lsp::Diagnostic> {
+        let analyzer = self.analyzer();
+        let options = self.settings_for(uri).diagnostic_options();
         let mut diagnostics: Vec<lsp::Diagnostic> = options
-            .apply(analyzer.all_root_diagnostics(uri, &programs, &modules))
+            .apply(analyzer.all_root_diagnostics_from_cache(
+                &self.diagnostic_cache,
+                uri,
+                programs,
+                modules,
+            ))
             .iter()
             .map(ToLsp::to_lsp)
             .collect();
         let omission_count: usize = analyzer
-            .root_diagnostic_omissions(uri, &programs, &modules)
+            .root_diagnostic_omissions_from_cache(&self.diagnostic_cache, uri, programs, modules)
             .iter()
             .filter(|(kind, _)| options.allows(*kind))
             .map(|&(_, count)| count as usize)

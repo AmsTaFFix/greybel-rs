@@ -11,7 +11,7 @@ use greybel_core::Dialect;
 use greybel_documents::{Uri, Workspace};
 #[cfg(not(target_family = "wasm"))]
 use greybel_documents_fs_provider::FsProvider;
-use greybel_type_analyzer::{Analyzer, Database, WorkspaceIndex};
+use greybel_type_analyzer::{Analyzer, Database, DiagnosticCache, WorkspaceIndex};
 use rustc_hash::FxHashMap;
 
 use self::documents::{ClientFileTable, DocumentTable, FileWatcher, FolderSearchQueue};
@@ -40,6 +40,7 @@ pub struct Server {
     dialect: Dialect,
     workspace: Workspace<Database>,
     sidx: WorkspaceIndex,
+    diagnostic_cache: DiagnosticCache,
     recent_roots: RecentRootCache,
     documents: DocumentTable,
     files: ClientFileTable,
@@ -80,6 +81,7 @@ impl Server {
                 settings.create_document_options(dialect),
             ),
             sidx: WorkspaceIndex::default(),
+            diagnostic_cache: DiagnosticCache::default(),
             recent_roots: RecentRootCache::default(),
             dialect,
             settings,

@@ -1,9 +1,10 @@
 use greybel_documents::Uri;
+use greybel_lsp::Server;
 use greybel_lsp::types::{self as lsp, Notification as _, Request as _};
 use greybel_test_support::editor::lsp::create_did_open_params;
 use serde_json::{Value, json};
 
-use crate::support::{Client, SLOT_FILES};
+use crate::support::{AnalysisLog, Client, SLOT_FILES, create_uri};
 
 const FILES: [(&str, &str); 7] = [
     (
@@ -320,7 +321,7 @@ fn should_defer_a_reference_request_until_its_files_load() {
     let (id, request) = client.create_request(
         lsp::ReferencesRequest::METHOD.as_str(),
         json!({
-            "textDocument": { "uri": crate::support::create_uri("lib/util.src") },
+            "textDocument": { "uri": create_uri("lib/util.src") },
             "position": { "line": 1, "character": 1 },
             "context": { "includeDeclaration": true }
         }),
@@ -346,5 +347,111 @@ fn should_defer_a_reference_request_until_its_files_load() {
     assert!(
         uris.iter().any(|uri| uri.ends_with("/other.src")),
         "{uris:?}"
+    );
+}
+
+const CONFIG_READER: &str = "print config\n";
+
+fn create_closed_program_client(log: &AnalysisLog) -> Client {
+    let mut client = Client::new(&[
+        ("shared.src", CONFIG_READER),
+        ("a.src", "config = 1\n#include \"shared.src\"\n"),
+        ("b.src", "config = 2\n#include \"shared.src\"\n"),
+    ]);
+
+    client.server = Server::with_database(log.create_database());
+    client.initialize();
+
+    client
+}
+
+fn notify_file_change(client: &mut Client, path: &str, kind: u32) {
+    client.notify_value(
+        lsp::DidChangeWatchedFilesNotification::METHOD.as_str(),
+        json!({ "changes": [{ "uri": create_uri(path), "type": kind }] }),
+    );
+}
+
+fn diagnostic_messages(client: &Client, path: &str) -> Vec<String> {
+    client.diagnostics[&create_uri(path)]
+        .iter()
+        .map(|diagnostic| match &diagnostic.message {
+            lsp::Message::String(message) => message.clone(),
+            lsp::Message::MarkupContent(content) => content.value.clone(),
+        })
+        .collect()
+}
+
+#[test]
+fn should_analyze_unchanged_closed_programs_once() {
+    let log = AnalysisLog::default();
+    let mut client = create_closed_program_client(&log);
+
+    client.open("shared.src", CONFIG_READER);
+
+    let analysis_count = log.count();
+
+    for _ in 0..3 {
+        client.close("shared.src");
+        client.open("shared.src", CONFIG_READER);
+    }
+
+    assert_eq!(analysis_count, 2, "one analysis per program");
+    assert_eq!(log.count(), analysis_count, "reopening analyzes nothing");
+    assert_eq!(
+        diagnostic_messages(&client, "shared.src"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn should_analyze_only_the_closed_program_that_changed() {
+    let log = AnalysisLog::default();
+    let mut client = create_closed_program_client(&log);
+
+    client.open("shared.src", CONFIG_READER);
+    client.close("shared.src");
+    client
+        .files
+        .insert(create_uri("b.src"), "#include \"shared.src\"\n".to_owned());
+    notify_file_change(&mut client, "b.src", 2);
+
+    let analysis_count_before = log.count();
+
+    client.open("shared.src", CONFIG_READER);
+
+    let messages = diagnostic_messages(&client, "shared.src");
+
+    assert_eq!(log.count() - analysis_count_before, 1, "only b.src changed");
+    assert!(
+        messages.len() == 1
+            && messages[0].contains("(when run from")
+            && messages[0].contains("b.src"),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn should_drop_the_diagnostics_of_a_deleted_closed_program() {
+    let log = AnalysisLog::default();
+    let mut client = create_closed_program_client(&log);
+
+    client
+        .files
+        .insert(create_uri("b.src"), "#include \"shared.src\"\n".to_owned());
+    notify_file_change(&mut client, "b.src", 2);
+    client.open("shared.src", CONFIG_READER);
+
+    let messages_before = diagnostic_messages(&client, "shared.src");
+
+    client.close("shared.src");
+    client.files.remove(&create_uri("b.src"));
+    notify_file_change(&mut client, "b.src", 3);
+    client.open("shared.src", CONFIG_READER);
+
+    assert_eq!(messages_before.len(), 1, "{messages_before:?}");
+    assert_eq!(
+        diagnostic_messages(&client, "shared.src"),
+        Vec::<String>::new()
     );
 }

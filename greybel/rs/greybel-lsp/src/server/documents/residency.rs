@@ -1,6 +1,6 @@
 use gen_lsp_types::{self as lsp, Request as _};
 use greybel_documents::Uri;
-use greybel_type_analyzer::FileIndex;
+use greybel_type_analyzer::{Analyzer, FileIndex};
 
 use crate::error::ResponseError;
 use crate::message::{Message, Request, Response};
@@ -54,6 +54,9 @@ impl Server {
             self.sidx.insert(uri.clone(), file_index);
             self.workspace.remove_file(&uri);
         }
+
+        self.diagnostic_cache
+            .prune(Analyzer::with_sidx(&self.workspace, &self.sidx));
 
         let db = self.workspace.db();
         let resident: Vec<_> = self

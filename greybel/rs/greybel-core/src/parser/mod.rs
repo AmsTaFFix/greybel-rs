@@ -9,6 +9,7 @@ mod stream;
 mod unsafe_mode;
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 pub use expect::{Expectation, groups};
@@ -44,6 +45,33 @@ pub struct ParserOptions {
 }
 
 pub const MAX_NODE_DEPTH: usize = 256;
+
+impl Hash for ParserOptions {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Self {
+            dialect,
+            version,
+            filename,
+            environment,
+            preserve_comments,
+            strict_mode,
+            mono_numbers,
+            syntax_features,
+        } = self;
+        let mut variables: Vec<_> = environment.iter().collect();
+
+        variables.sort_unstable();
+
+        (dialect, version, filename, variables).hash(state);
+        (
+            preserve_comments,
+            strict_mode,
+            mono_numbers,
+            syntax_features,
+        )
+            .hash(state);
+    }
+}
 
 impl ParserOptions {
     #[must_use]

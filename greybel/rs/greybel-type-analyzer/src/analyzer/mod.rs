@@ -1,6 +1,8 @@
+mod diagnostic_cache;
 mod entries;
 mod graph;
 
+pub use diagnostic_cache::DiagnosticCache;
 use greybel_core::{Ast, ColumnSettings, Dialect, ParserOptions, Position, Range, Span};
 use greybel_documents::{DocumentOptions, SourceFile, Uri, Workspace};
 
@@ -64,12 +66,14 @@ impl<'w> Analyzer<'w> {
 
     #[must_use]
     pub fn all_diagnostics(&self, uri: &Uri) -> Vec<Diagnostic> {
-        self.collect_diagnostics(uri, None)
+        self.collect_diagnostics(uri, |file| {
+            self.merge_diagnostics(&self.entry_analyses(file))
+        })
     }
 
     #[must_use]
     pub fn all_program_diagnostics(&self, uri: &Uri, programs: &[Uri]) -> Vec<Diagnostic> {
-        self.collect_diagnostics(uri, Some((programs, &[])))
+        self.all_root_diagnostics(uri, programs, &[])
     }
 
     #[must_use]
@@ -79,7 +83,30 @@ impl<'w> Analyzer<'w> {
         programs: &[Uri],
         modules: &[Uri],
     ) -> Vec<Diagnostic> {
-        self.collect_diagnostics(uri, Some((programs, modules)))
+        self.collect_diagnostics(uri, |file| {
+            self.merge_diagnostics(&self.root_analyses(
+                file,
+                self.collect_files(programs),
+                self.collect_files(modules),
+            ))
+        })
+    }
+
+    /// `all_root_diagnostics` read from `cache`; roots without an entry for `uri` are skipped, or `uri` is analyzed
+    /// alone if none match.
+    #[must_use]
+    pub fn all_root_diagnostics_from_cache(
+        &self,
+        cache: &DiagnosticCache,
+        uri: &Uri,
+        programs: &[Uri],
+        modules: &[Uri],
+    ) -> Vec<Diagnostic> {
+        self.collect_diagnostics(uri, |file| {
+            self.merge_root_diagnostics(
+                &self.root_diagnostic_entries(cache, file, programs, modules),
+            )
+        })
     }
 
     #[must_use]
@@ -93,7 +120,11 @@ impl<'w> Analyzer<'w> {
             .partition(|program| entries.contains(program))
     }
 
-    fn collect_diagnostics(self, uri: &Uri, programs: Option<(&[Uri], &[Uri])>) -> Vec<Diagnostic> {
+    fn collect_diagnostics(
+        self,
+        uri: &Uri,
+        analysis_diagnostics: impl FnOnce(SourceFile) -> Vec<Diagnostic>,
+    ) -> Vec<Diagnostic> {
         let Some(file) = self.workspace.file(uri) else {
             return Vec::new();
         };
@@ -108,7 +139,7 @@ impl<'w> Analyzer<'w> {
             .errors()
             .iter()
             .map(|error| Diagnostic::from_parse_error(error, ast.lines()))
-            .chain(self.entry_diagnostics(file, programs))
+            .chain(analysis_diagnostics(file))
             .chain(self.collect_environment_diagnostics(file, ast))
             .filter(|diagnostic| !ignores.ignores(diagnostic))
             .chain(ignores.invalid.iter().cloned())

@@ -9,6 +9,11 @@ impl<'w> Analyzer<'w> {
         self.workspace.file(uri).is_some() || self.sidx.is_some_and(|sidx| sidx.contains(uri))
     }
 
+    /// Unlike `contains`, `false` for a removed file: its `SourceFile` stays in the workspace without text.
+    pub(super) fn has_source(self, uri: &Uri) -> bool {
+        self.is_resident(uri) || self.sidx.is_some_and(|sidx| sidx.contains(uri))
+    }
+
     fn is_resident(self, uri: &Uri) -> bool {
         self.workspace.text(uri).is_some()
     }

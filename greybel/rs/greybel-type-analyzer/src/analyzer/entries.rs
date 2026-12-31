@@ -1,9 +1,13 @@
 use greybel_documents::{ImportKind, SourceFile, Uri};
 
-use super::Analyzer;
+use super::{Analyzer, DiagnosticCache};
 use crate::analysis::Analysis;
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::model::DocumentIndex;
+use crate::program::RootKind;
+
+/// `(root, diagnostics, omission counts)` for one file.
+type RootDiagnosticEntry<'a> = (SourceFile, &'a [Diagnostic], &'a [(DiagnosticKind, u32)]);
 
 impl<'w> Analyzer<'w> {
     #[must_use]
@@ -72,7 +76,7 @@ impl<'w> Analyzer<'w> {
         self.root_analyses(file, programs, Vec::new())
     }
 
-    fn root_analyses(
+    pub(super) fn root_analyses(
         self,
         file: SourceFile,
         programs: Vec<SourceFile>,
@@ -105,7 +109,7 @@ impl<'w> Analyzer<'w> {
         analyses
     }
 
-    fn collect_files(self, uris: &[Uri]) -> Vec<SourceFile> {
+    pub(super) fn collect_files(self, uris: &[Uri]) -> Vec<SourceFile> {
         uris.iter()
             .filter_map(|uri| self.workspace.file(uri))
             .collect()
@@ -137,51 +141,123 @@ impl<'w> Analyzer<'w> {
         let Some(file) = self.workspace.file(uri) else {
             return Vec::new();
         };
-        let mut counts: Vec<(DiagnosticKind, u32)> = Vec::new();
         let analyses = self.root_analyses(
             file,
             self.collect_files(programs),
             self.collect_files(modules),
         );
 
-        for (_, analysis, document) in analyses {
-            for &(kind, count) in analysis.diagnostic_omissions(document) {
-                match counts
-                    .iter_mut()
-                    .find(|(entry_kind, _)| *entry_kind == kind)
-                {
-                    Some((_, total)) => *total = (*total).max(count),
-                    None => counts.push((kind, count)),
-                }
+        Self::merge_omissions(
+            analyses
+                .iter()
+                .map(|(_, analysis, document)| analysis.diagnostic_omissions(*document)),
+        )
+    }
+
+    /// `root_diagnostic_omissions` read from `cache`; roots without an entry for `uri` are skipped, or `uri` is
+    /// analyzed alone if none match.
+    #[must_use]
+    pub fn root_diagnostic_omissions_from_cache(
+        &self,
+        cache: &DiagnosticCache,
+        uri: &Uri,
+        programs: &[Uri],
+        modules: &[Uri],
+    ) -> Vec<(DiagnosticKind, u32)> {
+        let Some(file) = self.workspace.file(uri) else {
+            return Vec::new();
+        };
+
+        Self::merge_omissions(
+            self.root_diagnostic_entries(cache, file, programs, modules)
+                .into_iter()
+                .map(|(_, _, omissions)| omissions),
+        )
+    }
+
+    fn merge_omissions<'a>(
+        omissions: impl Iterator<Item = &'a [(DiagnosticKind, u32)]>,
+    ) -> Vec<(DiagnosticKind, u32)> {
+        let mut counts: Vec<(DiagnosticKind, u32)> = Vec::new();
+
+        for &(kind, count) in omissions.flatten() {
+            match counts
+                .iter_mut()
+                .find(|(entry_kind, _)| *entry_kind == kind)
+            {
+                Some((_, total)) => *total = (*total).max(count),
+                None => counts.push((kind, count)),
             }
         }
 
         counts
     }
 
-    pub(super) fn entry_diagnostics(
+    pub(super) fn root_diagnostic_entries<'a>(
         self,
+        cache: &'a DiagnosticCache,
         file: SourceFile,
-        programs: Option<(&[Uri], &[Uri])>,
+        programs: &[Uri],
+        modules: &[Uri],
+    ) -> Vec<RootDiagnosticEntry<'a>>
+    where
+        'w: 'a,
+    {
+        let programs = self.collect_files(programs).into_iter();
+        let modules = self.collect_files(modules).into_iter();
+        let entries: Vec<RootDiagnosticEntry<'a>> = programs
+            .map(|root| (root, RootKind::Program))
+            .chain(modules.map(|root| (root, RootKind::Module)))
+            .filter_map(|(root, kind)| {
+                let entry = cache.find(root, kind, file)?;
+
+                Some((root, &entry.diagnostics[..], &entry.omissions[..]))
+            })
+            .collect();
+
+        if entries.is_empty() {
+            return Self::diagnostic_entries(&self.root_analyses(file, Vec::new(), Vec::new()));
+        }
+
+        entries
+    }
+
+    fn diagnostic_entries(
+        analyses: &[(SourceFile, &'w Analysis, DocumentIndex)],
+    ) -> Vec<RootDiagnosticEntry<'w>> {
+        analyses
+            .iter()
+            .map(|&(root, analysis, document)| {
+                (
+                    root,
+                    analysis.diagnostics(document),
+                    analysis.diagnostic_omissions(document),
+                )
+            })
+            .collect()
+    }
+
+    pub(super) fn merge_diagnostics(
+        self,
+        analyses: &[(SourceFile, &'w Analysis, DocumentIndex)],
     ) -> Vec<Diagnostic> {
-        let entries = match programs {
-            Some((programs, modules)) => self.root_analyses(
-                file,
-                self.collect_files(programs),
-                self.collect_files(modules),
-            ),
-            None => self.entry_analyses(file),
-        };
+        self.merge_root_diagnostics(&Self::diagnostic_entries(analyses))
+    }
+
+    pub(super) fn merge_root_diagnostics(
+        self,
+        entries: &[RootDiagnosticEntry<'_>],
+    ) -> Vec<Diagnostic> {
         let mut grouped_diagnostics: Vec<(Diagnostic, Vec<SourceFile>)> = Vec::new();
 
-        for &(entry, analysis, document) in &entries {
-            for diagnostic in analysis.diagnostics(document) {
+        for &(root, diagnostics, _) in entries {
+            for diagnostic in diagnostics {
                 match grouped_diagnostics
                     .iter_mut()
                     .find(|(it, _)| it == diagnostic)
                 {
-                    Some((_, reporters)) => reporters.push(entry),
-                    None => grouped_diagnostics.push((diagnostic.clone(), vec![entry])),
+                    Some((_, reporters)) => reporters.push(root),
+                    None => grouped_diagnostics.push((diagnostic.clone(), vec![root])),
                 }
             }
         }

@@ -7,6 +7,7 @@ mod diagnostic;
 mod ide;
 mod index;
 mod infer;
+mod input_hash;
 mod lookup;
 mod model;
 mod program;
@@ -14,7 +15,7 @@ mod sidx;
 mod types;
 
 pub use analysis::{Analysis, Query, ReferenceTable};
-pub use analyzer::Analyzer;
+pub use analyzer::{Analyzer, DiagnosticCache};
 pub use annotation::{
     DocComment, FunctionDoc, FunctionTypeParameter, InvalidTag, ParamDoc, PropertyDoc, TemplateDoc,
     TextPosition, TypeDoc, TypeExpr, TypeLiteral,
@@ -36,5 +37,6 @@ pub use model::{
     FunctionData, FunctionId, GenericInstance, GenericInstanceId, Key, MapData, MapId, MapOrigin,
     NameId, Parameter, ScopeId, SemanticModel, Site, SlotId, TypeDefinition, TypeDefinitionBody,
 };
+pub use program::RootKind;
 pub use sidx::{FileIndex, WorkspaceIndex};
 pub use types::{ApiFunction, FunctionRef, Type, TypeDisplay, TypeId, TypeTable};

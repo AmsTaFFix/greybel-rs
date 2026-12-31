@@ -2,7 +2,7 @@ use std::future::Future;
 
 use vscode_uri::{PosixPath, Uri, UriChange};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PathResolution {
     extensions: Vec<String>,
     folders: Vec<Uri>,

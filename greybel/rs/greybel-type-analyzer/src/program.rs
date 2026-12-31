@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::collections::hash_map::Entry;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use greybel_core::{Dialect, Keyword, Span};
 use greybel_documents::SourceFile;
@@ -10,6 +11,7 @@ use crate::api::Api;
 use crate::database::{CommentSource, Db};
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::infer::{Document, Inference};
+use crate::input_hash::InputHashSource;
 use crate::model::DocumentIndex;
 
 pub(crate) struct Program {
@@ -17,8 +19,8 @@ pub(crate) struct Program {
     index: FxHashMap<SourceFile, DocumentIndex>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RootKind {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RootKind {
     Program,
     Module,
 }
@@ -47,6 +49,17 @@ impl Program {
         }
 
         program
+    }
+
+    /// Must cover every input of `analyze` except `root_kind`, which is part of the `DiagnosticCache` key.
+    pub(crate) fn program_hash(&self, db: &dyn Db) -> u64 {
+        let mut hasher = DefaultHasher::new();
+
+        for &document in &self.documents {
+            (document, document.input_hash(db)).hash(&mut hasher);
+        }
+
+        hasher.finish()
     }
 
     pub(crate) fn analyze(self, db: &dyn Db, root_kind: RootKind) -> Option<Analysis> {
