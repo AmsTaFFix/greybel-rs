@@ -709,6 +709,10 @@ impl<'a> Inference<'a> {
 
                     self.types.list(item)
                 }
+                (
+                    Type::Object(_) | Type::Map { .. } | Type::Class(_),
+                    Type::Object(_) | Type::Map { .. } | Type::Class(_),
+                ) => self.types.union(left, right),
                 (Type::List(_) | Type::Object(_) | Type::Map { .. } | Type::Class(_), _) => left,
                 _ => TypeId::NUMBER,
             },
