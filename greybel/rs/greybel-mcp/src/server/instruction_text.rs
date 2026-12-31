@@ -4,8 +4,8 @@ use super::toolset::{ToolSelection, Toolset};
 
 const INTRODUCTION: &str =
     "Tools for GreyScript, the language of the game Grey Hack, and MiniScript, which it extends";
-const ROOT_SHELL: &str =
-    " In the simulated world, `get_shell(\"root\", \"test\")` is the local root shell.";
+const WORLD_SHELL: &str = " In the simulated world, a program runs as a computer user: `run.user` in `greybel.json` is `Root` \
+     or `User`, and `get_shell(\"root\", \"test\")` opens that user's shell on the player's computer.";
 const GAME_TOOLS: &str = "fix Grey Hack's setup for Greybel (doctor_fix, game) and import built files into the game \
                           (import_into_game)";
 const SKILLS: &str = " Workflows for these tools are skills, readable as resources: greyscript-coder (writing code), \
@@ -35,7 +35,7 @@ impl InstructionText {
         };
 
         if tools.contains(Toolset::Run) || tools.contains(Toolset::Session) {
-            text.push_str(ROOT_SHELL);
+            text.push_str(WORLD_SHELL);
         }
 
         let absent_sets: Vec<Toolset> = tools.absent_sets().collect();

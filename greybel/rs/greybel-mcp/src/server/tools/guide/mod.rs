@@ -32,7 +32,7 @@ into_tool_contents!(GuideError);
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct GuideSearchRequest {
-    /// Words to find, ignoring case, such as `destructuring for loop` or `overflow firewall`; sections with more of
+    /// Words to find, ignoring case, such as `destructuring for loop` or `script window`; sections with more of
     /// the words come first.
     pub query: String,
 }
@@ -110,7 +110,7 @@ impl<'a> SectionMatch<'a> {
 #[tool_router(router = guide_router, vis = "pub(in crate::server)")]
 impl Server {
     #[tool(
-        description = "Searches the GreyScript scripting guide (the language, Greybel's syntax features, libraries and tools, program input and exploits) and returns matching sections to read with guide_read."
+        description = "Searches the GreyScript scripting guide (the language, Greybel's syntax features, libraries, tools, program input and the game's mechanics) and returns matching sections to read with guide_read."
     )]
     async fn guide_search(&self, Parameters(params): Parameters<GuideSearchRequest>) -> String {
         let words: Vec<String> = params

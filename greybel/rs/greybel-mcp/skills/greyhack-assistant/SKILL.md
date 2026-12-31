@@ -1,6 +1,6 @@
 ---
 name: greyhack-assistant
-description: Responds to questions about the player's own Grey Hack game by running GreyScript in it with the Greybel MCP tools, and connects Greybel to the game. Use when asked what a router, port, service, computer, file or address in the player's game looks like (such as check this IP, which ports are open, who owns this domain), to explore the save step by step, to set up or repair BepInEx and the Greybel message hook, to import programs into a single-player save, or to check for and apply Greybel updates. Needs a running single-player save and an MCP server started with greybel mcp --allow-game, with the run and session toolsets (--tools all) to query the game.
+description: Responds to questions about the player's own Grey Hack game by running GreyScript in it with the Greybel MCP tools, and connects Greybel to the game. Use when asked what a router, port, service, computer, file or address in the player's game looks like (such as what an address serves, which ports a computer in the game has, or who registered a domain), to explore the save step by step, to set up or repair BepInEx and the Greybel message hook, to import programs into a single-player save, or to check for and apply Greybel updates. Needs a running single-player save and an MCP server started with greybel mcp --allow-game, with the run and session toolsets (--tools all) to query the game.
 metadata:
   generator: greybel
 ---

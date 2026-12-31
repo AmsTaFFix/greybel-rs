@@ -40,7 +40,7 @@ A file's project is the folder of the nearest `greybel.json` at or above it; cod
 
 ## Simulated world
 
-`run`, `run_tests`, `session_start` and `world` use a simulated Grey Hack world. The same `seed` gives the same world; the default is the project's `run.seed`, `test`. Worlds persist per seed between runs, so files a program writes stay for the next run with that seed. Programs that run at the same time with one seed, such as sessions or the `programs` of one `run`, share its world and see each other's files and services. `get_shell("root", "test")` is the root shell of the player's computer. `run.user` in `greybel.json` (`"Root"` or `"User"`, the default) sets the user a program runs as. `world` with `action: "list"` lists saved worlds; `action: "delete"` removes one after the user's agreement, with `stop: true` required to stop a running world and interrupt its programs.
+`run`, `run_tests`, `session_start` and `world` use a simulated Grey Hack world. The same `seed` gives the same world; the default is the project's `run.seed`, `test`. Worlds persist per seed between runs, so files a program writes stay for the next run with that seed. Programs that run at the same time with one seed, such as sessions or the `programs` of one `run`, share its world and see each other's files and services. A program runs as a computer user: `run.user` in `greybel.json` (`"Root"` or `"User"`, the default) sets it, and `get_shell("root", "test")` opens that user's shell on the player's computer. `world` with `action: "list"` lists saved worlds; `action: "delete"` removes one after the user's agreement, with `stop: true` required to stop a running world and interrupt its programs.
 
 Runs time out after `timeout_seconds`: 10 by default, at most 120.
 
