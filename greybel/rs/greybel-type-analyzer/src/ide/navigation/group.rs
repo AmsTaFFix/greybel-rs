@@ -16,6 +16,7 @@ pub struct GroupMember {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum MemberLink {
     Override,
+    TypeDeclaration { name: String },
     Use { text: String, location: Location },
 }
 
@@ -31,6 +32,8 @@ pub struct BuiltinUse {
 pub(crate) enum SlotLink {
     Start,
     Override,
+    /// The `type` member's slot.
+    TypeDeclaration(SlotId),
     Use(Site),
 }
 
@@ -78,6 +81,14 @@ impl<'w> Analyzer<'w> {
                 Self::add_link(&mut group, slot, SlotLink::Override);
             }
 
+            for link in current.iter().flat_map(|&slot| model.member_links(slot)) {
+                Self::add_link(
+                    &mut group,
+                    link.member,
+                    SlotLink::TypeDeclaration(link.declaration),
+                );
+            }
+
             for common in &uses {
                 let has_group_slot = common
                     .slots
@@ -111,6 +122,15 @@ impl<'w> Analyzer<'w> {
             let link = match link {
                 SlotLink::Start => continue,
                 SlotLink::Override => MemberLink::Override,
+                SlotLink::TypeDeclaration(declaration) => {
+                    let name = members
+                        .get(&declaration)
+                        .and_then(|&(map, _)| model.custom_type_name(map));
+
+                    MemberLink::TypeDeclaration {
+                        name: name.unwrap_or_default().to_owned(),
+                    }
+                }
                 SlotLink::Use(site) => {
                     let Some((ast, location)) = self.site_ast_location(analysis, site) else {
                         continue;

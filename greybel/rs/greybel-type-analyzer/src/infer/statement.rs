@@ -1,5 +1,6 @@
 use std::{iter, mem};
 
+use greybel_core::ast::Assignment;
 use greybel_core::syntax::greybel::Switch;
 use greybel_core::{NodeId, NodeKind};
 use greybel_symbols::Keyword;
@@ -130,23 +131,40 @@ impl<'a> Inference<'a> {
         }
     }
 
+    fn infer_assignment(&mut self, node: NodeId, assignment: &Assignment) {
+        self.validate_self_assignment(assignment.variable, assignment.init);
+        self.position.custom_map = self.custom_map_at(node, assignment.init);
+
+        let mut value = self.infer_value(assignment.init);
+
+        self.position.custom_map = None;
+
+        let annotation_type = self.annotated_type_at(node);
+
+        if let Some(annotation_type) = annotation_type {
+            self.validate_declared_type(assignment.variable, annotation_type, value);
+            self.add_node_conformance(assignment.init, value, annotation_type);
+            value = annotation_type;
+        }
+
+        self.assign(assignment.variable, value, assignment.init);
+        self.add_assignment_conformances(assignment.variable, assignment.init, value);
+
+        if annotation_type.is_some()
+            && let &[slot] = self
+                .references
+                .slots(self.position.site(assignment.variable))
+        {
+            self.declarations.variable_types.insert(slot, value);
+        }
+    }
+
     pub(crate) fn infer_statement(&mut self, node: NodeId) {
         let ast = self.ast();
 
         match ast.kind(node) {
             NodeKind::Assignment(assignment) => {
-                self.validate_self_assignment(assignment.variable, assignment.init);
-                self.position.custom_map = self.custom_map_at(node, assignment.init);
-
-                let mut value = self.infer_value(assignment.init);
-
-                self.position.custom_map = None;
-                if let Some(annotation_type) = self.annotated_type_at(node) {
-                    self.validate_declared_type(assignment.variable, annotation_type, value);
-                    value = annotation_type;
-                }
-
-                self.assign(assignment.variable, value, assignment.init);
+                self.infer_assignment(node, assignment);
             }
             NodeKind::CallStatement(statement) => {
                 self.infer_value(statement.expression);
@@ -173,6 +191,7 @@ impl<'a> Inference<'a> {
                             annotation_type,
                             value,
                         );
+                        self.add_conformance(value, annotation_type);
                     } else {
                         self.widen(slot, value);
                     }

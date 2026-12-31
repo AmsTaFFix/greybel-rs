@@ -86,6 +86,11 @@ impl Inference<'_> {
                         );
                     }
 
+                    self.add_conformance(inferred_type, annotation_type);
+                    self.declarations
+                        .variable_types
+                        .insert(slot, annotation_type);
+
                     annotation_type
                 }
                 _ => inferred_type,

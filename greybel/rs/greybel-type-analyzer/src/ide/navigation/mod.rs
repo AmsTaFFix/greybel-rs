@@ -5,7 +5,7 @@ mod reference_search;
 mod type_definition;
 mod unreachable;
 
-use greybel_core::{Ast, ColumnSettings, NodeId, NodeKind, Position, Range};
+use greybel_core::{Ast, ColumnSettings, NodeId, NodeKind, Position, Range, Span};
 use greybel_documents::{SourceFile, Uri};
 pub use group::{BuiltinUse, GroupMember, MemberLink};
 pub(crate) use links::ImportFlow;
@@ -17,8 +17,9 @@ use crate::analysis::Analysis;
 use crate::analyzer::Analyzer;
 use crate::annotation::{type_name_at, type_name_uses};
 use crate::ide::Context;
+use crate::member_access::MemberAccess;
 use crate::model::{DocumentIndex, MapId, Site, SlotId, TypeNameId, TypeNameKind};
-use crate::types::{Type, TypeId};
+use crate::types::{FunctionRef, Type, TypeId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LinkScope {
@@ -273,30 +274,31 @@ impl<'w> Analyzer<'w> {
                 FxHashSet::default()
             };
 
-            for (id, node) in ast.nodes().iter() {
-                let NodeKind::Member(member) = &node.kind else {
+            for (id, _) in ast.nodes().iter() {
+                let Some(access) = MemberAccess::from_node(ast, id) else {
                     continue;
                 };
-                let span = ast.span(member.identifier);
+                let span = MemberAccess::name_span(ast, access.key);
                 let is_possible = !span.is_empty()
-                    && ast
-                        .text(member.identifier)
-                        .is_some_and(|name| names.contains(name))
+                    && access
+                        .name_text(ast)
+                        .is_some_and(|name| names.contains(&*name))
                     && analysis
                         .references()
                         .slots(Site {
                             document,
-                            node: member.identifier,
+                            node: access.key,
                         })
                         .is_empty()
                     && !data_targets.contains(&id)
+                    && !Self::is_user_function_call(analysis, document, ast, id)
                     && analysis
-                        .node_type(document, member.base)
+                        .node_type(document, access.base)
                         .is_some_and(|ty| Self::can_contain_member(analysis, ty, is_method));
 
                 if is_possible {
                     sites.push((
-                        (file, member.identifier),
+                        (file, access.key),
                         Location {
                             uri: file.uri(db).clone(),
                             range: ast.lines().range(span, ColumnSettings::default()),
@@ -317,6 +319,28 @@ impl<'w> Analyzer<'w> {
             Type::Map { value, .. } => !is_method || Self::can_be_function(analysis, *value),
             _ => false,
         })
+    }
+
+    fn is_user_function_call(
+        analysis: &Analysis,
+        document: DocumentIndex,
+        ast: &Ast,
+        node: NodeId,
+    ) -> bool {
+        let NodeKind::Call(call) = ast.kind(node) else {
+            return false;
+        };
+
+        analysis
+            .node_type(document, call.base)
+            .is_some_and(|callee| {
+                let mut functions = analysis.types().function_refs(callee).peekable();
+
+                functions.peek().is_some()
+                    && functions.all(|function| {
+                        !matches!(function, FunctionRef::Api(_) | FunctionRef::ApiMethod(_))
+                    })
+            })
     }
 
     /// Operator results are never functions.
@@ -367,7 +391,7 @@ impl<'w> Analyzer<'w> {
             && variants.all(|variant| matches!(types.get(variant), Type::Function(_)))
     }
 
-    /// Class names in type annotations resolve to the class's slots.
+    /// Class names in type annotations resolve to the class's slots, and member names in a `type` to the member's.
     pub(crate) fn start_slots(
         self,
         analysis: &Analysis,
@@ -380,6 +404,10 @@ impl<'w> Analyzer<'w> {
             let id = scope.find_kind(document, ast.slice(span), TypeNameKind::Class)?;
 
             return self.class_slots(analysis, id);
+        }
+
+        if let Some((slot, _)) = analysis.model().member_declaration_at(document, offset) {
+            return Some(vec![slot]);
         }
 
         Context::new(ast, analysis, document, offset)
@@ -436,6 +464,29 @@ impl<'w> Analyzer<'w> {
         locations
     }
 
+    fn member_declaration_locations(
+        self,
+        analysis: &Analysis,
+        slots: &[SlotId],
+    ) -> Vec<(SourceFile, Span, Location)> {
+        let db = self.workspace().db();
+
+        slots
+            .iter()
+            .flat_map(|&slot| analysis.model().member_declarations(slot))
+            .filter_map(|&(document, span)| {
+                let file = *analysis.documents().get(document as usize)?;
+                let ast = file.parse(db).ast()?;
+                let location = Location {
+                    uri: file.uri(db).clone(),
+                    range: ast.lines().range(span, ColumnSettings::default()),
+                };
+
+                Some((file, span, location))
+            })
+            .collect()
+    }
+
     pub(crate) fn is_synthetic(self, analysis: &Analysis, site: Site) -> bool {
         analysis
             .documents()
@@ -455,9 +506,10 @@ impl<'w> Analyzer<'w> {
 
                 Some(Location {
                     uri: file.uri(db).clone(),
-                    range: ast
-                        .lines()
-                        .range(ast.span(site.node), ColumnSettings::default()),
+                    range: ast.lines().range(
+                        MemberAccess::name_span(ast, site.node),
+                        ColumnSettings::default(),
+                    ),
                 })
             })
             .collect()

@@ -7,6 +7,7 @@ use super::Inference;
 use super::call::Receiver;
 use super::validation::MessagePart;
 use crate::diagnostic::DiagnosticKind;
+use crate::member_access::MemberAccess;
 use crate::model::{FunctionId, KeyRef, MapOrigin, NameId, ScopeId, SlotList};
 use crate::types::{Type, TypeId};
 
@@ -116,12 +117,7 @@ impl<'a> Inference<'a> {
 
                 let ty = match self.constant_key(index.index) {
                     Some(key) => {
-                        self.infer_value(index.index);
-                        self.validate_member(node, index.index, base, key.as_key_ref());
-
-                        let ty = self.index_type(base, Some(key.as_key_ref()), TypeId::UNKNOWN);
-
-                        self.member_fact_type(node, ty, base)
+                        self.infer_constant_index(node, index.index, base, key.as_key_ref())
                     }
                     None => {
                         let key = self.infer_value(index.index);
@@ -141,6 +137,33 @@ impl<'a> Inference<'a> {
         self.register_node_type(node, ty);
 
         (ty, receiver)
+    }
+
+    fn infer_constant_index(
+        &mut self,
+        node: NodeId,
+        key_node: NodeId,
+        base: TypeId,
+        key: KeyRef<'_>,
+    ) -> TypeId {
+        self.infer_value(key_node);
+        self.validate_member(node, key_node, base, key);
+
+        self.add_key_reference(key_node, base, key);
+
+        let ty = self.index_type(base, Some(key), TypeId::UNKNOWN);
+
+        self.member_fact_type(node, ty, base)
+    }
+
+    pub(super) fn add_key_reference(&mut self, key_node: NodeId, base: TypeId, key: KeyRef<'_>) {
+        let key_node = MemberAccess::strip_parentheses(self.ast(), key_node);
+
+        if matches!(self.ast().kind(key_node), NodeKind::Literal(_)) {
+            let slots = self.lookup().entry_slots(base, key);
+
+            self.add_reference(key_node, &slots);
+        }
     }
 
     pub(super) fn infer_identifier(&mut self, node: NodeId, name_id: NameId, name: &str) -> TypeId {

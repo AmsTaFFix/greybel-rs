@@ -1,7 +1,7 @@
 use greybel_core::{NodeId, Span};
 
 use super::Inference;
-use crate::annotation::{PropertyDoc, TypeDoc, TypeExpr};
+use crate::annotation::{CommentBlock, PropertyDoc, TypeDoc, TypeExpr};
 use crate::model::{
     CustomType, DeclaredFunction, DeclaredId, DeclaredParameter, DocumentIndex, GenericInstance,
     GenericInstanceId, Key, KeyRef, MapId, MapOrigin, SlotId, TypeNameKind,
@@ -13,7 +13,49 @@ pub(super) struct TypeDeclaration {
     pub(super) span: Span,
     pub(super) map: MapId,
     doc: TypeDoc,
+    names: MemberNameTable,
     functions: Vec<DeclaredId>,
+}
+
+pub(super) struct TypeSource {
+    pub(super) span: Span,
+    pub(super) name_span: Span,
+    pub(super) doc: TypeDoc,
+    pub(super) names: MemberNameTable,
+}
+
+/// Name spans parallel to `TypeDoc::properties` and `TypeDoc::functions`.
+#[derive(Default)]
+pub(super) struct MemberNameTable {
+    /// One span per `PropertyDoc::path` segment.
+    pub(super) properties: Vec<Vec<Span>>,
+    pub(super) functions: Vec<Span>,
+}
+
+impl MemberNameTable {
+    fn from_comment(block: &CommentBlock, doc: &TypeDoc) -> Self {
+        let properties = doc
+            .properties
+            .iter()
+            .map(|property| {
+                property
+                    .path_positions
+                    .iter()
+                    .map(|&position| block.span_of(position))
+                    .collect()
+            })
+            .collect();
+        let functions = doc
+            .functions
+            .iter()
+            .map(|function| block.span_of(function.name_position))
+            .collect();
+
+        Self {
+            properties,
+            functions,
+        }
+    }
 }
 
 impl Inference<'_> {
@@ -21,24 +63,20 @@ impl Inference<'_> {
         for document in 0..self.program.documents.len() {
             let index =
                 DocumentIndex::try_from(document).expect("value fits the target integer type");
-            let docs: Vec<(Span, Span, TypeDoc)> = self.program.documents[document]
-                .comments
-                .blocks
-                .iter()
-                .flat_map(|block| {
-                    block.doc.types.iter().map(|doc| {
-                        let span = block.spans[doc.line];
-
-                        (span, span, doc.clone())
-                    })
-                })
-                .collect();
-            let docs: Vec<(Span, Span, TypeDoc)> = docs
+            let sources: Vec<TypeSource> = self
+                .collect_comment_types(document)
                 .into_iter()
-                .chain(self.collect_type_statement_docs(document))
+                .chain(self.collect_type_statements(document))
                 .collect();
 
-            for (span, name_span, doc) in docs {
+            for source in sources {
+                let TypeSource {
+                    span,
+                    name_span,
+                    doc,
+                    names,
+                } = source;
+
                 if !doc.virtual_type && self.program.api.class_name(&doc.name).is_some() {
                     continue;
                 }
@@ -95,10 +133,31 @@ impl Inference<'_> {
                     span,
                     map,
                     doc,
+                    names,
                     functions,
                 });
             }
         }
+    }
+
+    fn collect_comment_types(&self, document: usize) -> Vec<TypeSource> {
+        self.program.documents[document]
+            .comments
+            .blocks
+            .iter()
+            .flat_map(|block| {
+                block.doc.types.iter().map(|doc| {
+                    let span = block.spans[doc.line];
+
+                    TypeSource {
+                        span,
+                        name_span: span,
+                        doc: doc.clone(),
+                        names: MemberNameTable::from_comment(block, doc),
+                    }
+                })
+            })
+            .collect()
     }
 
     pub(super) fn define_types(&mut self) {
@@ -129,16 +188,18 @@ impl Inference<'_> {
         if let Some(extends) = &doc.extends {
             let parent = self.resolve_type(extends);
             let slot = self.model.map(map).isa;
+            let ty = self.object_type(map);
 
             self.widen(slot, parent);
+            self.add_conformance(ty, parent);
         }
 
-        for property in &doc.properties {
+        for (property, names) in doc.properties.iter().zip(&declaration.names.properties) {
             let has_children = doc.properties.iter().any(|other| {
                 other.path.len() > property.path.len() && other.path.starts_with(&property.path)
             });
 
-            self.define_property(map, property, has_children);
+            self.define_property(map, property, names, has_children);
 
             if let [name] = &property.path[..] {
                 self.declarations
@@ -146,7 +207,12 @@ impl Inference<'_> {
             }
         }
 
-        for (function, &id) in doc.functions.iter().zip(&declaration.functions) {
+        for ((function, &id), &name) in doc
+            .functions
+            .iter()
+            .zip(&declaration.functions)
+            .zip(&declaration.names.functions)
+        {
             let parameters = function
                 .params
                 .iter()
@@ -172,19 +238,30 @@ impl Inference<'_> {
             let value = self.types.function(FunctionRef::Signature(id));
             let slot = self.model.insert_entry(map, KeyRef::String(&function.name));
 
+            self.model
+                .add_member_declaration(slot, declaration.document, name);
             self.widen(slot, value);
         }
     }
 
-    fn define_property(&mut self, map: MapId, property: &PropertyDoc, has_children: bool) {
+    fn define_property(
+        &mut self,
+        map: MapId,
+        property: &PropertyDoc,
+        names: &[Span],
+        has_children: bool,
+    ) {
+        let document = self.position.document;
         let mut owner = map;
         let (last, path) = property.path.split_last().expect("properties have a name");
+        let (&last_name, path_names) = names.split_last().expect("properties have a name");
 
-        for segment in path {
+        for (segment, &name) in path.iter().zip(path_names) {
             let child_map = self.insert_nested_map(owner, segment);
             let object = self.object_type(child_map);
             let slot = self.model.insert_entry(owner, KeyRef::String(segment));
 
+            self.model.add_member_declaration(slot, document, name);
             self.widen(slot, object);
             owner = child_map;
         }
@@ -208,6 +285,7 @@ impl Inference<'_> {
 
         let slot = self.model.insert_entry(owner, KeyRef::String(last));
 
+        self.model.add_member_declaration(slot, document, last_name);
         self.declarations.property_slots.insert(slot);
         self.widen(slot, ty);
     }

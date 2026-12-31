@@ -3,7 +3,7 @@ mod edit;
 use std::sync::Arc;
 
 pub use edit::{TextEdit, WorkspaceEdit};
-use greybel_core::{Ast, Lexer, NodeId, NodeKind, Position, Range, Span};
+use greybel_core::{Ast, Lexer, LiteralValue, NodeId, NodeKind, Position, Range, Span};
 use greybel_documents::{SourceFile, Uri};
 use greybel_symbols::contextual_keywords::AS;
 
@@ -12,6 +12,7 @@ use crate::annotation::type_name_at;
 use crate::database::CommentSource;
 use crate::ide::navigation::{ImportFlow, LinkScope, ReferenceSet};
 use crate::ide::{Context, Location};
+use crate::member_access::MemberAccess;
 
 #[derive(Clone, Copy)]
 enum Shorthand {
@@ -49,10 +50,24 @@ impl<'w> Analyzer<'w> {
         self.analyses_of(file)
             .into_iter()
             .find_map(|(analysis, document)| {
-                let (node, _) = Context::new(ast, analysis, document, offset).referenced_slots()?;
+                if let Some((_, span)) = analysis.model().member_declaration_at(document, offset) {
+                    return Some(Self::range(ast, span));
+                }
 
-                Some(Self::range(ast, ast.span(node)))
+                let (node, _) = Context::new(ast, analysis, document, offset)
+                    .referenced_slots()
+                    .filter(|&(node, _)| Self::is_name(ast, node))?;
+
+                Some(Self::range(ast, MemberAccess::name_span(ast, node)))
             })
+    }
+
+    fn is_name(ast: &Ast, node: NodeId) -> bool {
+        match ast.kind(node) {
+            NodeKind::Identifier(_) => true,
+            NodeKind::Literal(literal) => matches!(literal.value, LiteralValue::String(_)),
+            _ => false,
+        }
     }
 
     /// Renaming an export also renames the `#import {name}` bindings that repeat its name and their uses,

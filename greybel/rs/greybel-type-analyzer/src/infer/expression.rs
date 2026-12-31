@@ -9,6 +9,7 @@ use super::flow::{Guard, KindSet};
 use super::validation::{Evaluation, Operand};
 use crate::annotation::TypeExpr;
 use crate::diagnostic::DiagnosticKind;
+use crate::member_access::MemberAccess;
 use crate::model::{Key, MapId, MapOrigin};
 use crate::types::{FunctionRef, Type, TypeId};
 
@@ -197,6 +198,9 @@ impl<'a> Inference<'a> {
             argument_nodes: ast.list(call.arguments),
         };
         let result = self.call_result_type(callee, &site);
+
+        self.add_key_argument_reference(node, callee);
+
         let (mut opaque_callee, mut unknown_callee) = (false, false);
 
         for variant in self.types.variants(callee) {
@@ -224,6 +228,24 @@ impl<'a> Inference<'a> {
         }
 
         result
+    }
+
+    fn add_key_argument_reference(&mut self, call: NodeId, callee: TypeId) {
+        let is_api_call = self
+            .types
+            .function_refs(callee)
+            .any(|function| matches!(function, FunctionRef::Api(_) | FunctionRef::ApiMethod(_)));
+        let Some(access) = MemberAccess::from_node(self.ast(), call).filter(|_| is_api_call) else {
+            return;
+        };
+        let (Some(base), Some(key)) = (
+            self.node_types.get(self.position.site(access.base)),
+            self.constant_key(access.key),
+        ) else {
+            return;
+        };
+
+        self.add_key_reference(access.key, base, key.as_key_ref());
     }
 
     fn infer_list(&mut self, node: NodeId) -> TypeId {
@@ -299,7 +321,9 @@ impl<'a> Inference<'a> {
 
                     let slots = self.lookup().entry_slots(object, key.as_key_ref());
 
-                    self.add_definition(field.key, &slots);
+                    let key_node = MemberAccess::strip_parentheses(ast, field.key);
+
+                    self.add_definition(key_node, &slots);
                     if !is_duplicate {
                         keys.push(key);
                     }

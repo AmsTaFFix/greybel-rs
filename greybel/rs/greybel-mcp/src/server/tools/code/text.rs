@@ -142,6 +142,11 @@ impl<'p> SymbolText<'p> {
                     "`{}` ({place}), the same member in a parent or child class",
                     definition.name
                 ),
+                MemberLink::TypeDeclaration { name } => writeln!(
+                    text,
+                    "`{}` ({place}), the same member of the type `{name}`",
+                    definition.name
+                ),
                 MemberLink::Use {
                     text: use_text,
                     location,

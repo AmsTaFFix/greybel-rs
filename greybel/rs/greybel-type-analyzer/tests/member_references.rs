@@ -1,15 +1,10 @@
 use greybel_type_analyzer::Dialect;
 
-use crate::support::member_references::{LAUNCHER, MAIN, MemberProject, SAVE_SLOTS};
+use crate::support::member_references::{
+    LAUNCHER, MAIN, MemberProject, SAVE_SLOTS, TOOL, TOOL_REPLACEMENT, member_places,
+};
 use crate::support::with_document;
 use crate::support::workspace::message_texts;
-
-fn places<const N: usize>(places: [(&str, u32, u32); N]) -> Vec<(String, u32, u32)> {
-    places
-        .iter()
-        .map(|&(path, line, character)| (path.to_owned(), line, character))
-        .collect()
-}
 
 #[test]
 fn should_find_a_method_called_through_a_field_set_from_a_constructor_parameter() {
@@ -21,9 +16,9 @@ fn should_find_a_method_called_through_a_field_set_from_a_constructor_parameter(
 
     assert_eq!(
         project.references(),
-        places([("/launcher.src", 9, 21), ("/save_slots.src", 7, 11)])
+        member_places([("/launcher.src", 9, 21), ("/save_slots.src", 7, 11)])
     );
-    assert_eq!(project.possible_references(), places([]));
+    assert_eq!(project.possible_references(), member_places([]));
 }
 
 #[test]
@@ -50,7 +45,7 @@ end function",
 
     assert_eq!(
         project.references(),
-        places([
+        member_places([
             ("/save_slots.src", 7, 11),
             ("/tools.src", 4, 16),
             ("/tools.src", 8, 16)
@@ -112,17 +107,17 @@ print slots.remove(2)",
 
     assert_eq!(
         project.references(),
-        places([("/main.src", 12, 13), ("/save_slots.src", 7, 11)])
+        member_places([("/main.src", 12, 13), ("/save_slots.src", 7, 11)])
     );
     assert_eq!(
         project.possible_references(),
-        places([("/main.src", 9, 17)])
+        member_places([("/main.src", 9, 17)])
     );
     assert_eq!(
         project.rename("delete"),
         (
-            places([("/main.src", 12, 13), ("/save_slots.src", 7, 11)]),
-            places([("/main.src", 9, 17)])
+            member_places([("/main.src", 12, 13), ("/save_slots.src", 7, 11)]),
+            member_places([("/main.src", 9, 17)])
         )
     );
 }
@@ -148,7 +143,7 @@ end function",
 
     assert_eq!(
         project.possible_references(),
-        places([
+        member_places([
             ("/main.src", 6, 24),
             ("/main.src", 7, 24),
             ("/main.src", 8, 12),
@@ -177,7 +172,7 @@ end function",
 
     assert_eq!(
         project.possible_references(),
-        places([("/main.src", 3, 10), ("/main.src", 4, 16)])
+        member_places([("/main.src", 3, 10), ("/main.src", 4, 16)])
     );
 }
 
@@ -205,19 +200,8 @@ print menu.Menu.send(1)",
         ),
     ]);
 
-    assert_eq!(project.possible_references(), places([]));
+    assert_eq!(project.possible_references(), member_places([]));
 }
-
-const TOOL: &str = "Tool = {}
-Tool.|run = function()
-  return 1
-end function";
-const TOOL_REPLACEMENT: &str = "#include_once \"tool.src\"
-Tool = {}
-Tool.run = function()
-  return \"text\"
-end function
-#include_once \"part.src\"";
 
 #[test]
 fn should_find_uses_of_a_method_whose_object_a_program_replaces() {
@@ -241,10 +225,14 @@ fn should_find_uses_of_a_method_whose_object_a_program_replaces() {
             ("/part.src", &part),
             ("/main.src", TOOL_REPLACEMENT),
         ]);
-        let locations = places([("/part.src", line, character), ("/tool.src", 2, 6)]);
+        let locations = member_places([("/part.src", line, character), ("/tool.src", 2, 6)]);
 
         assert_eq!(project.references(), locations, "{code}");
-        assert_eq!(project.rename("start"), (locations, places([])), "{code}");
+        assert_eq!(
+            project.rename("start"),
+            (locations, member_places([])),
+            "{code}"
+        );
     }
 }
 
@@ -286,10 +274,14 @@ fn should_find_uses_through_a_value_a_program_replaces() {
             ("/part.src", &part),
             ("/main.src", &main),
         ]);
-        let locations = places([("/part.src", 2, character), ("/tool.src", 2, 6)]);
+        let locations = member_places([("/part.src", 2, character), ("/tool.src", 2, 6)]);
 
         assert_eq!(project.references(), locations, "{code}");
-        assert_eq!(project.rename("start"), (locations, places([])), "{code}");
+        assert_eq!(
+            project.rename("start"),
+            (locations, member_places([])),
+            "{code}"
+        );
     }
 }
 
@@ -310,7 +302,7 @@ fn should_find_uses_in_a_function_called_with_an_object_a_program_replaces() {
 
     assert_eq!(
         project.references(),
-        places([("/tool.src", 2, 6), ("/use.src", 2, 17)])
+        member_places([("/tool.src", 2, 6), ("/use.src", 2, 17)])
     );
 }
 
@@ -346,7 +338,7 @@ use(new Class{index})"
         .map(|index| ("/main.src".to_owned(), 3 + 5 * index, 8))
         .collect();
 
-    locations.extend(places([("/tool.src", 2, 6), ("/use.src", 2, 17)]));
+    locations.extend(member_places([("/tool.src", 2, 6), ("/use.src", 2, 17)]));
 
     assert_eq!(project.references(), locations);
 }
@@ -366,7 +358,7 @@ print side.upper",
 
     assert_eq!(
         project.references(),
-        places([
+        member_places([
             ("/main.src", 2, 6),
             ("/main.src", 5, 8),
             ("/main.src", 7, 12)
@@ -375,8 +367,8 @@ print side.upper",
     assert_eq!(
         project.rename("top"),
         (
-            places([("/main.src", 2, 6), ("/main.src", 7, 12)]),
-            places([])
+            member_places([("/main.src", 2, 6), ("/main.src", 7, 12)]),
+            member_places([])
         )
     );
 }
@@ -391,10 +383,10 @@ for |part in [\"upper\", \"lower\"]
   side[part] = 3
 end for",
     )]);
-    let locations = places([("/main.src", 3, 5), ("/main.src", 4, 8)]);
+    let locations = member_places([("/main.src", 3, 5), ("/main.src", 4, 8)]);
 
     assert_eq!(project.references(), locations);
-    assert_eq!(project.rename("key"), (locations, places([])));
+    assert_eq!(project.rename("key"), (locations, member_places([])));
 }
 
 #[test]
@@ -422,7 +414,7 @@ print Player.create(\"neo\").|message",
 
     assert_eq!(
         project.references(),
-        places([
+        member_places([
             ("/main.src", 2, 28),
             ("/player.src", 3, 8),
             ("/player.src", 8, 10)
@@ -473,6 +465,10 @@ end function",
 
     assert_eq!(
         project.references(),
-        places([("/map.src", 8, 15), ("/view.src", 4, 16)])
+        member_places([
+            ("/map.src", 2, 3),
+            ("/map.src", 8, 15),
+            ("/view.src", 4, 16)
+        ])
     );
 }

@@ -9,6 +9,7 @@ mod index;
 mod infer;
 mod input_hash;
 mod lookup;
+mod member_access;
 mod model;
 mod program;
 mod sidx;

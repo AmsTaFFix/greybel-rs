@@ -2,6 +2,7 @@ use greybel_core::syntax::greybel::{TypeBody, TypeMember};
 use greybel_core::{Ast, NodeKind, Span};
 
 use super::Inference;
+use super::custom::{MemberNameTable, TypeSource};
 use super::declarations::TypeAlias;
 use crate::annotation::{
     AliasDoc, CommentTable, FunctionDoc, ParamDoc, PropertyDoc, TextPosition, TypeDoc, TypeExpr,
@@ -11,14 +12,11 @@ use crate::types::TypeId;
 
 impl Inference<'_> {
     /// Also registers aliases.
-    pub(super) fn collect_type_statement_docs(
-        &mut self,
-        document: usize,
-    ) -> Vec<(Span, Span, TypeDoc)> {
+    pub(super) fn collect_type_statements(&mut self, document: usize) -> Vec<TypeSource> {
         let ast = self.program.documents[document].ast;
         let comments = self.program.documents[document].comments;
         let index = DocumentIndex::try_from(document).expect("value fits the target integer type");
-        let mut docs = Vec::new();
+        let mut sources = Vec::new();
         let comment_aliases: Vec<(Span, AliasDoc)> = self.program.documents[document]
             .comments
             .blocks
@@ -75,7 +73,8 @@ impl Inference<'_> {
                     }
                 }
                 TypeBody::Members { base, members } => {
-                    let mut doc = Self::type_doc(ast, comments, name, parameters, *base, members);
+                    let (mut doc, names) =
+                        Self::type_doc(ast, comments, name, parameters, *base, members);
 
                     doc.description = description;
                     self.model.add_type_definition(TypeDefinition {
@@ -85,12 +84,17 @@ impl Inference<'_> {
                         examples,
                         body: TypeDefinitionBody::Members(doc.clone()),
                     });
-                    docs.push((ast.span(node), statement.name, doc));
+                    sources.push(TypeSource {
+                        span: ast.span(node),
+                        name_span: statement.name,
+                        doc,
+                        names,
+                    });
                 }
             }
         }
 
-        docs
+        sources
     }
 
     fn read_doc(ast: &Ast, comments: &CommentTable, span: Span) -> (Option<String>, Vec<String>) {
@@ -107,7 +111,7 @@ impl Inference<'_> {
         type_parameters: Vec<String>,
         extends: Option<Span>,
         members: &[TypeMember],
-    ) -> TypeDoc {
+    ) -> (TypeDoc, MemberNameTable) {
         let parse = |span: Option<Span>| span.and_then(|span| TypeExpr::parse(ast.slice(span)));
         let mut doc = TypeDoc {
             name,
@@ -119,35 +123,42 @@ impl Inference<'_> {
             functions: Vec::new(),
             description: None,
         };
+        let mut names = MemberNameTable::default();
 
         for member in members {
             let member_name = ast.slice(member.name).to_owned();
             let (description, examples) = Self::read_doc(ast, comments, member.name);
 
             match &member.parameters {
-                Some(parameters) => doc.functions.push(FunctionDoc {
-                    line: 0,
-                    name: member_name,
-                    params: parameters
-                        .iter()
-                        .map(|parameter| ParamDoc {
-                            name: ast.slice(parameter.name).to_owned(),
-                            name_position: TextPosition::default(),
-                            ty: parse(parameter.ty),
-                            description: None,
-                            optional: parameter.optional,
-                        })
-                        .collect(),
-                    returns: parse(member.ty),
-                    mutated_parameter: None,
-                    description,
-                    examples,
-                }),
+                Some(parameters) => {
+                    names.functions.push(member.name);
+                    doc.functions.push(FunctionDoc {
+                        line: 0,
+                        name: member_name,
+                        name_position: TextPosition::default(),
+                        params: parameters
+                            .iter()
+                            .map(|parameter| ParamDoc {
+                                name: ast.slice(parameter.name).to_owned(),
+                                name_position: TextPosition::default(),
+                                ty: parse(parameter.ty),
+                                description: None,
+                                optional: parameter.optional,
+                            })
+                            .collect(),
+                        returns: parse(member.ty),
+                        mutated_parameter: None,
+                        description,
+                        examples,
+                    });
+                }
                 None => {
                     if let Some(ty) = parse(member.ty) {
+                        names.properties.push(vec![member.name]);
                         doc.properties.push(PropertyDoc {
                             line: 0,
                             path: vec![member_name],
+                            path_positions: vec![TextPosition::default()],
                             ty,
                             description,
                             optional: member.optional,
@@ -158,7 +169,7 @@ impl Inference<'_> {
             }
         }
 
-        doc
+        (doc, names)
     }
 
     pub(super) fn alias_type(&mut self, id: TypeNameId, arguments: &[TypeId]) -> TypeId {

@@ -5,6 +5,7 @@ mod functions;
 mod ids;
 mod map;
 mod maps;
+mod members;
 mod scopes;
 mod signature;
 mod slots;
@@ -13,12 +14,14 @@ mod type_scope;
 pub use call_context::CallContext;
 pub use custom::{CustomType, GenericInstance, TypeDefinition, TypeDefinitionBody};
 pub use function::{ApiMethod, DeclaredFunction, DeclaredParameter, FunctionData, Parameter};
+use greybel_core::Span;
 pub use ids::{
     ApiMethodId, CallContextId, DeclaredId, DocumentIndex, FunctionId, GenericInstanceId, MapId,
     NameId, ScopeId, Site, SlotId, TypeNameId,
 };
 use indexmap::IndexMap;
 pub use map::{Key, KeyRef, MapData, MapOrigin};
+use members::MemberLinkTarget;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 pub use signature::Documentation;
 pub(crate) use signature::{FunctionSignature, SignatureParameter, SignatureType};
@@ -54,6 +57,8 @@ pub struct SemanticModel {
     singleton_types: FxHashMap<&'static str, TypeId>,
     guard_types: FxHashMap<FunctionId, TypeId>,
     module_scopes: FxHashSet<FunctionId>,
+    member_declarations: FxHashMap<SlotId, Vec<(DocumentIndex, Span)>>,
+    member_links: FxHashMap<SlotId, Vec<MemberLinkTarget>>,
 }
 
 impl Default for SemanticModel {
@@ -84,6 +89,8 @@ impl Default for SemanticModel {
             singleton_types: FxHashMap::default(),
             guard_types: FxHashMap::default(),
             module_scopes: FxHashSet::default(),
+            member_declarations: FxHashMap::default(),
+            member_links: FxHashMap::default(),
         }
     }
 }

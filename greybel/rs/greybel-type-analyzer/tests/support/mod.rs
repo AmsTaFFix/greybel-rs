@@ -23,6 +23,7 @@ pub mod script_window;
 pub mod shared_calls;
 pub mod type_definition;
 pub mod type_expr;
+pub mod type_members;
 pub mod type_refinement;
 pub mod type_scope;
 pub mod unreachable;
@@ -97,13 +98,16 @@ pub fn greyscript_globals(source: &str, names: &[&str]) -> Vec<String> {
     globals(Dialect::GreyScript, source, names)
 }
 
+/// `|` marks a position and `||` is a literal `|`.
 pub fn parse_markers(source: &str) -> (String, Vec<Position>) {
     let mut text = String::new();
     let mut positions = Vec::new();
     let (mut line, mut column) = (1, 1);
 
-    for c in source.chars() {
-        if c == '|' {
+    let mut characters = source.chars().peekable();
+
+    while let Some(c) = characters.next() {
+        if c == '|' && characters.next_if_eq(&'|').is_none() {
             positions.push(Position::new(line, column));
             continue;
         }

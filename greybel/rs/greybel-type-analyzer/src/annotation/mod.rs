@@ -24,16 +24,17 @@ pub(crate) struct CommentBlock {
 
 impl CommentBlock {
     pub fn param_names(&self) -> impl Iterator<Item = (&ParamDoc, Span)> {
-        self.doc.params.iter().map(|param| {
-            let position = param.name_position;
-            let line = self.text_spans[position.line].start;
-            let offset = |at: usize| line + u32::try_from(at).expect("comment offset fits u32");
+        self.doc
+            .params
+            .iter()
+            .map(|param| (param, self.span_of(param.name_position)))
+    }
 
-            (
-                param,
-                Span::new(offset(position.start), offset(position.end)),
-            )
-        })
+    pub fn span_of(&self, position: TextPosition) -> Span {
+        let line = self.text_spans[position.line].start;
+        let offset = |at: usize| line + u32::try_from(at).expect("comment offset fits u32");
+
+        Span::new(offset(position.start), offset(position.end))
     }
 }
 

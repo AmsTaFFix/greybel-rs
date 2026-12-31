@@ -5,6 +5,7 @@ use meta_utils::BaseType;
 use super::Inference;
 use super::constant::ConstantKey;
 use crate::diagnostic::DiagnosticKind;
+use crate::member_access::MemberAccess;
 use crate::model::{KeyRef, MapId, MapOrigin, NameId, ScopeId, Site, SlotId};
 use crate::types::{FunctionRef, Type, TypeId};
 
@@ -79,6 +80,7 @@ impl Inference<'_> {
                     Some(keys) => {
                         self.infer_value(index.index);
 
+                        let key_node = MemberAccess::strip_parentheses(ast, index.index);
                         let mut key_types = Vec::with_capacity(keys.len());
 
                         for key in keys {
@@ -91,7 +93,7 @@ impl Inference<'_> {
                                     for &scope in &scopes {
                                         let slot = self.assign_scope_variable(scope, name);
 
-                                        self.assign_variable_value(index.index, slot, value);
+                                        self.assign_variable_value(key_node, slot, value);
                                     }
                                 }
 
@@ -103,7 +105,7 @@ impl Inference<'_> {
 
                             let slots = self.lookup().entry_slots(base, key.as_key_ref());
 
-                            self.add_definition(index.index, &slots);
+                            self.add_definition(key_node, &slots);
                             key_types.push(match key {
                                 ConstantKey::String(_) => TypeId::STRING,
                                 ConstantKey::Number(_) => TypeId::NUMBER,
@@ -165,6 +167,10 @@ impl Inference<'_> {
             .model
             .insert_variable_by_id(self.position.scope, self.atom_name(identifier.name));
 
+        if let Some(&ty) = self.declarations.variable_types.get(&slot) {
+            self.add_conformance(value, ty);
+        }
+
         self.validate_native_override(target, name);
         self.flow.add_assignment(self.position.scope, slot);
         self.assign_variable(target, slot, value);
@@ -191,6 +197,7 @@ impl Inference<'_> {
     }
 
     fn assign_variable_value(&mut self, node: NodeId, slot: SlotId, value: TypeId) {
+        self.flow.state.clear_container_targets(slot);
         self.widen(slot, value);
 
         if value == TypeId::UNKNOWN {

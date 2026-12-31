@@ -1046,7 +1046,7 @@ fn should_find_the_member_accesses_of_importing_files_from_a_module_exports_map(
     let sites = [
         ("game.src".to_owned(), 1, 1),
         ("game.src".to_owned(), 5, 3),
-        ("game.src".to_owned(), 7, 19),
+        ("game.src".to_owned(), 7, 20),
         ("game.src".to_owned(), 7, 29),
         ("main.src".to_owned(), 3, 8),
         ("main.src".to_owned(), 5, 6),
