@@ -248,6 +248,8 @@ Without a file, the first project entry runs. `--params` / `-p` supplies `params
 
 On a terminal, a `greybel:scene` scene shows as coloured half-block cells, two scene rows per character row, fitted to the terminal above or below the last printed lines according to its dock side. `--screenshot` and `--stream` draw it at full resolution.
 
+![The Doom example in a terminal, drawn with coloured half-block cells](../apps/rs/greybel-cli/assets/execute.png)
+
 `--stream [PORT]` serves the live terminal on 127.0.0.1, selecting a free port when omitted. Endpoints are `/`, `/stream.mjpeg`, `/stream.y4m` at 10 fps, and `/frame.png`. For example, `ffmpeg -i http://127.0.0.1:PORT/stream.y4m game.mp4` records it.
 
 When more than 160,000 characters arrive between terminal updates, Grey Hack discards the oldest output; simulated runs report the discarded amount.
@@ -265,6 +267,8 @@ greybel execute src/login.src                       # --gui browser on a termina
 greybel execute src/login.src --gui off
 greybel execute src/login.src --gui-events events.json --window-screenshot window.png
 ```
+
+![The Doom example's options window on the page of `--gui browser`](../apps/rs/greybel-cli/assets/script-window.png)
 
 - `--gui browser`, the default when stderr is a terminal, opens a token-protected page on 127.0.0.1 and sends player events to the program. `GREYBEL_NO_BROWSER=1` prints the URL without opening it.
 - `--gui off`, the default otherwise, prints window state to stderr and takes no events.
@@ -331,6 +335,8 @@ A run compiles the program into its user's home folder, normally `~/myprogram`, 
 
 `--debug` / `-d` stops at `debugger` statements and breakpoints. Each `--break FILE:LINE` adds a breakpoint and implies debug mode. At a stop, enter `help` for commands. Common commands are `continue`, `next`, `step`, `out`, `stack`, `vars`, and `terminate`; other input is evaluated in the current frame.
 
+![A run stopped at a breakpoint, with its call stack, its variables and an evaluated expression](../apps/rs/greybel-cli/assets/debugger.png)
+
 ## Daemon and tasks
 
 `greybel-daemon` listens on 127.0.0.1 port 41741 (`--port PORT`). Commands, MCP, and VS Code start it when needed. A user-only token in `greybel/daemon/<port>.token` authenticates local clients. `GREYBEL_DAEMON_FOLDER` overrides that folder.
@@ -375,6 +381,8 @@ greybel repl --seed demo --profile development
 ```
 
 The REPL evaluates code in one persistent mock program, retaining variables and functions and displaying script windows like `execute --gui`. Non-null expression results print. Incomplete blocks continue on following lines; an empty line submits multiline input. Relative imports resolve from the current directory, and project run and source settings apply.
+
+![A REPL session that lists the files of a folder in the simulated world](../apps/rs/greybel-cli/assets/repl.png)
 
 Enter `exit` or send end-of-input to quit. Evaluation errors do not discard the session. The standalone REPL supports only mock worlds.
 

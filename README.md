@@ -29,6 +29,8 @@ greybel repl                        # interactive session
 greybel --help                      # all commands
 ```
 
+![The Doom example in a terminal, run with greybel execute](apps/rs/greybel-cli/assets/execute.png)
+
 The [CLI guide](docs/cli.md) covers projects, output modes, imports, installers, debugging and in-game execution.
 
 ## Editor setup
