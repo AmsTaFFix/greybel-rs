@@ -43,7 +43,7 @@ pub const COMPOUND_ASSIGNMENTS: &[Punct] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Punctuator {
     pub(super) span: Span,
-    pub(super) after_space: bool,
+    pub(super) has_whitespace_before: bool,
     pub(super) punct: Punct,
 }
 
@@ -90,7 +90,7 @@ impl Token for Punctuator {
     }
 
     fn has_whitespace_before(&self) -> bool {
-        self.after_space
+        self.has_whitespace_before
     }
 
     fn value<'s>(&self, _source: &'s str) -> Cow<'s, str> {
@@ -115,9 +115,9 @@ impl<'src> Lexer<'src> {
     ) -> AnyToken {
         stream.cursor.advance(punct.as_str().len());
 
-        token_start.finish(stream, |span, after_space| Punctuator {
+        token_start.finish(stream, |span, has_whitespace_before| Punctuator {
             span,
-            after_space,
+            has_whitespace_before,
             punct,
         })
     }

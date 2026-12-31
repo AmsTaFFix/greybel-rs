@@ -5,7 +5,6 @@ use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminRegisterPassword;
 
-/// Registers `password` without an account and returns its MD5 hash (`Database.AddPassword`).
 #[native(method)]
 pub fn register_password(
     vm: &mut Vm,

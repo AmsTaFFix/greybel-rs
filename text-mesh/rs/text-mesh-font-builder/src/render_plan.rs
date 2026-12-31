@@ -13,7 +13,6 @@ pub enum DistanceField {
     Coverage,
 }
 
-/// Glyph rasterization size and distance-field algorithm for a render mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RenderPlan {
     pub rasterization: Rasterization,
@@ -24,7 +23,7 @@ pub struct RenderPlan {
 
 impl RenderPlan {
     #[must_use]
-    pub const fn of(mode: RenderMode) -> Self {
+    pub const fn from_mode(mode: RenderMode) -> Self {
         let (rasterization, distance, upsampling, hinted) = match mode {
             RenderMode::Raster => (Rasterization::Monochrome, DistanceField::None, 1, false),
             RenderMode::HintedRaster => (Rasterization::Monochrome, DistanceField::None, 1, true),
@@ -46,7 +45,6 @@ impl RenderPlan {
         }
     }
 
-    /// One-pixel distance-field margin on the atlas's right and top edges, added to every packed glyph.
     #[must_use]
     pub const fn packing_margin(self) -> u16 {
         match self.distance {

@@ -29,3 +29,6 @@ rustc-ice-*.txt
 
 # Local secrets for .github/scripts (SPACES_KEY, SPACES_SECRET, GREY_HACK_ASSEMBLY_KEY).
 /.env.local
+
+# Machines of `cargo vm` (tools/vm/vm.example.toml).
+/vm.local.toml

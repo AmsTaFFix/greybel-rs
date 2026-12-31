@@ -1,0 +1,6 @@
+#import greybel from "greybel:util"
+#import scene from "greybel:scene"
+print("available " + greybel.init)
+view = scene.Scene.create(0, 0, 512, 256, 4, "00ff00")
+view.show
+print("shown")

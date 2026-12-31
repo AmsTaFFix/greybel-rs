@@ -3,20 +3,16 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using GreyHackTestSupport.Plugin.Bridge.Game;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Fixtures;
 
-/// <summary>Makes guilds, their companies and CrownShield with the game's own types, and reads them back.</summary>
 internal sealed class GuildFixture(Player player) : IFixture
 {
-    /// <summary>Guilds this fixture added, which the next player setup removes.</summary>
     private readonly List<string> guilds = new List<string>();
 
-    /// <summary>Networks this fixture protected with CrownShield, which the next player setup unprotects.</summary>
     private readonly List<string> shields = new List<string>();
 
-    /// <summary>Companies whose shares this fixture bought, as (company address, bank account) pairs.</summary>
     private readonly List<(string CompanyIp, string BankAccount)> purchases =
         new List<(string, string)>();
 
@@ -27,9 +23,8 @@ internal sealed class GuildFixture(Player player) : IFixture
             RestoreCompanyShares(companyIp, bankAccount);
         }
         purchases.Clear();
-        // Every guild in a test copy is a test's, including ones an earlier run created: another guild in the ranking
-        // makes the game revoke a test guild's Crown at its next evaluation (`Guilds.EvaluateCrownRanking`, at most
-        // 60 s later), which removes its CrownShield.
+        // Another guild in the ranking makes the game revoke a test guild's Crown (and its CrownShield) within 60 s
+        // (`Guilds.EvaluateCrownRanking`), so every guild is removed.
         foreach (string name in guilds.Union(Guilds.Singleton.guilds.Keys).ToList())
         {
             Database.Singleton.DeleteCrownShieldNetwork(name);
@@ -40,11 +35,6 @@ internal sealed class GuildFixture(Player player) : IFixture
         Database.Singleton.SyncGuilds();
     }
 
-    /// <summary>
-    /// Adds a guild with the game's guild types: the shares of the company at <c>CompanyIp</c> are bought for its bank
-    /// account as <c>StocksCompany.BuyStocksCompany</c> does, without a price, and the company is registered as one the
-    /// guild invested in as <c>BankHelperServer.PurchaseStockServerRpc</c> does.
-    /// </summary>
     public Reply CreateGuild(SetupGuildRpc request)
     {
         Guilds.Guild guild = (Guilds.Guild)Activator.CreateInstance(typeof(Guilds.Guild), true);
@@ -86,10 +76,9 @@ internal sealed class GuildFixture(Player player) : IFixture
             shields.Add(request.Name);
         }
         Database.Singleton.SyncGuilds();
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 
-    /// <summary>Reads the guilds, the companies requested and the protected networks.</summary>
     public Reply Read(QueryGuildsRpc request)
     {
         string playerId = player.Server.GetPlayerID();
@@ -129,11 +118,7 @@ internal sealed class GuildFixture(Player player) : IFixture
         return new Reply.Guilds(new GuildsReply(snapshots, companies, protectedNetworks));
     }
 
-    /// <summary>
-    /// Gives the player strike <c>Strikes</c> as the end of an active trace does: the strikes the player already has
-    /// are set as <c>Database.GameOverStrike</c> stores them, then <c>PlayerHelperServer.ActiveGameOver</c> runs for
-    /// the company at <c>CompanyIp</c>, which ends the game on the third (<c>Database.GameOver</c>).
-    /// </summary>
+    /// <summary>The game ends on the third strike (<c>Database.GameOver</c>).</summary>
     public Reply EndGame(EndGameRpc request)
     {
         PlayerHelperServer helper = player.Server.playerHelper;
@@ -150,8 +135,8 @@ internal sealed class GuildFixture(Player player) : IFixture
         Router endedCompany =
             ServerMap.Singleton.GetRouter(new IP(request.CompanyIp), false) ?? company;
 
-        return new Reply.GameEnded(
-            new GameEndedReply(
+        return new Reply.GameEnd(
+            new GameEndReply(
                 player.Server.GetComputer() != null,
                 BankFixture.Read(player.Server.GetPlayerID()),
                 endedCompany.GetNetworkLan().disabledNetwork,
@@ -163,7 +148,6 @@ internal sealed class GuildFixture(Player player) : IFixture
         );
     }
 
-    /// <summary>Reads the active traces, the passive trace's queue and the strikes of the player.</summary>
     public Reply ReadTraces()
     {
         PlayerHelperServer helper = player.Server.playerHelper;
@@ -190,10 +174,7 @@ internal sealed class GuildFixture(Player player) : IFixture
         return new TraceComputer(computer.GetPublicIP(), computer.GetLocalIP());
     }
 
-    /// <summary>
-    /// Gives the shares bought for <paramref name="bankAccount"/> back to the company as
-    /// <c>Database.RestoreStocksToCompany</c> does, since the game stores its companies between tests.
-    /// </summary>
+    /// <summary>The game stores its companies between tests.</summary>
     private static void RestoreCompanyShares(string companyIp, string bankAccount)
     {
         Router router = ServerMap.Singleton.GetRouter(new IP(companyIp), false);
@@ -211,12 +192,6 @@ internal sealed class GuildFixture(Player player) : IFixture
         );
     }
 
-    /// <summary>
-    /// Buys all the available shares of the company at <c>companyIp</c> for the guild's account. When that account is
-    /// the player's own, the purchase is the player's, as <c>BankHelperServer.PurchaseStockServerRpc</c> makes it: it
-    /// lists the company among the player's (<c>PlayerHelperServer.AddStocksCompany</c>), which
-    /// <c>Database.RestoreStocksToCompany</c> goes through when the game ends.
-    /// </summary>
     private void CreateCompanyShares(Guilds.Guild guild, string companyIp)
     {
         Router router = ServerMap.Singleton.GetRouter(new IP(companyIp));

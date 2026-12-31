@@ -1,27 +1,4 @@
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
-
-use crate::manifest::{BuildSettings, Manifest, RunSettings};
-
-/// Named overrides for project `build` and `run` settings. Objects merge by key; all other values, including lists,
-/// replace the original value entirely.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
-pub struct Profile {
-    /// Parent profile to modify instead of the base settings.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub extends: Option<String>,
-    /// Build-setting overrides for this profile.
-    #[serde(skip_serializing_if = "Map::is_empty")]
-    #[schemars(with = "BuildSettings")]
-    pub build: Map<String, Value>,
-    /// Run-setting overrides for this profile.
-    #[serde(skip_serializing_if = "Map::is_empty")]
-    #[schemars(with = "RunSettings")]
-    pub run: Map<String, Value>,
-}
+use crate::manifest::{Manifest, Profile};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProfileError {
@@ -29,23 +6,23 @@ pub enum ProfileError {
     Unknown { name: String },
     #[error("the profiles extend each other in a cycle: {}", names.join(" -> "))]
     Cycle { names: Vec<String> },
-    #[error("invalid profile \"{name}\": {error}")]
-    Invalid {
-        name: String,
-        #[source]
-        error: serde_json::Error,
-    },
 }
 
 impl Manifest {
     pub fn with_profile(&self, name: &str) -> Result<Self, ProfileError> {
-        let chain = self.profile_chain(name)?;
         let mut manifest = self.clone();
 
-        let overlay = ProfileOverlay { name };
+        for profile in self.profile_chain(name)? {
+            if let Some(build) = &profile.build {
+                manifest.build = build.apply(&manifest.build);
+            }
 
-        manifest.build = overlay.apply(&self.build, chain.iter().map(|profile| &profile.build))?;
-        manifest.run = overlay.apply(&self.run, chain.iter().map(|profile| &profile.run))?;
+            if let Some(run) = &profile.run {
+                manifest.run = run.apply(&manifest.run);
+            }
+        }
+
+        manifest.normalize();
 
         Ok(manifest)
     }
@@ -53,7 +30,7 @@ impl Manifest {
     pub(crate) fn validate_profiles(&self) -> Result<(), ProfileError> {
         self.profiles
             .keys()
-            .try_for_each(|name| self.with_profile(name).map(drop))
+            .try_for_each(|name| self.profile_chain(name).map(drop))
     }
 
     fn profile_chain(&self, name: &str) -> Result<Vec<&Profile>, ProfileError> {
@@ -85,49 +62,5 @@ impl Manifest {
             .rev()
             .map(|name| &self.profiles[*name])
             .collect())
-    }
-}
-
-/// Applies a profile chain's partial settings over the manifest's settings.
-struct ProfileOverlay<'n> {
-    name: &'n str,
-}
-
-impl ProfileOverlay<'_> {
-    fn apply<'c, T: Serialize + DeserializeOwned>(
-        &self,
-        settings: &T,
-        changes: impl IntoIterator<Item = &'c Map<String, Value>>,
-    ) -> Result<T, ProfileError> {
-        let invalid = |error| ProfileError::Invalid {
-            name: self.name.to_owned(),
-            error,
-        };
-        let mut value = serde_json::to_value(settings).map_err(invalid)?;
-
-        for change in changes {
-            Self::merge(&mut value, change);
-        }
-
-        serde_json::from_value(value).map_err(invalid)
-    }
-
-    fn merge(value: &mut Value, change: &Map<String, Value>) {
-        let Value::Object(object) = value else {
-            *value = Value::Object(change.clone());
-
-            return;
-        };
-
-        for (key, replacement) in change {
-            match (object.get_mut(key), replacement) {
-                (Some(current @ Value::Object(_)), Value::Object(inner)) => {
-                    Self::merge(current, inner);
-                }
-                _ => {
-                    object.insert(key.clone(), replacement.clone());
-                }
-            }
-        }
     }
 }

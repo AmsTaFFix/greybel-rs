@@ -1,14 +1,14 @@
-//! A mission as JSON in the shape the real-game test bridge reads the game's mission in.
+//! Mission JSON in the shape the real-game test bridge reads.
 
 use greyhack_behaviour::{MissionKind, WorldSeed};
 use serde_json::{Value, json};
 
-use super::group::group_mission;
+use super::group::build_group_mission;
 use super::model::{
     ComputerMission, FirewallAction, FirewallItem, FirewallMatch, ItemKind, MissionItem, PreGenNpc,
 };
 
-fn npc(npc: &PreGenNpc) -> Value {
+fn to_npc_json(npc: &PreGenNpc) -> Value {
     json!({
         "name": npc.name,
         "surname": npc.surname,
@@ -19,7 +19,7 @@ fn npc(npc: &PreGenNpc) -> Value {
     })
 }
 
-fn item(item: &MissionItem) -> Value {
+fn to_item_json(item: &MissionItem) -> Value {
     let mut json = json!({
         "id": item.id,
         "isEvidence": item.is_evidence,
@@ -105,7 +105,7 @@ fn item(item: &MissionItem) -> Value {
             4,
             json!({ "service": service, "allowDuplicates": allow_duplicates }),
         ),
-        ItemKind::Firewall(firewall) => (5, firewall_fields(firewall)),
+        ItemKind::Firewall(firewall) => (5, to_firewall_json(firewall)),
     };
 
     object.insert("type".to_owned(), json!(kind));
@@ -117,8 +117,8 @@ fn item(item: &MissionItem) -> Value {
     json
 }
 
-fn firewall_fields(firewall: &FirewallItem) -> Value {
-    let status = |status: FirewallMatch| match status {
+fn to_firewall_json(firewall: &FirewallItem) -> Value {
+    let to_status_code = |status: FirewallMatch| match status {
         FirewallMatch::Any => 0,
         FirewallMatch::Single => 1,
     };
@@ -128,45 +128,44 @@ fn firewall_fields(firewall: &FirewallItem) -> Value {
             FirewallAction::Allow => 0,
             FirewallAction::Deny => 1,
         },
-        "statusPort": status(firewall.status_port),
+        "statusPort": to_status_code(firewall.status_port),
         "port": firewall.port,
-        "statusSourceIp": status(firewall.status_source_ip),
+        "statusSourceIp": to_status_code(firewall.status_source_ip),
         "pcIndexSourceIp": firewall.pc_index_source_ip,
-        "statusDestIp": status(firewall.status_dest_ip),
+        "statusDestIp": to_status_code(firewall.status_dest_ip),
         "pcIndexDestIp": firewall.pc_index_dest_ip,
     })
 }
 
-fn computer(computer: &ComputerMission) -> Value {
+fn to_computer_json(computer: &ComputerMission) -> Value {
     json!({
         "networkKind": computer.network_kind.map(|kind| kind.code()),
         "computerIndexNet": computer.computer_index_net,
         "cloneNpcPcIdx": computer.clone_npc_pc_idx,
         "archetype": computer.procedural_archetype.map(|archetype| archetype as u8),
-        "items": computer.items.iter().map(item).collect::<Vec<_>>(),
+        "items": computer.items.iter().map(to_item_json).collect::<Vec<_>>(),
     })
 }
 
-/// The mission the game builds for `group` (`MissionGen.GetMission`, `MissionGen.GetProceduralMission`) as JSON: its
-/// common fields, its NPCs and the computers of each part; `None` where the game cannot build one.
+/// Grey Hack `MissionGen.GetMission`, `MissionGen.GetProceduralMission`.
 #[must_use]
-pub fn mission_json(
+pub fn build_mission_json(
     seed: &WorldSeed,
     group: &[String],
     kind: MissionKind,
     index: u32,
 ) -> Option<Value> {
-    let mission = group_mission(seed, group, kind, index, true)?;
-    let first = mission.parts.first()?;
+    let mission = build_group_mission(seed, group, kind, index, true)?;
+    let first_part = mission.parts.first()?;
 
     Some(json!({
-        "missionType": first.kind.name(),
-        "starterTextId": first.starter_text_id,
-        "closureNetworkIndex": first.closure_network_index,
-        "closureLocalIndex": first.closure_local_index,
-        "proceduralGlobalNpcIndex": first.procedural_global_npc_index,
-        "proceduralLevel": first.procedural_level,
-        "npcs": first.pre_gen_npcs.iter().map(npc).collect::<Vec<_>>(),
-        "parts": mission.parts.iter().map(|part| part.computers.iter().map(computer).collect::<Vec<_>>()).collect::<Vec<_>>(),
+        "missionType": first_part.kind.name(),
+        "starterTextId": first_part.starter_text_id,
+        "closureNetworkIndex": first_part.closure_network_index,
+        "closureLocalIndex": first_part.closure_local_index,
+        "proceduralGlobalNpcIndex": first_part.procedural_global_npc_index,
+        "proceduralLevel": first_part.procedural_level,
+        "npcs": first_part.pre_gen_npcs.iter().map(to_npc_json).collect::<Vec<_>>(),
+        "parts": mission.parts.iter().map(|part| part.computers.iter().map(to_computer_json).collect::<Vec<_>>()).collect::<Vec<_>>(),
     }))
 }

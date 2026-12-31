@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use duplex_core::ErrorCode;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use super::subscription::{Filter, Subscription};
@@ -15,11 +16,12 @@ struct Subscriber {
 struct Registry {
     next_id: u64,
     subscribers: HashMap<u64, Subscriber>,
-    closed: bool,
+    is_closed: bool,
+    close_reason: Option<ErrorCode>,
 }
 
 impl Registry {
-    fn next_id(&mut self) -> u64 {
+    fn allocate_id(&mut self) -> u64 {
         let id = self.next_id;
 
         self.next_id += 1;
@@ -41,9 +43,9 @@ impl Hub {
     pub(crate) fn subscribe(self: &Arc<Self>, filter: Filter) -> Subscription {
         let (tx, rx) = unbounded_channel();
         let mut registry = self.lock();
-        let id = registry.next_id();
+        let id = registry.allocate_id();
 
-        if !registry.closed {
+        if !registry.is_closed {
             registry.subscribers.insert(id, Subscriber { filter, tx });
         }
 
@@ -60,14 +62,19 @@ impl Hub {
         });
     }
 
-    pub(crate) fn close(&self) {
+    pub(crate) fn close(&self, reason: Option<ErrorCode>) {
         let mut registry = self.lock();
 
-        registry.closed = true;
+        registry.is_closed = true;
+        registry.close_reason = registry.close_reason.or(reason);
         registry.subscribers.clear();
     }
 
     pub(crate) fn is_closed(&self) -> bool {
-        self.lock().closed
+        self.lock().is_closed
+    }
+
+    pub(crate) fn close_reason(&self) -> Option<ErrorCode> {
+        self.lock().close_reason
     }
 }

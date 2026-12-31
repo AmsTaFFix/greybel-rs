@@ -9,7 +9,7 @@ use crate::position::Span;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SliceOperator {
     pub(super) span: Span,
-    pub(super) after_space: bool,
+    pub(super) has_whitespace_before: bool,
 }
 
 impl SliceOperator {
@@ -26,7 +26,7 @@ impl Token for SliceOperator {
     }
 
     fn has_whitespace_before(&self) -> bool {
-        self.after_space
+        self.has_whitespace_before
     }
 
     fn value<'s>(&self, _source: &'s str) -> Cow<'s, str> {
@@ -45,9 +45,9 @@ impl<'src> Lexer<'src> {
     ) -> AnyToken {
         stream.cursor.advance(SLICE_SEPARATOR.len());
 
-        token_start.finish(stream, |span, after_space| SliceOperator {
+        token_start.finish(stream, |span, has_whitespace_before| SliceOperator {
             span,
-            after_space,
+            has_whitespace_before,
         })
     }
 }

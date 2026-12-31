@@ -1,8 +1,8 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::reference;
+use super::find_reference;
 use crate::error::IntrinsicError;
-use crate::game::client::failure::failure_value;
+use crate::game::client::failure::create_failure_value;
 use crate::game::client::object;
 use crate::game::client::object::{Access, FileObject, GameObject, Kind};
 use crate::game::client::server::{program, respond, server};
@@ -17,14 +17,14 @@ pub fn payload(
     #[default("")]
     path_file: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(Value::Null));
     }
 
     let (Some(mem_zone), Some(path_file)) = (mem_zone.as_str(), path_file.as_str()) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
-    let Some(reference) = reference(vm, this) else {
+    let Some(reference) = find_reference(vm, this) else {
         return Ok(NativeOutput::ready("error: file not found"));
     };
     let message = DebugLibraryPayload {
@@ -41,7 +41,7 @@ pub fn payload(
             let partial_objects = match result {
                 ZeroDayPayload::Null => return Ok(Value::Null),
                 ZeroDayPayload::Failure(failure) => {
-                    return failure_value("payload", &failure);
+                    return create_failure_value("payload", &failure);
                 }
                 ZeroDayPayload::Objects(partial_objects) => partial_objects,
             };

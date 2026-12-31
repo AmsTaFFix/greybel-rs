@@ -1,5 +1,3 @@
-//! Conversions of mail, alarm, and job failures.
-
 pub(crate) use greyhack_world_core::routes::conversions::IntoProtocol;
 pub(crate) use greyhack_world_programs::protocol::*;
 

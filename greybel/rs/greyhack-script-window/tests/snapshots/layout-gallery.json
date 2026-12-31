@@ -1,0 +1,261 @@
+{
+  "window": 1,
+  "title": "Login",
+  "program": "myprogram",
+  "width": 420,
+  "height": 520,
+  "isShown": true,
+  "isFocused": true,
+  "widgets": [
+    {
+      "id": "title",
+      "kind": "label",
+      "parent": null,
+      "text": "A <color=#ff8000>label</color> long enough to wrap onto a second line in the window",
+      "items": null,
+      "value": null,
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 388.0,
+        "height": 37.92
+      }
+    },
+    {
+      "id": "name",
+      "kind": "input",
+      "parent": null,
+      "text": null,
+      "items": null,
+      "value": "bob",
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 96.92,
+        "width": 388.0,
+        "height": 30.0
+      }
+    },
+    {
+      "id": "secret",
+      "kind": "password",
+      "parent": null,
+      "text": null,
+      "items": null,
+      "value": "hunter2",
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 134.92,
+        "width": 388.0,
+        "height": 30.0
+      }
+    },
+    {
+      "id": "notes",
+      "kind": "textarea",
+      "parent": null,
+      "text": null,
+      "items": null,
+      "value": "first line\nsecond line",
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 172.92,
+        "width": 388.0,
+        "height": 67.92
+      }
+    },
+    {
+      "id": "row",
+      "kind": "row",
+      "parent": null,
+      "text": null,
+      "items": null,
+      "value": null,
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": "#204060",
+      "rect": {
+        "x": 16.0,
+        "y": 248.84,
+        "width": 388.0,
+        "height": 42.0
+      }
+    },
+    {
+      "id": "check",
+      "kind": "checkbox",
+      "parent": "row",
+      "text": "Check",
+      "items": null,
+      "value": "1",
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 24.0,
+        "y": 258.84,
+        "width": 177.0,
+        "height": 22.0
+      }
+    },
+    {
+      "id": "choice",
+      "kind": "dropdown",
+      "parent": "row",
+      "text": null,
+      "items": [
+        "alpha",
+        "beta"
+      ],
+      "value": "1",
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 209.0,
+        "y": 254.84,
+        "width": 187.0,
+        "height": 30.0
+      }
+    },
+    {
+      "id": "items",
+      "kind": "list",
+      "parent": null,
+      "text": null,
+      "items": [
+        "one",
+        "two",
+        "three",
+        "four"
+      ],
+      "value": "1",
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 298.84,
+        "width": 388.0,
+        "height": 66.0
+      }
+    },
+    {
+      "id": "load",
+      "kind": "progress",
+      "parent": null,
+      "text": null,
+      "items": null,
+      "value": null,
+      "progress": 0.4,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": "#C04040",
+      "rect": {
+        "x": 16.0,
+        "y": 372.84,
+        "width": 388.0,
+        "height": 14.0
+      }
+    },
+    {
+      "id": "column",
+      "kind": "column",
+      "parent": null,
+      "text": null,
+      "items": null,
+      "value": null,
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 394.84,
+        "width": 388.0,
+        "height": 68.0
+      }
+    },
+    {
+      "id": "go",
+      "kind": "button",
+      "parent": "column",
+      "text": "Go",
+      "items": null,
+      "value": null,
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 394.84,
+        "width": 388.0,
+        "height": 30.0
+      }
+    },
+    {
+      "id": "stop",
+      "kind": "button",
+      "parent": "column",
+      "text": "Stop",
+      "items": null,
+      "value": null,
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": false,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 432.84,
+        "width": 388.0,
+        "height": 30.0
+      }
+    }
+  ],
+  "dictionary": [
+    "title",
+    "name",
+    "secret",
+    "notes",
+    "row",
+    "check",
+    "choice",
+    "items",
+    "load",
+    "column",
+    "go",
+    "stop"
+  ],
+  "focus": [
+    "name",
+    "secret",
+    "notes",
+    "check",
+    "choice",
+    "go"
+  ],
+  "selection": null,
+  "edit": null,
+  "openDropdown": null,
+  "pendingEvents": []
+}

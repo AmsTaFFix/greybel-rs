@@ -31,6 +31,12 @@ pub(super) enum RequestKind {
         basepath: String,
         program_name: String,
     },
+    CaptureMirror {
+        source: String,
+        width: u32,
+        height: u32,
+        captures: u32,
+    },
     ExecuteInteractive {
         source: String,
         filepath: String,
@@ -128,7 +134,7 @@ pub(super) enum RequestKind {
     FreezeClock,
     DisableNetwork {
         public_ip: String,
-        disabled: bool,
+        is_disabled: bool,
     },
     PromoteAdmin {
         public_ip: String,
@@ -207,6 +213,7 @@ pub(super) enum RequestKind {
     RebootPlayer {
         safe_mode: bool,
     },
+    DisconnectPlayer,
     ReportLibraryUpdate {
         public_ip: String,
         library: String,
@@ -257,9 +264,54 @@ pub(super) enum RequestKind {
         local_ip: String,
         fixture: String,
     },
+    RunInPlayerTerminal {
+        source: String,
+        program_name: String,
+    },
+    CapturePlayerTerminal {
+        pid: i32,
+        title: String,
+    },
+    CaptureScriptWindow {
+        pid: i32,
+        title: String,
+        focus: String,
+    },
+    PressPlayerTerminalKey {
+        pid: i32,
+        key: String,
+    },
+    TogglePlayerTerminalRegion {
+        pid: i32,
+    },
+    ClosePlayerTerminal {
+        pid: i32,
+    },
+    PaceFrames {
+        frame_milliseconds: u32,
+    },
+    CoverWindow {
+        is_covered: bool,
+    },
+    QueryHook,
+    OpenHookPanel,
+    PressHookPanelEntry {
+        label: String,
+    },
+    PressHookButton {
+        window: String,
+        label: String,
+    },
+    CaptureDesktop {
+        area: String,
+        delay: u32,
+    },
+    ApplyTheme {
+        name: String,
+    },
+    QueryMemory,
 }
 
-/// A guild the game gets: see `SetupGuildRpc`.
 #[derive(Debug, Clone, Default)]
 pub struct GuildSetup {
     pub name: String,

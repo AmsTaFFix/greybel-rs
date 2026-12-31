@@ -13,6 +13,82 @@ pub struct InlayHint {
     pub kind: InlayHintKind,
 }
 
+impl InlayHint {
+    pub(super) fn merge(programs: Vec<Vec<Self>>) -> Vec<Self> {
+        let mut hints: Vec<Self> = Vec::new();
+
+        for hint in programs.into_iter().flatten() {
+            match hints
+                .iter_mut()
+                .find(|other| other.position == hint.position && other.kind == hint.kind)
+            {
+                Some(other) if other.kind == InlayHintKind::Type => other.add_type(&hint.label),
+                Some(_) => {}
+                None => hints.push(hint),
+            }
+        }
+
+        hints.sort_by_key(|hint| hint.position);
+
+        hints
+    }
+
+    fn add_type(&mut self, label: &str) {
+        let mut variants = Self::split_union(self.label.trim_start_matches(": "));
+
+        for variant in Self::split_union(label.trim_start_matches(": ")) {
+            if !variants.contains(&variant) {
+                variants.push(variant);
+            }
+        }
+
+        self.label = Self::truncate(format!(": {}", variants.join(" or ")));
+    }
+
+    fn split_union(text: &str) -> Vec<&str> {
+        let mut variants = Vec::new();
+        let mut depth = 0_i32;
+        let mut start = 0;
+        let bytes = text.as_bytes();
+        let mut index = 0;
+
+        while index < bytes.len() {
+            match bytes[index] {
+                b'<' | b'(' | b'[' | b'{' => depth += 1,
+                b'>' | b')' | b']' | b'}' => depth -= 1,
+                b' ' if depth == 0 && text[index..].starts_with(" or ") => {
+                    variants.push(&text[start..index]);
+                    index += 4;
+                    start = index;
+
+                    continue;
+                }
+                _ => {}
+            }
+
+            index += 1;
+        }
+
+        variants.push(&text[start..]);
+
+        variants
+    }
+
+    fn truncate(mut label: String) -> String {
+        if label.len() > MAX_LABEL {
+            let cut = (0..=MAX_LABEL - 3)
+                .rev()
+                .find(|&index| label.is_char_boundary(index))
+                .unwrap_or(0);
+
+            label.truncate(cut);
+            label.push_str("...");
+        }
+
+        label
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InlayHintKind {
     Type,
@@ -85,18 +161,18 @@ impl<'a> InlayHintCollector<'a> {
             if span.start >= self.span.start {
                 match self.ast.kind(node) {
                     NodeKind::Assignment(assignment) if self.options.variable_types => {
-                        self.variable_type(assignment.variable, assignment.init);
+                        self.add_variable_type_hint(assignment.variable, assignment.init);
                     }
                     NodeKind::Call(call) if self.options.parameter_names => {
-                        self.parameter_names(call.base, self.ast.list(call.arguments));
+                        self.add_parameter_name_hints(call.base, self.ast.list(call.arguments));
                     }
                     NodeKind::Function(_) => {
                         if self.options.parameter_types {
-                            self.parameter_types(node);
+                            self.add_parameter_type_hints(node);
                         }
 
                         if self.options.return_types {
-                            self.return_type(node);
+                            self.add_return_type_hint(node);
                         }
                     }
                     _ => {}
@@ -105,7 +181,7 @@ impl<'a> InlayHintCollector<'a> {
         }
     }
 
-    fn variable_type(&mut self, variable: NodeId, init: NodeId) {
+    fn add_variable_type_hint(&mut self, variable: NodeId, init: NodeId) {
         let ast = self.ast;
 
         if !matches!(ast.kind(variable), NodeKind::Identifier(_))
@@ -139,7 +215,7 @@ impl<'a> InlayHintCollector<'a> {
         self.push_type(ast.span(variable).end, ty);
     }
 
-    fn parameter_names(&mut self, callee: NodeId, arguments: &[NodeId]) {
+    fn add_parameter_name_hints(&mut self, callee: NodeId, arguments: &[NodeId]) {
         let ast = self.ast;
         let Some(ty) = self.analysis.node_type(self.document, callee) else {
             return;
@@ -165,7 +241,7 @@ impl<'a> InlayHintCollector<'a> {
         }
     }
 
-    fn parameter_types(&mut self, node: NodeId) {
+    fn add_parameter_type_hints(&mut self, node: NodeId) {
         let ast = self.ast;
         let model = self.analysis.model();
         let Some(id) = model.function_at(self.site(node)) else {
@@ -192,7 +268,7 @@ impl<'a> InlayHintCollector<'a> {
         }
     }
 
-    fn return_type(&mut self, node: NodeId) {
+    fn add_return_type_hint(&mut self, node: NodeId) {
         let model = self.analysis.model();
         let Some(id) = model.function_at(self.site(node)) else {
             return;
@@ -220,14 +296,14 @@ impl<'a> InlayHintCollector<'a> {
         let mut end = offset;
         let mut parentheses = 0_u32;
         let mut angles = 0_u32;
-        let mut quoted = false;
+        let mut is_in_string = false;
 
         for (index, character) in header.char_indices() {
             let index = u32::try_from(index).ok()?;
 
             match character {
-                '"' if parentheses > 0 => quoted = !quoted,
-                _ if quoted => {}
+                '"' if parentheses > 0 => is_in_string = !is_in_string,
+                _ if is_in_string => {}
                 '(' if angles == 0 => parentheses += 1,
                 ')' if parentheses > 0 => {
                     parentheses -= 1;
@@ -257,11 +333,12 @@ impl<'a> InlayHintCollector<'a> {
 
     fn argument_start(ast: &Ast, node: NodeId) -> u32 {
         let start = ast.span(node).start;
-        let negated = matches!(ast.kind(node), NodeKind::Literal(literal) if literal.negated);
+        let is_negative =
+            matches!(ast.kind(node), NodeKind::Literal(literal) if literal.has_negation);
         let before = ast.source()[..start as usize].trim_end();
 
         match before.strip_suffix('-') {
-            Some(prefix) if negated => u32::try_from(prefix.len()).unwrap_or(start),
+            Some(prefix) if is_negative => u32::try_from(prefix.len()).unwrap_or(start),
             _ => start,
         }
     }
@@ -283,20 +360,13 @@ impl<'a> InlayHintCollector<'a> {
     }
 
     fn push_label(&mut self, offset: u32, ty: TypeId) {
-        let mut label = format!(
+        let label = InlayHint::truncate(format!(
             ": {}",
-            self.analysis.notation_in(self.analysis.types()).display(ty)
-        );
-
-        if label.len() > MAX_LABEL {
-            let cut = (0..=MAX_LABEL - 3)
-                .rev()
-                .find(|&index| label.is_char_boundary(index))
-                .unwrap_or(0);
-
-            label.truncate(cut);
-            label.push_str("...");
-        }
+            self.analysis
+                .notation_in(self.analysis.types())
+                .qualify_for_document(self.document)
+                .display(ty)
+        ));
 
         self.hints.push(InlayHint {
             position: self.position(offset),

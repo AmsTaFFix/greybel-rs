@@ -1,21 +1,12 @@
-//! Network types, deterministic address mappings, and identifying services.
-
 use crate::{ServiceId, WorldSeed};
 
-/// Filename of the router kernel library in `/lib`.
 pub const KERNEL_ROUTER: &str = "kernel_router.so";
-/// Maximum computers per network (`192.168.x.2` through `.254`).
 pub const MAX_NETWORK_COMPUTERS: u32 = 253;
-/// Available connection speeds for ISP packs S through XXL (`ISPPanel.PackID`).
 pub const NET_SPEEDS: [u8; 5] = [3, 6, 12, 20, 25];
-/// Default M-pack connection speed (`NetworkLan.netSpeed`).
 pub const DEFAULT_NET_SPEED: u8 = 6;
 
-/// Returns the number of concurrent flood sources that reboot a computer
-/// (`NetSessionIntrinsics.flood_connection`): `net_speed` × 3, and 25% fewer without a super
-/// administrator on the network.
 #[must_use]
-pub fn flood_reboot_threshold(net_speed: u8, super_admin: bool) -> u32 {
+pub fn calculate_flood_reboot_threshold(net_speed: u8, super_admin: bool) -> u32 {
     let threshold = u32::from(net_speed) * 3;
 
     if super_admin {
@@ -25,7 +16,6 @@ pub fn flood_reboot_threshold(net_speed: u8, super_admin: bool) -> u32 {
     }
 }
 
-/// World-seed label for the public-address/network-type permutation (`IpGenerator`).
 const IP_KIND_LABEL: &str = "ip-type-v1";
 
 const IP_NETWORK_KINDS: [NetworkKind; 16] = [
@@ -47,10 +37,8 @@ const IP_NETWORK_KINDS: [NetworkKind; 16] = [
     NetworkKind::CurrencyCreation,
 ];
 
-/// Derives the network type by reversing the world-seed permutation of `address` modulo 16
-/// This matches `IpGenerator.GetNetworkType`.
 #[must_use]
-pub fn kind_for_ip(seed: &WorldSeed, address: &str) -> NetworkKind {
+pub fn derive_kind_for_ip(seed: &WorldSeed, address: &str) -> NetworkKind {
     let ip = address.parse::<std::net::Ipv4Addr>().map_or(0, u32::from);
     let index = seed.depermute_u32(IP_KIND_LABEL, ip)
         % u32::try_from(IP_NETWORK_KINDS.len()).expect("value fits the target integer type");
@@ -58,9 +46,8 @@ pub fn kind_for_ip(seed: &WorldSeed, address: &str) -> NetworkKind {
     IP_NETWORK_KINDS[index as usize]
 }
 
-/// Converts the last two address octets to map coordinates.
 #[must_use]
-pub fn position_for_ip(address: &str) -> [f32; 2] {
+pub fn calculate_position_for_ip(address: &str) -> [f32; 2] {
     let parts: Vec<f32> = address
         .split('.')
         .map(|part| part.parse::<f32>().unwrap_or(0.0) / 255.0)
@@ -72,22 +59,19 @@ pub fn position_for_ip(address: &str) -> [f32; 2] {
     ]
 }
 
-/// Computes Euclidean distance between map positions.
 #[must_use]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "CustomVector.Vector2.Distance casts Math.Sqrt's double result back to float"
 )]
-pub fn map_distance(a: [f32; 2], b: [f32; 2]) -> f32 {
-    // The coordinate differences are stored as floats; their squares, sum, and Math.Sqrt use doubles.
+pub fn calculate_map_distance(a: [f32; 2], b: [f32; 2]) -> f32 {
     let x = a[0] - b[0];
     let y = a[1] - b[1];
 
     (f64::from(x).powi(2) + f64::from(y).powi(2)).sqrt() as f32
 }
 
-enum_def! {
-    /// Network purpose (`ServerMap.TipoRed`).
+define_enum! {
     pub enum NetworkKind {
         Unknown = 0,
         Police = 1,
@@ -112,8 +96,6 @@ enum_def! {
 }
 
 impl NetworkKind {
-    /// Network types used when the game selects a person (`OS.GetListTipoRedComun`). Excludes Unknown,
-    /// MailService, RentServer, ComputerShop, HackShop, Bank, Neurobox, and Ctf.
     pub const COMMON: [Self; 11] = [
         Self::Police,
         Self::University,
@@ -128,14 +110,11 @@ impl NetworkKind {
         Self::CurrencyCreation,
     ];
 
-    /// Whether the player makes networks of this kind, which have no administrator and no traces
-    /// (`Computer.IsSpawnedByPlayer`, `Computer.GetAdmin`).
     #[must_use]
-    pub const fn is_player_made(self) -> bool {
+    pub const fn is_player_network(self) -> bool {
         matches!(self, Self::RentServer | Self::Ctf | Self::Unknown)
     }
 
-    /// Returns the `ServerMap.TipoRed` table key for this network type.
     #[must_use]
     pub const fn game_name(self) -> &'static str {
         match self {
@@ -161,9 +140,8 @@ impl NetworkKind {
         }
     }
 
-    /// Looks up a network type by `name` from `ServerMap.TipoRed`.
     #[must_use]
-    pub fn of_game_name(name: &str) -> Option<Self> {
+    pub fn from_game_name(name: &str) -> Option<Self> {
         Some(match name {
             "Unknown" => Self::Unknown,
             "Comisaria" => Self::Police,
@@ -188,22 +166,19 @@ impl NetworkKind {
         })
     }
 
-    /// Returns public services in `TipoRedPublica` order, each with its percentage chance (100 means
-    /// always) and whether its port starts closed.
+    /// Tuple: service, percentage chance (100 = always), port starts closed.
     #[must_use]
     pub fn public_services(self) -> Vec<(ServiceId, u8, bool)> {
         greyhack_world_assets::public_services(self.game_name())
             .iter()
             .filter_map(|entry| {
                 ServiceId::from_code(i64::from(entry.service))
-                    .map(|service| (service, entry.chance, entry.closed))
+                    .map(|service| (service, entry.chance, entry.is_closed))
             })
             .collect()
     }
 }
 
-/// Public services always installed on a generated network's first server. These supplement the full
-/// weighted `TipoRedPublica` tables so each network type receives its identifying content.
 #[must_use]
 pub const fn primary_services(kind: NetworkKind) -> &'static [&'static str] {
     match kind {

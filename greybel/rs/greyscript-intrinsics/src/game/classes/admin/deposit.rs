@@ -5,7 +5,6 @@ use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminDeposit;
 
-/// Adds `amount` to bank account `number`; not available in Grey Hack.
 #[native(method)]
 pub fn deposit(
     vm: &mut Vm,

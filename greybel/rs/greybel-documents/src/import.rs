@@ -6,6 +6,7 @@ use crate::options::NativeImportMode;
 pub enum ImportKind {
     Import,
     Include,
+    IncludeOnce,
     TypeInclude,
     NativeImport,
     Inject,
@@ -19,7 +20,15 @@ impl ImportKind {
 
     #[must_use]
     pub fn runs_code(self) -> bool {
-        matches!(self, Self::Import | Self::Include | Self::NativeImport)
+        matches!(
+            self,
+            Self::Import | Self::Include | Self::IncludeOnce | Self::NativeImport
+        )
+    }
+
+    #[must_use]
+    pub fn is_once(self) -> bool {
+        matches!(self, Self::IncludeOnce | Self::NativeImport)
     }
 }
 
@@ -35,15 +44,15 @@ pub struct ImportContainer(Vec<Import>);
 
 impl ImportContainer {
     #[must_use]
-    pub fn of(ast: &Ast, native_imports: NativeImportMode) -> Self {
+    pub fn from_ast(ast: &Ast, native_imports: NativeImportMode) -> Self {
         let native = ast
             .native_imports
             .iter()
             .filter_map(|&node| match ast.kind(node) {
                 NodeKind::ImportCode(import)
-                    if import.eval
+                    if import.evaluation
                         && native_imports != NativeImportMode::Call
-                        && (import.emit || native_imports == NativeImportMode::Evaluation) =>
+                        && (import.emission || native_imports == NativeImportMode::Evaluation) =>
                 {
                     Some(Import {
                         node,
@@ -69,6 +78,8 @@ impl ImportContainer {
                     node,
                     kind: if include.type_only {
                         ImportKind::TypeInclude
+                    } else if include.is_once {
+                        ImportKind::IncludeOnce
                     } else {
                         ImportKind::Include
                     },

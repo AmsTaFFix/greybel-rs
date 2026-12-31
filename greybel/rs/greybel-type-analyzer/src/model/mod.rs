@@ -8,20 +8,22 @@ mod maps;
 mod scopes;
 mod signature;
 mod slots;
+mod type_scope;
 
 pub use call_context::CallContext;
-pub use custom::{CustomType, GenericInstance};
+pub use custom::{CustomType, GenericInstance, TypeDefinition, TypeDefinitionBody};
 pub use function::{ApiMethod, DeclaredFunction, DeclaredParameter, FunctionData, Parameter};
 pub use ids::{
     ApiMethodId, CallContextId, DeclaredId, DocumentIndex, FunctionId, GenericInstanceId, MapId,
-    NameId, ScopeId, Site, SlotId,
+    NameId, ScopeId, Site, SlotId, TypeNameId,
 };
 use indexmap::IndexMap;
 pub use map::{Key, KeyRef, MapData, MapOrigin};
-use rustc_hash::{FxBuildHasher, FxHashMap};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 pub use signature::Documentation;
 pub(crate) use signature::{FunctionSignature, SignatureParameter, SignatureType};
 pub(crate) use slots::SlotList;
+pub use type_scope::{TypeName, TypeNameKind, TypeReach, TypeScope};
 
 use crate::types::TypeId;
 
@@ -35,10 +37,13 @@ pub struct SemanticModel {
     variables: Vec<IndexMap<NameId, SlotId, FxBuildHasher>>,
     names: Vec<String>,
     name_ids: FxHashMap<String, NameId>,
-    custom_types: IndexMap<String, CustomType, FxBuildHasher>,
+    custom_types: Vec<CustomType>,
+    type_scope: TypeScope,
+    class_declarations: FxHashMap<MapId, TypeNameId>,
+    type_definitions: Vec<TypeDefinition>,
     declared_functions: Vec<DeclaredFunction>,
     declared_instance_ids: FxHashMap<(DeclaredId, Vec<TypeId>), DeclaredId>,
-    signature_ids: FxHashMap<(Vec<String>, Vec<TypeId>, TypeId), DeclaredId>,
+    signature_ids: FxHashMap<(Vec<DeclaredParameter>, TypeId), DeclaredId>,
     api_methods: Vec<ApiMethod>,
     api_method_ids: FxHashMap<ApiMethod, ApiMethodId>,
     generic_instances: Vec<GenericInstance>,
@@ -48,6 +53,7 @@ pub struct SemanticModel {
     call_context_counts: FxHashMap<FunctionId, usize>,
     singleton_types: FxHashMap<&'static str, TypeId>,
     guard_types: FxHashMap<FunctionId, TypeId>,
+    module_scopes: FxHashSet<FunctionId>,
 }
 
 impl Default for SemanticModel {
@@ -61,7 +67,10 @@ impl Default for SemanticModel {
             variables: vec![IndexMap::default()],
             names: Vec::new(),
             name_ids: FxHashMap::default(),
-            custom_types: IndexMap::default(),
+            custom_types: Vec::new(),
+            type_scope: TypeScope::default(),
+            class_declarations: FxHashMap::default(),
+            type_definitions: Vec::new(),
             declared_functions: Vec::new(),
             declared_instance_ids: FxHashMap::default(),
             signature_ids: FxHashMap::default(),
@@ -74,6 +83,7 @@ impl Default for SemanticModel {
             call_context_counts: FxHashMap::default(),
             singleton_types: FxHashMap::default(),
             guard_types: FxHashMap::default(),
+            module_scopes: FxHashSet::default(),
         }
     }
 }

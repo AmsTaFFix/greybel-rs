@@ -1,6 +1,7 @@
 {
   "type": "adminComputer",
   "extends": "map",
+  "classID": "adminComputer",
   "definitions": {
     "shell": {
       "id": "shell",

@@ -8,19 +8,23 @@ use crate::value::{List, Number, Text, Value};
 
 impl Vm {
     pub(crate) fn apply_binary(&mut self, operator: BinaryOp, a: &Value, b: &Value) -> Value {
-        if let Some(value) = Value::scalar_binary(operator, a, b) {
+        if let Some(value) = Value::apply_scalar_binary(operator, a, b) {
             return value;
         }
 
         match operator {
             BinaryOp::Add => self.add_values(a, b),
-            BinaryOp::Subtract => a.arithmetic(b, |x, y| x - y),
+            BinaryOp::Subtract => a.apply_arithmetic(b, |x, y| x - y),
             BinaryOp::Multiply => match (a, b) {
                 (Value::String(text), Value::Number(factor)) => self.repeat_text(text, *factor),
                 (Value::List(id), Value::Number(factor)) => self.repeat_list(*id, *factor),
-                (Value::String(_), _) => self.mismatch(b, ValueType::Number, "string replication"),
-                (Value::List(_), _) => self.mismatch(b, ValueType::Number, "list replication"),
-                _ => a.arithmetic(b, |x, y| x * y),
+                (Value::String(_), _) => {
+                    self.raise_type_mismatch(b, ValueType::Number, "string replication")
+                }
+                (Value::List(_), _) => {
+                    self.raise_type_mismatch(b, ValueType::Number, "list replication")
+                }
+                _ => a.apply_arithmetic(b, |x, y| x * y),
             },
             BinaryOp::Divide => match (a, b) {
                 (Value::String(text), Value::Number(divisor)) => {
@@ -29,14 +33,18 @@ impl Vm {
                 (Value::List(id), Value::Number(divisor)) => {
                     self.repeat_list(*id, Number::ONE / *divisor)
                 }
-                (Value::String(_), _) => self.mismatch(b, ValueType::Number, "string division"),
-                (Value::List(_), _) => self.mismatch(b, ValueType::Number, "list division"),
-                _ => a.arithmetic(b, |x, y| x / y),
+                (Value::String(_), _) => {
+                    self.raise_type_mismatch(b, ValueType::Number, "string division")
+                }
+                (Value::List(_), _) => {
+                    self.raise_type_mismatch(b, ValueType::Number, "list division")
+                }
+                _ => a.apply_arithmetic(b, |x, y| x / y),
             },
-            BinaryOp::Modulo => a.arithmetic(b, |x, y| x % y),
-            BinaryOp::Power => a.arithmetic(b, Number::pow),
-            BinaryOp::Equal => self.heap.equal(a, b).into(),
-            BinaryOp::NotEqual => (!self.heap.equal(a, b)).into(),
+            BinaryOp::Modulo => a.apply_arithmetic(b, |x, y| x % y),
+            BinaryOp::Power => a.apply_arithmetic(b, Number::pow),
+            BinaryOp::Equal => self.heap.is_equal(a, b).into(),
+            BinaryOp::NotEqual => (!self.heap.is_equal(a, b)).into(),
             BinaryOp::Less => a.compare(b, std::cmp::Ordering::is_lt),
             BinaryOp::LessEqual => a.compare(b, std::cmp::Ordering::is_le),
             BinaryOp::Greater => a.compare(b, std::cmp::Ordering::is_gt),
@@ -59,14 +67,21 @@ impl Vm {
                 Value::List(self.heap.add_list(items))
             }
             (Value::Map(x), Value::Map(y)) => Value::Map(x.merge(&mut self.heap, *y)),
-            (Value::List(_), _) => self.mismatch(b, ValueType::List, "list concatenation"),
-            (Value::Map(_), _) => self.mismatch(b, ValueType::Map, "map combination"),
-            _ => a.arithmetic(b, |x, y| x + y),
+            (Value::List(_), _) => {
+                self.raise_type_mismatch(b, ValueType::List, "list concatenation")
+            }
+            (Value::Map(_), _) => self.raise_type_mismatch(b, ValueType::Map, "map combination"),
+            _ => a.apply_arithmetic(b, |x, y| x + y),
         }
     }
 
     #[cold]
-    fn mismatch(&mut self, operand: &Value, kind: ValueType, operation: &'static str) -> Value {
+    fn raise_type_mismatch(
+        &mut self,
+        operand: &Value,
+        kind: ValueType,
+        operation: &'static str,
+    ) -> Value {
         let class = |kind| match kind {
             ValueType::String => "Miniscript.ValString",
             ValueType::Number => "Miniscript.ValNumber",
@@ -93,11 +108,11 @@ impl Vm {
     }
 
     fn repeat_text(&mut self, text: &Text, factor: Number) -> Value {
-        let units = text.units(self.heap.string_encoding());
+        let units = self.heap.text_units(text);
         let len = units.len();
         let count = match self.program.dialect {
-            Dialect::MiniScript => repeated_text_miniscript(len, factor.get()),
-            Dialect::GreyScript | Dialect::Greybel => repeated_text_greyscript(len, factor),
+            Dialect::MiniScript => count_miniscript_text_repeats(len, factor.to_f64()),
+            Dialect::GreyScript | Dialect::Greybel => count_greyscript_text_repeats(len, factor),
         };
 
         match count {
@@ -114,8 +129,8 @@ impl Vm {
     fn repeat_list(&mut self, id: List, factor: Number) -> Value {
         let len = id.items(&self.heap).len();
         let count = match self.program.dialect {
-            Dialect::MiniScript => repeated_list_miniscript(len, factor.get()),
-            Dialect::GreyScript | Dialect::Greybel => repeated_list_greyscript(len, factor),
+            Dialect::MiniScript => count_miniscript_list_repeats(len, factor.to_f64()),
+            Dialect::GreyScript | Dialect::Greybel => count_greyscript_list_repeats(len, factor),
         };
 
         match count {
@@ -134,36 +149,39 @@ impl Vm {
         }
     }
 
-    pub(crate) fn condition(&self, value: &Value) -> Number {
+    pub(crate) fn evaluate_condition(&self, value: &Value) -> Number {
         match value {
             Value::Number(number) => number.clamp_truth(),
-            _ => self.truth(value),
+            _ => self.evaluate_truth(value),
         }
     }
 
     pub(crate) fn fuzzy_and(&self, a: &Value, b: &Value) -> Value {
-        Value::Number(self.fuzzy(a).fuzzy_and(self.fuzzy(b)))
+        Value::Number(self.evaluate_fuzzy(a).fuzzy_and(self.evaluate_fuzzy(b)))
     }
 
     pub(crate) fn fuzzy_or(&self, a: &Value, b: &Value) -> Value {
-        Value::Number(self.fuzzy(a).fuzzy_or(self.fuzzy(b)))
+        Value::Number(self.evaluate_fuzzy(a).fuzzy_or(self.evaluate_fuzzy(b)))
     }
 
-    fn fuzzy(&self, value: &Value) -> Number {
+    fn evaluate_fuzzy(&self, value: &Value) -> Number {
         match value {
             Value::Number(number) => *number,
-            _ => self.truth(value),
+            _ => self.evaluate_truth(value),
         }
     }
 
-    fn truth(&self, value: &Value) -> Number {
+    fn evaluate_truth(&self, value: &Value) -> Number {
         Number::from(self.heap.is_truthy(value))
     }
 }
 
 const MAX_SIZE: i64 = 16_777_215;
 
-fn repeated_text_greyscript(len: usize, factor: Number) -> Result<Option<usize>, RuntimeErrorKind> {
+fn count_greyscript_text_repeats(
+    len: usize,
+    factor: Number,
+) -> Result<Option<usize>, RuntimeErrorKind> {
     let repeats = factor.to_int();
 
     if repeats < 0 {
@@ -181,7 +199,7 @@ fn repeated_text_greyscript(len: usize, factor: Number) -> Result<Option<usize>,
     }
 
     #[allow(clippy::cast_precision_loss)]
-    let extra = Number::new(len as f64 * (factor.get() - f64::from(repeats))).to_int();
+    let extra = Number::new(len as f64 * (factor.to_f64() - f64::from(repeats))).to_int();
 
     if extra > len_int {
         return Err(RuntimeErrorKind::GameCrash);
@@ -191,13 +209,16 @@ fn repeated_text_greyscript(len: usize, factor: Number) -> Result<Option<usize>,
     Ok(Some(repeats as usize * len + extra.max(0) as usize))
 }
 
-fn repeated_list_greyscript(len: usize, factor: Number) -> Result<Option<usize>, RuntimeErrorKind> {
-    if factor.get().is_nan() || factor.get() <= 0.0 {
+fn count_greyscript_list_repeats(
+    len: usize,
+    factor: Number,
+) -> Result<Option<usize>, RuntimeErrorKind> {
+    if factor.to_f64().is_nan() || factor.to_f64() <= 0.0 {
         return Ok(Some(0));
     }
 
     #[allow(clippy::cast_precision_loss)]
-    let count = Number::new(len as f64 * factor.get()).to_int();
+    let count = Number::new(len as f64 * factor.to_f64()).to_int();
 
     if i64::from(count) > MAX_SIZE {
         return Err(RuntimeErrorKind::TooLarge("list"));
@@ -208,7 +229,10 @@ fn repeated_list_greyscript(len: usize, factor: Number) -> Result<Option<usize>,
         .map_err(|_| RuntimeErrorKind::GameCrash)
 }
 
-fn repeated_text_miniscript(len: usize, factor: f64) -> Result<Option<usize>, RuntimeErrorKind> {
+fn count_miniscript_text_repeats(
+    len: usize,
+    factor: f64,
+) -> Result<Option<usize>, RuntimeErrorKind> {
     if !factor.is_finite() {
         return Ok(None);
     }
@@ -240,7 +264,10 @@ fn repeated_text_miniscript(len: usize, factor: f64) -> Result<Option<usize>, Ru
     Ok(Some(repeats as usize * len + extra.min(len)))
 }
 
-fn repeated_list_miniscript(len: usize, factor: f64) -> Result<Option<usize>, RuntimeErrorKind> {
+fn count_miniscript_list_repeats(
+    len: usize,
+    factor: f64,
+) -> Result<Option<usize>, RuntimeErrorKind> {
     if !factor.is_finite() {
         return Ok(None);
     }

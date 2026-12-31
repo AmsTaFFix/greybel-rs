@@ -1,0 +1,2 @@
+pub const SERVER_SOURCE: &str = "computer = get_shell.host_computer\nprint(\"listening\")\nwhile true\n  file = computer.File(\"/home/test/ping.txt\")\n  if file and file.get_content != \"\" then break\n  wait(1)\nend while\nprint(\"got \" + file.get_content)\nwait(1)";
+pub const CLIENT_SOURCE: &str = "computer = get_shell.host_computer\ncomputer.touch(\"/home/test\", \"ping.txt\")\ncomputer.File(\"/home/test/ping.txt\").set_content(\"hi\")\nprint(\"sent\")";

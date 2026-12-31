@@ -1,5 +1,3 @@
-//! Shell-related global `get_greybel_util()` operations.
-
 use greyhack_behaviour::ROOT_USER;
 use greyhack_world_core::{Access, AccessHandle, AccessKind, ComputerId, ObjectTableExt as _};
 use greyhack_world_programs::protocol::AdminShell;
@@ -18,7 +16,7 @@ pub(crate) fn register<
             let world = &*ctx.modules;
 
             Ok(
-                shell(world, &message.public_ip, &message.lan_ip, &message.user)
+                resolve_shell_target(world, &message.public_ip, &message.lan_ip, &message.user)
                     .await?
                     .map(|computer| {
                         ctx.trees.objects(call.tree).insert(AccessHandle {
@@ -79,8 +77,7 @@ pub(crate) fn register<
     );
 }
 
-/// Finds the computer at the supplied address only if it contains `user`.
-async fn shell(
+async fn resolve_shell_target(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     public_ip: &str,
     lan_ip: &str,
@@ -90,7 +87,7 @@ async fn shell(
         .module::<greyhack_world_core::CoreModule>()
         .networks
         .routers
-        .computer_at(public_ip, lan_ip)
+        .find_computer_at(public_ip, lan_ip)
         .await?
     else {
         return Ok(None);
@@ -99,7 +96,7 @@ async fn shell(
         .module::<greyhack_world_core::CoreModule>()
         .computers
         .users
-        .user(id, user)
+        .find_user(id, user)
         .await?
         .is_some();
 

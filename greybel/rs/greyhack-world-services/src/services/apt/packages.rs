@@ -1,18 +1,15 @@
-//! Installing, searching, and listing packages of the official server and repositories.
-
 use greyhack_behaviour::{
     APT_PACKAGE_SIZE, FileData, FileKind, LibraryKind, OFFICIAL_OMISSIONS, OFFICIAL_SERVER,
-    PermissionSet, ROOT_USER, default_apt_install_folder, file_size_mb, path,
+    PermissionSet, ROOT_USER, calculate_file_size_mb, default_apt_install_folder, path,
 };
 use greyhack_world_core::{ComputerId, LibraryId, NodeDraft, Result, WorldError};
 
-use super::json_deserializes_to_null;
+use super::is_null_json;
 use super::updates::AptCache;
 use crate::services::Apt;
 use crate::{AptFailure, PackageEntry, RepositoryConfig};
 
-/// Official-server packages: all libraries except explicit omissions.
-pub(super) fn official_packages() -> impl Iterator<Item = PackageEntry> {
+pub(super) fn list_official_packages() -> impl Iterator<Item = PackageEntry> {
     LibraryKind::ALL
         .iter()
         .map(|kind| kind.file_name())
@@ -23,8 +20,9 @@ pub(super) fn official_packages() -> impl Iterator<Item = PackageEntry> {
         })
 }
 
-/// Packages a repository server lists in its configuration, in file order.
-pub(super) fn repository_packages(config: &RepositoryConfig) -> impl Iterator<Item = PackageEntry> {
+pub(super) fn list_repository_packages(
+    config: &RepositoryConfig,
+) -> impl Iterator<Item = PackageEntry> {
     config
         .repo_sources
         .iter()
@@ -34,7 +32,6 @@ pub(super) fn repository_packages(config: &RepositoryConfig) -> impl Iterator<It
         })
 }
 
-/// Methods of [`World`] for services apt packages.
 impl Apt {
     #[expect(
         clippy::too_many_lines,
@@ -57,53 +54,68 @@ impl Apt {
             return Ok(Err(AptFailure::NoInternet));
         }
 
-        let content = match self.apt_cache_content(computer).await? {
+        let content = match self.read_apt_cache_content(computer).await? {
             Ok(content) => content,
             Err(failure) => return Ok(Err(failure)),
         };
 
-        if json_deserializes_to_null(&content) {
+        if is_null_json(&content) {
             return Err(WorldError::GameCrash);
         }
 
         let Ok(cache) = serde_json::from_str::<AptCache>(&content) else {
             return Ok(Err(AptFailure::MalformedCache));
         };
-        let official = cache.official_server;
+        let is_official_server = cache.official_server;
 
-        if official
+        if is_official_server
             && !OFFICIAL_OMISSIONS.contains(&package)
-            && let Some(library) = self.official_library(package).await?
+            && let Some(library) = self.resolve_official_library(package).await?
         {
             let folder = if folder.is_empty() {
                 default_apt_install_folder(true)
             } else {
                 folder
             };
-            let mut node = NodeDraft::file(
+            let mut node = NodeDraft::new_file(
                 package,
                 user,
-                PermissionSet::default_for(false),
-                FileData::library(APT_PACKAGE_SIZE),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_library_size(APT_PACKAGE_SIZE),
             );
 
             node.library = Some(Box::new(library));
 
-            if self.networks.topology.computer(computer).await?.is_none() {
-                return Ok(Err(AptFailure::ComputerUnavailable));
+            if self
+                .networks
+                .topology
+                .find_computer(computer)
+                .await?
+                .is_none()
+            {
+                return Ok(Err(AptFailure::UnavailableComputer));
             }
 
-            let Some(target) = self.files.lookup.folder(computer, folder, true).await? else {
+            let Some(target) = self
+                .files
+                .lookup
+                .find_folder(computer, folder, true)
+                .await?
+            else {
                 return Ok(Err(AptFailure::MissingFolder(folder.to_owned())));
             };
 
-            if file_size_mb(APT_PACKAGE_SIZE)
-                > self.files.sizes.available_storage_mb(computer).await?
+            if calculate_file_size_mb(APT_PACKAGE_SIZE)
+                > self
+                    .files
+                    .sizes
+                    .calculate_available_storage_mb(computer)
+                    .await?
             {
                 return Ok(Err(AptFailure::NoSpace));
             }
 
-            let user = self.computers.users.user(computer, user).await?;
+            let user = self.computers.users.find_user(computer, user).await?;
 
             if !self
                 .files
@@ -132,7 +144,7 @@ impl Apt {
                 port: server_entry.server_port,
             };
             let (server, source_path) = match self
-                .source_package(computer, &source, package, terminal_computers)
+                .resolve_source_package(computer, &source, package, terminal_computers)
                 .await?
             {
                 Ok(package) => package,
@@ -143,14 +155,19 @@ impl Apt {
             if self
                 .files
                 .lookup
-                .folder(server, path::parent(&source_path), true)
+                .find_folder(server, path::parent(&source_path), true)
                 .await?
                 .is_none()
             {
                 return Ok(Err(AptFailure::MissingRepositoryFolder));
             }
 
-            let Some(node) = self.files.lookup.file(server, &source_path, true).await? else {
+            let Some(node) = self
+                .files
+                .lookup
+                .find_file(server, &source_path, true)
+                .await?
+            else {
                 return Ok(Err(AptFailure::MissingPackageFile(package.to_owned())));
             };
             let folder = if folder.is_empty() {
@@ -168,15 +185,15 @@ impl Apt {
                 .copy_between((server, ROOT_USER), &source_path, (computer, user), folder)
                 .await?
                 .map(|_| ())
-                .map_err(AptFailure::Copy));
+                .map_err(AptFailure::CopyFailure));
         }
 
         Ok(Err(AptFailure::UnknownPackage(package.to_owned())))
     }
 
-    pub async fn official_library(&self, name: &str) -> Result<Option<LibraryId>> {
-        match LibraryKind::of_file(name) {
-            Some(kind) => self.files.latest_library(kind).await,
+    pub async fn resolve_official_library(&self, name: &str) -> Result<Option<LibraryId>> {
+        match LibraryKind::from_file_name(name) {
+            Some(kind) => self.files.find_latest_library(kind).await,
             None => Ok(None),
         }
     }
@@ -187,24 +204,23 @@ impl Apt {
         term: &str,
         terminal_computers: &[ComputerId],
     ) -> Result<Result<Vec<PackageEntry>, AptFailure>> {
-        let official = match self.apt_cache_official(computer).await? {
-            Ok(official) => official,
+        let is_official_server = match self.read_apt_cache_official(computer).await? {
+            Ok(is_official_server) => is_official_server,
             Err(failure) => return Ok(Err(failure)),
         };
         let mut packages = Vec::new();
 
-        // `AptClientIntrinsics.search` lists the official server's libraries, then every source's packages.
-        if official {
-            packages.extend(official_packages().filter(|package| package.name.contains(term)));
+        if is_official_server {
+            packages.extend(list_official_packages().filter(|package| package.name.contains(term)));
         }
 
-        for source in &self.apt_sources(computer).await? {
+        for source in &self.read_apt_sources(computer).await? {
             if let Ok((_, config)) = self
-                .remote_repository(computer, source, terminal_computers)
+                .fetch_remote_repository(computer, source, terminal_computers)
                 .await?
             {
                 packages.extend(
-                    repository_packages(&config).filter(|package| package.name.contains(term)),
+                    list_repository_packages(&config).filter(|package| package.name.contains(term)),
                 );
             }
         }
@@ -222,32 +238,31 @@ impl Apt {
         repository: &str,
         terminal_computers: &[ComputerId],
     ) -> Result<Result<Vec<PackageEntry>, AptFailure>> {
-        if let Err(failure) = self.apt_cache_content(computer).await? {
+        if let Err(failure) = self.read_apt_cache_content(computer).await? {
             return Ok(Err(failure));
         }
 
-        // `AptClientIntrinsics.show` answers `official_server` before it deserializes the cache.
         if repository == OFFICIAL_SERVER {
-            return Ok(Ok(official_packages().collect()));
+            return Ok(Ok(list_official_packages().collect()));
         }
 
-        if let Err(failure) = self.apt_cache_official(computer).await? {
+        if let Err(failure) = self.read_apt_cache_official(computer).await? {
             return Ok(Err(failure));
         }
 
-        for source in &self.apt_sources(computer).await? {
+        for source in &self.read_apt_sources(computer).await? {
             if source.address != repository {
                 continue;
             }
 
             let Ok((_, config)) = self
-                .remote_repository(computer, source, terminal_computers)
+                .fetch_remote_repository(computer, source, terminal_computers)
                 .await?
             else {
                 continue;
             };
 
-            return Ok(Ok(repository_packages(&config).collect()));
+            return Ok(Ok(list_repository_packages(&config).collect()));
         }
 
         Ok(Err(AptFailure::UnknownRepository(repository.to_owned())))

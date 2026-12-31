@@ -11,6 +11,6 @@ internal static class WindowSetup
     internal static SentValue CreateValue(bool window = false, bool own = false) =>
         new("intValues", null, window, own, null);
 
-    internal static SentLayout CreateSent(params SentValue[] values) =>
+    internal static SentLayout CreateSentLayout(params SentValue[] values) =>
         new("Sender.Send", null, values);
 }

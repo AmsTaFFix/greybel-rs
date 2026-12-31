@@ -1,5 +1,3 @@
-//! Package repositories, service installation and control, and service records.
-
 pub(crate) mod apt;
 pub(crate) mod control;
 pub(crate) mod install;

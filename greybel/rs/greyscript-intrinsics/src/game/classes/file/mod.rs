@@ -1,12 +1,9 @@
-//! File-object intrinsics (`FileIntrinsics`), one file per method.
-//! Every call re-resolves the file by path.
-
 use greybel_interpreter::{Native, NativeFuture, NativeOutput, Value, Vm};
 use greyhack_behaviour::FileOwnership;
 
 use crate::error::IntrinsicError;
 use crate::game::client::object::FileObject;
-use crate::game::client::receiver::receiver_for;
+use crate::game::client::receiver::find_method_receiver;
 use crate::game::client::server::{program, refuse, respond, server};
 use crate::game::client::{object, receiver};
 use crate::protocol::{FileEntries, FileSetGroup, FileSetOwner};
@@ -65,7 +62,6 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ("symlink", &symlink::symlink::NATIVE),
 ];
 
-/// Methods available on FTP file objects (`FtpFileType`).
 pub(crate) const FTP_METHODS: &[(&str, &Native)] = &[
     ("copy", &copy::copy::NATIVE),
     ("move", &r#move::r#move::NATIVE),
@@ -87,13 +83,11 @@ pub(crate) const FTP_METHODS: &[(&str, &Native)] = &[
     ("date", &date::date::NATIVE),
 ];
 
-/// Returns file object `this` when its type provides `method`.
-fn file<'v>(vm: &'v Vm, this: &Value, method: &str) -> Option<&'v FileObject> {
-    receiver_for::<receiver::File>(vm, this, method)
+fn find_file<'v>(vm: &'v Vm, this: &Value, method: &str) -> Option<&'v FileObject> {
+    find_method_receiver::<receiver::File>(vm, this, method)
 }
 
-/// Converts `files` into file objects with the same access mode as `file`.
-fn file_objects(
+fn create_file_objects(
     vm: &mut Vm,
     file: &FileObject,
     files: FileEntries,
@@ -102,7 +96,7 @@ fn file_objects(
         FileEntries::Entries(files) => files,
         FileEntries::Null => return Ok(Value::Null),
         FileEntries::Failure(failure) => {
-            return Ok(Value::from(crate::game::client::failure::failure_text(
+            return Ok(Value::from(crate::game::client::failure::format_failure(
                 "", &failure,
             )?));
         }
@@ -118,7 +112,6 @@ fn file_objects(
     Ok(Value::List(vm.heap_mut().add_list(objects)))
 }
 
-/// Implements `set_owner` and `set_group` through `UpdateOwnerAbsolute` / `UpdateGroupAbsolute`.
 fn change_ownership(
     vm: &Vm,
     this: &Value,
@@ -130,7 +123,7 @@ fn change_ownership(
         FileOwnership::Owner => "set_owner",
         FileOwnership::Group => "set_group",
     };
-    let (Some(name), Some(file)) = (name.as_str(), file(vm, this, method)) else {
+    let (Some(name), Some(file)) = (name.as_str(), find_file(vm, this, method)) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -158,6 +151,6 @@ fn change_ownership(
     };
 
     Ok(respond(vm, request, move |_, change| {
-        change.response(method)
+        change.into_value(method)
     }))
 }

@@ -1,6 +1,7 @@
 using System.Reflection;
-using Duplex;
 using GreyHackMessageHook.Protocol;
+using Typeport.Duplex;
+using Typeport.Typedef.Core.Tags;
 
 namespace GreyHackMessageHook.Tests.Support;
 
@@ -9,7 +10,7 @@ internal static class GameReader
     public static IEnumerable<object?> Read(NetworkMessages.RpcMessage game, MessageType type)
     {
         MethodInfo getParam = typeof(NetworkMessages.RpcMessage).GetMethod("GetParam")!;
-        foreach (FieldType field in type.Fields)
+        foreach (MessageField field in type.Fields)
         {
             Type parameterType = ResolveGameType(
                 (string)Tag.Find(field.Tags, Converter.GameParamTypeTag)!.Value!
@@ -37,21 +38,19 @@ internal static class GameReader
         {
             return simple;
         }
-        if (name.Contains("List"))
+        int argumentStart = name.IndexOf("[[", StringComparison.Ordinal);
+        if (argumentStart >= 0 && name.EndsWith("]]", StringComparison.Ordinal))
         {
-            return typeof(List<>).MakeGenericType(
-                name.Contains("String") ? typeof(string) : typeof(int)
-            );
+            Type definition = ResolveGameType(name[..argumentStart]);
+            Type[] arguments = name[(argumentStart + 2)..^2]
+                .Split("],[")
+                .Select(ResolveGameType)
+                .ToArray();
+            return definition.MakeGenericType(arguments);
         }
-        if (name.Contains("Nullable") && name.Contains("Boolean"))
+        if (name == "UnityEngine.Vector2")
         {
-            return typeof(bool?);
-        }
-        if (name.Contains("UnityEngine.Vector2"))
-        {
-            return name.Contains("Nullable")
-                ? typeof(UnityEngine.Vector2?)
-                : typeof(UnityEngine.Vector2);
+            return typeof(UnityEngine.Vector2);
         }
         Type gameType =
             AppDomain

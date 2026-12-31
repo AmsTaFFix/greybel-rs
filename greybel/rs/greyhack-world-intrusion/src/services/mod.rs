@@ -1,5 +1,3 @@
-//! Intrusion services and their upward library-object access contract.
-
 pub(crate) mod capture;
 pub(crate) mod crypto;
 pub(crate) mod ddos;

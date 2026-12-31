@@ -13,37 +13,32 @@ interface SemanticTokensLegend {
   readonly tokenModifiers?: readonly string[];
 }
 
-/** Bracket colors cycle through this many classes by nesting depth, as in Grey Hack's code editor. */
-const BRACKET_DEPTHS = 6;
+/** Matches Grey Hack's code editor. */
+const BRACKET_DEPTH_COUNT = 6;
 
 const BRACKET_KINDS = [
-  { name: 'paren', open: '(', close: ')' },
-  { name: 'square', open: '[', close: ']' }
+  { name: 'paren', openCharacter: '(', closeCharacter: ')' },
+  { name: 'square', openCharacter: '[', closeCharacter: ']' }
 ] as const;
 
-/**
- * Marks the language server's semantic tokens with one class per token type: `cm-token-<type>`, plus
- * `cm-token-default-library` for API function names, `cm-<paren|square>-<1..6>` by bracket depth and
- * `cm-bracket-unmatched` for a closing bracket without an opening one.
- */
 export class SemanticTokenHighlighter {
   readonly #setTokens = StateEffect.define<DecorationSet>();
   readonly #field = StateField.define<DecorationSet>({
     create: () => Decoration.none,
     update: (tokens, transaction) => {
-      let next = tokens.map(transaction.changes);
+      let nextTokens = tokens.map(transaction.changes);
 
       for (const effect of transaction.effects) {
         if (!effect.is(this.#setTokens)) continue;
-        next = effect.value;
+        nextTokens = effect.value;
       }
 
-      return next;
+      return nextTokens;
     },
     provide: (field) => EditorView.decorations.from(field)
   });
 
-  extension(): Extension {
+  createExtension(): Extension {
     const highlighter = this;
 
     return [
@@ -51,7 +46,7 @@ export class SemanticTokenHighlighter {
       ViewPlugin.fromClass(
         class {
           #timer: ReturnType<typeof setTimeout> | undefined;
-          #isDestroyed = false;
+          #isInactive = false;
 
           constructor(view: EditorView) {
             this.#schedule(view);
@@ -63,7 +58,7 @@ export class SemanticTokenHighlighter {
           }
 
           destroy(): void {
-            this.#isDestroyed = true;
+            this.#isInactive = true;
             clearTimeout(this.#timer);
           }
 
@@ -81,7 +76,7 @@ export class SemanticTokenHighlighter {
             const provider = plugin.client.serverCapabilities?.semanticTokensProvider as
               { readonly legend: SemanticTokensLegend } | undefined;
 
-            if (provider === undefined || this.#isDestroyed) return;
+            if (provider === undefined || this.#isInactive) return;
             plugin.client.sync();
 
             const doc = view.state.doc;
@@ -91,7 +86,7 @@ export class SemanticTokenHighlighter {
               })
               .catch(() => null);
 
-            if (tokens === null || this.#isDestroyed || view.state.doc !== doc) return;
+            if (tokens === null || this.#isInactive || view.state.doc !== doc) return;
             view.dispatch({
               effects: highlighter.#setTokens.of(highlighter.#createMarks(tokens.data, provider.legend, plugin, doc))
             });
@@ -104,7 +99,7 @@ export class SemanticTokenHighlighter {
   #createMarks(data: readonly number[], legend: SemanticTokensLegend, plugin: LSPPlugin, doc: Text): DecorationSet {
     const builder = new RangeSetBuilder<Decoration>();
     const libraryBit = 1 << (legend.tokenModifiers ?? []).indexOf('defaultLibrary');
-    const depths = new Map<string, number>(BRACKET_KINDS.map((kind) => [kind.name, 0]));
+    const depths = new Map<string, number>(BRACKET_KINDS.map((bracketKind) => [bracketKind.name, 0]));
     let line = 0;
     let character = 0;
 
@@ -115,32 +110,34 @@ export class SemanticTokenHighlighter {
       line += deltaLine;
       character = deltaLine === 0 ? character + deltaStart : deltaStart;
 
-      const from = plugin.fromPosition({ line, character }, doc);
-      const to = plugin.fromPosition({ line, character: character + data[index + 2]! }, doc);
-      const type = legend.tokenTypes[data[index + 3]!];
+      const startOffset = plugin.fromPosition({ line, character }, doc);
+      const endOffset = plugin.fromPosition({ line, character: character + data[index + 2]! }, doc);
+      const tokenType = legend.tokenTypes[data[index + 3]!];
 
-      if (type === undefined || to <= from) continue;
+      if (tokenType === undefined || endOffset <= startOffset) continue;
 
-      const classes = [`cm-token-${type}`];
+      const classes = [`cm-token-${tokenType}`];
 
       if (libraryBit > 0 && (data[index + 4]! & libraryBit) !== 0) classes.push('cm-token-default-library');
-      if (type === 'punctuator') classes.push(...this.#getBracketClasses(doc.sliceString(from, to), depths));
-      builder.add(from, to, Decoration.mark({ class: classes.join(' ') }));
+      if (tokenType === 'punctuator')
+        classes.push(...this.#getBracketClasses(doc.sliceString(startOffset, endOffset), depths));
+      builder.add(startOffset, endOffset, Decoration.mark({ class: classes.join(' ') }));
     }
 
     return builder.finish();
   }
 
-  /** Returns the classes for bracket `text` and updates `depths`; nesting colors match Grey Hack's editor. */
   #getBracketClasses(text: string, depths: Map<string, number>): string[] {
-    const kind = BRACKET_KINDS.find((candidate) => text === candidate.open || text === candidate.close);
+    const bracketKind = BRACKET_KINDS.find(
+      (candidate) => text === candidate.openCharacter || text === candidate.closeCharacter
+    );
 
-    if (kind === undefined) return text === ':' ? ['cm-token-colon'] : [];
+    if (bracketKind === undefined) return text === ':' ? ['cm-token-colon'] : [];
 
-    const depth = depths.get(kind.name)! + (text === kind.open ? 1 : 0);
+    const depth = depths.get(bracketKind.name)! + (text === bracketKind.openCharacter ? 1 : 0);
 
-    depths.set(kind.name, text === kind.close ? depth - 1 : depth);
+    depths.set(bracketKind.name, text === bracketKind.closeCharacter ? depth - 1 : depth);
 
-    return depth < 1 ? ['cm-bracket-unmatched'] : [`cm-${kind.name}-${((depth - 1) % BRACKET_DEPTHS) + 1}`];
+    return depth < 1 ? ['cm-bracket-unmatched'] : [`cm-${bracketKind.name}-${((depth - 1) % BRACKET_DEPTH_COUNT) + 1}`];
   }
 }

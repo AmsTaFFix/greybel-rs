@@ -3,13 +3,13 @@ import { fileURLToPath } from "node:url";
 import { vi } from "vitest";
 
 
-export type HandleError = typeof import("../../src/index.js").handleError;
+export type ErrorHandler = typeof import("../../src/index.js").handleError;
 
 
 export const cleanups: Array<() => void> = [];
 
 
-export async function freshHandleError(): Promise<HandleError> {
+export async function importFreshHandleError(): Promise<ErrorHandler> {
   vi.resetModules();
   const module = await import("../../src/index.js");
   return module.handleError;

@@ -1,7 +1,7 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::check_new_user;
 
-use super::computer_with_strings;
+use super::find_computer_with_strings;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, refuse, respond, server};
 use crate::protocol::ComputerCreateUser;
@@ -14,7 +14,7 @@ pub fn create_user(
     password: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
     let Some((access, user, password)) =
-        computer_with_strings(vm, this, "create_user", user, password)
+        find_computer_with_strings(vm, this, "create_user", user, password)
     else {
         return Ok(NativeOutput::ready(Value::Null));
     };
@@ -33,6 +33,6 @@ pub fn create_user(
     Ok(respond(
         vm,
         server(vm)?.send_computer_create_user(&message),
-        |_, outcome| outcome.response("create_user"),
+        |_, outcome| outcome.into_value("create_user"),
     ))
 }

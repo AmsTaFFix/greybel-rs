@@ -46,7 +46,7 @@ impl PathResolution {
     }
 
     #[must_use]
-    pub fn folder_of(&self, uri: &Uri) -> Option<&Uri> {
+    pub fn find_folder(&self, uri: &Uri) -> Option<&Uri> {
         self.folders
             .iter()
             .filter(|folder| Self::contains(folder, uri))
@@ -55,19 +55,23 @@ impl PathResolution {
 
     #[must_use]
     pub fn contains(folder: &Uri, uri: &Uri) -> bool {
-        Self::path_in(folder, uri).is_some()
+        Self::strip_folder(folder, uri).is_some()
     }
 
     #[must_use]
-    pub fn path_in<'u>(folder: &Uri, uri: &'u Uri) -> Option<&'u str> {
+    pub fn strip_folder<'u>(folder: &Uri, uri: &'u Uri) -> Option<&'u str> {
         if folder.scheme() != uri.scheme() || folder.authority() != uri.authority() {
             return None;
         }
 
-        match uri
-            .path()
-            .strip_prefix(folder.path().trim_end_matches('/'))?
-        {
+        let folder_path = folder.comparable_path();
+        let prefix = folder_path.trim_end_matches('/');
+
+        if !uri.comparable_path().starts_with(prefix) {
+            return None;
+        }
+
+        match &uri.path()[prefix.len()..] {
             "" => Some(""),
             remainder => remainder.strip_prefix('/'),
         }
@@ -76,23 +80,28 @@ impl PathResolution {
     #[must_use]
     pub fn join(&self, source: &Uri, target: &str) -> Uri {
         let base = if PosixPath::is_absolute(target) {
-            self.folder_of(source)
+            self.find_folder(source)
                 .cloned()
-                .unwrap_or_else(|| Self::with_path(source, "/".to_owned()))
+                .unwrap_or_else(|| Self::replace_path(source, "/".to_owned()))
         } else {
             source.dirname().unwrap_or_else(|_| source.clone())
         };
 
         base.join_path(&[target])
-            .unwrap_or_else(|_| Self::with_path(&base, PosixPath::join(&[base.path(), target])))
+            .unwrap_or_else(|_| Self::replace_path(&base, PosixPath::join(&[base.path(), target])))
     }
 
     #[must_use]
-    pub fn relative_to(&self, source: &Uri, target: &str, exists: impl Fn(&Uri) -> bool) -> Uri {
+    pub fn resolve_relative(
+        &self,
+        source: &Uri,
+        target: &str,
+        exists: impl Fn(&Uri) -> bool,
+    ) -> Uri {
         self.resolve(&self.join(source, target), exists)
     }
 
-    pub async fn relative_to_async<F, E>(
+    pub async fn resolve_relative_async<F, E>(
         &self,
         source: &Uri,
         target: &str,
@@ -139,7 +148,7 @@ impl PathResolution {
     fn candidates<'a>(&'a self, uri: &'a Uri) -> impl Iterator<Item = Uri> + 'a {
         self.extensions
             .iter()
-            .map(move |extension| Self::with_path(uri, format!("{}.{extension}", uri.path())))
+            .map(move |extension| Self::replace_path(uri, format!("{}.{extension}", uri.path())))
     }
 
     fn fallback(&self, uri: &Uri) -> Uri {
@@ -154,7 +163,7 @@ impl PathResolution {
         })
     }
 
-    fn with_path(uri: &Uri, path: String) -> Uri {
+    fn replace_path(uri: &Uri, path: String) -> Uri {
         uri.with(UriChange {
             path: Some(path),
             ..UriChange::default()

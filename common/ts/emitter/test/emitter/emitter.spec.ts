@@ -2,7 +2,7 @@ import { handleError } from "handle-error";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { Emitter } from "../../src/emitter.js";
 import type { Callback } from "../../src/types.js";
-import { slotCount } from "../support/slots.js";
+import { getSlotCount } from "../support/slots.js";
 
 vi.mock("handle-error", () => ({ handleError: vi.fn() }));
 
@@ -192,20 +192,20 @@ describe("Emitter", () => {
     it("should do nothing when no callback was ever added", () => {
       const emitter = new Emitter();
 
-      const act = (): void => emitter.emit();
+      const emit = (): void => emitter.emit();
 
-      expect(act).not.toThrow();
+      expect(emit).not.toThrow();
     });
 
     it("should pass the arguments to every callback in insertion order", () => {
       const emitter = new Emitter<(error: string, value: number) => void>();
-      const received: unknown[] = [];
-      emitter.emitter.add((error, value) => received.push(["a", error, value]));
-      emitter.emitter.add((error, value) => received.push(["b", error, value]));
+      const receivedValues: unknown[] = [];
+      emitter.emitter.add((error, value) => receivedValues.push(["a", error, value]));
+      emitter.emitter.add((error, value) => receivedValues.push(["b", error, value]));
 
       emitter.emit("error", 7);
 
-      expect(received).toEqual([
+      expect(receivedValues).toEqual([
         ["a", "error", 7],
         ["b", "error", 7],
       ]);
@@ -246,26 +246,27 @@ describe("Emitter", () => {
 
       expect(listener).toHaveBeenCalledTimes(2);
       expect(emitter.emitter.size).toBe(1);
+      expect(handleError).not.toHaveBeenCalled();
     });
 
     it("should skip a callback disposed during the same emit", () => {
       const emitter = new Emitter();
-      const received: string[] = [];
+      const receivedValues: string[] = [];
       let disposeSecond: () => void = () => {};
       emitter.emitter.add(() => {
-        received.push("first");
+        receivedValues.push("first");
         disposeSecond();
       });
       disposeSecond = emitter.emitter.addDisposable(() => {
-        received.push("second");
+        receivedValues.push("second");
       });
       emitter.emitter.add(() => {
-        received.push("third");
+        receivedValues.push("third");
       });
 
       emitter.emit();
 
-      expect(received).toEqual(["first", "third"]);
+      expect(receivedValues).toEqual(["first", "third"]);
     });
 
     it("should not call a callback appended during the same emit", () => {
@@ -284,10 +285,10 @@ describe("Emitter", () => {
     it("should call a callback appended during an emit on the following emit", () => {
       const emitter = new Emitter();
       const late = vi.fn<Callback>();
-      let added = false;
+      let hasAddedLateCallback = false;
       emitter.emitter.add(() => {
-        if (added) return;
-        added = true;
+        if (hasAddedLateCallback) return;
+        hasAddedLateCallback = true;
         emitter.emitter.add(late);
       });
       emitter.emit();
@@ -299,50 +300,38 @@ describe("Emitter", () => {
 
     it("should report an error and finish the outer emit when a callback emits again", () => {
       const emitter = new Emitter();
-      const received: string[] = [];
+      const receivedValues: string[] = [];
       emitter.emitter.add(() => {
-        received.push("a");
+        receivedValues.push("a");
         emitter.emit();
       });
       emitter.emitter.add(() => {
-        received.push("b");
+        receivedValues.push("b");
       });
 
       emitter.emit();
 
-      expect(received).toEqual(["a", "b"]);
+      expect(receivedValues).toEqual(["a", "b"]);
       expect(handleError).toHaveBeenCalledExactlyOnceWith(
         new Error("Cannot emit while processing."),
         emitter,
       );
     });
 
-    it("should accept a new emit once the previous one has finished", () => {
-      const emitter = new Emitter();
-      const listener = vi.fn<Callback>();
-      emitter.emitter.add(listener);
-      emitter.emit();
-
-      emitter.emit();
-
-      expect(listener).toHaveBeenCalledTimes(2);
-      expect(handleError).not.toHaveBeenCalled();
-    });
-
     it("should stop calling the remaining callbacks when disposed during an emit", () => {
       const emitter = new Emitter();
-      const received: string[] = [];
+      const receivedValues: string[] = [];
       emitter.emitter.add(() => {
-        received.push("a");
+        receivedValues.push("a");
         emitter.dispose();
       });
       emitter.emitter.add(() => {
-        received.push("b");
+        receivedValues.push("b");
       });
 
       emitter.emit();
 
-      expect(received).toEqual(["a"]);
+      expect(receivedValues).toEqual(["a"]);
     });
 
     it("should not call callbacks added through a consumer side obtained before it was disposed", () => {
@@ -395,17 +384,17 @@ describe("Emitter", () => {
   describe("backfill", () => {
     it("should place a new callback into the slot of a disposed one", () => {
       const emitter = new Emitter();
-      const received: string[] = [];
-      emitter.emitter.add(() => received.push("a"));
-      const disposeB = emitter.emitter.addDisposable(() => received.push("b"));
-      emitter.emitter.add(() => received.push("c"));
+      const receivedValues: string[] = [];
+      emitter.emitter.add(() => receivedValues.push("a"));
+      const disposeB = emitter.emitter.addDisposable(() => receivedValues.push("b"));
+      emitter.emitter.add(() => receivedValues.push("c"));
       disposeB();
-      emitter.emitter.add(() => received.push("d"));
+      emitter.emitter.add(() => receivedValues.push("d"));
 
       emitter.emit();
 
-      expect(received).toEqual(["a", "d", "c"]);
-      expect(slotCount(emitter.emitter)).toBe(3);
+      expect(receivedValues).toEqual(["a", "d", "c"]);
+      expect(getSlotCount(emitter.emitter)).toBe(3);
     });
 
     it("should keep its slot count at the peak number of registrations under churn", () => {
@@ -417,7 +406,7 @@ describe("Emitter", () => {
       }
 
       expect(emitter.emitter.size).toBe(3);
-      expect(slotCount(emitter.emitter)).toBe(4);
+      expect(getSlotCount(emitter.emitter)).toBe(4);
     });
   });
 });

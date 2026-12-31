@@ -1,23 +1,21 @@
-//! Tests kerning against fresh Unity bakes and TMP's existing LiberationSans assets.
-
 use text_mesh_font::{GlyphAdjustment, RenderMode};
 use text_mesh_test_support::font_file;
 
 use crate::support::kerning::to_64ths;
-use crate::support::{build_font, recordings};
+use crate::support::{build_font, read_recordings};
 
 #[test]
 fn should_read_liberation_sans_kerning_pairs_like_text_mesh_pro() {
     let setup = text_mesh_test_support::setup();
-    let bundled = setup
+    let bundled_font = setup
         .fonts
         .fonts
         .iter()
         .find(|font| font.name == "LiberationSans SDF")
         .expect("TMP's LiberationSans SDF");
-    let recording = recordings()
+    let recording = read_recordings()
         .into_iter()
-        .find(|recording| recording.name == bundled.name)
+        .find(|recording| recording.name == bundled_font.name)
         .expect("a LiberationSans recording");
     let data = font_file(&recording.source);
 
@@ -34,7 +32,7 @@ fn should_read_liberation_sans_kerning_pairs_like_text_mesh_pro() {
         .iter()
         .filter_map(|glyph| char::from_u32(glyph.unicode))
         .collect();
-    let mut expected: Vec<(char, char, GlyphAdjustment, GlyphAdjustment)> = bundled
+    let mut expected: Vec<(char, char, GlyphAdjustment, GlyphAdjustment)> = bundled_font
         .kerning
         .iter()
         .filter(|pair| {
@@ -45,9 +43,9 @@ fn should_read_liberation_sans_kerning_pairs_like_text_mesh_pro() {
 
     expected.sort_by_key(|&(first, second, _, _)| (first, second));
 
-    let built = build_font(&data, settings);
+    let font = build_font(&data, settings);
 
-    let actual: Vec<(char, char, GlyphAdjustment, GlyphAdjustment)> = built
+    let actual: Vec<(char, char, GlyphAdjustment, GlyphAdjustment)> = font
         .asset
         .kerning
         .iter()

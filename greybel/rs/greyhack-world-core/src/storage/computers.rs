@@ -1,6 +1,3 @@
-//! Computer storage for processes, ports, sessions, and smart-appliance settings. Hardware, users,
-//! and files live in `hardware.rs`, `users.rs`, and `nodes.rs`.
-
 use greyhack_behaviour::{FIRST_SPAWN_PID, NetworkKind, PROCESS_RAM_MB, ServiceId};
 use greyhack_world_storage::sql::{
     FromRow, RowView, execute, fetch_all, fetch_column, fetch_opt, fetch_value, insert,
@@ -13,19 +10,16 @@ use crate::{
     Result, RouterId, SavedNetwork,
 };
 
-/// Database columns for [`Computer`].
 const COMPUTER_COLUMNS: &str = "computers.id, computers.kind, computers.network_id, computers.parent_id, \
      computers.router_id, computers.gateway, computers.name, computers.local_ip, computers.next_pid, \
      computers.reboot_end, computers.hidden, computers.npc_owner, computers.network_kind, computers.rental_home_ip FROM computers";
 
-/// Database columns for [`Port`], including its library version.
 const PORT_COLUMNS: &str = "computer_ports.number, computer_ports.service, libraries.version, computer_ports.closed, \
      computer_ports.visible FROM computer_ports JOIN libraries ON libraries.id = computer_ports.library_id";
 
 const PROCESS_COLUMNS: &str =
     "pid, user, name, cpu, ram_mb, protected, service, terminal FROM computer_processes";
 
-/// Database columns for [`SavedNetwork`], with its plain password.
 const SAVED_NETWORK_COLUMNS: &str = "computer_saved_networks.bssid, computer_saved_networks.essid, \
      COALESCE(passwords.plain, '') AS password, computer_saved_networks.public_ip \
      FROM computer_saved_networks LEFT JOIN passwords ON passwords.hash = computer_saved_networks.password_hash";
@@ -43,7 +37,7 @@ impl FromRow for Computer {
             local_ip: row.get("local_ip")?,
             next_pid: row.get("next_pid")?,
             reboot_end: row.get("reboot_end")?,
-            hidden: row.get("hidden")?,
+            is_hidden: row.get("hidden")?,
             npc_owner: row.get::<Option<u32>>("npc_owner")?.map(PersonId),
             network_kind: row.get_code("network_kind")?,
             rental_home_ip: row.get("rental_home_ip")?,
@@ -59,7 +53,7 @@ impl FromRow for Process {
             name: row.get("name")?,
             cpu: row.get("cpu")?,
             ram_mb: row.get("ram_mb")?,
-            protected: row.get("protected")?,
+            system: row.get("protected")?,
             service: row.get_code_opt("service")?,
             is_terminal: row.get("terminal")?,
         })
@@ -89,12 +83,10 @@ impl FromRow for Port {
     }
 }
 
-/// Converts world second `value` to a column value, saturating at the largest one.
-pub fn seconds(value: u64) -> i64 {
+pub fn to_database_seconds(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
-/// Queries of the tables owned by this area.
 pub(crate) struct ComputerRepository {
     db: Database,
 }
@@ -104,8 +96,6 @@ impl ComputerRepository {
         Self { db }
     }
 
-    /// Deletes all computer-owned data except its row and users: processes, sessions, ports,
-    /// hardware, appliance settings, and files.
     pub async fn clear_computer_contents(&self, computer: ComputerId) -> Result<()> {
         for table in [
             "computer_processes",
@@ -126,7 +116,6 @@ impl ComputerRepository {
         Ok(())
     }
 
-    /// Deletes `id` with everything it owns.
     pub async fn remove_computer(&self, id: ComputerId) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -138,8 +127,7 @@ impl ComputerRepository {
         Ok(())
     }
 
-    /// Returns computer `id`.
-    pub async fn computer(&self, id: ComputerId) -> Result<Option<Computer>> {
+    pub async fn find_computer(&self, id: ComputerId) -> Result<Option<Computer>> {
         Ok(fetch_opt(
             &self.db.connection(),
             &format!("SELECT {COMPUTER_COLUMNS} WHERE computers.id = ?1"),
@@ -148,7 +136,6 @@ impl ComputerRepository {
         .await?)
     }
 
-    /// Returns whether computer `id` exists.
     pub async fn has_computer(&self, id: ComputerId) -> Result<bool> {
         Ok(fetch_value::<i64>(
             &self.db.connection(),
@@ -159,9 +146,7 @@ impl ComputerRepository {
         .is_some())
     }
 
-    /// Returns network devices and computers in parent-before-child order, preserving child
-    /// insertion order.
-    pub async fn computers_in(&self, network: NetworkId) -> Result<Vec<Computer>> {
+    pub async fn list_computers_in(&self, network: NetworkId) -> Result<Vec<Computer>> {
         Ok(fetch_all(
             &self.db.connection(),
             &format!(
@@ -173,8 +158,7 @@ impl ComputerRepository {
         .await?)
     }
 
-    /// Returns computers connected through `router` in join order.
-    pub async fn computer_ids_of(&self, router: RouterId) -> Result<Vec<ComputerId>> {
+    pub async fn list_computer_ids_of(&self, router: RouterId) -> Result<Vec<ComputerId>> {
         let ids: Vec<u32> = fetch_column(
             &self.db.connection(),
             "SELECT id FROM computers WHERE router_id = ?1 ORDER BY id",
@@ -185,8 +169,7 @@ impl ComputerRepository {
         Ok(ids.into_iter().map(ComputerId).collect())
     }
 
-    /// Returns all devices and computers in `network`.
-    pub async fn computer_ids_in(&self, network: NetworkId) -> Result<Vec<ComputerId>> {
+    pub async fn list_computer_ids_in(&self, network: NetworkId) -> Result<Vec<ComputerId>> {
         let ids: Vec<u32> = fetch_column(
             &self.db.connection(),
             "SELECT id FROM computers WHERE network_id = ?1 ORDER BY id",
@@ -197,7 +180,6 @@ impl ComputerRepository {
         Ok(ids.into_iter().map(ComputerId).collect())
     }
 
-    /// Updates computer name, address, kind, next PID, and reboot end.
     pub async fn save_computer(&self, computer: &Computer) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -208,7 +190,7 @@ impl ComputerRepository {
                 computer.name.as_str(),
                 computer.local_ip.as_str(),
                 computer.next_pid,
-                seconds(computer.reboot_end),
+                to_database_seconds(computer.reboot_end),
                 computer.rental_home_ip.as_str(),
             ],
         )
@@ -217,7 +199,6 @@ impl ComputerRepository {
         Ok(())
     }
 
-    /// Moves `computer` to `place` as the last child of its parent device.
     pub async fn move_computer(&self, computer: ComputerId, place: &LanPlace) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -237,8 +218,7 @@ impl ComputerRepository {
         Ok(())
     }
 
-    /// Inserts only the computer row from `draft` into `network` at `place`, last under its parent.
-    /// `None` creates the network main router.
+    /// `place: None` creates the network main router.
     pub async fn insert_computer_row<L, S>(
         &self,
         draft: &ComputerDraft<L, S>,
@@ -260,8 +240,8 @@ impl ComputerRepository {
                 draft.name.as_str(),
                 draft.local_ip.as_str(),
                 draft.next_pid,
-                seconds(draft.reboot_end),
-                draft.hidden,
+                to_database_seconds(draft.reboot_end),
+                draft.is_hidden,
                 draft.npc_owner.map(|person| person.0),
                 draft.network_kind.map(NetworkKind::code),
                 draft.rental_home_ip.as_str(),
@@ -272,8 +252,7 @@ impl ComputerRepository {
         Ok(ComputerId(u32::try_from(id).expect("computer ids fit u32")))
     }
 
-    /// Returns the networks `computer` connected to, the most recent last.
-    pub async fn saved_networks(&self, computer: ComputerId) -> Result<Vec<SavedNetwork>> {
+    pub async fn list_saved_networks(&self, computer: ComputerId) -> Result<Vec<SavedNetwork>> {
         Ok(fetch_all(
             &self.db.connection(),
             &format!(
@@ -285,7 +264,6 @@ impl ComputerRepository {
         .await?)
     }
 
-    /// Makes `network` the most recent saved network of `computer`, replacing the one with its BSSID.
     pub async fn add_saved_network(
         &self,
         computer: ComputerId,
@@ -315,8 +293,7 @@ impl ComputerRepository {
         Ok(())
     }
 
-    /// Returns the processes of `computer` in process-ID order.
-    pub async fn processes(&self, computer: ComputerId) -> Result<Vec<Process>> {
+    pub async fn list_processes(&self, computer: ComputerId) -> Result<Vec<Process>> {
         Ok(fetch_all(
             &self.db.connection(),
             &format!("SELECT {PROCESS_COLUMNS} WHERE computer_id = ?1 ORDER BY pid"),
@@ -325,8 +302,7 @@ impl ComputerRepository {
         .await?)
     }
 
-    /// Returns process `pid` of `computer`.
-    pub async fn process(&self, computer: ComputerId, pid: u32) -> Result<Option<Process>> {
+    pub async fn find_process(&self, computer: ComputerId, pid: u32) -> Result<Option<Process>> {
         Ok(fetch_opt(
             &self.db.connection(),
             &format!("SELECT {PROCESS_COLUMNS} WHERE computer_id = ?1 AND pid = ?2"),
@@ -335,7 +311,6 @@ impl ComputerRepository {
         .await?)
     }
 
-    /// Adds `process` to `computer`.
     pub async fn insert_process(&self, computer: ComputerId, process: &Process) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -348,7 +323,7 @@ impl ComputerRepository {
                 process.name.as_str(),
                 process.cpu,
                 process.ram_mb,
-                process.protected,
+                process.system,
                 process.service.map(ServiceId::code),
                 process.is_terminal,
             ],
@@ -358,7 +333,6 @@ impl ComputerRepository {
         Ok(())
     }
 
-    /// Starts `command` as `user` using the next computer PID and returns that PID.
     pub async fn spawn_process(
         &self,
         computer: ComputerId,
@@ -375,7 +349,7 @@ impl ComputerRepository {
                 name: command.to_owned(),
                 cpu: 0.0,
                 ram_mb: PROCESS_RAM_MB,
-                protected: false,
+                system: false,
                 service,
                 is_terminal,
             },
@@ -383,7 +357,6 @@ impl ComputerRepository {
         .await
     }
 
-    /// Starts `process` with the next computer PID in place of its own and returns that PID.
     pub async fn spawn_process_as(&self, computer: ComputerId, process: &Process) -> Result<u32> {
         let pid: u32 = fetch_value(
             &self.db.connection(),
@@ -411,7 +384,6 @@ impl ComputerRepository {
         Ok(pid)
     }
 
-    /// Ends process `pid` of `computer`. Returns whether it existed.
     pub async fn end_process(&self, computer: ComputerId, pid: u32) -> Result<bool> {
         Ok(execute(
             &self.db.connection(),
@@ -422,7 +394,6 @@ impl ComputerRepository {
             > 0)
     }
 
-    /// Ends the daemons of `service` on `computer`.
     pub async fn end_service_processes(
         &self,
         computer: ComputerId,
@@ -438,8 +409,7 @@ impl ComputerRepository {
         Ok(())
     }
 
-    /// Ends all computer processes and sessions. PID allocation goes on, so a process started
-    /// afterwards never takes the PID of a program the restart ended (`Computer.RemoveAllProcess`).
+    /// PID allocation continues across the restart (`Computer.RemoveAllProcess`).
     pub async fn clear_processes(&self, computer: ComputerId) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -457,8 +427,7 @@ impl ComputerRepository {
         Ok(())
     }
 
-    /// Returns the ports of `computer` in creation order.
-    pub async fn ports(&self, computer: ComputerId) -> Result<Vec<Port>> {
+    pub async fn list_ports(&self, computer: ComputerId) -> Result<Vec<Port>> {
         Ok(fetch_all(
             &self.db.connection(),
             &format!("SELECT {PORT_COLUMNS} WHERE computer_ports.computer_id = ?1 ORDER BY computer_ports.id"),
@@ -467,8 +436,7 @@ impl ComputerRepository {
         .await?)
     }
 
-    /// Returns port `number` of `computer`.
-    pub async fn port(&self, computer: ComputerId, number: u16) -> Result<Option<Port>> {
+    pub async fn find_port(&self, computer: ComputerId, number: u16) -> Result<Option<Port>> {
         Ok(fetch_opt(
             &self.db.connection(),
             &format!("SELECT {PORT_COLUMNS} WHERE computer_ports.computer_id = ?1 AND computer_ports.number = ?2"),
@@ -477,8 +445,7 @@ impl ComputerRepository {
         .await?)
     }
 
-    /// Returns the port of `computer` that runs `service`.
-    pub async fn service_port(
+    pub async fn find_service_port(
         &self,
         computer: ComputerId,
         service: ServiceId,
@@ -494,7 +461,6 @@ impl ComputerRepository {
         .await?)
     }
 
-    /// Opens `port` on `computer` for the service running on `library`.
     pub async fn insert_port(
         &self,
         computer: ComputerId,
@@ -519,7 +485,6 @@ impl ComputerRepository {
         Ok(())
     }
 
-    /// Points computer port `number` at `library`. Returns whether the port exists.
     pub async fn set_port_library(
         &self,
         computer: ComputerId,
@@ -535,7 +500,7 @@ impl ComputerRepository {
             > 0)
     }
 
-    /// Removes `service` ports from `computer` and their router forwards.
+    /// Router forwards cascade with the ports.
     pub async fn remove_service_ports(
         &self,
         computer: ComputerId,
@@ -551,8 +516,7 @@ impl ComputerRepository {
         Ok(())
     }
 
-    /// Returns users with open sessions on `computer` in login order.
-    pub async fn sessions(&self, computer: ComputerId) -> Result<Vec<String>> {
+    pub async fn list_sessions(&self, computer: ComputerId) -> Result<Vec<String>> {
         Ok(fetch_column(
             &self.db.connection(),
             "SELECT user FROM computer_sessions WHERE computer_id = ?1 ORDER BY id",
@@ -561,7 +525,6 @@ impl ComputerRepository {
         .await?)
     }
 
-    /// Opens a session of `user` on `computer`.
     pub async fn insert_session(&self, computer: ComputerId, user: &str) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -573,7 +536,6 @@ impl ComputerRepository {
         Ok(())
     }
 
-    /// Closes the session of `user` on `computer`. Returns whether it existed.
     pub async fn remove_session(&self, computer: ComputerId, user: &str) -> Result<bool> {
         Ok(execute(
             &self.db.connection(),

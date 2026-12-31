@@ -4,8 +4,8 @@ mod terminal;
 mod text_layout;
 
 pub use layout::{
-    Element, ElementGeometry, ElementKind, Layout, LayoutGeometry, Line, LineGeometry, Position,
-    Quad,
+    Element, ElementGeometry, ElementKind, Layout, LayoutGeometry, Line, LineCause, LineGeometry,
+    Position, Quad,
 };
 pub use settings::{Margin, TextSettings, VerticalAlignment};
 pub use terminal::{TerminalFrame, TerminalItem, TerminalLayout};

@@ -10,7 +10,7 @@ fn should_round_monochrome_edges_to_the_nearest_pixel() {
         y_max: 2 * 64 + 32,
     };
 
-    let pixels = PixelBox::monochrome(Some(bounds));
+    let pixels = PixelBox::from_monochrome_bounds(Some(bounds));
 
     assert_eq!(
         pixels,
@@ -27,7 +27,7 @@ fn should_round_monochrome_edges_to_the_nearest_pixel() {
 fn should_grow_a_collapsed_monochrome_box_by_a_pixel() {
     let empty = None;
 
-    let pixels = PixelBox::monochrome(empty);
+    let pixels = PixelBox::from_monochrome_bounds(empty);
 
     assert_eq!(
         pixels,
@@ -49,7 +49,7 @@ fn should_move_smooth_edges_out_to_whole_pixels() {
         y_max: 129,
     };
 
-    let pixels = PixelBox::smooth(Some(bounds));
+    let pixels = PixelBox::from_smooth_bounds(Some(bounds));
 
     assert_eq!(
         pixels,

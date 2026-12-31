@@ -7,7 +7,6 @@ use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::state::pin_custom_object;
 use crate::game::game;
 
-/// Returns the launch tree's custom object, creating it once and sharing it with launched programs (`get_custom_object`).
 #[native]
 pub fn get_custom_object(vm: &mut Vm) -> Result<Value, IntrinsicError> {
     LoginEncryption::deny_in(vm, "get_custom_object")?;

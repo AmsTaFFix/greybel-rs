@@ -1,11 +1,11 @@
 use greyhack_behaviour::{GUEST_USER, MAX_DEBUG_LOGIN_ATTEMPTS, ROOT_USER};
 use greyhack_world_libraries::{DebugFailure, DebugLibraryPatch, DebugPayload, PartialObject};
 
-use crate::support::debug::{LIBRARY_PATH, debug_world};
+use crate::support::debug::{LIBRARY_PATH, create_debug_world};
 
 #[tokio::test]
 async fn should_block_debug_login_after_the_attempt_limit() {
-    let (world, _) = debug_world().await;
+    let (world, _) = create_debug_world().await;
     let debug = &world.modules.libraries.debug;
     let player = debug.player_id();
 
@@ -36,6 +36,7 @@ async fn should_block_debug_login_after_the_attempt_limit() {
     );
 
     let mut rumor = debug.rumor().await.unwrap();
+
     rumor.players.get_mut(&player).unwrap().login_attempts = 1;
     debug.restore_rumor(&rumor).await.unwrap();
     assert_eq!(
@@ -45,7 +46,7 @@ async fn should_block_debug_login_after_the_attempt_limit() {
             .unwrap(),
         Ok(())
     );
-    // Unlike the old sandbox table, the game's player info keeps its failure count until a new rumor.
+    // Grey Hack retains the login failure count until a new rumor, unlike the old sandbox table.
     assert_eq!(
         debug.rumor().await.unwrap().players[&player].login_attempts,
         1
@@ -58,9 +59,9 @@ async fn should_block_debug_login_after_the_attempt_limit() {
 
 #[tokio::test]
 async fn should_scan_and_patch_a_debug_library() {
-    let (world, computer) = debug_world().await;
+    let (world, computer) = create_debug_world().await;
 
-    let expected = world
+    let expected_challenge = world
         .modules
         .libraries
         .debug
@@ -68,7 +69,7 @@ async fn should_scan_and_patch_a_debug_library() {
         .await
         .unwrap()
         .unwrap()
-        .challenge();
+        .generate_challenge();
 
     assert_eq!(
         world
@@ -78,7 +79,7 @@ async fn should_scan_and_patch_a_debug_library() {
             .scan_debug_library(computer, LIBRARY_PATH)
             .await
             .unwrap(),
-        Ok(expected)
+        Ok(expected_challenge)
     );
     assert_eq!(
         world
@@ -124,7 +125,7 @@ async fn should_scan_and_patch_a_debug_library() {
 
 #[tokio::test]
 async fn should_lock_debug_tests_after_an_incorrect_answer() {
-    let (world, computer) = debug_world().await;
+    let (world, computer) = create_debug_world().await;
 
     let error_lines = world
         .modules
@@ -134,23 +135,23 @@ async fn should_lock_debug_tests_after_an_incorrect_answer() {
         .await
         .unwrap()
         .unwrap()
-        .challenge()
+        .generate_challenge()
         .error_lines;
-    let mut duplicated = error_lines.clone();
+    let mut duplicated_lines = error_lines.clone();
 
-    duplicated.push(error_lines[0]);
+    duplicated_lines.push(error_lines[0]);
 
-    let found = world
+    let found_zero_day = world
         .modules
         .libraries
         .debug
-        .run_debug_library_tests(computer, LIBRARY_PATH, "dbg", &duplicated)
+        .run_debug_library_tests(computer, LIBRARY_PATH, "dbg", &duplicated_lines)
         .await
         .unwrap()
         .unwrap();
 
     assert_eq!(
-        found,
+        found_zero_day,
         world
             .modules
             .libraries
@@ -159,7 +160,7 @@ async fn should_lock_debug_tests_after_an_incorrect_answer() {
             .await
             .unwrap()
             .unwrap()
-            .zero_day()
+            .generate_zero_day()
     );
 
     assert_eq!(
@@ -189,7 +190,7 @@ async fn should_lock_debug_tests_after_an_incorrect_answer() {
 
 #[tokio::test]
 async fn should_return_partial_objects_and_reset_only_the_automatic_patch_schedule() {
-    let (world, computer) = debug_world().await;
+    let (world, computer) = create_debug_world().await;
     let library = world
         .modules
         .libraries
@@ -198,7 +199,7 @@ async fn should_return_partial_objects_and_reset_only_the_automatic_patch_schedu
         .await
         .unwrap()
         .unwrap();
-    let zero_day = library.zero_day();
+    let zero_day = library.generate_zero_day();
     let mut patch_state = library.clone();
 
     patch_state.patch_seed = Some(library.seed - 1);
@@ -217,7 +218,7 @@ async fn should_return_partial_objects_and_reset_only_the_automatic_patch_schedu
         .core
         .files
         .lookup
-        .file(computer, LIBRARY_PATH, false)
+        .find_file(computer, LIBRARY_PATH, false)
         .await
         .unwrap()
         .unwrap();
@@ -226,11 +227,11 @@ async fn should_return_partial_objects_and_reset_only_the_automatic_patch_schedu
         .core
         .computers
         .users
-        .normal_user(computer)
+        .find_normal_user(computer)
         .await
         .unwrap()
         .unwrap_or_else(|| ROOT_USER.to_owned());
-    let expected_user = |choice: &str| {
+    let resolve_expected_user = |choice: &str| {
         if choice == ROOT_USER || choice == GUEST_USER {
             choice.to_owned()
         } else {
@@ -242,7 +243,7 @@ async fn should_return_partial_objects_and_reset_only_the_automatic_patch_schedu
         .modules
         .libraries
         .debug
-        .debug_library_payload(computer, LIBRARY_PATH, &zero_day.address, "")
+        .create_debug_library_payload(computer, LIBRARY_PATH, &zero_day.address, "")
         .await
         .unwrap();
     let DebugPayload::Objects(objects) = payload else {
@@ -254,7 +255,7 @@ async fn should_return_partial_objects_and_reset_only_the_automatic_patch_schedu
         objects[0],
         PartialObject::Computer {
             computer,
-            user: expected_user(&zero_day.objects[0].access),
+            user: resolve_expected_user(&zero_day.objects[0].access),
             methods: zero_day.objects[0].methods.clone(),
         }
     );
@@ -264,7 +265,7 @@ async fn should_return_partial_objects_and_reset_only_the_automatic_patch_schedu
             computer,
             node: node.id,
             path: LIBRARY_PATH.to_owned(),
-            user: expected_user(&zero_day.objects[1].access),
+            user: resolve_expected_user(&zero_day.objects[1].access),
             methods: zero_day.objects[1].methods.clone(),
         }
     );

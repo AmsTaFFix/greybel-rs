@@ -1,7 +1,7 @@
+import { ProjectError } from 'greybel-project';
+
 import { MANIFEST_PATH } from './content.js';
 import type { PathResolver } from './paths.js';
-
-const MESSAGE = /^(?<uri>[a-z]+:\/\/\S+): (?<text>.*?)(?: at line (?<line>\d+) column (?<column>\d+))?$/s;
 
 export class ManifestProblem {
   readonly path: string;
@@ -16,17 +16,12 @@ export class ManifestProblem {
     this.column = column;
   }
 
-  /** Parses `<uri>: <message> at line <n> column <n>`; falls back to line 1 of the root `greybel.json`. */
-  static parse(message: string, paths: PathResolver): ManifestProblem {
-    const groups = MESSAGE.exec(message)?.groups;
-    const uri = groups?.['uri'];
+  static create(error: unknown, paths: PathResolver): ManifestProblem {
+    if (!(error instanceof ProjectError)) {
+      return new ManifestProblem(MANIFEST_PATH, error instanceof Error ? error.message : String(error), 1, 1);
+    }
 
-    return new ManifestProblem(
-      (uri === undefined ? undefined : paths.toPath(uri)) ?? MANIFEST_PATH,
-      groups?.['text'] ?? message,
-      Number(groups?.['line'] ?? 1),
-      Number(groups?.['column'] ?? 1)
-    );
+    return new ManifestProblem(paths.resolvePath(error.uri) ?? MANIFEST_PATH, error.reason, error.line, error.column);
   }
 
   toString(): string {

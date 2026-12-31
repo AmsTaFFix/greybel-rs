@@ -1,5 +1,3 @@
-//! NPC people, employment, schedules, alarms, and mail services.
-
 pub mod alarm;
 mod events;
 pub mod jobs;
@@ -17,7 +15,7 @@ pub use events::{AdminAbsence, AdminArrival, NpcJobChange};
 pub use jobs::{FireFailure, HireFailure, JobService};
 pub use login_capture::NpcLoginCapture;
 pub use mail::{Mail, MailRefusal, MailSpamConfig, SendMailFailure};
-pub use network_creation::{NetworkCreation, NetworkRestore};
+pub use network_creation::{NetworkCreation, NetworkRestoration};
 pub use person::NpcService;
 pub(crate) use person::NpcServiceSupport;
 pub use rental_admin::RentalAdminFailure;

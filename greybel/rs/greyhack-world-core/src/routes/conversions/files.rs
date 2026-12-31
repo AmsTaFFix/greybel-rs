@@ -1,5 +1,3 @@
-//! Conversions of file failures.
-
 use greyhack_world_programs::protocol::{Failure, FileFailure, ScriptFailure};
 
 use super::{IntoProtocol, TryProtocolFrom};
@@ -42,19 +40,17 @@ impl IntoProtocol for crate::FileFailure {
 impl TryProtocolFrom<crate::ScriptFileFailure> for Failure {
     type Error = ScriptFailure;
 
-    /// Converts a file operation failure; a move or symlink path with too many folders is a script
-    /// failure instead.
     fn try_from(failure: crate::ScriptFileFailure) -> Result<Self, ScriptFailure> {
         Ok(Self::File(match failure {
             crate::ScriptFileFailure::File(failure) => failure.into_protocol(),
-            crate::ScriptFileFailure::Exists(name) => FileFailure::Exists(name),
+            crate::ScriptFileFailure::ExistingEntry(name) => FileFailure::Exists(name),
             crate::ScriptFileFailure::EmptyPath => FileFailure::EmptyPath,
             crate::ScriptFileFailure::NoCreatePermission { folder, name } => {
                 FileFailure::NoCreatePermission { folder, name }
             }
             crate::ScriptFileFailure::TooManyFolders => FileFailure::TooManyFolders,
             crate::ScriptFileFailure::TooManySubfolders => FileFailure::TooManySubfolders,
-            crate::ScriptFileFailure::NameExists => FileFailure::NameTaken,
+            crate::ScriptFileFailure::NameConflict => FileFailure::NameTaken,
             crate::ScriptFileFailure::RootMove => FileFailure::RootMove,
             crate::ScriptFileFailure::SymlinkToItself => FileFailure::SymlinkToItself,
             crate::ScriptFileFailure::Binary(path) => FileFailure::Binary(path),

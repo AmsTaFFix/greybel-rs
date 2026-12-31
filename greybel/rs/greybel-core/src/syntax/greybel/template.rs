@@ -57,7 +57,7 @@ impl Template {
             .template(span.start as usize)
             .expect("the lexer only produces closed templates");
         let mut texts = Vec::with_capacity(shape.placeholders.len() + 1);
-        let mut expressions = parser.stream.nodes.list_buffer();
+        let mut expressions = parser.stream.nodes.take_list_buffer();
         let mut text_start = span.start + u32::try_from(TEMPLATE_START.len()).unwrap_or(2);
 
         for placeholder in &shape.placeholders {
@@ -82,11 +82,14 @@ impl Template {
         parser.advance()?;
 
         if parser.token().span().start >= placeholder.end {
-            let empty = Span::new(placeholder.start, placeholder.end);
+            let placeholder_span = Span::new(placeholder.start, placeholder.end);
 
-            parser.raise_at(GreybelDiagnostic::EmptyTemplatePlaceholder, empty)?;
+            parser.raise_at(
+                GreybelDiagnostic::EmptyTemplatePlaceholder,
+                placeholder_span,
+            )?;
 
-            return Ok(parser.alloc(crate::syntax::Invalid, empty));
+            return Ok(parser.alloc(crate::syntax::InvalidCodeExpression, placeholder_span));
         }
 
         let expression = parser.parse_expr(None)?;

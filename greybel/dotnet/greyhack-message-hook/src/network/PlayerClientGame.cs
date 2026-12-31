@@ -1,12 +1,13 @@
 using System;
 using System.Threading.Tasks;
 using BepInEx;
-using Duplex;
 using GreyHackMessageHook.Game;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Protocol.Provider;
 using NetworkMessages;
 using Newtonsoft.Json;
-using Message = Duplex.Message;
+using Typeport.Duplex;
+using UnityEngine;
+using Message = Typeport.Duplex.Message;
 #if BEPINEX6
 using BepInEx.Unity.Mono;
 #endif
@@ -15,8 +16,23 @@ namespace GreyHackMessageHook
 {
     public sealed class PlayerClientGame : IGame
     {
-        private const int InternalBashPid = -10;
         private static PlayerClient Current => Proxy.GetPlayerClient();
+
+        private static bool PublishRefusal(Message request, Action check)
+        {
+            try
+            {
+                check();
+
+                return true;
+            }
+            catch (ModeRefusal refusal)
+            {
+                Proxy.Publish(RequestPolicy.CreateRefusal(request, refusal.Message));
+
+                return false;
+            }
+        }
 
         private static class MessageHandler
         {
@@ -29,10 +45,15 @@ namespace GreyHackMessageHook
                     StringCompressor.Unzip(request.ZipComandoCompleto)
                 );
 
-                if (request.TerminalPid == InternalBashPid)
+                if (request.TerminalPid == RequestPolicy.InternalBashPid)
                 {
                     ThreadingHelper.Instance.StartSyncInvoke(() =>
                     {
+                        if (!PublishRefusal(request, ServerAccess.Require))
+                        {
+                            return;
+                        }
+
                         string line = String.Join(" ", arguments);
                         FileSystem.Carpeta folder = client
                             .player.pc.GetFileSystem()
@@ -97,7 +118,7 @@ namespace GreyHackMessageHook
                     {
                         Proxy.Publish(
                             new CloseConnectionClientRpc(
-                                InternalBashPid,
+                                RequestPolicy.InternalBashPid,
                                 "Window is not available!",
                                 false
                             )
@@ -127,122 +148,51 @@ namespace GreyHackMessageHook
                 case HealthCheckRpc _:
                     Proxy.Publish(ResponseFactory.CreateStatus());
                     break;
-                case CreateBuildRpc request:
-                    BuildManager.CreateBuild(
-                        request.BuildId,
-                        request.Destination,
-                        request.ResourceDestination,
-                        request.AutoCompile,
-                        Current
-                    );
-                    Proxy.Publish(new CreatedBuildRpc(request.BuildId));
-                    break;
-                case AddResourceToBuildRpc request:
-                {
-                    BuildManager.BuildProcess process = BuildManager.GetBuild(request.BuildId);
-
-                    if (process == null)
-                    {
-                        Proxy.Publish(new InvalidAction());
-                        break;
-                    }
-
-                    process.AddResource(
-                        request.Location,
-                        StringCompressor.Unzip(request.ZipContent)
-                    );
-                    Proxy.Publish(new AddedResourceToBuildRpc(request.BuildId));
-                    break;
-                }
-                case AddScriptToBuildRpc request:
-                {
-                    BuildManager.BuildProcess process = BuildManager.GetBuild(request.BuildId);
-
-                    if (process == null)
-                    {
-                        Proxy.Publish(new InvalidAction());
-                        break;
-                    }
-
-                    process.AddScript(
-                        (BuildManager.ScriptType)request.Type,
-                        StringCompressor.Unzip(request.ZipContent)
-                    );
-                    Proxy.Publish(new AddedScriptToBuildRpc(request.BuildId));
-                    break;
-                }
-                case BuildStateServerRpc request:
-                {
-                    BuildManager.BuildProcess process = BuildManager.GetBuild(request.BuildId);
-
-                    if (process == null)
+                case TerminalImageCapabilityRpc _:
+                    ThreadingHelper.Instance.StartSyncInvoke(() =>
                     {
                         Proxy.Publish(
-                            ResponseFactory.CreateBuildState(
-                                "",
-                                BuildManager.BuildState.Unknown,
-                                "Build ID not found"
-                            )
-                        );
-                        break;
-                    }
-
-                    Proxy.Publish(
-                        ResponseFactory.CreateBuildState(
-                            request.BuildId,
-                            process.GetState(),
-                            process.GetErrorMessage(),
-                            process.GetOutput()
-                        )
-                    );
-                    break;
-                }
-                case PerformBuildRpc request:
-                {
-                    BuildManager.BuildProcess process = BuildManager.GetBuild(request.BuildId);
-
-                    if (process == null)
-                    {
-                        Proxy.Publish(new InvalidAction());
-                        break;
-                    }
-
-                    Task.Run(async () =>
-                    {
-                        await process.Run();
-                        Proxy.Publish(
-                            ResponseFactory.CreateBuildCompletion(
-                                request.BuildId,
-                                process.GetState(),
-                                process.GetErrorMessage(),
-                                process.GetOutput()
+                            new TerminalImageSupportRpc(
+                                1,
+                                SystemInfo.graphicsDeviceType
+                                    != UnityEngine.Rendering.GraphicsDeviceType.Null
                             )
                         );
                     });
                     break;
-                }
-                case DisposeBuildRpc request:
-                {
-                    BuildManager.BuildProcess process = BuildManager.GetBuild(request.BuildId);
-
-                    if (process == null)
+                case ProfileCapabilityRpc _:
+                    Proxy.Publish(new ProfileSupportRpc(1));
+                    break;
+                case CaptureTerminalRpc request:
+                    ContextRegistry.CaptureTerminal(request);
+                    break;
+                case TerminalSizeRpc _:
+                    ThreadingHelper.Instance.StartSyncInvoke(() =>
                     {
-                        Proxy.Publish(new InvalidAction());
-                        break;
-                    }
-
-                    bool disposed = BuildManager.DisposeBuild(request.BuildId);
-                    Proxy.Publish(
-                        ResponseFactory.CreateDisposedBuild(
-                            request.BuildId,
-                            disposed,
-                            process.GetState(),
-                            process.GetErrorMessage(),
-                            process.GetOutput()
-                        )
+                        Proxy.Publish(TerminalArea.Measure());
+                    });
+                    break;
+                case TerminalFrameConfigRpc request:
+                    ContextRegistry.ConfigureTerminalFrames(request);
+                    break;
+                case DeploySessionRpc request:
+                    DeployRegistry.Start(
+                        request.SessionId,
+                        StringCompressor.Unzip(request.Script),
+                        request.Arguments,
+                        request.Title ?? "",
+                        Current
                     );
                     break;
-                }
+                case DeployInputRpc request:
+                    DeployRegistry.ReceiveInput(
+                        request.SessionId,
+                        StringCompressor.Unzip(request.Input)
+                    );
+                    break;
+                case DisposeDeploySessionRpc request:
+                    DeployRegistry.Dispose(request.SessionId);
+                    break;
                 case CreateContextRpc _:
                 case ContextRuntimeStateServerRpc _:
                 case ContextDebugModeRpc _:
@@ -254,6 +204,15 @@ namespace GreyHackMessageHook
                 case DisposeContextRpc _:
 
                     PlayerClientEx.SendData(Proxy.Converter.Encode(message), Current);
+                    break;
+                case TerminalKeysRpc keys:
+                    SendKeys(keys);
+                    break;
+                case InputUserServerRpc input
+                    when TerminalExtension.TerminalExtensionHost.ProcessInputKey(
+                        input.TerminalPid,
+                        StringCompressor.Unzip(input.ZipLinea)
+                    ):
                     break;
                 default:
                     if (Proxy.Converter.IsExtension(message))
@@ -268,23 +227,44 @@ namespace GreyHackMessageHook
             }
         }
 
+        private static void SendKeys(TerminalKeysRpc keys)
+        {
+            int pid = ContextRegistry.GetContext(keys.ContextId)?.Pid ?? -1;
+            bool hasKeyCapture =
+                pid != -1 && TerminalExtension.TerminalExtensionHost.ProcessInputKeys(pid, keys);
+
+            if (!hasKeyCapture && pid != -1 && keys.HasPollInput)
+            {
+                var input = new InputUserServerRpc(StringCompressor.Zip(keys.PollInput), pid);
+
+                Current.SendData(Proxy.Converter.Encode(input).ToGameMessage<MessageServer>());
+            }
+
+            Proxy.Publish(new TerminalKeyCaptureRpc(keys.ContextId, hasKeyCapture));
+        }
+
         public void Send(Message message)
         {
-            if (Current == null)
-            {
-                if (message is HealthCheckRpc)
-                {
-                    Proxy.Publish(ResponseFactory.CreateStatus());
-                    return;
-                }
+            string reason = RequestPolicy.FindRefusalReason(
+                message,
+                Proxy.Converter.IsExtension(message),
+                ServerAccess.ReadMode()
+            );
 
-                Logger.LogError("PlayerClient is not defined");
+            if (reason != null)
+            {
+                Proxy.Publish(RequestPolicy.CreateRefusal(message, reason));
+
                 return;
             }
 
             try
             {
                 Dispatch(message);
+            }
+            catch (ModeRefusal refusal)
+            {
+                Proxy.Publish(RequestPolicy.CreateRefusal(message, refusal.Message));
             }
             catch (Exception ex)
             {

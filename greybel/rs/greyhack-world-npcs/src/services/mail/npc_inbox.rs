@@ -1,5 +1,3 @@
-//! The mail the game generates for NPC accounts.
-
 use greyhack_world_assets::GameTextTable;
 use greyhack_world_core::Result;
 use mono_random::Random;
@@ -7,8 +5,8 @@ use mono_random::Random;
 use crate::generation::npc_mail::{self, Administrator, Colleague, Owner};
 use crate::{Mail, Npc};
 
-/// Returns the mail view of `npc` (`NpcInfo`) named `surname` and `name`, with mail address `mail`.
-fn colleague_of(npc: &Npc, surname: &str, name: &str, mail: String) -> Colleague {
+/// Grey Hack `NpcInfo`.
+fn create_colleague(npc: &Npc, surname: &str, name: &str, mail: String) -> Colleague {
     Colleague {
         surname: surname.to_owned(),
         first_name: name
@@ -21,7 +19,6 @@ fn colleague_of(npc: &Npc, surname: &str, name: &str, mail: String) -> Colleague
     }
 }
 
-/// Methods of [`World`] for npcs mail npc inbox.
 impl Mail {
     #[expect(
         clippy::cast_possible_truncation,
@@ -38,15 +35,15 @@ impl Mail {
         let Some(npc) = self.npcs.npc(person).await? else {
             return Ok(());
         };
-        let Some(computer) = self.computers.computer(npc.computer).await? else {
+        let Some(computer) = self.computers.find_computer(npc.computer).await? else {
             return Ok(());
         };
 
-        // `Persona.GenerateMailsContents` ignores networks spawned by the player.
+        // Grey Hack `Persona.GenerateMailsContents` ignores player-spawned networks.
         if self
             .networks
             .topology
-            .computer(self.world.player())
+            .find_computer(self.world.player())
             .await?
             .is_some_and(|player| player.network == computer.network)
         {
@@ -56,21 +53,21 @@ impl Mail {
         let mut network = Vec::new();
 
         for colleague in self.npcs.npcs_in(computer.network).await? {
-            if let Some(row) = self.computers.person(colleague.person).await?
+            if let Some(row) = self.computers.find_person(colleague.person).await?
                 && let Some(mail) = self.rows.mail_address(colleague.person).await?
             {
-                network.push(colleague_of(&colleague, &row.surname, &row.name, mail));
+                network.push(create_colleague(&colleague, &row.surname, &row.name, mail));
             }
         }
 
-        let Some(own) = network
+        let Some(owner_colleague) = network
             .iter()
             .find(|colleague| colleague.address == address)
         else {
             return Ok(());
         };
-        let own = Owner {
-            colleague: own.clone(),
+        let owner = Owner {
+            colleague: owner_colleague.clone(),
             break_start: npc.schedule.break_start(),
             company_align: npc.company_align,
             day_zero_contact: npc.day_zero_contact.clone(),
@@ -83,7 +80,7 @@ impl Mail {
         ) {
             (Some(stats), Some(person)) => {
                 self.computers
-                    .person(person)
+                    .find_person(person)
                     .await?
                     .map(|person| Administrator {
                         surname: person.surname,
@@ -92,33 +89,38 @@ impl Mail {
             }
             _ => None,
         };
-        let mission_contact = self.networks.mission_contact(computer.network).await?;
+        let mission_contact = self.networks.find_mission_contact(computer.network).await?;
         let texts = GameTextTable::english();
-        let text = |key: &str| texts.get(key).unwrap_or(key).to_owned();
+        let resolve_text = |key: &str| texts.get(key).unwrap_or(key).to_owned();
         // The game seeds this generator with `Guid.NewGuid().GetHashCode()`.
         let seed = self.world.world_mut().rng.fork("npc-mail").next_u64() as i32;
         let mut random = Random::new(seed);
 
-        for delivery in npc_mail::contents(
+        for delivery in npc_mail::generate_mail_contents(
             &mut random,
-            &own,
+            &owner,
             &network,
             administrator.as_ref(),
             mission_contact.as_deref(),
-            &text,
+            &resolve_text,
         ) {
             if self.rows.mail_account(&delivery.to).await?.is_none() {
                 continue;
             }
 
-            let body = if delivery.sending {
+            let body = if delivery.is_outbound {
                 format!("> {}", delivery.text)
             } else {
                 delivery.text
             };
 
             self.rows
-                .insert_email(&delivery.to, &delivery.other, &delivery.subject, &body)
+                .insert_email(
+                    &delivery.to,
+                    &delivery.counterparty_address,
+                    &delivery.subject,
+                    &body,
+                )
                 .await?;
         }
 

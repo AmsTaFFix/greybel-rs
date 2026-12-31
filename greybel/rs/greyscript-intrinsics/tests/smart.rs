@@ -3,11 +3,11 @@ use greyhack_world::World;
 
 use crate::support::save_copy;
 use crate::support::scripts::run_on_host;
-use crate::support::smart::world_with_appliance;
+use crate::support::smart::create_world_with_appliance;
 
 #[test]
 fn should_expose_and_change_smart_appliance_settings() {
-    let world = world_with_appliance();
+    let world = create_world_with_appliance();
     let code = r#"
 device = include_lib("/lib/libsmartappliance.so")
 print device.model
@@ -31,11 +31,17 @@ print device.model
 
 #[test]
 fn should_deny_locked_smart_appliance_settings() {
-    let world = world_with_appliance();
+    let world = create_world_with_appliance();
     let player = world.handle.player();
-    let mut settings = block_on(world.modules.smart_devices.appliances.smart(player))
-        .unwrap()
-        .unwrap();
+    let mut settings = block_on(
+        world
+            .modules
+            .smart_devices
+            .appliances
+            .smart_settings(player),
+    )
+    .unwrap()
+    .unwrap();
 
     settings.override_enabled = false;
     block_on(
@@ -43,7 +49,7 @@ fn should_deny_locked_smart_appliance_settings() {
             .modules
             .smart_devices
             .appliances
-            .save_smart(player, Some(&settings)),
+            .save_smart_settings(player, Some(&settings)),
     )
     .unwrap();
 
@@ -62,13 +68,13 @@ print device.set_alarm(1)
 
 #[tokio::test]
 async fn should_preserve_smart_appliance_settings() {
-    let mut world = world_with_appliance();
+    let mut world = create_world_with_appliance();
     let player = world.handle.player();
     let mut settings = world
         .modules
         .smart_devices
         .appliances
-        .smart(player)
+        .smart_settings(player)
         .await
         .unwrap()
         .unwrap();
@@ -78,19 +84,19 @@ async fn should_preserve_smart_appliance_settings() {
         .modules
         .smart_devices
         .appliances
-        .save_smart(player, Some(&settings))
+        .save_smart_settings(player, Some(&settings))
         .await
         .unwrap();
 
     let database = save_copy(&mut world).await;
 
-    let restored = World::load(&database).await.unwrap();
+    let restored_world = World::load(&database).await.unwrap();
 
-    let settings = restored
+    let settings = restored_world
         .modules
         .smart_devices
         .appliances
-        .smart(restored.player())
+        .smart_settings(restored_world.player())
         .await
         .unwrap()
         .unwrap();

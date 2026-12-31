@@ -1,14 +1,11 @@
 use std::sync::Arc;
 
-use scheduler::{Clock as _, WebScheduler};
+use duplex_scheduler::{Clock as _, WebScheduler};
 use turso::core::{
     Clock, File, IO, MemoryIO, MonotonicInstant, OpenFlags, Result, WallClockInstant,
 };
 
-/// Turso in-memory storage using `WebScheduler` because Turso's clock panics on
-/// `wasm32-unknown-unknown`. Wall-clock time remains zero and host calendar time never affects the
-/// world. Persistence occurs only at controlled commit points. The single connection does not wait
-/// on busy locks or query timeouts.
+/// Turso's clock panics on `wasm32-unknown-unknown`, so use `WebScheduler` with wall-clock time fixed at zero.
 #[derive(Default)]
 pub(super) struct WebIo(MemoryIO);
 

@@ -1,30 +1,27 @@
-//! Helpers of the library update parity tests.
-
-use greybel_test_support::game::Game;
+use greybel_test_support::game::headless::Game;
 use greyhack_test_support_client::protocol::test_support::NetworkSnapshot;
 use greyhack_test_support_client::{GuildSetup, TestClient};
 
-use super::game::{join_fixture, old_ssh_network, setup_player, test_client};
+use super::game::{connect_test_client, create_old_ssh_network, join_fixture, setup_player};
 use super::library_updates::compare_after_report;
-use super::mirror::library;
+use super::mirror::parse_library;
 use super::parity::Outcome;
 use super::parity_guilds::{LEVEL_FIVE, compare_with_guilds};
-use super::remote::forwarded_service;
+use super::remote::find_forwarded_service;
 
-/// The game's current content of the newest library file `name`, from the snapshot's version table.
-pub async fn newest_library(client: &TestClient, name: &str) -> String {
+pub async fn find_newest_library(client: &TestClient, name: &str) -> String {
     client
         .network_state()
         .await
         .expect("the network is read")
         .latest_libraries
         .into_iter()
-        .find(|content| library(content).is_some_and(|library| library.name() == name))
+        .find(|content| parse_library(content).is_some_and(|library| library.name() == name))
         .unwrap_or_else(|| panic!("the newest libraries contain {name}"))
 }
 
-pub fn ssh_version_script(snapshot: &NetworkSnapshot) -> String {
-    let port = forwarded_service(snapshot, "ssh").expect("a forwarded SSH service");
+pub fn build_ssh_version_script(snapshot: &NetworkSnapshot) -> String {
+    let port = find_forwarded_service(snapshot, "ssh").expect("a forwarded SSH service");
 
     format!(
         "mx = include_lib(\"/lib/metaxploit.so\")\nprint mx.net_use(\"{}\", {port}).dump_lib.version",
@@ -32,12 +29,9 @@ pub fn ssh_version_script(snapshot: &NetworkSnapshot) -> String {
     )
 }
 
-/// Reports `libssh.so` on a network a guild owns, whose Admin Restore the game's guild has turned off or not
-/// (`admin_restore_off`), in the game and in a copy of it. Returns what the SSH version script printed in both worlds
-/// before and after, and whether the game's guild had the company on its list of companies with Admin Restore off.
 pub async fn report_for_guild(admin_restore_off: bool) -> (Vec<Outcome>, Vec<Outcome>, bool) {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let suffix = std::process::id() % 10000;
     let bank = client
@@ -46,8 +40,8 @@ pub async fn report_for_guild(admin_restore_off: bool) -> (Vec<Outcome>, Vec<Out
         .unwrap()
         .bank_number
         .clone();
-    let newest = newest_library(&client, "libssh.so").await;
-    let network = old_ssh_network(&client).await;
+    let newest_content = find_newest_library(&client, "libssh.so").await;
+    let network = create_old_ssh_network(&client).await;
     let snapshot = join_fixture(&client, &network).await;
 
     client
@@ -67,14 +61,14 @@ pub async fn report_for_guild(admin_restore_off: bool) -> (Vec<Outcome>, Vec<Out
 
     let companies = [snapshot.public_ip.clone()];
     let guilds = client.query_guilds(&companies).await.unwrap();
-    let off = guilds.guilds.iter().any(|guild| {
+    let admin_restore_off = guilds.guilds.iter().any(|guild| {
         guild
-            .admin_restore_disabled
+            .admin_restore_exclusions
             .iter()
             .any(|ip| *ip == companies[0])
     });
-    let script = ssh_version_script(&snapshot);
-    let before = compare_with_guilds(
+    let script = build_ssh_version_script(&snapshot);
+    let before_outcomes = compare_with_guilds(
         &client,
         &user,
         &snapshot,
@@ -82,12 +76,12 @@ pub async fn report_for_guild(admin_restore_off: bool) -> (Vec<Outcome>, Vec<Out
         std::slice::from_ref(&script),
     )
     .await;
-    let after = compare_after_report(
+    let after_outcomes = compare_after_report(
         &client,
         &user,
         &snapshot,
         "libssh.so",
-        &newest,
+        &newest_content,
         Some(&guilds),
         std::slice::from_ref(&script),
     )
@@ -95,5 +89,5 @@ pub async fn report_for_guild(admin_restore_off: bool) -> (Vec<Outcome>, Vec<Out
 
     client.shutdown();
 
-    (before, after, off)
+    (before_outcomes, after_outcomes, admin_restore_off)
 }

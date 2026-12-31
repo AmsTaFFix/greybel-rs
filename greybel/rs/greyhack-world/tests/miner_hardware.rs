@@ -2,16 +2,16 @@ use greyhack_world::{PlayerOptions, World};
 use greyhack_world_core::MinerHardware;
 use greyhack_world_creation::ComputerOptions;
 
-use crate::support::{computer, save_copy, subwallet};
+use crate::support::{create_subwallet, read_computer, save_copy};
 
 #[tokio::test]
 async fn should_choose_a_miner_with_power_and_keep_other_computers_pending() {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
-    let router = computer(&world, world.handle.player())
+    let router = read_computer(&world, world.handle.player())
         .await
         .router
         .unwrap();
-    let weak = world
+    let weak_miner = world
         .modules
         .creation
         .network_generation
@@ -30,7 +30,7 @@ async fn should_choose_a_miner_with_power_and_keep_other_computers_pending() {
         .await
         .unwrap()
         .unwrap();
-    let powerful = world
+    let powerful_miner = world
         .modules
         .creation
         .network_generation
@@ -54,7 +54,7 @@ async fn should_choose_a_miner_with_power_and_keep_other_computers_pending() {
         .await
         .unwrap();
 
-    let mut account = subwallet(coin.id, "alice", 0.0);
+    let mut account = create_subwallet(coin.id, "alice", 0.0);
 
     account.password_hash = greyhack_behaviour::hash_password("");
     world
@@ -68,7 +68,7 @@ async fn should_choose_a_miner_with_power_and_keep_other_computers_pending() {
         .modules
         .economy
         .mine_jobs
-        .schedule_mine_on(coin.id, "alice", weak)
+        .schedule_mine_on(coin.id, "alice", weak_miner)
         .await
         .unwrap()
         .unwrap();
@@ -76,7 +76,7 @@ async fn should_choose_a_miner_with_power_and_keep_other_computers_pending() {
         .modules
         .economy
         .mine_jobs
-        .schedule_mine_on(coin.id, "alice", powerful)
+        .schedule_mine_on(coin.id, "alice", powerful_miner)
         .await
         .unwrap()
         .unwrap();
@@ -133,7 +133,7 @@ async fn should_choose_a_miner_with_power_and_keep_other_computers_pending() {
 #[tokio::test]
 async fn should_compute_the_csharp_hardware_weight() {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
-    let router = computer(&world, world.handle.player())
+    let router = read_computer(&world, world.handle.player())
         .await
         .router
         .unwrap();
@@ -163,10 +163,10 @@ async fn should_compute_the_csharp_hardware_weight() {
             .core
             .computers
             .hardware
-            .hardware(machine)
+            .read_hardware(machine)
             .await
             .unwrap()
-            .mine_power(),
+            .mining_power(),
         1.2 + 3.072 + 5.0
     );
 }
@@ -174,7 +174,7 @@ async fn should_compute_the_csharp_hardware_weight() {
 #[tokio::test]
 async fn should_preserve_mining_hardware() {
     let mut world = World::new(&PlayerOptions::default()).await.unwrap();
-    let router = computer(&world, world.handle.player())
+    let router = read_computer(&world, world.handle.player())
         .await
         .router
         .unwrap();
@@ -199,13 +199,13 @@ async fn should_preserve_mining_hardware() {
         .unwrap();
 
     let database = save_copy(&mut world).await;
-    let restored = World::load(&database).await.unwrap();
-    let hardware = restored
+    let restored_world = World::load(&database).await.unwrap();
+    let hardware = restored_world
         .modules
         .core
         .computers
         .hardware
-        .hardware(machine)
+        .read_hardware(machine)
         .await
         .unwrap();
 

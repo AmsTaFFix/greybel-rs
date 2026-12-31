@@ -1,10 +1,13 @@
 use gen_lsp_types as lsp;
 use greybel_core::Position;
+use greybel_library::Library;
 
 use super::{AnalyzedDocument, Server};
 use crate::error::{ResponseError, Result};
 use crate::from_lsp::FromLsp;
-use crate::to_lsp::{DefinitionLink, DocumentHighlight, IncomingCall, OutgoingCall, ToLsp};
+use crate::to_lsp::{
+    AnnotatedWorkspaceEdit, DefinitionLink, DocumentHighlight, IncomingCall, OutgoingCall, ToLsp,
+};
 
 impl Server {
     pub(in crate::server) fn definition(
@@ -12,7 +15,7 @@ impl Server {
         params: lsp::DefinitionParams,
     ) -> Result<Option<lsp::DefinitionResponse>> {
         let Some((document, position)) =
-            AnalyzedDocument::at(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
@@ -47,7 +50,7 @@ impl Server {
         params: lsp::TypeDefinitionParams,
     ) -> Result<Option<lsp::TypeDefinitionResponse>> {
         let Some((document, position)) =
-            AnalyzedDocument::at(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
@@ -70,16 +73,32 @@ impl Server {
         params: lsp::ReferenceParams,
     ) -> Result<Option<Vec<lsp::Location>>> {
         let Some((document, position)) =
-            AnalyzedDocument::at(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
 
+        let analyzer = &document.analyzer;
+        let project = self
+            .projects
+            .select(&document.uri)
+            .map(|project| &project.folder);
+        let possible: Vec<_> = analyzer
+            .possible_references(&document.uri, position)
+            .into_iter()
+            .filter(|location| {
+                self.projects
+                    .select(&location.uri)
+                    .map(|project| &project.folder)
+                    == project
+            })
+            .collect();
+
         Ok(Some(
-            document
-                .analyzer
+            analyzer
                 .references(&document.uri, position)
                 .iter()
+                .chain(&possible)
                 .map(ToLsp::to_lsp)
                 .collect(),
         ))
@@ -90,7 +109,7 @@ impl Server {
         params: lsp::DocumentHighlightParams,
     ) -> Result<Option<Vec<lsp::DocumentHighlight>>> {
         let Some((document, position)) =
-            AnalyzedDocument::at(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
@@ -111,7 +130,7 @@ impl Server {
         params: lsp::PrepareRenameParams,
     ) -> Result<Option<lsp::PrepareRenameResult>> {
         let Some((document, position)) =
-            AnalyzedDocument::at(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
@@ -127,7 +146,7 @@ impl Server {
         params: lsp::RenameParams,
     ) -> Result<Option<lsp::WorkspaceEdit>> {
         let Some((document, position)) =
-            AnalyzedDocument::at(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
@@ -140,16 +159,88 @@ impl Server {
             return Ok(None);
         }
 
-        match document
+        let Some(mut edit) = document
             .analyzer
             .rename(&document.uri, position, &params.new_name)
-        {
-            Some(edit) => Ok(Some(edit.to_lsp())),
-            None => Err(ResponseError::request_failure(format!(
+        else {
+            return Err(ResponseError::create_request_failure(format!(
                 "\"{}\" is not a valid name.",
                 params.new_name
-            ))),
+            )));
+        };
+        let library = edit.extract_files(Library::is_module);
+
+        if let Some((source, edits)) = library.changes.iter().next() {
+            let line = edits.first().map_or(0, |change| change.range.start.line);
+
+            return Err(ResponseError::create_request_failure(format!(
+                "Can't rename: {}:{line} uses it, and library modules can't be edited.",
+                source.label()
+            )));
         }
+
+        let project = self
+            .projects
+            .select(&document.uri)
+            .map(|project| &project.folder);
+        let outside_project = edit.extract_files(|uri| {
+            self.projects.select(uri).map(|project| &project.folder) != project
+        });
+
+        if let Some((source, edits)) = outside_project.changes.iter().next() {
+            let line = edits.first().map_or(0, |change| change.range.start.line);
+
+            return Err(ResponseError::create_request_failure(format!(
+                "Can't rename: {}:{line} uses it, and it belongs to another project.",
+                source.label()
+            )));
+        }
+
+        if let Some(builtin) = edit.builtin_uses.first() {
+            return Err(ResponseError::create_request_failure(format!(
+                "Can't rename: `{}` at {}:{} also calls the {} {} `{}`.",
+                builtin.text,
+                builtin.location.uri.label(),
+                builtin.location.range.start.line,
+                builtin.type_names.join(" and "),
+                if builtin.type_names.len() > 1 {
+                    "methods"
+                } else {
+                    "method"
+                },
+                builtin.name
+            )));
+        }
+
+        if edit.possible_changes.is_empty() {
+            return Ok(Some(edit.to_lsp()));
+        }
+
+        if self.client.change_annotations {
+            return Ok(Some(AnnotatedWorkspaceEdit(&edit).to_lsp()));
+        }
+
+        let places: Vec<String> = edit
+            .possible_changes
+            .iter()
+            .flat_map(|(source, edits)| {
+                edits
+                    .iter()
+                    .map(move |change| format!("{}:{}", source.label(), change.range.start.line))
+            })
+            .collect();
+
+        self.outbound
+            .notify::<lsp::ShowMessageNotification>(lsp::ShowMessageParams {
+                kind: lsp::MessageType::Warning,
+                message: format!(
+                    "Not renamed: {} possible uses, whose receiver type is unknown, at {}. Check them and rename them by hand.",
+                    places.len(),
+                    places.join(", ")
+                ),
+            });
+
+        Ok(Some(edit.to_lsp()))
     }
 
     pub(in crate::server) fn prepare_call_hierarchy(
@@ -157,7 +248,7 @@ impl Server {
         params: lsp::CallHierarchyPrepareParams,
     ) -> Result<Option<Vec<lsp::CallHierarchyItem>>> {
         let Some((document, position)) =
-            AnalyzedDocument::at(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
@@ -176,7 +267,7 @@ impl Server {
         params: lsp::CallHierarchyIncomingCallsParams,
     ) -> Result<Option<Vec<lsp::CallHierarchyIncomingCall>>> {
         let item = params.item;
-        let Some(document) = AnalyzedDocument::of(self, &item.uri)? else {
+        let Some(document) = AnalyzedDocument::resolve_with_analysis(self, &item.uri)? else {
             return Ok(None);
         };
         let position = Position::from_lsp(item.selection_range.start);
@@ -196,7 +287,7 @@ impl Server {
         params: lsp::CallHierarchyOutgoingCallsParams,
     ) -> Result<Option<Vec<lsp::CallHierarchyOutgoingCall>>> {
         let item = params.item;
-        let Some(document) = AnalyzedDocument::of(self, &item.uri)? else {
+        let Some(document) = AnalyzedDocument::resolve_with_analysis(self, &item.uri)? else {
             return Ok(None);
         };
         let position = Position::from_lsp(item.selection_range.start);

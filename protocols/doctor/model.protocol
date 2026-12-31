@@ -1,0 +1,90 @@
+use core 2.0;
+use doctor as report;
+use greyhack_setup as setup;
+
+/// Served by `greybel-doctor`, a task the daemon starts and relays to the client, so editors check and set up Greybel
+/// and Grey Hack without the `greybel` program.
+protocol Doctor = "greybel-doctor" {
+    provider Checker {
+        /// The checks of the doctor's programs, the toolchain store, the daemon, Grey Hack and the message hook.
+        message Check {
+            flatten context: DoctorContext,
+        } -> Result<report.DoctorReport, DoctorFailure>
+        /// Applies `fix` and responds with the new report; `Progress` describes its steps.
+        message ApplyFix {
+            fix: report.Fix,
+            flatten context: DoctorContext,
+        } -> Result<report.DoctorReport, DoctorFailure>
+        message DescribeGame {
+            /// If absent, the doctor searches `GREY_HACK_PATH`, then the Steam libraries.
+            game?: string(..=4KiB),
+        } -> Result<setup.StatusReport, DoctorFailure>
+        /// Responds with the game's new status; `Progress` describes the steps.
+        message ChangeGame {
+            /// If absent, the doctor searches `GREY_HACK_PATH`, then the Steam libraries.
+            game?: string(..=4KiB),
+            change: GameChange,
+        } -> Result<setup.StatusReport, DoctorFailure>
+    }
+
+    client Editor {
+        message Progress {
+            text: string,
+        }
+    }
+}
+
+struct DoctorContext {
+    /// The port of the client's daemon.
+    daemon_port: u16,
+    /// If absent, the doctor searches `GREY_HACK_PATH`, then the Steam libraries.
+    game?: string(..=4KiB),
+    /// The toolchain store from which the client starts programs; absent when `GREYBEL_TOOLCHAINS` is set, otherwise
+    /// the data folder's store.
+    toolchain_folder?: string(..=4KiB),
+}
+
+union GameChange {
+    /// Downloads BepInEx `major` and installs it, replacing an installed version; plugins and settings stay.
+    InstallBepInEx {
+        major: setup.BepInExMajor,
+    },
+    /// Installs BepInEx from the zip file `path`.
+    InstallBepInExArchive {
+        path: string(1..=4KiB),
+    },
+    /// Plugins and settings stay.
+    RemoveBepInEx,
+    /// Downloads and installs message hook release `tag`, or this Greybel's release when `tag` is absent. The hook
+    /// targets BepInEx `bepinex`, or the installed major when `bepinex` is absent.
+    InstallHook {
+        tag?: setup.HookReleaseTag,
+        bepinex?: setup.BepInExMajor,
+    },
+    /// Installs the message hook's file `path`.
+    InstallHookAssembly {
+        path: string(1..=4KiB),
+        bepinex?: setup.BepInExMajor,
+    },
+    RemoveHook,
+    SetPort {
+        port: u16(1..),
+    },
+    /// An empty list enables none.
+    SetFeatures {
+        features: list<setup.Feature>(..=16),
+    },
+    /// Removes the `libsteam_api.dylib` in the game's folder that crashes Grey Hack under BepInEx on macOS.
+    RemoveDuplicateSteamApi,
+}
+
+union DoctorFailure {
+    /// The check or change failed, for example during a download or because the game was running.
+    Failure {
+        message: string,
+    },
+    /// This doctor cannot apply the fix, such as `update-daemon` for the daemon running it.
+    Unavailable {
+        message: string,
+    },
+}

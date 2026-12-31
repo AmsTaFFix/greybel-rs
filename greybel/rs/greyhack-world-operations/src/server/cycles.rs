@@ -1,5 +1,3 @@
-//! Cycle-driver implementation available to wait routes.
-
 use std::any::Any;
 
 use greyhack_world::World;
@@ -19,18 +17,18 @@ impl CycleDriver<World> for ServerState {
         &'a self,
         connection: u32,
         program: ProgramId,
-        budgeted: bool,
+        is_budgeted: bool,
         apply: Box<dyn ErasedCycleCall<World> + 'a>,
     ) -> CycleFuture<'a, RouteResult<Box<dyn Any>, WorldError>> {
         Box::pin(async move {
             let run = async |world_state: &mut ServerWorld| {
-                let Some(key) = self.trees.of_program(program) else {
+                let Some(key) = self.trees.tree_by_program(program) else {
                     return Err(OperationError::Script(ScriptFailure::ProgramEnded));
                 };
 
                 if world_state
                     .tree(key)
-                    .is_none_or(|tree| tree.active(program).is_none())
+                    .is_none_or(|tree| tree.active_program(program).is_none())
                 {
                     return Err(OperationError::Script(ScriptFailure::ProgramEnded));
                 }
@@ -42,7 +40,7 @@ impl CycleDriver<World> for ServerState {
                 apply.run(&context, Call { tree: key, program }).await
             };
 
-            if budgeted {
+            if is_budgeted {
                 self.cycle_for(connection, program, run).await
             } else {
                 self.cycle(run, true).await
@@ -50,7 +48,7 @@ impl CycleDriver<World> for ServerState {
         })
     }
 
-    fn world<'a>(
+    fn run_world<'a>(
         &'a self,
         apply: Box<dyn ErasedWorldCall<World> + 'a>,
     ) -> CycleFuture<'a, Box<dyn Any>> {

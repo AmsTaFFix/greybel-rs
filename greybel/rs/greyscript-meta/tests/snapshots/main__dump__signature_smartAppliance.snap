@@ -1,8 +1,8 @@
 ---
 source: greyscript-meta/tests/dump.rs
-assertion_line: 10
 expression: part
 ---
+classID: SmartAppliance
 definitionOrder:
   - model
   - override_settings
@@ -143,7 +143,7 @@ descriptionOrder:
   - set_alarm
 descriptions:
   $meta:
-    description: "A `smartAppliance` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB). The `classID` used for this object is `\"SmartAppliance\"`."
+    description: "A `smartAppliance` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB)."
     example: ~
   model:
     description: "Returns a `string` with the appliance model ID."

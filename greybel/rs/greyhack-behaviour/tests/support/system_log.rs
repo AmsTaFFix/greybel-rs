@@ -1,6 +1,6 @@
 use greyhack_behaviour::{LogAction, LogEntry};
 
-pub fn entry(action: LogAction, ip: &str) -> LogEntry {
+pub fn create_entry(action: LogAction, ip: &str) -> LogEntry {
     LogEntry {
         action,
         ip: ip.to_owned(),

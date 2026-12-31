@@ -1,14 +1,11 @@
-//! Grey Hack failure text for `aptclient`.
-
 use greyhack_behaviour::ServiceId;
 
 use super::computer::COMPUTER_UNAVAILABLE;
-use super::connection::{connection_text, service_text};
-use super::file::file_text;
+use super::connection::{format_connection_failure, format_service_failure};
+use super::file::format_file_failure;
 use crate::protocol::{AptFailure, AptUpdateLine};
 
-/// Formats `AptClientIntrinsics` failures of `intrinsic`.
-pub(super) fn apt_text(intrinsic: &str, failure: &AptFailure) -> String {
+pub(super) fn format_apt_failure(intrinsic: &str, failure: &AptFailure) -> String {
     match failure {
         AptFailure::NoCache => {
             "/etc/apt/aptcache.bin not found. Launch apt with the update option to refresh the file"
@@ -33,7 +30,7 @@ pub(super) fn apt_text(intrinsic: &str, failure: &AptFailure) -> String {
         AptFailure::MissingFolder(folder) => format!("{folder} not found."),
         AptFailure::NoSpace => "There is not enough free space on the hard disk.".to_owned(),
         AptFailure::NoPermission => "permission denied".to_owned(),
-        AptFailure::Copy(failure) => file_text("install", failure),
+        AptFailure::Copy(failure) => format_file_failure("install", failure),
         AptFailure::NoInternet => format!("apt_{intrinsic}: No internet access."),
         AptFailure::EmptyPackageName => "package name can not be empty".to_owned(),
         AptFailure::MissingSources => "/etc/apt/sources.txt does not exist".to_owned(),
@@ -44,8 +41,8 @@ pub(super) fn apt_text(intrinsic: &str, failure: &AptFailure) -> String {
                 .to_owned()
         }
         AptFailure::MissingLocalFile(name) => format!("{name} does not exist in this filesystem"),
-        AptFailure::Connection(failure) => connection_text(failure),
-        AptFailure::Service(failure) => service_text(failure),
+        AptFailure::Connection(failure) => format_connection_failure(failure),
+        AptFailure::Service(failure) => format_service_failure(failure),
         AptFailure::MissingConfig => format!(
             "{} does not exist in the server",
             ServiceId::Repository.config_path()
@@ -64,8 +61,7 @@ pub(super) fn apt_text(intrinsic: &str, failure: &AptFailure) -> String {
     }
 }
 
-/// Formats one output line from `AptClientIntrinsics.update`.
-pub(in crate::game) fn apt_update_text(line: &AptUpdateLine) -> String {
+pub(in crate::game) fn format_apt_update_line(line: &AptUpdateLine) -> String {
     match line {
         AptUpdateLine::MissingSources => {
             "/etc/apt/sources.txt does not exist...creating new file".to_owned()
@@ -73,8 +69,8 @@ pub(in crate::game) fn apt_update_text(line: &AptUpdateLine) -> String {
         AptUpdateLine::MalformedSources => "/etc/apt/sources.txt content is malformed".to_owned(),
         AptUpdateLine::UnknownRepository(source) => format!("{source} repository not found"),
         AptUpdateLine::Update(source) => format!("Updating: {source}"),
-        AptUpdateLine::Connection(failure) => connection_text(failure),
-        AptUpdateLine::Service(failure) => service_text(failure),
+        AptUpdateLine::Connection(failure) => format_connection_failure(failure),
+        AptUpdateLine::Service(failure) => format_service_failure(failure),
         AptUpdateLine::MissingConfig => format!(
             "{} does not exist in the server",
             ServiceId::Repository.config_path()

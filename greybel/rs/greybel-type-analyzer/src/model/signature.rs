@@ -23,7 +23,7 @@ pub(crate) struct SignatureParameter<'a> {
     pub ty: SignatureType<'a>,
     pub default: Option<ParameterDefault<'a>>,
     pub optional: bool,
-    pub is_annotated: bool,
+    pub has_annotation: bool,
     pub description: Option<&'a str>,
 }
 
@@ -75,7 +75,7 @@ impl SemanticModel {
                             ty: SignatureType::Value(self.slot_type(parameter.slot)),
                             default: parameter.default.as_deref().map(ParameterDefault::Source),
                             optional: doc.is_some_and(|doc| doc.optional),
-                            is_annotated: doc.is_some_and(|doc| doc.ty.is_some()),
+                            has_annotation: doc.is_some_and(|doc| doc.ty.is_some()),
                             description: doc.and_then(|doc| doc.description.as_deref()),
                         }
                     })
@@ -107,8 +107,8 @@ impl SemanticModel {
                         name: &parameter.name,
                         ty: SignatureType::Value(parameter.ty),
                         default: None,
-                        optional: false,
-                        is_annotated: true,
+                        optional: parameter.optional,
+                        has_annotation: true,
                         description: parameter.description.as_deref(),
                     })
                     .collect();
@@ -181,12 +181,11 @@ impl SemanticModel {
             ty,
             default: argument.default().map(ParameterDefault::Api),
             optional: argument.is_optional(),
-            is_annotated: false,
+            has_annotation: false,
             description: None,
         }
     }
 
-    /// The `@deprecated` text of a script function in `ty`, empty when the tag has none.
     pub(crate) fn deprecation(&self, types: &TypeTable, ty: TypeId) -> Option<&str> {
         types.function_refs(ty).find_map(|function| match function {
             FunctionRef::Body(id) => self.function(id).doc.as_ref()?.deprecation.as_deref(),

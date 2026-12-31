@@ -1,4 +1,4 @@
-use super::greybel::{LEXER, precedence_table};
+use super::greybel::LEXER;
 use super::rules::{LexerRuleTable, MultilineStringPolicy, ParameterDefaultPolicy, RuleTable};
 use super::{SyntaxFeatures, Version};
 use crate::lexer::{self, keyword, punct};
@@ -24,14 +24,14 @@ pub(super) const RULES: RuleTable = RuleTable {
     ],
     prefix: &[Core::PREFIX, GreybelRuleTable::PREFIX],
     infix: &[Core::INFIX, GreybelRuleTable::INFIX],
-    precedence: precedence_table,
+    precedence: Version::greybel_precedence,
     lexer: LEXER,
     relaxed_separators: true,
     parameter_defaults: ParameterDefaultPolicy::Expression,
-    single_line_loops: true,
-    checks_open_blocks_per_function: true,
+    shorthand_loops: true,
+    per_function_open_block_check: true,
     trailing_call_comma: true,
-    functions_in_single_line_if: true,
+    functions_in_shorthand_if: true,
     multiline_strings: MultilineStringPolicy::Always,
     features: SyntaxFeatures::ALL,
 };
@@ -50,10 +50,10 @@ pub(super) const STRICT_RULES: RuleTable = RuleTable {
     },
     relaxed_separators: false,
     parameter_defaults: ParameterDefaultPolicy::ParenthesizedLiterals,
-    single_line_loops: false,
-    checks_open_blocks_per_function: true,
+    shorthand_loops: false,
+    per_function_open_block_check: true,
     trailing_call_comma: false,
-    functions_in_single_line_if: false,
+    functions_in_shorthand_if: false,
     multiline_strings: MultilineStringPolicy::Forbidden,
     features: SyntaxFeatures::NONE,
 };

@@ -19,36 +19,38 @@ impl Server {
         params: lsp::HoverParams,
     ) -> Result<Option<lsp::Hover>> {
         let Some((document, position)) =
-            AnalyzedDocument::at(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
 
-        if !self.settings.hoverdocs {
+        if !self.settings.features.hover_documentation {
             return Ok(None);
         }
 
         let hover = document.analyzer.hover(&document.uri, position);
 
-        Ok(hover.map(|hover| document.markup.hover(&hover)))
+        Ok(hover.map(|hover| document.markup.format_hover(&hover)))
     }
 
     pub(in crate::server) fn completion(
         &mut self,
         params: lsp::CompletionParams,
     ) -> Result<Option<lsp::CompletionResponse>> {
-        let at = params.text_document_position_params;
-        let Some((document, position)) = AnalyzedDocument::at(self, &at)? else {
+        let position_params = params.text_document_position_params;
+        let Some((document, position)) =
+            AnalyzedDocument::resolve_with_position(self, &position_params)?
+        else {
             return Ok(None);
         };
 
-        if !self.settings.autocomplete {
+        if !self.settings.features.completion {
             return Ok(None);
         }
 
         let data = serde_json::to_value(CompletionData {
-            uri: at.text_document.uri,
-            position: at.position,
+            uri: position_params.text_document.uri,
+            position: position_params.position,
         })
         .ok();
         let items = document
@@ -75,7 +77,7 @@ impl Server {
         else {
             return Ok(item);
         };
-        let Some(document) = AnalyzedDocument::of(self, &data.uri)? else {
+        let Some(document) = AnalyzedDocument::resolve_with_analysis(self, &data.uri)? else {
             return Ok(item);
         };
         let documentation = document
@@ -86,7 +88,7 @@ impl Server {
             .and_then(|candidate| candidate.documentation);
 
         if let Some(documentation) = documentation {
-            item.documentation = Some(document.markup.documentation(&documentation));
+            item.documentation = Some(document.markup.format_documentation(&documentation));
         }
 
         Ok(item)
@@ -97,12 +99,12 @@ impl Server {
         params: lsp::SignatureHelpParams,
     ) -> Result<Option<lsp::SignatureHelp>> {
         let Some((document, position)) =
-            AnalyzedDocument::at(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
         let help = document.analyzer.signature_help(&document.uri, position);
 
-        Ok(help.map(|help| document.markup.signature_help(&help)))
+        Ok(document.markup.format_signature_help(&help))
     }
 }

@@ -1,0 +1,33 @@
+---
+source: greybel-core/tests/miniscript.rs
+expression: rendered
+input_file: greybel-core/tests/fixtures/miniscript/versions/shorthand-else-if.ms
+---
+=== 1.6
+--- strict
+1:17 - 1:24 UnexpectedKeyword(2002): a shorthand 'if' can't continue with 'else if'
+    hint: Write the 'if' as a block, with 'else if' starting its own line and 'end if' after the last clause
+--- tree
+Chunk[1:1-2:1][
+	IfStatement[1:1-1:24][
+		IfShorthandClause[1:1-1:24][Identifier[1:4-1:5][a]
+			AssignmentStatement[1:11-1:16][Identifier[1:11-1:12][x] = Literal[1:15-1:16][1]]
+		]
+	]
+]
+--- errors
+1:17 - 1:24 UnexpectedKeyword(2002): a shorthand 'if' can't continue with 'else if'
+    hint: Write the 'if' as a block, with 'else if' starting its own line and 'end if' after the last clause
+=== latest
+--- strict: ok
+--- tree
+Chunk[1:1-2:1][
+	IfStatement[1:1-1:37][
+		IfShorthandClause[1:1-1:24][Identifier[1:4-1:5][a]
+			AssignmentStatement[1:11-1:16][Identifier[1:11-1:12][x] = Literal[1:15-1:16][1]]
+		]
+		ElseifShorthandClause[1:17-1:37][Identifier[1:25-1:26][b]
+			AssignmentStatement[1:32-1:37][Identifier[1:32-1:33][x] = Literal[1:36-1:37][2]]
+		]
+	]
+]

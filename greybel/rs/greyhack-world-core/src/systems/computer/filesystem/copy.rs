@@ -1,13 +1,11 @@
-//! Grey Hack-compatible tree copy validation, filtering, accounting, and cross-computer copies.
-
-use greyhack_behaviour::{MAX_FILES, MAX_FILES_PER_FOLDER, file_size_mb, path};
+use greyhack_behaviour::{MAX_FILES, MAX_FILES_PER_FOLDER, calculate_file_size_mb, path};
 
 use crate::model::computer::filesystem::CopyPlan;
 use crate::storage::nodes::NodeSpec;
-use crate::systems::FileChangeService as FileChangesService;
+use crate::systems::FileChangeService;
 use crate::{ComputerId, CopyReport, FileFailure, Node, Result, User};
 
-impl FileChangesService {
+impl FileChangeService {
     async fn validate_replacement(
         &self,
         node: &Node,
@@ -16,17 +14,17 @@ impl FileChangesService {
         let Some(parent_id) = node.parent else {
             return Ok(Some(node.path.clone()));
         };
-        let parent = self.lookup.node(node.computer, parent_id).await?;
+        let parent = self.lookup.find_node(node.computer, parent_id).await?;
 
         if !parent.is_some_and(|parent| parent.can_write(user) && parent.can_execute(user))
-            || node.is_protected_in_root()
+            || node.is_immutable_in_root()
             || !self.permissions.can_access(node, user).await?
         {
             return Ok(Some(node.path.clone()));
         }
 
         if node.is_folder() && !node.is_symlink() {
-            let children = self.lookup.children(node).await?;
+            let children = self.lookup.list_children(node).await?;
 
             if !children.is_empty()
                 && (!self
@@ -51,7 +49,7 @@ impl FileChangesService {
         Ok(None)
     }
 
-    /// Implements `FileSystem.ValidarDestinoCopia` for a resolved parent and destination.
+    /// Grey Hack `FileSystem.ValidarDestinoCopia`.
     async fn validate_copy_entry(
         &self,
         source: &Node,
@@ -60,7 +58,7 @@ impl FileChangesService {
         user: Option<&User>,
     ) -> Result<Result<(), FileFailure>> {
         if !parent.can_execute(user)
-            || parent.protected
+            || parent.is_protected
             || !self.permissions.can_access(parent, user).await?
         {
             return Ok(Err(FileFailure::CannotWrite(parent.path.clone())));
@@ -72,7 +70,7 @@ impl FileChangesService {
             }
 
             return Ok(
-                if self.lookup.children(parent).await?.len() < MAX_FILES_PER_FOLDER {
+                if self.lookup.list_children(parent).await?.len() < MAX_FILES_PER_FOLDER {
                     Ok(())
                 } else {
                     Err(FileFailure::FolderFull)
@@ -80,7 +78,7 @@ impl FileChangesService {
             );
         };
 
-        if destination.is_protected_in_root() {
+        if destination.is_immutable_in_root() {
             return Ok(Err(FileFailure::SystemFileTarget(source.name().to_owned())));
         }
 
@@ -100,7 +98,7 @@ impl FileChangesService {
         if merge {
             return Ok(
                 if destination.can_execute(user)
-                    && !destination.protected
+                    && !destination.is_protected
                     && self.permissions.can_access(destination, user).await?
                 {
                     Ok(())
@@ -130,7 +128,6 @@ impl FileChangesService {
         })
     }
 
-    /// Computes the copyable subset and resource accounting without modifying the file system.
     async fn inspect_copy(
         &self,
         source: &Node,
@@ -155,7 +152,7 @@ impl FileChangesService {
                 Err(FileFailure::CannotRead(source.path.clone()))
             } else {
                 Ok(CopyPlan {
-                    skipped: true,
+                    partial: true,
                     ..CopyPlan::default()
                 })
             });
@@ -170,7 +167,7 @@ impl FileChangesService {
                 Err(failure)
             } else {
                 Ok(CopyPlan {
-                    skipped: true,
+                    partial: true,
                     ..CopyPlan::default()
                 })
             });
@@ -189,22 +186,22 @@ impl FileChangesService {
 
         let merge = destination
             .is_some_and(|destination| destination.is_folder() && !destination.is_symlink());
-        let children = self.lookup.children(source).await?;
+        let children = self.lookup.list_children(source).await?;
         let mut available = if let Some(destination) = destination.filter(|_| merge) {
-            MAX_FILES_PER_FOLDER.saturating_sub(self.lookup.children(destination).await?.len())
+            MAX_FILES_PER_FOLDER.saturating_sub(self.lookup.list_children(destination).await?.len())
         } else {
             usize::MAX
         };
 
         for child in children {
             let destination_node = if let Some(destination) = destination.filter(|_| merge) {
-                self.lookup.child(destination, child.name()).await?
+                self.lookup.find_child(destination, child.name()).await?
             } else {
                 None
             };
 
             if merge && destination_node.is_none() && available == 0 {
-                plan.skipped = true;
+                plan.partial = true;
                 continue;
             }
 
@@ -224,7 +221,7 @@ impl FileChangesService {
 
             plan.new_entries += child_plan.new_entries;
             plan.file_size += child_plan.file_size;
-            plan.skipped |= child_plan.skipped;
+            plan.partial |= child_plan.partial;
             if destination_node.is_none() && child_plan.new_entries != 0 {
                 available = available.saturating_sub(1);
             }
@@ -240,8 +237,8 @@ impl FileChangesService {
         name: &str,
         destination_user: Option<&str>,
     ) -> Result<Node> {
-        let library = self.library_files.library_of(source).await?;
-        let destination_node = self.lookup.child(folder, name).await?;
+        let library = self.library_files.find_library_of(source).await?;
+        let destination_node = self.lookup.find_child(folder, name).await?;
 
         if let Some(destination_node) = &destination_node {
             self.node_rows
@@ -249,7 +246,7 @@ impl FileChangesService {
                 .await?;
         }
 
-        let mut fields = NodeSpec::of(source);
+        let mut fields = NodeSpec::from_node(source);
 
         if let Some(user) = destination_user {
             fields.owner = user;
@@ -281,7 +278,7 @@ impl FileChangesService {
             .await?;
         let copy = self
             .node_rows
-            .node(folder.computer, id)
+            .find_node(folder.computer, id)
             .await?
             .expect("the node just inserted");
 
@@ -303,7 +300,7 @@ impl FileChangesService {
         destination_user: Option<&User>,
         destination_account: Option<&str>,
     ) -> Result<Node> {
-        let destination_node = self.lookup.child(folder, name).await?;
+        let destination_node = self.lookup.find_child(folder, name).await?;
         let merge = source.is_folder()
             && !source.is_symlink()
             && destination_node
@@ -317,8 +314,8 @@ impl FileChangesService {
         };
 
         if source.is_folder() && !source.is_symlink() {
-            for child in self.lookup.children(source).await? {
-                let allowed = self
+            for child in self.lookup.list_children(source).await? {
+                let copyable = self
                     .permissions
                     .has_node_permission(&child, greyhack_behaviour::Permission::Read, source_user)
                     .await?
@@ -331,16 +328,16 @@ impl FileChangesService {
                                 source_user,
                             )
                             .await?);
-                let destination = self.lookup.child(&copy, child.name()).await?;
+                let destination = self.lookup.find_child(&copy, child.name()).await?;
                 let within_limit = destination.is_some()
-                    || self.lookup.children(&copy).await?.len() < MAX_FILES_PER_FOLDER;
+                    || self.lookup.list_children(&copy).await?.len() < MAX_FILES_PER_FOLDER;
                 let valid = !merge
                     || self
                         .validate_copy_entry(&child, &copy, destination.as_ref(), destination_user)
                         .await?
                         .is_ok();
 
-                if allowed && within_limit && valid {
+                if copyable && within_limit && valid {
                     Box::pin(self.copy_branch(
                         &child,
                         &copy,
@@ -357,12 +354,7 @@ impl FileChangesService {
         Ok(copy)
     }
 
-    /// Validates, accounts for, and performs a filtered copy (`PlayerUtils.MoverFichero`,
-    /// `PrepararScpUpload`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database error; the inner error explains why no entries can be copied.
+    /// Grey Hack `PlayerUtils.MoverFichero`, `PrepararScpUpload`.
     pub async fn copy_with_rules(
         &self,
         source: &Node,
@@ -380,7 +372,7 @@ impl FileChangesService {
             return Ok(Err(FileFailure::CannotWrite(folder.path.clone())));
         }
 
-        let destination_node = self.lookup.child(folder, name).await?;
+        let destination_node = self.lookup.find_child(folder, name).await?;
 
         if let Err(failure) = self
             .validate_copy_entry(source, folder, destination_node.as_ref(), destination_user)
@@ -408,11 +400,16 @@ impl FileChangesService {
             Err(failure) => return Ok(Err(failure)),
         };
 
-        if file_size_mb(plan.file_size) > self.sizes.available_storage_mb(folder.computer).await? {
+        if calculate_file_size_mb(plan.file_size)
+            > self
+                .sizes
+                .calculate_available_storage_mb(folder.computer)
+                .await?
+        {
             return Ok(Err(FileFailure::DiskFull));
         }
 
-        if self.sizes.file_count(folder.computer).await? + plan.new_entries > MAX_FILES {
+        if self.sizes.count_files(folder.computer).await? + plan.new_entries > MAX_FILES {
             return Ok(Err(FileFailure::TooManyFiles));
         }
 
@@ -433,26 +430,23 @@ impl FileChangesService {
 
         Ok(Ok(CopyReport {
             node,
-            skipped: plan.skipped,
+            partial: plan.partial,
         }))
     }
 
-    /// Copies `node` and descendants into `folder` on any computer as `name`, replacing a
-    /// same-named entry. Preserves source ownership and timestamps (`FileSystem.CopiarFichero`). Copying a
-    /// folder into itself uses its original state. Returns the stored copy.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
+    /// Preserves ownership and timestamps (`FileSystem.CopiarFichero`); self-copy uses the original state.
     pub async fn copy_node(&self, node: &Node, folder: &Node, name: &str) -> Result<Node> {
-        let below = self.node_rows.tree_below(node.computer, &node.path).await?;
+        let below = self
+            .node_rows
+            .list_tree_below(node.computer, &node.path)
+            .await?;
         let mut libraries = Vec::with_capacity(below.len() + 1);
 
         for original in std::iter::once(node).chain(&below) {
-            libraries.push(self.library_files.library_of(original).await?);
+            libraries.push(self.library_files.find_library_of(original).await?);
         }
 
-        if let Some(same_name) = self.lookup.child(folder, name).await? {
+        if let Some(same_name) = self.lookup.find_child(folder, name).await? {
             self.node_rows
                 .remove_node(folder.computer, same_name.id)
                 .await?;
@@ -474,7 +468,7 @@ impl FileChangesService {
                     (parent, original.name().to_owned())
                 }
             };
-            let fields = NodeSpec::of(original);
+            let fields = NodeSpec::from_node(original);
 
             let id = self
                 .node_rows
@@ -487,7 +481,7 @@ impl FileChangesService {
                 .await?;
             let copy = self
                 .node_rows
-                .node(folder.computer, id)
+                .find_node(folder.computer, id)
                 .await?
                 .expect("the node just inserted");
 
@@ -503,12 +497,7 @@ impl FileChangesService {
         Ok(copies.swap_remove(0).1)
     }
 
-    /// Copies `source` from `from_computer` as `from_user` into `folder` on `to_computer` as
-    /// `to_user`, with `scp` and `ShellIntrinsics.scp` checks.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database error; the inner error explains why the copy was rejected.
+    /// Grey Hack `ShellIntrinsics.scp`.
     pub async fn copy_between(
         &self,
         (from_computer, from_user): (ComputerId, &str),
@@ -522,12 +511,11 @@ impl FileChangesService {
             return Ok(Err(FileFailure::ComputerUnavailable));
         }
 
-        // `ShellIntrinsics.scp` resolves source, then destination, before
-        // `PlayerUtils.PrepararScpUpload`.
-        let Some(entry) = self.lookup.entry(from_computer, source, false).await? else {
+        // Source resolves before destination (`ShellIntrinsics.scp`).
+        let Some(entry) = self.lookup.find_entry(from_computer, source, false).await? else {
             return Ok(Err(FileFailure::MissingFile(source.to_owned())));
         };
-        let Some(target) = self.lookup.entry(to_computer, folder, true).await? else {
+        let Some(target) = self.lookup.find_entry(to_computer, folder, true).await? else {
             return Ok(Err(FileFailure::MissingFolder(folder.to_owned())));
         };
 
@@ -539,8 +527,8 @@ impl FileChangesService {
             return Ok(Err(FileFailure::InvalidPath));
         }
 
-        let source_account = self.users.user(from_computer, from_user).await?;
-        let destination_account = self.users.user(to_computer, to_user).await?;
+        let source_account = self.users.find_user(from_computer, from_user).await?;
+        let destination_account = self.users.find_user(to_computer, to_user).await?;
         let name = entry.name().to_owned();
 
         self.copy_with_rules(

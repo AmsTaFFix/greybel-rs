@@ -1,0 +1,8 @@
+window = create_window("items", 360, 420)
+window.add_dropdown("dropdown", ["Alpha", "Beta", "Gamma", "Delta"], 2)
+window.add_list("list", ["One", "Two", "Three", "Four", "Five", "Six"], 1, 3)
+window.add_list("unselected", ["Red", "Green"], -1, 3)
+window.show
+while true
+	window.wait_event
+end while

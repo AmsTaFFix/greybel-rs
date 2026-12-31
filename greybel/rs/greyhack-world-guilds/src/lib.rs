@@ -1,13 +1,5 @@
 #![deny(clippy::await_holding_refcell_ref)]
 
-//! The Grey Hack guilds domain: guild records, company ownership and share prices, the Crown
-//! leaderboard, and CrownShield protection.
-//!
-//! [`GuildModule`] registers the domain schema, services, and event subscribers. The composition
-//! root registers [`routes::register`] for its concrete world. [`FloodClear`] lets intrusion clear
-//! floods when CrownShield is hired. Public entities and services are re-exported at the crate
-//! root; repositories remain private to the domain.
-
 pub mod model;
 pub mod routes;
 pub mod services;
@@ -19,16 +11,14 @@ use greyhack_world_core::WorldRef;
 use greyhack_world_modules::{Module, Registry};
 use greyhack_world_storage::DomainSchema;
 pub use model::{
-    AdminRestoreFailure, CompanyLayout, CrownRank, CrownShieldFailure, CrownState, Guild,
+    AdminRestoreFailure, CompanyLayout, CrownRankState, CrownShieldFailure, CrownState, Guild,
     GuildAbsence, GuildDraft, GuildFailure, GuildId, GuildLayout, GuildsLayout, Stake,
 };
-pub use services::{FloodClear, GuildService};
+pub use services::{FloodClearance, GuildService};
 use storage::GuildRepository;
 
-/// Services and repositories of the guild domain.
 #[derive(Clone)]
 pub struct GuildModule {
-    /// Guild records, companies, the Crown leaderboard, and CrownShield.
     pub guilds: Rc<GuildService>,
 }
 
@@ -40,15 +30,14 @@ impl GuildModule {
         let guilds = Rc::new(GuildService::new(
             world,
             guild_repository,
-            registry.get(),
-            registry.get(),
-            registry.get(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
         ));
 
         Self { guilds }
     }
 
-    /// Returns the guilds schema in creation order.
     #[must_use]
     pub fn schema() -> DomainSchema {
         DomainSchema::new(<Self as Module>::NAME, [storage::schema::GROUP])

@@ -3,7 +3,6 @@ use greybel_interpreter::{NativeFuture, Value, Vm, native};
 use crate::error::IntrinsicError;
 use crate::game::client::object;
 
-/// Returns a library object from the session computer.
 #[native]
 pub fn include_lib(
     vm: &mut Vm,

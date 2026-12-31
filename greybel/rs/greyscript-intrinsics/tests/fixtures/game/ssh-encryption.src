@@ -1,6 +1,6 @@
 // A server that encrypts SSH connections: connect_service runs its encode
 // then decode scripts over the password before handing back a shell.
-admin = get_greybel_util()
+admin = __get_internal_greybel()
 router = admin.create_network({"public_ip": "8.8.8.8", "domain": "t.com", "computers": 0})
 lan = router.local_ip[:-1]
 admin.network("8.8.8.8").add_computer({"name": "web", "lan_ip": lan + "10", "root_password": "toor", "users": {"bob": "pass"}, "services": ["ssh"]})
@@ -39,4 +39,6 @@ print get_shell.connect_service("8.8.8.8", 22, "bob", "pass")
 srv.File("/server/encode.src").set_content("print(get_shell)")
 print get_shell.connect_service("8.8.8.8", 22, "bob", "pass")
 srv.File("/server/encode.src").set_content("print(md5(""a""))")
+print get_shell.connect_service("8.8.8.8", 22, "bob", "pass")
+srv.File("/server/encode.src").set_content("clear_screen")
 print get_shell.connect_service("8.8.8.8", 22, "bob", "pass")

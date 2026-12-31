@@ -1,11 +1,10 @@
 using System.Linq;
 using GreyHackTestSupport.Plugin.Bridge.Fixtures;
 using GreyHackTestSupport.Plugin.Bridge.Game;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.State;
 
-/// <summary>Provides test queries for the player's computer, files, and network.</summary>
 internal sealed class StateReader(Player player, AccountFixture accounts, TrafficFixture traffic)
 {
     public Reply ReadPlayer()
@@ -36,7 +35,6 @@ internal sealed class StateReader(Player player, AccountFixture accounts, Traffi
         );
     }
 
-    /// <summary>Gets current game network state, including fixture changes for this test.</summary>
     public Reply ReadNetwork()
     {
         return new Reply.NetworkState(

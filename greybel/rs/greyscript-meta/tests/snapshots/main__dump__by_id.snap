@@ -6,6 +6,8 @@ File:
   - general
   - computer
   - ftpComputer
+__get_internal_greybel:
+  - general
 abs:
   - general
 accept_mission:
@@ -19,17 +21,57 @@ active_net_card:
   - computer
 active_user:
   - general
+add_button:
+  - general
+  - window
+  - container
+add_checkbox:
+  - general
+  - window
+  - container
+add_column:
+  - general
+  - window
+  - container
 add_computer:
   - adminNetwork
+add_dropdown:
+  - general
+  - window
+  - container
+add_input:
+  - general
+  - window
+  - container
+add_label:
+  - general
+  - window
+  - container
+add_list:
+  - general
+  - window
+  - container
 add_net_card:
   - adminComputer
 add_npc:
   - adminComputer
+add_progress:
+  - general
+  - window
+  - container
 add_repo:
   - general
   - aptClient
+add_row:
+  - general
+  - window
+  - container
 add_smart_appliance:
   - adminComputer
+add_textarea:
+  - general
+  - window
+  - container
 aircrack:
   - general
   - crypto
@@ -104,6 +146,9 @@ clear_screen:
 close_program:
   - general
   - computer
+close_window:
+  - general
+  - window
 code:
   - general
   - string
@@ -159,6 +204,8 @@ create_user:
 create_wallet:
   - general
   - blockchain
+create_window:
+  - general
 create_zero_day_chain:
   - admin
 current_date:
@@ -292,8 +339,6 @@ get_folders:
 get_global_offers:
   - general
   - wallet
-get_greybel_util:
-  - general
 get_info:
   - general
   - subWallet
@@ -351,6 +396,9 @@ get_template:
 get_user:
   - general
   - subWallet
+get_value:
+  - general
+  - widget
 grant_coins:
   - admin
 group:
@@ -591,6 +639,9 @@ ping_port:
 player_success:
   - general
   - ctfEvent
+poll_event:
+  - general
+  - window
 poll_input:
   - general
 pop:
@@ -645,6 +696,10 @@ remove:
   - list
   - map
   - adminNetwork
+remove_widget:
+  - general
+  - container
+  - widget
 rename:
   - general
   - file
@@ -720,6 +775,10 @@ set_admin_restore:
 set_alarm:
   - general
   - smartAppliance
+set_color:
+  - general
+  - container
+  - widget
 set_company_shares:
   - adminNetwork
 set_content:
@@ -730,12 +789,18 @@ set_cycle_mining:
   - coin
 set_date:
   - admin
+set_enabled:
+  - general
+  - widget
 set_group:
   - general
   - file
 set_info:
   - general
   - subWallet
+set_items:
+  - general
+  - widget
 set_library_version:
   - adminComputer
 set_net_speed:
@@ -750,6 +815,16 @@ set_port_library_version:
 set_reward:
   - general
   - coin
+set_text:
+  - general
+  - widget
+set_value:
+  - general
+  - widget
+set_visible:
+  - general
+  - container
+  - widget
 shell:
   - adminComputer
 show:
@@ -764,6 +839,9 @@ show_nodes:
 show_procs:
   - general
   - computer
+show_window:
+  - general
+  - window
 shuffle:
   - any
   - general
@@ -878,6 +956,9 @@ visit_zero_day_hack_shop:
   - admin
 wait:
   - general
+wait_event:
+  - general
+  - window
 wallet_username:
   - general
   - subWallet

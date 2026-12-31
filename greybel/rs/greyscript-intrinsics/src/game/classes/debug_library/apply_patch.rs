@@ -1,7 +1,7 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::path;
 
-use super::reference;
+use super::find_reference;
 use crate::error::IntrinsicError;
 use crate::game::client::object;
 use crate::game::client::server::{program, respond, server};
@@ -14,14 +14,14 @@ pub fn apply_patch(
     this: &Value,
     #[name = "path"] path_value: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(Value::Null));
     }
 
     let Some(path_value) = path_value.as_str() else {
         return Ok(NativeOutput::ready(Value::Null));
     };
-    let Some(reference) = reference(vm, this) else {
+    let Some(reference) = find_reference(vm, this) else {
         return Ok(NativeOutput::ready("error: file not found"));
     };
     let patch_path = path::resolve(path_value, &game(vm)?.session.current_path);

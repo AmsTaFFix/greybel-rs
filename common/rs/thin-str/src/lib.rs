@@ -1,5 +1,3 @@
-//! Immutable reference-counted string using a single allocation.
-
 #![allow(unsafe_code)]
 
 use std::alloc::{self, Layout};
@@ -15,20 +13,20 @@ mod tests;
 
 /// Allocation header immediately followed by UTF-8 string bytes.
 #[repr(C)]
-struct Inner<H> {
+struct Allocation<H> {
     strong: Cell<usize>,
     len: usize,
     header: H,
 }
 
 pub struct ThinStr<H: Copy> {
-    inner: NonNull<Inner<H>>,
+    allocation: NonNull<Allocation<H>>,
 
-    marker: PhantomData<Inner<H>>,
+    marker: PhantomData<Allocation<H>>,
 }
 
 impl<H: Copy> ThinStr<H> {
-    const BYTES: usize = size_of::<Inner<H>>();
+    const BYTES: usize = size_of::<Allocation<H>>();
 
     #[inline(never)]
     #[must_use]
@@ -36,7 +34,6 @@ impl<H: Copy> ThinStr<H> {
         Self::concat(header, &[text])
     }
 
-    /// Allocates one string for concatenated `parts` and writes their bytes directly into that allocation.
     #[inline(never)]
     #[must_use]
     pub fn concat(header: H, parts: &[&str]) -> Self {
@@ -57,24 +54,23 @@ impl<H: Copy> ThinStr<H> {
         this
     }
 
-    fn layout(len: usize) -> Layout {
+    fn compute_layout(len: usize) -> Layout {
         Self::BYTES
             .checked_add(len)
-            .and_then(|size| Layout::from_size_align(size, align_of::<Inner<H>>()).ok())
+            .and_then(|size| Layout::from_size_align(size, align_of::<Allocation<H>>()).ok())
             .expect("the string fits in memory")
     }
 
-    /// Allocates `len` uninitialized string bytes and initializes the header with strong count 1.
     fn allocate(header: H, len: usize) -> Self {
-        let layout = Self::layout(len);
+        let layout = Self::compute_layout(len);
 
-        let raw = unsafe { alloc::alloc(layout) }.cast::<Inner<H>>();
-        let Some(inner) = NonNull::new(raw) else {
+        let raw = unsafe { alloc::alloc(layout) }.cast::<Allocation<H>>();
+        let Some(allocation) = NonNull::new(raw) else {
             alloc::handle_alloc_error(layout);
         };
 
         unsafe {
-            inner.as_ptr().write(Inner {
+            allocation.as_ptr().write(Allocation {
                 strong: Cell::new(1),
                 len,
                 header,
@@ -82,56 +78,53 @@ impl<H: Copy> ThinStr<H> {
         }
 
         Self {
-            inner,
+            allocation,
             marker: PhantomData,
         }
     }
 
-    /// Computes the first string-byte pointer from the allocation pointer, allowing it to point beyond `Inner`.
     fn bytes(&self) -> *mut u8 {
-        unsafe { self.inner.as_ptr().cast::<u8>().add(Self::BYTES) }
+        unsafe { self.allocation.as_ptr().cast::<u8>().add(Self::BYTES) }
     }
 
     #[inline]
-    fn inner(&self) -> &Inner<H> {
-        unsafe { self.inner.as_ref() }
+    fn allocation(&self) -> &Allocation<H> {
+        unsafe { self.allocation.as_ref() }
     }
 
     #[inline]
     #[must_use]
     pub fn header(&self) -> H {
-        self.inner().header
+        self.allocation().header
     }
 
     #[inline]
     #[must_use]
     pub fn as_str(&self) -> &str {
-        let len = self.inner().len;
+        let len = self.allocation().len;
 
         unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(self.bytes(), len)) }
     }
 
-    /// Returns whether `this` and `other` share an allocation, like `Rc::ptr_eq`.
     #[inline]
     #[must_use]
     pub fn ptr_eq(this: &Self, other: &Self) -> bool {
-        this.inner == other.inner
+        this.allocation == other.allocation
     }
 
     #[must_use]
     pub fn strong_count(this: &Self) -> usize {
-        this.inner().strong.get()
+        this.allocation().strong.get()
     }
 
-    /// Deallocates the string without invoking user code or panicking so `ThinStr::drop` cannot panic.
     #[inline(never)]
     fn deallocate(&mut self) {
-        let size = Self::BYTES + self.inner().len;
+        let size = Self::BYTES + self.allocation().len;
 
         unsafe {
-            let layout = Layout::from_size_align_unchecked(size, align_of::<Inner<H>>());
+            let layout = Layout::from_size_align_unchecked(size, align_of::<Allocation<H>>());
 
-            alloc::dealloc(self.inner.as_ptr().cast::<u8>(), layout);
+            alloc::dealloc(self.allocation.as_ptr().cast::<u8>(), layout);
         }
     }
 }
@@ -139,17 +132,17 @@ impl<H: Copy> ThinStr<H> {
 impl<H: Copy> Clone for ThinStr<H> {
     #[inline]
     fn clone(&self) -> Self {
-        let strong = &self.inner().strong;
+        let strong = &self.allocation().strong;
         let count = strong.get().wrapping_add(1);
 
         strong.set(count);
 
         if count == 0 {
-            on_overflow();
+            handle_overflow();
         }
 
         Self {
-            inner: self.inner,
+            allocation: self.allocation,
             marker: PhantomData,
         }
     }
@@ -157,7 +150,7 @@ impl<H: Copy> Clone for ThinStr<H> {
 
 #[cold]
 #[inline(never)]
-fn on_overflow() -> ! {
+fn handle_overflow() -> ! {
     use std::io::Write;
 
     let _ = writeln!(
@@ -171,7 +164,7 @@ fn on_overflow() -> ! {
 impl<H: Copy> Drop for ThinStr<H> {
     #[inline(never)]
     fn drop(&mut self) {
-        let strong = &self.inner().strong;
+        let strong = &self.allocation().strong;
         let count = strong.get() - 1;
 
         strong.set(count);

@@ -12,6 +12,8 @@ shell.launch("/bin/cd")
 print command_info("ls_usage")
 print command_info("Ls_Usage") == command_info("LS_USAGE")
 print command_info("no_such_key")
+print command_info("repod_usage")
+print command_info("rshelld_usage")
 
 // the layout is the game's: no nmap in /bin, the player's first-install
 // tools are there and owned by the player, guest has a home

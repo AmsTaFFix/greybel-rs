@@ -68,7 +68,7 @@ impl ColorInformation {
     }
 
     #[must_use]
-    pub fn hex(red: u8, green: u8, blue: u8, alpha: u8) -> String {
+    pub fn format_hex(red: u8, green: u8, blue: u8, alpha: u8) -> String {
         if alpha == u8::MAX {
             format!("#{red:02X}{green:02X}{blue:02X}")
         } else {

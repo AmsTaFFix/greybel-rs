@@ -1,4 +1,4 @@
-//! Operations on computer objects (`ComputerIntrinsics`).
+//! Grey Hack `ComputerIntrinsics`.
 
 mod files;
 mod network;
@@ -15,14 +15,14 @@ use greyhack_world_programs::protocol::{
 };
 use greyhack_world_router::{RouteContext, RouteTable};
 
-pub use self::files::creation_outcome;
+pub use self::files::to_creation_outcome;
 use self::files::{create_folder, file, touch};
 use self::network::{
     active_net_card, connect_ethernet, connect_wifi, get_ports, network_devices, wifi_networks,
 };
 use self::processes::{close_program, reboot, show_procs};
 use self::users::{change_password, create_group, create_user, delete_group, delete_user, groups};
-use super::computer;
+use super::find_computer;
 use crate::WifiRequest;
 use crate::objects::{FileHandle, FileRef, ObjectTableExt};
 
@@ -127,7 +127,7 @@ fn register_computer_network<
         async |ctx: &RouteContext<'_, W>, call, message: ComputerGetName| {
             let world = &*ctx.modules;
 
-            Ok(computer(
+            Ok(find_computer(
                 world,
                 &ctx.trees.objects(call.tree).computer(message.computer)?,
             )
@@ -150,7 +150,7 @@ fn register_computer_network<
         async |ctx: &RouteContext<'_, W>, call, message: ComputerNetworkGateway| {
             let world = &*ctx.modules;
 
-            Ok(computer(
+            Ok(find_computer(
                 world,
                 &ctx.trees.objects(call.tree).computer(message.computer)?,
             )
@@ -162,7 +162,7 @@ fn register_computer_network<
         async |ctx: &RouteContext<'_, W>, call, message: ComputerLocalIp| {
             let world = &*ctx.modules;
 
-            Ok(computer(
+            Ok(find_computer(
                 world,
                 &ctx.trees.objects(call.tree).computer(message.computer)?,
             )
@@ -178,7 +178,7 @@ fn register_computer_network<
                 .module::<crate::CoreModule>()
                 .networks
                 .topology
-                .public_ip(
+                .read_public_ip(
                     ctx.trees
                         .objects(call.tree)
                         .computer(message.computer)?
@@ -333,8 +333,7 @@ fn register_computer_connections<
             )
             .await?;
 
-            // `ComputerIntrinsics.reboot`: a remote computer that is the one the terminal runs on makes the
-            // bash exit.
+            // `ComputerIntrinsics.reboot` exits the bash when the terminal's own computer is rebooted remotely.
             if matches!(outcome, Outcome::True)
                 && access.computer != world.module::<crate::CoreModule>().world.clone().player()
                 && access.computer
@@ -343,7 +342,7 @@ fn register_computer_connections<
                         world.module::<crate::CoreModule>().world.clone().player(),
                     )
             {
-                ctx.reboot_terminal(call);
+                ctx.request_terminal_reboot(call);
             }
 
             Ok(outcome)

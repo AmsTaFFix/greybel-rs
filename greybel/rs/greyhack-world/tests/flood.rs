@@ -1,14 +1,14 @@
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_intrusion::Flood;
 
-use crate::support::flood::rebooting;
+use crate::support::flood::is_rebooting;
 
 #[tokio::test]
 async fn should_reboot_a_computer_once_enough_addresses_flood_it() {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
     let target = world.handle.player();
 
-    let first = world
+    let first_flood = world
         .modules
         .intrusion
         .floods
@@ -16,8 +16,8 @@ async fn should_reboot_a_computer_once_enough_addresses_flood_it() {
         .await
         .unwrap();
 
-    assert!(matches!(first, Flood::Active(_)));
-    assert!(!rebooting(&world).await);
+    assert!(matches!(first_flood, Flood::Active(_)));
+    assert!(!is_rebooting(&world).await);
     assert_eq!(
         world
             .modules
@@ -28,7 +28,7 @@ async fn should_reboot_a_computer_once_enough_addresses_flood_it() {
             .unwrap(),
         Flood::Reboot
     );
-    assert!(rebooting(&world).await);
+    assert!(is_rebooting(&world).await);
 }
 
 #[tokio::test]
@@ -77,7 +77,7 @@ async fn should_forget_a_flood_once_its_script_stops() {
 
     assert!(world.modules.intrusion.floods.cancel(work).await.unwrap());
 
-    let second = world
+    let second_flood = world
         .modules
         .intrusion
         .floods
@@ -85,8 +85,8 @@ async fn should_forget_a_flood_once_its_script_stops() {
         .await
         .unwrap();
 
-    assert!(matches!(second, Flood::Active(_)));
-    assert!(!rebooting(&world).await);
+    assert!(matches!(second_flood, Flood::Active(_)));
+    assert!(!is_rebooting(&world).await);
 }
 
 #[tokio::test]
@@ -109,7 +109,7 @@ async fn should_start_counting_again_after_a_reboot() {
         .await
         .unwrap();
 
-    let after = world
+    let flood_after_reboot = world
         .modules
         .intrusion
         .floods
@@ -117,5 +117,5 @@ async fn should_start_counting_again_after_a_reboot() {
         .await
         .unwrap();
 
-    assert!(matches!(after, Flood::Active(_)));
+    assert!(matches!(flood_after_reboot, Flood::Active(_)));
 }

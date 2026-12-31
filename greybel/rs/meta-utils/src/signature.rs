@@ -10,6 +10,9 @@ pub struct SignaturePayload {
     #[serde(rename = "type")]
     pub type_name: String,
     pub extends: Option<String>,
+    /// What `typeof` returns for an object of the type: its `classID` entry.
+    #[serde(rename = "classID")]
+    pub class_id: Option<String>,
     pub hidden: Option<bool>,
     #[serde(rename = "typeParameters")]
     pub type_parameters: Option<Vec<String>>,
@@ -20,7 +23,8 @@ pub struct SignaturePayload {
 pub struct Signature {
     type_name: String,
     extends: Option<String>,
-    hidden: bool,
+    class_id: Option<String>,
+    concealment: bool,
     type_parameters: Vec<String>,
     definitions: IndexMap<String, Definition>,
     descriptions: IndexMap<String, DescriptionTable>,
@@ -31,7 +35,8 @@ impl Signature {
         Self {
             type_name,
             extends: None,
-            hidden: false,
+            class_id: None,
+            concealment: false,
             type_parameters: Vec::new(),
             definitions: IndexMap::new(),
             descriptions: IndexMap::new(),
@@ -49,8 +54,23 @@ impl Signature {
     }
 
     #[must_use]
+    pub fn class_id(&self) -> Option<&str> {
+        self.class_id.as_deref()
+    }
+
+    #[must_use]
+    pub fn class_id_description(&self) -> Option<String> {
+        let class_id = self.class_id()?;
+
+        Some(format!(
+            "`typeof` returns `\"{class_id}\"` for `{}` objects.",
+            self.type_name
+        ))
+    }
+
+    #[must_use]
     pub fn is_hidden(&self) -> bool {
-        self.hidden
+        self.concealment
     }
 
     #[must_use]
@@ -61,6 +81,13 @@ impl Signature {
     #[must_use]
     pub fn definitions(&self) -> &IndexMap<String, Definition> {
         &self.definitions
+    }
+
+    /// The definitions without internal ones, for listings such as completion and the API reference.
+    pub fn public_definitions(&self) -> impl Iterator<Item = (&String, &Definition)> {
+        self.definitions
+            .iter()
+            .filter(|(_, definition)| !definition.is_internal())
     }
 
     #[must_use]
@@ -107,8 +134,12 @@ impl Signature {
             self.extends = Some(extends);
         }
 
-        if let Some(hidden) = payload.hidden {
-            self.hidden = hidden;
+        if let Some(class_id) = payload.class_id {
+            self.class_id = Some(class_id);
+        }
+
+        if let Some(concealment) = payload.hidden {
+            self.concealment = concealment;
         }
 
         if let Some(type_parameters) = payload.type_parameters {

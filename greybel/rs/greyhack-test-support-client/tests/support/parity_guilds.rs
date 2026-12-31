@@ -1,21 +1,16 @@
-//! What the guild comparisons share: the game's guilds, company shares and CrownShield networks copied into a copy of
-//! its network, and the scripts run in both.
-
 use greybel_test_support::future::block_on;
-use greybel_test_support::interpreter::constant_clock_options;
+use greybel_test_support::interpreter::create_constant_clock_options;
 use greyhack_test_support_client::TestClient;
 use greyhack_test_support_client::protocol::test_support::{GuildsReply, NetworkSnapshot};
 use greyhack_world::World;
 use greyhack_world_guilds::{CompanyLayout, GuildDraft, GuildLayout, GuildsLayout};
 
-use super::intrinsics::{run_many_with_world, snapshot_world};
-use super::parity::{Outcome, game_outcomes, outcomes_from_runs, without_users};
+use super::intrinsics::{build_world_from_snapshot, run_many_with_world};
+use super::parity::{Outcome, build_outcomes_from_runs, collect_game_outcomes, without_users};
 
-/// Experience of a level-5 guild, which may invest in one company.
 pub const LEVEL_FIVE: u32 = 275 * 25;
 
-/// The guilds, shareholders and protected networks the game reported, as the world stores them.
-pub fn layout(reply: &GuildsReply) -> GuildsLayout {
+pub fn to_guilds_layout(reply: &GuildsReply) -> GuildsLayout {
     GuildsLayout {
         guilds: reply
             .guilds
@@ -27,11 +22,11 @@ pub fn layout(reply: &GuildsReply) -> GuildsLayout {
                     total_exp: guild.total_exp,
                     investment_perks: guild.investment_perks,
                     admin_restore_perks: guild.admin_restore_perks,
-                    player_member: guild.player_member,
-                    player_owner: guild.player_owner,
+                    is_player_member: guild.player_member,
+                    is_player_owner: guild.player_owner,
                 },
-                admin_restore_off: guild
-                    .admin_restore_disabled
+                admin_restore_off_ips: guild
+                    .admin_restore_exclusions
                     .iter()
                     .map(ToString::to_string)
                     .collect(),
@@ -60,18 +55,22 @@ pub fn layout(reply: &GuildsReply) -> GuildsLayout {
     }
 }
 
-/// A copy of the game's player network with the game's guilds.
-pub fn mirrored_world(user: &str, snapshot: &NetworkSnapshot, reply: &GuildsReply) -> World {
-    let world = snapshot_world(user, snapshot);
+pub fn build_mirrored_world(user: &str, snapshot: &NetworkSnapshot, reply: &GuildsReply) -> World {
+    let world = build_world_from_snapshot(user, snapshot);
 
-    block_on(world.modules.guilds.guilds.mirror_guilds(&layout(reply)))
-        .expect("the guilds are mirrored");
+    block_on(
+        world
+            .modules
+            .guilds
+            .guilds
+            .mirror_guilds(&to_guilds_layout(reply)),
+    )
+    .expect("the guilds are mirrored");
 
     world
 }
 
-/// The outcome of each script run in order in one copy of the game's guilds and network.
-pub fn mirrored_outcomes(
+pub fn collect_mirrored_outcomes(
     scripts: &[&str],
     user: &str,
     snapshot: &NetworkSnapshot,
@@ -83,19 +82,17 @@ pub fn mirrored_outcomes(
                 run_many_with_world(
                     scripts,
                     user,
-                    mirrored_world(user, snapshot, reply),
-                    constant_clock_options,
+                    build_mirrored_world(user, snapshot, reply),
+                    create_constant_clock_options,
                 )
             })
             .join()
             .expect("the intrinsics run")
     });
 
-    outcomes_from_runs(scripts, results)
+    build_outcomes_from_runs(scripts, results)
 }
 
-/// Runs `scripts` in the game and in a copy of its network and guilds, asserts both give the same, and returns the
-/// game's outcomes. `company_ips` are the companies whose shareholders the copy takes.
 pub async fn compare_with_guilds(
     client: &TestClient,
     user: &str,
@@ -103,11 +100,10 @@ pub async fn compare_with_guilds(
     company_ips: &[String],
     scripts: &[String],
 ) -> Vec<Outcome> {
-    compare_with_guilds_labeled(client, user, snapshot, company_ips, "guilds", scripts).await
+    compare_with_guilds_and_label(client, user, snapshot, company_ips, "guilds", scripts).await
 }
 
-/// [`compare_with_guilds`] with the fixture state included in a failed assertion.
-pub async fn compare_with_guilds_labeled(
+pub async fn compare_with_guilds_and_label(
     client: &TestClient,
     user: &str,
     snapshot: &NetworkSnapshot,
@@ -121,10 +117,11 @@ pub async fn compare_with_guilds_labeled(
         .await
         .expect("the guilds are read");
     // A shell reward from a normal user's weakness names a user the game picks at random (`ScriptsUtil.GetShellUser`).
-    let expected = without_users(mirrored_outcomes(&scripts, user, snapshot, &reply));
-    let actual = without_users(game_outcomes(client, &scripts).await);
+    let expected_outcomes =
+        without_users(collect_mirrored_outcomes(&scripts, user, snapshot, &reply));
+    let actual_outcomes = without_users(collect_game_outcomes(client, &scripts).await);
 
-    assert_eq!(actual, expected, "{label}");
+    assert_eq!(actual_outcomes, expected_outcomes, "{label}");
 
-    actual
+    actual_outcomes
 }

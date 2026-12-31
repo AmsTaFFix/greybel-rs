@@ -1,0 +1,11 @@
+# 1.0
+
++ import typedef
++ import greybel
++ struct ExtensionSettings
++ struct InterpreterSettings
++ enum Environment
++ struct TranspilerSettings
++ struct CreateIngameSettings
++ struct DaemonSettings
++ struct WorldSettings

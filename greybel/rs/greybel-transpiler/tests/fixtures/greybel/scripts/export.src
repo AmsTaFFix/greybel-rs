@@ -1,2 +1,3 @@
-#import {twice, count} from "../dependencies/exported.src"
+#import {twice, count, Dog, Box} from "../dependencies/exported.src"
 print twice(count)
+print [Dog.create.classID, Box.create.hasIndex("classID")]

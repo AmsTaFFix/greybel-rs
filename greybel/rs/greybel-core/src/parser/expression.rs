@@ -3,11 +3,12 @@ use greybel_symbols::contextual_keywords::AS;
 use super::rules::{Associativity, ExprContext};
 use super::{MAX_NODE_DEPTH, Parser, Precedence};
 use crate::ast::{IdentifierKind, NodeId};
-use crate::diagnostics::{DepthDiagnostic, ExpectationDiagnostic};
+use crate::diagnostics::{DepthDiagnostic, ExpectationDiagnostic, GreybelDiagnostic};
 use crate::dialect::SyntaxFeatures;
 use crate::error::ParseResult;
 use crate::lexer::{Keyword, Punct};
-use crate::syntax::{Function, Identifier, Invalid, Literal};
+use crate::syntax::greybel::Class;
+use crate::syntax::{Function, Identifier, InvalidCodeExpression, Literal};
 
 impl Parser<'_> {
     pub fn parse_expr(&mut self, base: Option<NodeId>) -> ParseResult<NodeId> {
@@ -72,7 +73,7 @@ impl Parser<'_> {
                 break;
             }
 
-            if self.is_at_as_type() {
+            if self.is_at_type_assertion() {
                 if self.rank(Precedence::Call) < min {
                     break;
                 }
@@ -102,7 +103,7 @@ impl Parser<'_> {
         Ok(left)
     }
 
-    fn is_at_as_type(&self) -> bool {
+    fn is_at_type_assertion(&self) -> bool {
         self.grammar().allows(SyntaxFeatures::TYPES)
             && self
                 .token()
@@ -125,11 +126,17 @@ impl Parser<'_> {
         }
 
         if self.token().is_identifier() {
+            if self.grammar().allows(SyntaxFeatures::CLASSES) && Class::is_at_expression(self) {
+                let span = self.token().span();
+
+                self.raise_at(GreybelDiagnostic::ClassExpression, span)?;
+            }
+
             return Identifier::parse(self, IdentifierKind::Variable);
         }
 
         let diagnostic = ExpectationDiagnostic::Expression {
-            got: self.token().describe(self.source()),
+            actual: self.token().describe(self.source()),
         };
         let span = self.token().span();
 
@@ -139,7 +146,10 @@ impl Parser<'_> {
     }
 
     pub fn parse_invalid_code(&mut self) -> ParseResult<NodeId> {
-        let invalid = self.stream.nodes.alloc(Invalid, self.token().span(), None);
+        let invalid = self
+            .stream
+            .nodes
+            .alloc(InvalidCodeExpression, self.token().span(), None);
 
         self.advance()?;
 

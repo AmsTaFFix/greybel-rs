@@ -1,4 +1,3 @@
-/// Description files from `data/descriptions/en`, paired with their described types.
 pub(super) const DESCRIPTIONS_EN: [(&str, &str); 6] = [
     ("any", "any"),
     ("general", "general"),

@@ -1,5 +1,6 @@
 {
   "type": "blockchain",
+  "classID": "blockchainLib",
   "definitions": {
     "coin_price": {
       "id": "coin_price",

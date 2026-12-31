@@ -1,12 +1,9 @@
-//! Copying an economy layout into the world.
-
 use greyhack_behaviour::hash_password;
 use greyhack_world_core::{CoinId, Result};
 
 use crate::services::Bank;
 use crate::{Coin, EconomyLayout, Offer, SubWallet};
 
-/// Methods of [`World`] for economy mirror.
 impl Bank {
     pub async fn mirror_economy(&self, layout: &EconomyLayout) -> Result<()> {
         let mut coins = std::collections::HashMap::new();

@@ -4,11 +4,10 @@ use crate::error::IntrinsicError;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::object;
 use crate::game::client::object::{GameObject, Kind};
-use crate::game::client::receiver::{self, receiver};
+use crate::game::client::receiver::{self, find_receiver};
 use crate::game::client::server::{program, raise, server, settle};
 use crate::protocol::{MetaxploitNetUse, NetUseTarget};
 
-/// Opens a `netSession` to the service at `ipAddress:port` for remote-library access through `dump_lib`.
 #[native(method)]
 pub fn net_use(
     vm: &mut Vm,
@@ -16,7 +15,7 @@ pub fn net_use(
     #[name = "ipAddress"] address: &Value,
     #[default(0)] port: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(Value::Null));
     }
 
@@ -27,7 +26,7 @@ pub fn net_use(
     LoginEncryption::deny_in(vm, "net_use")?;
 
     let metaxploit =
-        receiver::<receiver::Metaxploit>(vm, this).map(|metaxploit| metaxploit.reference());
+        find_receiver::<receiver::Metaxploit>(vm, this).map(|metaxploit| metaxploit.reference());
 
     let message = MetaxploitNetUse {
         program: program(vm)?,
@@ -43,7 +42,7 @@ pub fn net_use(
             let value = match target {
                 NetUseTarget::Null => Value::Null,
                 NetUseTarget::Session(session) => {
-                    object::create_of(vm, Kind::NetSession, GameObject::NetSession, session)?
+                    object::create_from_id(vm, Kind::NetSession, GameObject::NetSession, session)?
                 }
             };
 

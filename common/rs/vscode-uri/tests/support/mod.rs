@@ -8,7 +8,7 @@ pub fn parse(value: &str) -> Uri {
     Uri::parse(value).unwrap_or_else(|error| panic!("{value}: {error}"))
 }
 
-pub fn from(scheme: &str, authority: &str, path: &str, query: &str, fragment: &str) -> Uri {
+pub fn create_uri(scheme: &str, authority: &str, path: &str, query: &str, fragment: &str) -> Uri {
     Uri::from_components(UriComponentContainer {
         scheme: scheme.to_owned(),
         authority: authority.to_owned(),
@@ -19,7 +19,11 @@ pub fn from(scheme: &str, authority: &str, path: &str, query: &str, fragment: &s
     .expect("valid components")
 }
 
-pub fn change(scheme: Option<&str>, authority: Option<&str>, path: Option<&str>) -> UriChange {
+pub fn create_change(
+    scheme: Option<&str>,
+    authority: Option<&str>,
+    path: Option<&str>,
+) -> UriChange {
     UriChange {
         scheme: scheme.map(str::to_owned),
         authority: authority.map(str::to_owned),

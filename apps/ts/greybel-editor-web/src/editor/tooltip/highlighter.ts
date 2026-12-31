@@ -5,22 +5,20 @@ import { SIGNATURE_LANGUAGE, SignatureTokenizer } from './signature-tokenizer.js
 
 const CODE_LANGUAGES = ['greyscript', 'miniscript', 'greybel'];
 
-/** The languages of the code blocks in the language server's hovers, completions and signature help. */
 export class TooltipHighlighter {
-  readonly #code: Language;
-  readonly #signature: Language;
+  readonly #codeLanguage: Language;
+  readonly #signatureLanguage: Language;
 
   constructor() {
-    const code = new CodeTokenizer();
+    const codeTokenizer = new CodeTokenizer();
 
-    this.#code = StreamLanguage.define(code);
-    this.#signature = StreamLanguage.define(new SignatureTokenizer(code));
+    this.#codeLanguage = StreamLanguage.define(codeTokenizer);
+    this.#signatureLanguage = StreamLanguage.define(new SignatureTokenizer(codeTokenizer));
   }
 
-  /** Null for languages tooltips show as plain text. */
   findLanguage(name: string): Language | null {
-    if (name === SIGNATURE_LANGUAGE) return this.#signature;
+    if (name === SIGNATURE_LANGUAGE) return this.#signatureLanguage;
 
-    return CODE_LANGUAGES.includes(name) ? this.#code : null;
+    return CODE_LANGUAGES.includes(name) ? this.#codeLanguage : null;
   }
 }

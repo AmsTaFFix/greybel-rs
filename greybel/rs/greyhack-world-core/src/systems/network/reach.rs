@@ -1,5 +1,3 @@
-//! Network reachability: routing a connection to a computer through routers, LANs, and firewalls.
-
 use std::rc::Rc;
 
 use greyhack_behaviour::{DeviceKind, NO_ADDRESS, is_device, is_lan_ip, is_valid_ip};
@@ -36,39 +34,29 @@ impl From<ConnectionFailure> for ReachFailure {
 }
 
 impl NetworkReachService {
-    /// Returns whether `computer` has network access for a script whose terminals run on
-    /// `terminal_computers` (`Computer.IsNetworkActive`, `HelperScript.pendingShell`). Requires a
-    /// public address, network card and gateway except for routers/switches, availability of the
-    /// computer and main router, and availability of terminal computers and their connected devices
-    /// except `computer` and its main router. Terminals run on the first terminal's connected
-    /// computer (`MainClass.Main`) and shell-started terminals (`ShellIntrinsics.start_terminal`),
-    /// not program-launch targets.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
+    /// Grey Hack `Computer.IsNetworkActive`; terminal computers follow `HelperScript.pendingShell`.
     pub async fn is_network_active(
         &self,
         computer: ComputerId,
         terminal_computers: &[ComputerId],
     ) -> Result<bool> {
-        let Some(row) = self.computer_rows.computer(computer).await? else {
+        let Some(row) = self.computer_rows.find_computer(computer).await? else {
             return Ok(false);
         };
 
-        if self.topology.public_ip(computer).await? == NO_ADDRESS {
+        if self.topology.read_public_ip(computer).await? == NO_ADDRESS {
             return Ok(false);
         }
 
         if !is_device(row.kind) {
-            let connected = self
+            let has_active_card = self
                 .hardware_rows
-                .net_cards(computer)
+                .list_net_cards(computer)
                 .await?
                 .iter()
                 .any(|card| card.active);
 
-            if !connected || row.gateway.is_empty() || row.gateway == NO_ADDRESS {
+            if !has_active_card || row.gateway.is_empty() || row.gateway == NO_ADDRESS {
                 return Ok(false);
             }
         }
@@ -79,7 +67,7 @@ impl NetworkReachService {
 
         let main = self
             .topology
-            .main_router(row.network)
+            .find_main_router(row.network)
             .await?
             .map(|router| router.id.computer());
 
@@ -100,9 +88,9 @@ impl NetworkReachService {
         Ok(true)
     }
 
-    /// Returns whether `computer` and non-hub ancestors are available (`NetworkLan.ReversePing`).
+    /// Non-hub ancestors must be available (`NetworkLan.ReversePing`).
     pub async fn is_reachable_through(&self, computer: ComputerId) -> Result<bool> {
-        let Some(row) = self.computer_rows.computer(computer).await? else {
+        let Some(row) = self.computer_rows.find_computer(computer).await? else {
             return Ok(false);
         };
 
@@ -110,7 +98,7 @@ impl NetworkReachService {
             return Ok(false);
         }
 
-        let Some(lan) = self.lan.lan(row.network).await? else {
+        let Some(lan) = self.lan.build_lan(row.network).await? else {
             return Ok(true);
         };
         let mut node = lan
@@ -131,25 +119,31 @@ impl NetworkReachService {
         Ok(true)
     }
 
-    /// Checks for open `port` on `computer`.
     pub async fn listens(&self, computer: ComputerId, port: u16) -> Result<bool> {
-        Ok(self.computer_rows.port(computer, port).await?.is_some())
+        Ok(self
+            .computer_rows
+            .find_port(computer, port)
+            .await?
+            .is_some())
     }
 
-    /// Returns whether `computer` is available: not rebooting and all startup checks pass
-    /// (`Computer.IsAvailable`).
+    /// Grey Hack `Computer.IsAvailable`.
     pub async fn is_available(&self, computer: ComputerId) -> Result<bool> {
-        let rebooting = self
+        let reboot_active = self
             .computer_rows
-            .computer(computer)
+            .find_computer(computer)
             .await?
             .is_none_or(|computer| computer.is_rebooting(self.world.time_seconds()));
 
-        Ok(!rebooting && self.startup.startup_failures(computer).await?.is_empty())
+        Ok(!reboot_active
+            && self
+                .startup
+                .list_startup_failures(computer)
+                .await?
+                .is_empty())
     }
 
-    /// Resolves `address:port` from `from` (`PlayerUtils.ConnectComputer`) or returns the
-    /// connection failure.
+    /// Grey Hack `PlayerUtils.ConnectComputer`.
     pub async fn reach(
         &self,
         from: ComputerId,
@@ -162,17 +156,15 @@ impl NetworkReachService {
             .map_err(ReachFailure::into_failure))
     }
 
-    /// Runs `PlayerUtils.ConnectComputer` and retains a reached computer after startup or firewall
-    /// failure.
+    /// Retains the reached computer on startup or firewall failure.
     pub async fn reach_with_target(
         &self,
         from: ComputerId,
         address: &str,
         port: u16,
     ) -> Result<Result<ComputerId, ReachFailure>> {
-        // The shell public address is the connection source (`connect_service` passes
-        // `shell.publicIp`).
-        let source = self.topology.public_ip(from).await?;
+        // The shell's public address is the source (`connect_service`).
+        let source = self.topology.read_public_ip(from).await?;
 
         if is_valid_ip(address) && is_lan_ip(address) {
             return self.reach_lan(from, &source, address, port).await;
@@ -180,13 +172,13 @@ impl NetworkReachService {
 
         let Some(router) = self
             .network_generation
-            .router_or_generate(&self.world, address)
+            .find_or_generate_router(&self.world, address)
             .await?
         else {
             return Ok(Err(ConnectionFailure::UnknownAddress.into()));
         };
 
-        if self.settings.is_disabled(router.computer()).await? {
+        if self.settings.is_inactive(router.computer()).await? {
             return Ok(Err(ConnectionFailure::DisabledNetwork.into()));
         }
 
@@ -194,14 +186,14 @@ impl NetworkReachService {
             Ok(target) => target,
             Err(failure) => return Ok(Err(failure)),
         };
-        let Some(router) = self.router_rows.router(router).await? else {
+        let Some(router) = self.router_rows.find_router(router).await? else {
             return Ok(Err(ConnectionFailure::UnknownAddress.into()));
         };
 
-        if let Some(forward) = self.router_rows.port_forward(router.id, port).await?
+        if let Some(forward) = self.router_rows.find_port_forward(router.id, port).await?
             && !self
                 .computer_rows
-                .ports(target)
+                .list_ports(target)
                 .await?
                 .iter()
                 .any(|open| open.service == forward.port.service)
@@ -214,7 +206,7 @@ impl NetworkReachService {
 
         Ok(
             match self
-                .firewall_ping_status(router.network, &source, address, port)
+                .check_firewall_ping_status(router.network, &source, address, port)
                 .await?
             {
                 Some(failure) => Err(ReachFailure::AtComputer {
@@ -226,8 +218,7 @@ impl NetworkReachService {
         )
     }
 
-    /// Implements `PlayerUtils.ConnectComputerLan` and LAN firewall handling for `ConnectComputer`,
-    /// using `address` in the network at public `source`.
+    /// Grey Hack `PlayerUtils.ConnectComputerLan`.
     async fn reach_lan(
         &self,
         from: ComputerId,
@@ -235,10 +226,10 @@ impl NetworkReachService {
         address: &str,
         port: u16,
     ) -> Result<Result<ComputerId, ReachFailure>> {
-        let Some(router) = self.router_rows.router_at(source).await? else {
+        let Some(router) = self.router_rows.find_router_at(source).await? else {
             return Ok(Err(ConnectionFailure::RouterUnavailable.into()));
         };
-        let Some(lan) = self.lan.lan(router.network).await? else {
+        let Some(lan) = self.lan.build_lan(router.network).await? else {
             return Ok(Err(ConnectionFailure::RouterUnavailable.into()));
         };
         let Some(node) = lan.find(address).filter(|node| !lan.node(*node).hidden) else {
@@ -247,7 +238,7 @@ impl NetworkReachService {
         let node = lan.node(node);
         let target = if matches!(node.kind, DeviceKind::Router | DeviceKind::Switch) {
             match self
-                .reach_through(RouterId::of(node.key), port, true)
+                .reach_through(RouterId::from_computer(node.key), port, true)
                 .await?
             {
                 Ok(target) => target,
@@ -262,7 +253,7 @@ impl NetworkReachService {
             source.to_owned()
         } else {
             self.computer_rows
-                .computer(from)
+                .find_computer(from)
                 .await?
                 .map(|computer| computer.local_ip)
                 .unwrap_or_default()
@@ -277,15 +268,14 @@ impl NetworkReachService {
         })
     }
 
-    /// Resolves the computer behind `router` public `number` through its port table (WAN
-    /// `ConnectComputer`). With `lan` (`forceLan`), closed ports are also accepted.
+    /// `lan` (`forceLan`) accepts closed ports.
     async fn reach_through(
         &self,
         router: RouterId,
         number: u16,
         lan: bool,
     ) -> Result<Result<ComputerId, ReachFailure>> {
-        let table = self.lan.port_table(router).await?;
+        let table = self.lan.build_port_table(router).await?;
         let Some(port) = table.iter().find(|port| port.number == number) else {
             return Ok(Err(ConnectionFailure::MissingPort(number).into()));
         };
@@ -294,14 +284,18 @@ impl NetworkReachService {
             return Ok(Err(ConnectionFailure::ClosedPort.into()));
         }
 
-        let Some(router_row) = self.router_rows.router(router).await? else {
+        let Some(router_row) = self.router_rows.find_router(router).await? else {
             return Ok(Err(ConnectionFailure::UnknownAddress.into()));
         };
-        let computer = self.lan.lan(router_row.network).await?.and_then(|lan| {
-            lan.find(&port.lan_ip)
-                .filter(|node| !lan.node(*node).hidden)
-                .map(|node| lan.node(node).key)
-        });
+        let computer = self
+            .lan
+            .build_lan(router_row.network)
+            .await?
+            .and_then(|lan| {
+                lan.find(&port.lan_ip)
+                    .filter(|node| !lan.node(*node).hidden)
+                    .map(|node| lan.node(node).key)
+            });
         let Some(computer) = computer else {
             return Ok(Err(ConnectionFailure::NoMachineBehindPort(number).into()));
         };
@@ -310,7 +304,7 @@ impl NetworkReachService {
             return Ok(Err(ConnectionFailure::ServiceNotBehindPort(number).into()));
         }
 
-        let failures = self.startup.startup_failures(computer).await?;
+        let failures = self.startup.list_startup_failures(computer).await?;
 
         Ok(if failures.is_empty() {
             Ok(computer)
@@ -322,31 +316,26 @@ impl NetworkReachService {
         })
     }
 
-    /// Runs `PlayerUtils.FirewallPingStatus` within `network`.
-    pub async fn firewall_ping_status(
+    /// Grey Hack `PlayerUtils.FirewallPingStatus`.
+    pub async fn check_firewall_ping_status(
         &self,
         network: NetworkId,
         source: &str,
         destination: &str,
         port: u16,
     ) -> Result<Option<greyhack_behaviour::LanFailure>> {
-        Ok(match self.lan.lan(network).await? {
+        Ok(match self.lan.build_lan(network).await? {
             Some(lan) => lan.firewall_ping_status(source, destination, port),
             None => None,
         })
     }
 
-    /// Returns whether `address` responds to `from` (`shell.ping`). LAN targets must be reachable
-    /// and online (`NetworkLan.Ping`); public targets require a network and available router.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database lookup error.
+    /// Grey Hack `shell.ping`, `NetworkLan.Ping`.
     pub async fn ping(&self, from: ComputerId, address: &str) -> Result<bool> {
-        let Some(computer) = self.computer_rows.computer(from).await? else {
+        let Some(computer) = self.computer_rows.find_computer(from).await? else {
             return Ok(false);
         };
-        let Some(lan) = self.lan.lan(computer.network).await? else {
+        let Some(lan) = self.lan.build_lan(computer.network).await? else {
             return Ok(false);
         };
 
@@ -363,7 +352,7 @@ impl NetworkReachService {
 
         match self
             .network_generation
-            .router_or_generate(&self.world, address)
+            .find_or_generate_router(&self.world, address)
             .await?
         {
             Some(router) => self.is_available(router.computer()).await,
@@ -372,8 +361,7 @@ impl NetworkReachService {
     }
 }
 
-/// Returns whether `table` port `number` is closed (`Puertos.IsClosed`), comparing against external
-/// port numbers.
+/// Compares external port numbers (`Puertos.IsClosed`).
 pub fn is_closed(table: &[TablePort], number: u16) -> bool {
     table
         .iter()
@@ -381,7 +369,6 @@ pub fn is_closed(table: &[TablePort], number: u16) -> bool {
         .is_some_and(|entry| entry.port.closed)
 }
 
-/// Network reachability and firewall probing.
 pub struct NetworkReach {
     pub(crate) world: WorldRef,
     pub(crate) computer_rows: Rc<ComputerRepository>,
@@ -403,14 +390,14 @@ impl NetworkReach {
     ) -> Self {
         Self {
             world: registry.world::<WorldRef>().clone(),
-            network_generation: registry.get(),
+            network_generation: registry.request(),
             computer_rows,
             router_rows,
-            lan: registry.get(),
-            topology: registry.get(),
+            lan: registry.request(),
+            topology: registry.request(),
             hardware_rows,
-            startup: registry.get(),
-            settings: registry.get(),
+            startup: registry.request(),
+            settings: registry.request(),
         }
     }
 }

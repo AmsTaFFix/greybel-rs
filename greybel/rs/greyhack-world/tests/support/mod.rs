@@ -1,5 +1,3 @@
-//! Shared helpers for `greyhack-world` integration tests.
-
 pub mod admin_restore;
 pub mod apt;
 pub mod bank_payments;
@@ -32,13 +30,15 @@ pub mod traces_active;
 pub mod world;
 
 pub use greybel_test_support::world::{
-    change_computer, change_router, computer, computers, has_computer, router, routers, save_copy,
-    subwallet, work_ends, world_options,
+    change_computer, change_router, create_subwallet, create_world_options, drain_work_completions,
+    has_computer, read_computer, read_computers, read_router, read_routers, save_copy,
 };
 use greyhack_world::World;
 use greyhack_world_effects::WorkId;
 
-/// The ids of the scheduled work that ended since the world's events were last taken.
-pub fn ended(world: &mut World) -> Vec<WorkId> {
-    work_ends(world).into_iter().map(|end| end.id).collect()
+pub fn ended_work_ids(world: &mut World) -> Vec<WorkId> {
+    drain_work_completions(world)
+        .into_iter()
+        .map(|end| end.id)
+        .collect()
 }

@@ -7,14 +7,12 @@ import { ValueNode } from './value-node.js';
 export interface DebugConsoleConfiguration {
   readonly session: RuntimeSession;
   readonly debug: DebugState;
-  readonly isStopped: boolean;
+  readonly isPaused: boolean;
   readonly onChange: () => void;
 }
 
-/** Runs code where the program stopped; its entries last for the entire debug run. */
-export function DebugConsole({ session, debug, isStopped, onChange }: DebugConsoleConfiguration) {
+export function DebugConsole({ session, debug, isPaused, onChange }: DebugConsoleConfiguration) {
   const [code, setCode] = useState('');
-  /** Position in `debug.history` while browsing it; undefined while editing a new input. */
   const [historyIndex, setHistoryIndex] = useState<number>();
   const logRef = useRef<HTMLDivElement>(null);
   const { entries } = debug;
@@ -73,7 +71,7 @@ export function DebugConsole({ session, debug, isStopped, onChange }: DebugConso
                     reference: entry.evaluation.reference
                   }}
                   path={`console/${index}`}
-                  isCurrent={isStopped && entry.stop === debug.stop}
+                  isCurrent={isPaused && entry.stopNumber === debug.stopNumber}
                 />
               </ul>
             ) : (
@@ -85,7 +83,7 @@ export function DebugConsole({ session, debug, isStopped, onChange }: DebugConso
       <input
         type="text"
         class="debug-evaluate"
-        placeholder={isStopped ? 'Run code where the program stopped' : 'Pause the program to run code'}
+        placeholder={isPaused ? 'Run code where the program stopped' : 'Pause the program to run code'}
         value={code}
         onInput={(event) => {
           setCode(event.currentTarget.value);

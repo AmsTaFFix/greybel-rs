@@ -3,11 +3,10 @@ use text_mesh_font::FontSet;
 use text_mesh_layout::{Element, ElementGeometry, ElementKind, Layout, LayoutGeometry, Quad};
 
 use crate::mesh::character::Character;
-use crate::mesh::decorations::{DecorationManager, LineEnds};
+use crate::mesh::decorations::{DecorationMeshBuilder, LineEnds};
 use crate::mesh::sprite_sheet::SpriteSheet;
 use crate::mesh::{Mesh, MeshMaterial, Vertex};
 
-/// Converts laid-out text into material-grouped TMP-compatible meshes.
 #[derive(Debug, Clone, Copy)]
 pub struct MeshBuilder<'a> {
     fonts: &'a FontSet,
@@ -25,8 +24,6 @@ impl<'a> MeshBuilder<'a> {
         }
     }
 
-    /// Meshes of `layout`, positioned at `offset` (the item's top left
-    /// in pixels).
     #[must_use]
     pub fn build(&self, layout: &Layout, geometry: &LayoutGeometry, offset: [f32; 2]) -> Vec<Mesh> {
         let characters: Vec<Character> = layout
@@ -49,13 +46,13 @@ impl<'a> MeshBuilder<'a> {
             atlas: 0,
         })];
         let mut decorations =
-            DecorationManager::new(self.fonts, self.font_color, &characters, &lines, offset);
+            DecorationMeshBuilder::new(self.fonts, self.font_color, &characters, &lines, offset);
         let mut x_scale = 0.0;
 
         for (index, (element, geometry)) in
             layout.elements.iter().zip(&geometry.elements).enumerate()
         {
-            let material = self.material(element, geometry);
+            let material = self.select_material(element, geometry);
             let mesh = match meshes.iter().position(|mesh| mesh.material == material) {
                 Some(mesh) => mesh,
                 None => {
@@ -74,12 +71,12 @@ impl<'a> MeshBuilder<'a> {
                     };
                 }
 
-                let quad = self.quad(element, geometry, x_scale, offset);
+                let quad = self.create_quad(element, geometry, x_scale, offset);
 
                 meshes[mesh].glyphs.extend(quad);
             }
 
-            decorations.character(index, x_scale);
+            decorations.process_character(index, x_scale);
         }
 
         meshes[0].decorations = decorations.into_vertices();
@@ -88,8 +85,7 @@ impl<'a> MeshBuilder<'a> {
         meshes
     }
 
-    /// Primary, fallback, or sprite material TMP assigns.
-    fn material(&self, element: &Element, geometry: &ElementGeometry) -> MeshMaterial {
+    fn select_material(&self, element: &Element, geometry: &ElementGeometry) -> MeshMaterial {
         let ElementKind::Glyph { character, font } = element.kind else {
             return MeshMaterial::Sprites;
         };
@@ -114,17 +110,17 @@ impl<'a> MeshBuilder<'a> {
         }
     }
 
-    fn quad(
+    fn create_quad(
         &self,
         element: &Element,
         geometry: &ElementGeometry,
         x_scale: f32,
         offset: [f32; 2],
     ) -> [Vertex; 4] {
-        let positions = Self::positions(&geometry.quad, offset);
+        let positions = Self::calculate_positions(&geometry.quad, offset);
         let (uvs, scale, color) = match element.kind {
             ElementKind::Glyph { character, font } => (
-                self.glyph_uvs(character, font, geometry),
+                self.calculate_glyph_uvs(character, font, geometry),
                 x_scale,
                 Color {
                     a: element.style.color.a.min(self.font_color.a),
@@ -152,7 +148,7 @@ impl<'a> MeshBuilder<'a> {
         })
     }
 
-    fn positions(quad: &Quad, offset: [f32; 2]) -> [[f32; 2]; 4] {
+    fn calculate_positions(quad: &Quad, offset: [f32; 2]) -> [[f32; 2]; 4] {
         [
             quad.bottom_left,
             quad.top_left,
@@ -162,8 +158,12 @@ impl<'a> MeshBuilder<'a> {
         .map(|corner| [corner.x + offset[0], corner.y + offset[1]])
     }
 
-    /// Computes `TMP_Text.SaveGlyphVertexInfo` UVs by expanding the glyph rect with material and style padding.
-    fn glyph_uvs(&self, character: char, font: usize, geometry: &ElementGeometry) -> [[f32; 2]; 4] {
+    fn calculate_glyph_uvs(
+        &self,
+        character: char,
+        font: usize,
+        geometry: &ElementGeometry,
+    ) -> [[f32; 2]; 4] {
         let asset = self.fonts.font(font);
         let (Some(rect), Some(atlas)) = (asset.rect(character), asset.atlas) else {
             return [[0.0; 2]; 4];

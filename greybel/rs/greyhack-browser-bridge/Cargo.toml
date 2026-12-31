@@ -1,0 +1,72 @@
+[package]
+name = "greyhack-browser-bridge"
+description = "The Grey Hack browser plugin's bridge, called from C#, and its sandboxed Ultralight renderer process"
+version = "0.2.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+autotests = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[features]
+# Requires ULTRALIGHT_SDK, the folder of an extracted Ultralight 2.0 SDK.
+ultralight = []
+
+[dependencies]
+clap.workspace = true
+duplex-core.workspace = true
+duplex-provider.workspace = true
+duplex-client.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-client-driver-worker = { workspace = true, features = ["host", "child"] }
+duplex-provider-driver-worker = { workspace = true, features = ["host", "child"] }
+duplex-client-driver-stream.workspace = true
+duplex-provider-driver-stream.workspace = true
+duplex-tokio.workspace = true
+libloading.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "process", "io-util", "time", "sync", "macros"] }
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typedef-core.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["process", "fs"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock.workspace = true
+libc.workspace = true
+seccompiler.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+tokio = { workspace = true, features = ["net"] }
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Isolation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+csbindgen.workspace = true
+greybel-test-support.workspace = true
+
+[[bin]]
+name = "greyhack-browser-renderer"
+path = "src/bin/greyhack-browser-renderer.rs"
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

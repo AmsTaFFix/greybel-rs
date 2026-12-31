@@ -3,109 +3,129 @@ pub(crate) mod support;
 
 use greyhack_behaviour::{CompanyAlign, JobRole, NetworkAdmin, WorkPerformance};
 use mono_random::Random;
-use support::{all, boss, colleague, network, owner, run, weak_admin};
+use support::{
+    create_administrator, create_colleague, create_network, create_owner, create_weak_admin,
+    generate_deliveries, generate_delivery_batches,
+};
 
 use super::draw::{BREAK_SUBJECTS, SPAM_SUBJECTS, STARTER_MISSION_SUBJECT};
-use super::{Administrator, Delivery, Owner, contents};
+use super::{Administrator, Delivery, Owner, generate_mail_contents};
 
 #[test]
 fn should_mail_the_owner_about_a_poorly_or_highly_performing_colleague() {
-    let network = network();
-    let owner = owner(&network);
-    let runs = all(&owner, &network, None);
-    let work: Vec<&Delivery> = runs
+    let network = create_network();
+    let owner = create_owner(&network);
+    let delivery_batches = generate_delivery_batches(&owner, &network, None);
+    let work_deliveries: Vec<&Delivery> = delivery_batches
         .iter()
         .flatten()
         .filter(|delivery| delivery.subject.starts_with("about First"))
         .collect();
 
-    assert!(!work.is_empty());
+    assert!(!work_deliveries.is_empty());
 
-    for delivery in work {
+    for delivery in work_deliveries {
         assert!(
             ["about Firstbad", "about Firstgood"].contains(&delivery.subject.as_str()),
             "{}",
             delivery.subject
         );
-        // `$NPC` stands for the first name of the colleague the mail is about.
         assert!(delivery.text.starts_with("<WORKMAIL_"));
     }
 }
 
 #[test]
 fn should_not_write_about_administrators() {
-    let network = network();
-    let owner = owner(&network);
+    let network = create_network();
+    let owner = create_owner(&network);
 
-    for delivery in all(&owner, &network, None).iter().flatten() {
+    for delivery in generate_delivery_batches(&owner, &network, None)
+        .iter()
+        .flatten()
+    {
         assert_ne!(delivery.subject, "about Firstboss");
     }
 }
 
 #[test]
 fn should_deliver_work_mails_to_both_mailboxes_with_opposite_directions() {
-    let network = network();
-    let owner = owner(&network);
+    let network = create_network();
+    let owner = create_owner(&network);
 
-    for deliveries in all(&owner, &network, None) {
+    for deliveries in generate_delivery_batches(&owner, &network, None) {
         for pair in deliveries.chunks(2) {
-            let [own, other] = pair else {
+            let [owner_delivery, counterparty_delivery] = pair else {
                 continue;
             };
 
-            if !own.subject.starts_with("about First") {
+            if !owner_delivery.subject.starts_with("about First") {
                 continue;
             }
 
-            assert_eq!(own.to, owner.colleague.address);
-            assert_eq!(other.other, own.to);
-            assert_eq!(own.other, other.to);
-            assert_eq!(own.text, other.text);
-            assert_ne!(own.sending, other.sending);
-            assert_ne!(own.other, owner.colleague.address);
+            assert_eq!(owner_delivery.to, owner.colleague.address);
+            assert_eq!(
+                counterparty_delivery.counterparty_address,
+                owner_delivery.to
+            );
+            assert_eq!(
+                owner_delivery.counterparty_address,
+                counterparty_delivery.to
+            );
+            assert_eq!(owner_delivery.text, counterparty_delivery.text);
+            assert_ne!(
+                owner_delivery.is_outbound,
+                counterparty_delivery.is_outbound
+            );
+            assert_ne!(owner_delivery.counterparty_address, owner.colleague.address);
         }
     }
 }
 
 #[test]
 fn should_pick_the_work_mail_text_from_fourteen_variants() {
-    let network = network();
-    let owner = owner(&network);
-    let mut numbers = std::collections::BTreeSet::new();
+    let network = create_network();
+    let owner = create_owner(&network);
+    let mut variant_numbers = std::collections::BTreeSet::new();
 
-    for delivery in all(&owner, &network, None).iter().flatten() {
+    for delivery in generate_delivery_batches(&owner, &network, None)
+        .iter()
+        .flatten()
+    {
         if let Some(number) = delivery
             .text
             .strip_prefix("<WORKMAIL_GOOD_")
             .or_else(|| delivery.text.strip_prefix("<WORKMAIL_BAD_"))
         {
-            numbers.insert(number.trim_end_matches('>').parse::<usize>().unwrap());
+            variant_numbers.insert(number.trim_end_matches('>').parse::<usize>().unwrap());
         }
     }
 
-    assert_eq!(numbers.first(), Some(&1));
-    assert_eq!(numbers.last(), Some(&14));
+    assert_eq!(variant_numbers.first(), Some(&1));
+    assert_eq!(variant_numbers.last(), Some(&14));
 }
 
 #[test]
 fn should_skip_the_work_mail_without_a_colleague_of_the_drawn_performance() {
     let network = vec![
-        colleague("owner", JobRole::Sales, WorkPerformance::Normal),
-        colleague("fine", JobRole::Sales, WorkPerformance::Good),
-        colleague("boss", JobRole::Admin, WorkPerformance::Excellent),
+        create_colleague("owner", JobRole::Sales, WorkPerformance::Normal),
+        create_colleague("fine", JobRole::Sales, WorkPerformance::Good),
+        create_colleague("boss", JobRole::Admin, WorkPerformance::Excellent),
     ];
-    let owner = owner(&network);
+    let owner = create_owner(&network);
 
-    for delivery in all(&owner, &network, None).iter().flatten() {
+    for delivery in generate_delivery_batches(&owner, &network, None)
+        .iter()
+        .flatten()
+    {
         assert!(!delivery.subject.starts_with("about First"));
     }
 }
 
 #[test]
 fn should_send_the_break_mail_with_the_owners_break_time() {
-    let network = network();
-    let owner = owner(&network);
-    let mails: Vec<Delivery> = all(&owner, &network, None)
+    let network = create_network();
+    let owner = create_owner(&network);
+    let mails: Vec<Delivery> = generate_delivery_batches(&owner, &network, None)
         .into_iter()
         .flatten()
         .filter(|delivery| delivery.text.starts_with("<WORKMAIL_BREAK_"))
@@ -114,21 +134,21 @@ fn should_send_the_break_mail_with_the_owners_break_time() {
     assert!(!mails.is_empty());
 
     for pair in mails.chunks(2) {
-        let [own, other] = pair else {
+        let [owner_delivery, counterparty_delivery] = pair else {
             panic!("a break mail goes to two mailboxes");
         };
 
-        assert!(own.sending && !other.sending);
-        assert!(BREAK_SUBJECTS.contains(&own.subject.as_str()));
-        assert_eq!(own.subject, other.subject);
-        assert_eq!(own.to, owner.colleague.address);
+        assert!(owner_delivery.is_outbound && !counterparty_delivery.is_outbound);
+        assert!(BREAK_SUBJECTS.contains(&owner_delivery.subject.as_str()));
+        assert_eq!(owner_delivery.subject, counterparty_delivery.subject);
+        assert_eq!(owner_delivery.to, owner.colleague.address);
     }
 }
 
 #[test]
 fn should_format_the_break_time_in_the_game_clock() {
-    let network = network();
-    let mut owner = owner(&network);
+    let network = create_network();
+    let mut owner = create_owner(&network);
 
     owner.break_start = 24 * 3_600 + 75 * 60;
 
@@ -139,29 +159,29 @@ fn should_format_the_break_time_in_the_game_clock() {
             key.to_owned()
         }
     };
-    let found = (0..400).find_map(|seed| {
-        contents(&mut Random::new(seed), &owner, &network, None, None, &text)
+    let break_delivery = (0..400).find_map(|seed| {
+        generate_mail_contents(&mut Random::new(seed), &owner, &network, None, None, &text)
             .into_iter()
             .find(|delivery| delivery.text.starts_with("at "))
     });
 
     // `TimeSpan.Hours` of 25:15 is 1.
     assert_eq!(
-        found.map(|delivery| delivery.text),
+        break_delivery.map(|delivery| delivery.text),
         Some("at 01:15".to_owned())
     );
 }
 
 #[test]
 fn should_deliver_up_to_three_spam_mails_from_no_reply_addresses() {
-    let network = network();
-    let owner = owner(&network);
+    let network = create_network();
+    let owner = create_owner(&network);
     let mut counts = std::collections::BTreeSet::new();
 
-    for deliveries in all(&owner, &network, None) {
+    for deliveries in generate_delivery_batches(&owner, &network, None) {
         let spam: Vec<&Delivery> = deliveries
             .iter()
-            .filter(|delivery| delivery.other.starts_with("no-reply@"))
+            .filter(|delivery| delivery.counterparty_address.starts_with("no-reply@"))
             .collect();
 
         counts.insert(spam.len());
@@ -169,13 +189,13 @@ fn should_deliver_up_to_three_spam_mails_from_no_reply_addresses() {
         for delivery in spam {
             assert!(SPAM_SUBJECTS.contains(&delivery.subject.as_str()));
             assert!(
-                std::path::Path::new(&delivery.other)
+                std::path::Path::new(&delivery.counterparty_address)
                     .extension()
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("com"))
             );
             assert!(delivery.text.starts_with("<WORKMAIL_SPAM_"));
             assert_eq!(delivery.to, owner.colleague.address);
-            assert!(!delivery.sending);
+            assert!(!delivery.is_outbound);
         }
     }
 
@@ -184,15 +204,15 @@ fn should_deliver_up_to_three_spam_mails_from_no_reply_addresses() {
 
 #[test]
 fn should_only_write_zero_day_mails_for_aligned_owners() {
-    let network = network();
-    let plain = owner(&network);
-    let aligned = Owner {
+    let network = create_network();
+    let unaligned_owner = create_owner(&network);
+    let aligned_owner = Owner {
         company_align: CompanyAlign::Bad,
         day_zero_contact: Some("good@corp.com".to_owned()),
-        ..owner(&network)
+        ..create_owner(&network)
     };
 
-    for deliveries in all(&plain, &network, None) {
+    for deliveries in generate_delivery_batches(&unaligned_owner, &network, None) {
         assert!(
             deliveries
                 .iter()
@@ -200,11 +220,12 @@ fn should_only_write_zero_day_mails_for_aligned_owners() {
         );
     }
 
-    for deliveries in all(&aligned, &network, None) {
-        let own = deliveries
+    for deliveries in generate_delivery_batches(&aligned_owner, &network, None) {
+        let owner_delivery = deliveries
             .iter()
             .find(|delivery| {
-                delivery.subject == "About the company" && delivery.to == aligned.colleague.address
+                delivery.subject == "About the company"
+                    && delivery.to == aligned_owner.colleague.address
             })
             .expect("an aligned NPC always receives the zero-day mail");
         let contact = deliveries
@@ -214,10 +235,10 @@ fn should_only_write_zero_day_mails_for_aligned_owners() {
             })
             .expect("the contact receives it too");
 
-        assert!(own.text.starts_with("<WORKMAIL_0D_BAD_"));
-        assert_eq!(own.text, contact.text);
-        assert_eq!(own.other, "good@corp.com");
-        assert!(own.sending && !contact.sending);
+        assert!(owner_delivery.text.starts_with("<WORKMAIL_0D_BAD_"));
+        assert_eq!(owner_delivery.text, contact.text);
+        assert_eq!(owner_delivery.counterparty_address, "good@corp.com");
+        assert!(owner_delivery.is_outbound && !contact.is_outbound);
         // The zero-day mail is the last the game puts into the mailbox.
         assert_eq!(
             deliveries.last().map(|delivery| delivery.to.as_str()),
@@ -228,53 +249,64 @@ fn should_only_write_zero_day_mails_for_aligned_owners() {
 
 #[test]
 fn should_write_about_the_administrator_by_the_administrators_performance() {
-    let network = network();
-    let owner = owner(&network);
-    let bad = boss(weak_admin());
-    let good = boss(NetworkAdmin {
+    let network = create_network();
+    let owner = create_owner(&network);
+    let poor_administrator = create_administrator(create_weak_admin());
+    let good_administrator = create_administrator(NetworkAdmin {
         work_performance: WorkPerformance::VeryGood,
-        ..weak_admin()
+        ..create_weak_admin()
     });
-    let normal = boss(NetworkAdmin {
+    let normal_administrator = create_administrator(NetworkAdmin {
         work_performance: WorkPerformance::Normal,
-        ..weak_admin()
+        ..create_weak_admin()
     });
-    let super_admin = boss(NetworkAdmin {
+    let super_admin = create_administrator(NetworkAdmin {
         intelligence: 9,
         pc_experience: 9,
         work_performance: WorkPerformance::Good,
         dead_or_fired: true,
     });
-    let kinds = |admin: &Administrator| -> std::collections::BTreeSet<String> {
-        all(&owner, &network, Some(admin))
-            .into_iter()
-            .flatten()
-            .filter(|delivery| delivery.subject == "about the admin")
-            .map(|delivery| delivery.text.rsplit_once('_').unwrap().0.to_owned())
-            .collect()
-    };
+    let collect_admin_mail_prefixes =
+        |admin: &Administrator| -> std::collections::BTreeSet<String> {
+            generate_delivery_batches(&owner, &network, Some(admin))
+                .into_iter()
+                .flatten()
+                .filter(|delivery| delivery.subject == "about the admin")
+                .map(|delivery| delivery.text.rsplit_once('_').unwrap().0.to_owned())
+                .collect()
+        };
 
-    assert_eq!(kinds(&bad), ["<WORKMAIL_ADMIN_BAD".to_owned()].into());
-    assert_eq!(kinds(&good), ["<WORKMAIL_ADMIN_GOOD".to_owned()].into());
-    assert!(kinds(&normal).is_empty());
+    assert_eq!(
+        collect_admin_mail_prefixes(&poor_administrator),
+        ["<WORKMAIL_ADMIN_BAD".to_owned()].into()
+    );
+    assert_eq!(
+        collect_admin_mail_prefixes(&good_administrator),
+        ["<WORKMAIL_ADMIN_GOOD".to_owned()].into()
+    );
+    assert!(collect_admin_mail_prefixes(&normal_administrator).is_empty());
     // A dead or fired administrator still counts as super (`IsSuperAdmin` without `checkDeadOrFired`).
     assert_eq!(
-        kinds(&super_admin),
+        collect_admin_mail_prefixes(&super_admin),
         ["<WORKMAIL_ADMIN_SUPER".to_owned()].into()
     );
 }
 
 #[test]
 fn should_not_write_about_the_administrator_to_the_administrator() {
-    let network = network();
+    let network = create_network();
     let admin_owner = Owner {
         colleague: network[3].clone(),
-        ..owner(&network)
+        ..create_owner(&network)
     };
 
-    for delivery in all(&admin_owner, &network, Some(&boss(weak_admin())))
-        .iter()
-        .flatten()
+    for delivery in generate_delivery_batches(
+        &admin_owner,
+        &network,
+        Some(&create_administrator(create_weak_admin())),
+    )
+    .iter()
+    .flatten()
     {
         assert_ne!(delivery.subject, "about the admin");
     }
@@ -282,29 +314,29 @@ fn should_not_write_about_the_administrator_to_the_administrator() {
 
 #[test]
 fn should_draw_the_same_mails_for_the_same_seed() {
-    let network = network();
-    let owner = owner(&network);
+    let network = create_network();
+    let owner = create_owner(&network);
 
     assert_eq!(
-        run(7, &owner, &network, None),
-        run(7, &owner, &network, None)
+        generate_deliveries(7, &owner, &network, None),
+        generate_deliveries(7, &owner, &network, None)
     );
 }
 
 #[test]
 fn should_write_about_the_mission_contact_in_most_mission_networks() {
-    let network = network();
-    let owner = owner(&network);
-    let mut networks = 0;
+    let network = create_network();
+    let owner = create_owner(&network);
+    let mut mission_network_count = 0;
 
     for seed in 0..200 {
-        let mails: Vec<Delivery> = contents(
+        let mails: Vec<Delivery> = generate_mail_contents(
             &mut Random::new(seed),
             &owner,
             &network,
             None,
             Some("10.0.0.7"),
-            &support::text,
+            &support::resolve_text,
         )
         .into_iter()
         .filter(|delivery| delivery.subject == STARTER_MISSION_SUBJECT)
@@ -314,28 +346,34 @@ fn should_write_about_the_mission_contact_in_most_mission_networks() {
             continue;
         }
 
-        networks += 1;
+        mission_network_count += 1;
 
-        let [own, other] = mails.as_slice() else {
+        let [owner_delivery, counterparty_delivery] = mails.as_slice() else {
             panic!("a starter mission mail goes to two mailboxes");
         };
 
-        assert_eq!(own.to, owner.colleague.address);
-        assert_eq!(own.sending, !other.sending);
-        assert!(own.text.starts_with("<WORKMAIL_MISSIONS_"));
-        assert_eq!(own.text, other.text);
+        assert_eq!(owner_delivery.to, owner.colleague.address);
+        assert_eq!(
+            owner_delivery.is_outbound,
+            !counterparty_delivery.is_outbound
+        );
+        assert!(owner_delivery.text.starts_with("<WORKMAIL_MISSIONS_"));
+        assert_eq!(owner_delivery.text, counterparty_delivery.text);
     }
 
     // `random.Next(5) > 0`: four of five.
-    assert!((140..=180).contains(&networks), "{networks} of 200");
+    assert!(
+        (140..=180).contains(&mission_network_count),
+        "{mission_network_count} of 200"
+    );
 }
 
 #[test]
 fn should_not_write_about_a_mission_without_one() {
-    let network = network();
-    let owner = owner(&network);
+    let network = create_network();
+    let owner = create_owner(&network);
 
-    for deliveries in all(&owner, &network, None) {
+    for deliveries in generate_delivery_batches(&owner, &network, None) {
         assert!(
             deliveries
                 .iter()

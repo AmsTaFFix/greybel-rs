@@ -7,7 +7,7 @@ namespace GreyHackMessageHook.Tests;
 public class PatchTests
 {
     [Theory]
-    [MemberData(nameof(PatchClasses), MemberType = typeof(PatchSetup))]
+    [MemberData(nameof(GetPatchClassNames), MemberType = typeof(PatchSetup))]
     public void ShouldPatchTheGamesMethods(string patchClass)
     {
         var harmony = new Harmony("tests." + patchClass);
@@ -17,6 +17,25 @@ public class PatchTests
             var methods = harmony.CreateClassProcessor(PluginAssembly.FindType(patchClass)).Patch();
 
             Assert.NotEmpty(methods);
+        }
+        finally
+        {
+            harmony.UnpatchSelf();
+        }
+    }
+
+    [Fact]
+    public void ShouldPatchWaitGuiEventForTheInputWaitPhase()
+    {
+        var harmony = new Harmony("tests.wait-gui-event");
+
+        try
+        {
+            harmony.CreateClassProcessor(typeof(Greybel.GreyInterpreterWaitGuiEventPatch)).Patch();
+            var patches = Harmony.GetPatchInfo(RelevantGameMemberTable.InterpreterWaitGuiEvent);
+
+            Assert.Single(patches.Prefixes, patch => patch.owner == harmony.Id);
+            Assert.Single(patches.Postfixes, patch => patch.owner == harmony.Id);
         }
         finally
         {

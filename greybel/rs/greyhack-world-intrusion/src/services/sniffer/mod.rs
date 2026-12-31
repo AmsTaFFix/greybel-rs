@@ -1,5 +1,3 @@
-//! Sniffers: starting them, the paths they watch, the packets they record, and captured encoders.
-
 pub(crate) mod encoder;
 pub(crate) mod npc_logins;
 pub(crate) mod packets;
@@ -8,7 +6,6 @@ pub(crate) mod path;
 use greyhack_world_core::Result;
 use greyhack_world_effects::WorkId;
 
-/// A world service with only its declared dependencies.
 pub struct SnifferService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) subscribers: std::rc::Rc<crate::storage::SubscriberRepository>,
@@ -26,15 +23,14 @@ impl SnifferService {
         Self {
             world: world.clone(),
             subscribers,
-            computers: registry.get(),
-            files: registry.get(),
-            networks: registry.get(),
+            computers: registry.request(),
+            files: registry.request(),
+            networks: registry.request(),
         }
     }
 }
 
 impl SnifferService {
-    /// Ends sniffer `id` with `result` and reports whether it existed.
     pub async fn end<T: 'static>(&self, id: WorkId, result: T) -> Result<bool> {
         let present = self.subscribers.remove_sniffer(id).await?;
 
@@ -45,7 +41,6 @@ impl SnifferService {
         Ok(present)
     }
 
-    /// Cancels sniffer `id` and reports whether it existed.
     pub async fn cancel(&self, id: WorkId) -> Result<bool> {
         let present = self.subscribers.remove_sniffer(id).await?;
 

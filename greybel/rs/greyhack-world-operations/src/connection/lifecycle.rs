@@ -1,8 +1,7 @@
-//! Program lifecycle handlers. Each runtime program runs as a computer process until the runtime ends it.
-
 use std::rc::Rc;
 
-use duplex_core::{Channel, Driver};
+use duplex_provider::Provider;
+use duplex_transport::Driver;
 use greyhack_behaviour::path;
 use greyhack_world_core::{Access, AccessHandle, AccessKind};
 use greyhack_world_programs::protocol::{
@@ -23,29 +22,25 @@ async fn start_program(
 ) -> Result<ProgramSession, OperationError> {
     let world = &mut world_state.world;
 
-    // After a game over (`Database.GameOver`) the player has no computer to run a program on:
-    // the client has disconnected.
     if !world.has_player() {
         return Err(OperationError::Script(ScriptFailure::ProgramEnded));
     }
 
     let computer = world.handle.player();
-    // `GreyScriptHelperServer.PrepareTerminalServerRpc`: the program is in the safe-mode terminal
-    // only when it is typed into it, and the terminal runs.
     let safe_terminal = message.safe_terminal
         && world
             .modules
             .core
             .computers
             .processes
-            .in_safe_mode(computer)
+            .is_in_safe_mode(computer)
             .await?;
     let pid = if world
         .modules
         .core
         .networks
         .topology
-        .computer(computer)
+        .find_computer(computer)
         .await?
         .is_some()
     {
@@ -59,14 +54,12 @@ async fn start_program(
     } else {
         0
     };
-    // `MainClass.Main`: the previous address of a program on the player's computer is its
-    // public address.
     let prev_ip = world
         .modules
         .core
         .networks
         .topology
-        .public_ip(computer)
+        .read_public_ip(computer)
         .await?;
     let program = state.add_root(
         world_state,
@@ -77,7 +70,7 @@ async fn start_program(
     )?;
     let shell = world_state
         .trees
-        .objects_of_connection(connection.id)
+        .objects_by_connection(connection.id)
         .insert(AccessHandle {
             access: Access {
                 computer,
@@ -91,7 +84,7 @@ async fn start_program(
 
     let tree = world_state
         .trees
-        .of_program(program)
+        .tree_by_program(program)
         .expect("the new root is indexed");
 
     world_state
@@ -109,9 +102,9 @@ async fn start_program(
     })
 }
 
-pub(super) fn attach<D: Driver>(connection: &Rc<Connection>, channel: &Channel<GameServer, D>) {
+pub(super) fn attach<D: Driver>(connection: &Rc<Connection>, provider: &Provider<GameServer, D>) {
     connection.operate(
-        channel,
+        provider,
         async |state, connection, message: StartProgram<'static>| {
             let home = path::home(&message.user);
             let program_path = message
@@ -139,7 +132,7 @@ pub(super) fn attach<D: Driver>(connection: &Rc<Connection>, channel: &Channel<G
                 .await
         },
     );
-    connection.operate(channel, async |state, connection, message: EndProgram| {
+    connection.operate(provider, async |state, connection, message: EndProgram| {
         state
             .cycle(
                 async |world_state| {

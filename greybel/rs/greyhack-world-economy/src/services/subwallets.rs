@@ -1,12 +1,9 @@
-//! Coin sub-wallets and the transactions between them (`Coin.Transaction`).
-
 use greyhack_behaviour::{Side, clamp_balance};
 use greyhack_world_core::{CoinId, Result};
 
 use crate::services::WalletService;
 use crate::{SubWallet, Transaction, TransferFailure};
 
-/// Methods of [`World`] for economy subwallets.
 impl WalletService {
     pub async fn subwallet(&self, coin: CoinId, user: &str) -> Result<Option<SubWallet>> {
         self.subwallets.subwallet(coin, user).await
@@ -69,7 +66,7 @@ impl WalletService {
         clippy::cast_precision_loss,
         reason = "BlockchainSystem.Transaction converts its integral amount to a floating-point balance"
     )]
-    pub async fn transaction(
+    pub async fn transfer(
         &self,
         coin: CoinId,
         origin: &str,
@@ -100,10 +97,9 @@ impl WalletService {
             return Ok(Err(TransferFailure::InsufficientCoins));
         }
 
-        // Reserve coins offered by pending sub-wallet sales (`BlockchainSystem.Transaction`).
         if origin != destination
             && let Some(wallet) = self.wallets.wallet_by_user(&from.wallet_user).await?
-            && let Some(offer) = self.offers.offer_of(coin, wallet.id).await?
+            && let Some(offer) = self.offers.wallet_offer(coin, wallet.id).await?
             && offer.side == Side::Sell
             && offer.subwallet == origin
             && from.balance - amount < offer.amount
@@ -111,8 +107,7 @@ impl WalletService {
             return Ok(Err(TransferFailure::SaleOfferShortfall));
         }
 
-        // `Coin.Transaction` applies signed amounts without rejecting zero or negatives;
-        // `SubWallet.AddAmount` clamps each resulting balance (`BlockchainSystem.AddAmount`).
+        // Zero and negative amounts are accepted, and the resulting balance is clamped.
         from.balance = clamp_balance(from.balance - amount);
         self.subwallets.save_subwallet(&from).await?;
         if let Some(wallet) = self.wallets.wallet_by_user(&from.wallet_user).await? {

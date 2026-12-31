@@ -2,16 +2,15 @@ use std::io::{self, BufRead, Write};
 
 use greybel_lsp::Message;
 
-pub struct Transport<R, W> {
+pub struct MessageReader<R> {
     reader: R,
-    writer: W,
 }
 
-impl<R: BufRead, W: Write> Transport<R, W> {
+impl<R: BufRead> MessageReader<R> {
     const LENGTH: &str = "content-length:";
 
-    pub fn new(reader: R, writer: W) -> Self {
-        Self { reader, writer }
+    pub fn new(reader: R) -> Self {
+        Self { reader }
     }
 
     pub fn read(&mut self) -> io::Result<Option<Message>> {
@@ -55,6 +54,16 @@ impl<R: BufRead, W: Write> Transport<R, W> {
         serde_json::from_slice(&body)
             .map(Some)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+}
+
+pub struct MessageWriter<W> {
+    writer: W,
+}
+
+impl<W: Write> MessageWriter<W> {
+    pub fn new(writer: W) -> Self {
+        Self { writer }
     }
 
     pub fn write(&mut self, message: &Message) -> io::Result<()> {

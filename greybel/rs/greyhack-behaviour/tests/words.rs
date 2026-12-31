@@ -1,13 +1,16 @@
 use greyhack_behaviour::{Gender, Rng, Word};
 use greyhack_world_assets::NameList;
 
-use crate::support::words::{COUNT, words};
+use crate::support::words::{COUNT, generate_words};
 
 #[test]
 fn should_make_the_same_words_from_the_same_seed() {
     let seed = 42;
 
-    let (first, second) = (words(Word::Surname, seed), words(Word::Surname, seed));
+    let (first, second) = (
+        generate_words(Word::Surname, seed),
+        generate_words(Word::Surname, seed),
+    );
 
     assert_eq!(first, second);
 }
@@ -23,7 +26,7 @@ fn should_capitalize_made_up_names_and_keep_other_words_as_learned() {
 
     let lower_case_starts: Vec<String> = kinds
         .iter()
-        .flat_map(|kind| words(*kind, 1))
+        .flat_map(|kind| generate_words(*kind, 1))
         .filter(|word| word.chars().next().is_none_or(char::is_lowercase))
         .collect();
 
@@ -32,7 +35,7 @@ fn should_capitalize_made_up_names_and_keep_other_words_as_learned() {
 
 #[test]
 fn should_lower_case_about_half_of_the_passwords() {
-    let passwords = words(Word::Password, 3);
+    let passwords = generate_words(Word::Password, 3);
 
     let lower = passwords
         .iter()
@@ -49,13 +52,13 @@ fn should_lower_case_about_half_of_the_passwords() {
 fn should_trim_quotes_and_dashes_from_both_ends() {
     let kinds = [Word::Surname, Word::Password];
 
-    let untrimmed: Vec<String> = kinds
+    let untrimmed_words: Vec<String> = kinds
         .iter()
-        .flat_map(|kind| words(*kind, 5))
+        .flat_map(|kind| generate_words(*kind, 5))
         .filter(|word| word.starts_with(['\'', '-']) || word.ends_with(['\'', '-']))
         .collect();
 
-    assert!(untrimmed.is_empty(), "{untrimmed:?}");
+    assert!(untrimmed_words.is_empty(), "{untrimmed_words:?}");
 }
 
 #[test]
@@ -66,11 +69,11 @@ fn should_pick_first_names_from_the_games_lists() {
         .map(|_| {
             let gender = Gender::pick(&mut rng);
 
-            (gender, gender.first_name(&mut rng))
+            (gender, gender.draw_first_name(&mut rng))
         })
         .collect();
 
-    let unlisted: Vec<&(Gender, String)> = names
+    let unlisted_names: Vec<&(Gender, String)> = names
         .iter()
         .filter(|(gender, name)| {
             let list = match gender {
@@ -86,5 +89,5 @@ fn should_pick_first_names_from_the_games_lists() {
         })
         .collect();
 
-    assert!(unlisted.is_empty(), "{unlisted:?}");
+    assert!(unlisted_names.is_empty(), "{unlisted_names:?}");
 }

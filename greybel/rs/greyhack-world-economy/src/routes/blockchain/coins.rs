@@ -1,5 +1,3 @@
-//! Coin prices, history, and mined amounts (`BlockchainIntrinsics`).
-
 use greyhack_world_core::{Access, ComputerId};
 
 use super::require_online;
@@ -7,8 +5,7 @@ use crate::Coin;
 use crate::routes::Result;
 use crate::routes::protocol::{CoinPrice, EconomyFailure, Failure, Figure, PriceHistory};
 
-/// Looks up coin `name` and reads its figure with `read`, returning connection or lookup failures.
-pub(super) async fn on_coin(
+pub(super) async fn read_coin_figure(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     blockchain: &Access,
     terminal_computers: &[ComputerId],
@@ -33,14 +30,13 @@ pub(super) async fn on_coin(
     Ok(Figure::Number(read(&coin).await?))
 }
 
-/// Returns the script-visible price of `name` (`BlockchainSystem.CoinValue`, [`World::visible_price`]).
-pub(super) async fn coin_price(
+pub(super) async fn read_coin_price(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     blockchain: &Access,
     terminal_computers: &[ComputerId],
     name: &str,
 ) -> Result<Figure> {
-    on_coin(world, blockchain, terminal_computers, name, async |coin| {
+    read_coin_figure(world, blockchain, terminal_computers, name, async |coin| {
         Ok(world
             .module::<crate::EconomyModule>()
             .market
@@ -51,20 +47,18 @@ pub(super) async fn coin_price(
     .await
 }
 
-/// Returns the mined balance of coin `name`.
-pub(super) async fn mined_amount(
+pub(super) async fn read_mined_amount(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     blockchain: &Access,
     terminal_computers: &[ComputerId],
     name: &str,
 ) -> Result<Figure> {
-    on_coin(world, blockchain, terminal_computers, name, async |coin| {
+    read_coin_figure(world, blockchain, terminal_computers, name, async |coin| {
         Ok(coin.mined_coins)
     })
     .await
 }
 
-/// Returns price history in chronological order (`BlockchainSystem.GetHistory`).
 pub(super) async fn show_history(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     blockchain: &Access,

@@ -2,10 +2,10 @@ use greyhack_behaviour::{LogAction, SYSTEM_LOG_PATH, SystemLog};
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_core::{ComputerId, LogWrite};
 
-pub const FIRST: &str = "03/Dec/2000 - 08:30";
-pub const SECOND: &str = "04/Dec/2000 - 09:45";
+pub const FIRST_DATE: &str = "03/Dec/2000 - 08:30";
+pub const SECOND_DATE: &str = "04/Dec/2000 - 09:45";
 
-pub async fn world_at(date: &str) -> World {
+pub async fn create_world_at(date: &str) -> World {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
 
     assert!(world.modules.routines.set_date(date));
@@ -29,7 +29,7 @@ pub async fn log_of(world: &World, computer: ComputerId) -> SystemLog {
         .core
         .files
         .lookup
-        .content(computer, SYSTEM_LOG_PATH, false)
+        .read_content(computer, SYSTEM_LOG_PATH, false)
         .await
         .unwrap()
         .expect("the system log");
@@ -43,7 +43,7 @@ pub async fn log_time(world: &World, computer: ComputerId) -> u64 {
         .core
         .files
         .lookup
-        .file(computer, SYSTEM_LOG_PATH, false)
+        .find_file(computer, SYSTEM_LOG_PATH, false)
         .await
         .unwrap()
         .expect("the system log")

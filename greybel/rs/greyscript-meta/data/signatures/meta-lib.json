@@ -1,6 +1,7 @@
 {
   "type": "metaLib",
   "extends": "map",
+  "classID": "MetaLib",
   "definitions": {
     "overflow": {
       "id": "overflow",

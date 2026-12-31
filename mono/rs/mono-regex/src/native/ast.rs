@@ -2,7 +2,7 @@
 pub enum Node {
     Match {
         matcher: Matcher,
-        ignore_case: bool,
+        ignores_case: bool,
     },
     Assertion(Assertion),
     Group {
@@ -11,14 +11,14 @@ pub enum Node {
     },
     Conditional {
         condition: Condition,
-        yes: Box<Node>,
-        no: Option<Box<Node>>,
+        true_branch: Box<Node>,
+        false_branch: Option<Box<Node>>,
     },
     Repeat {
         node: Box<Node>,
         min: u32,
         max: Option<u32>,
-        lazy: bool,
+        is_lazy: bool,
     },
     Concat(Vec<Node>),
     Alternation(Vec<Node>),
@@ -27,7 +27,7 @@ pub enum Node {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Matcher {
     Char(char),
-    Any { newline: bool },
+    Any { matches_newline: bool },
     Set(Set),
     Class(Class),
     Backreference(u32),
@@ -124,14 +124,18 @@ impl Node {
 
                 body.collect_captures(numbers);
             }
-            Self::Conditional { condition, yes, no } => {
+            Self::Conditional {
+                condition,
+                true_branch,
+                false_branch,
+            } => {
                 if let Condition::Expression(condition) = condition {
                     condition.collect_captures(numbers);
                 }
 
-                yes.collect_captures(numbers);
-                if let Some(no) = no {
-                    no.collect_captures(numbers);
+                true_branch.collect_captures(numbers);
+                if let Some(false_branch) = false_branch {
+                    false_branch.collect_captures(numbers);
                 }
             }
             Self::Repeat { node, .. } => node.collect_captures(numbers),

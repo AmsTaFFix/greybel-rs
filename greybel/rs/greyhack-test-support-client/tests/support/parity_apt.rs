@@ -1,11 +1,8 @@
-//! Apt snapshot helpers.
-
 use greyhack_test_support_client::protocol::test_support::{
     FileSnapshot, LanNodeKind, NetworkSnapshot,
 };
 
-/// Returns the player's file at `path` in `snapshot`.
-pub fn player_file<'a>(snapshot: &'a NetworkSnapshot, path: &str) -> Option<&'a FileSnapshot> {
+pub fn find_player_file<'a>(snapshot: &'a NetworkSnapshot, path: &str) -> Option<&'a FileSnapshot> {
     snapshot
         .nodes
         .iter()

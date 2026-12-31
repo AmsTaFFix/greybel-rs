@@ -45,6 +45,10 @@ types:
   - debugLibrary
   - trafficNet
   - smartAppliance
+  - window
+  - container
+  - widget
+  - windowEvent
 visibleTypes:
   - string
   - number
@@ -76,3 +80,7 @@ visibleTypes:
   - debugLibrary
   - trafficNet
   - smartAppliance
+  - window
+  - container
+  - widget
+  - windowEvent

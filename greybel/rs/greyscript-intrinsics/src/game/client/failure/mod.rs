@@ -1,6 +1,3 @@
-//! Grey Hack text for world and rule failures.
-//! Failure enums identify the cause; these modules provide the receiving intrinsic's exact messages.
-
 mod admin;
 mod apt;
 mod computer;
@@ -22,58 +19,60 @@ mod shell;
 mod shop;
 mod sniffer;
 
-pub(in crate::game) use apt::apt_update_text;
-pub(in crate::game) use connection::{inactive_account, lan_text, login_text, smtp_text};
-pub(in crate::game) use debug::{scan_text, unit_test_text};
-pub(in crate::game) use economy::coin_status_text;
-pub(in crate::game) use exploit::exploit_text;
+pub(in crate::game) use apt::format_apt_update_line;
+pub(in crate::game) use connection::{
+    format_lan_failure, format_login_failure, format_smtp_failure, read_inactive_account_text,
+};
+pub(in crate::game) use debug::{format_debug_scan, format_unit_test_report};
+pub(in crate::game) use economy::format_coin_status;
+pub(in crate::game) use exploit::format_exploit_log;
 use greybel_interpreter::Value;
-pub(in crate::game) use metaxploit::weakness_text;
-pub(in crate::game) use refusal::refusal_text;
-pub(in crate::game) use shell::{invalid_password_text, invalid_shell};
-pub(in crate::game) use sniffer::sniffed_text;
+pub(in crate::game) use metaxploit::format_weakness;
+pub(in crate::game) use refusal::format_refusal;
+pub(in crate::game) use shell::{INVALID_SHELL, format_invalid_password};
+pub(in crate::game) use sniffer::format_sniffed_packet;
 
 use crate::error::IntrinsicError;
 use crate::protocol::Failure;
 
-/// Converts `failure` into `intrinsic`'s Grey Hack return value or raised refusal error.
-pub(in crate::game) fn failure_value(
+pub(in crate::game) fn create_failure_value(
     intrinsic: &'static str,
     failure: &Failure,
 ) -> Result<Value, IntrinsicError> {
-    Ok(Value::from(failure_text(intrinsic, failure)?))
+    Ok(Value::from(format_failure(intrinsic, failure)?))
 }
 
-/// Converts `failure` into `intrinsic`'s Grey Hack return text or raised refusal error.
-pub(crate) fn failure_text(
+pub(crate) fn format_failure(
     intrinsic: &'static str,
     failure: &Failure,
 ) -> Result<String, IntrinsicError> {
     Ok(match failure {
-        Failure::Refusal(refusal) => refusal::protocol_refusal_text(intrinsic, refusal)?,
-        Failure::Market(failure) => economy::market_text(intrinsic, failure)?,
-        Failure::Economy(failure) => economy::economy_text(intrinsic, failure),
-        Failure::File(failure) => file::file_text(intrinsic, failure),
-        Failure::Apt(failure) => apt::apt_text(intrinsic, failure),
-        Failure::Computer(failure) => computer::computer_text(intrinsic, failure),
-        Failure::Crypto(failure) => crypto::crypto_text(*failure).to_owned(),
-        Failure::Mail(failure) => mail::mail_text(intrinsic, *failure),
-        Failure::Ctf(failure) => ctf::ctf_text(*failure).to_owned(),
-        Failure::Launch(failure) => shell::launch_text(failure),
-        Failure::Login(failure) => login_text(failure),
-        Failure::Shell(failure) => shell::shell_text(failure),
-        Failure::Debug(failure) => debug::debug_text(failure),
-        Failure::Admin(failure) => admin::admin_text(failure),
-        Failure::Rshell(failure) => metaxploit::rshell_text(failure),
-        Failure::Metaxploit(failure) => metaxploit::metaxploit_text(*failure).to_owned(),
-        Failure::Device(failure) => device::device_text(intrinsic, failure),
-        Failure::Job(failure) => job::job_text(failure),
-        Failure::Alarm(failure) => device::alarm_text(*failure),
-        Failure::Shop(failure) => shop::shop_text(intrinsic, failure),
-        Failure::Mission(failure) => mission::mission_text(*failure),
-        Failure::RshellRemove(failure) => metaxploit::rshell_remove_text(*failure).to_owned(),
+        Failure::Refusal(refusal) => refusal::format_protocol_refusal(intrinsic, refusal)?,
+        Failure::Market(failure) => economy::format_market_failure(intrinsic, failure)?,
+        Failure::Economy(failure) => economy::format_economy_failure(intrinsic, failure),
+        Failure::File(failure) => file::format_file_failure(intrinsic, failure),
+        Failure::Apt(failure) => apt::format_apt_failure(intrinsic, failure),
+        Failure::Computer(failure) => computer::format_computer_failure(intrinsic, failure),
+        Failure::Crypto(failure) => crypto::format_crypto_failure(*failure).to_owned(),
+        Failure::Mail(failure) => mail::format_mail_failure(intrinsic, *failure),
+        Failure::Ctf(failure) => ctf::format_ctf_failure(*failure).to_owned(),
+        Failure::Launch(failure) => shell::format_launch_failure(failure),
+        Failure::Login(failure) => format_login_failure(failure),
+        Failure::Shell(failure) => shell::format_shell_failure(failure),
+        Failure::Debug(failure) => debug::format_debug_failure(failure),
+        Failure::Admin(failure) => admin::format_admin_failure(failure),
+        Failure::Rshell(failure) => metaxploit::format_rshell_failure(failure),
+        Failure::Metaxploit(failure) => metaxploit::format_metaxploit_failure(*failure).to_owned(),
+        Failure::Device(failure) => device::format_device_failure(intrinsic, failure),
+        Failure::Job(failure) => job::format_job_failure(failure),
+        Failure::Alarm(failure) => device::format_alarm_failure(*failure),
+        Failure::Shop(failure) => shop::format_shop_failure(intrinsic, failure),
+        Failure::Mission(failure) => mission::format_mission_failure(*failure),
+        Failure::RshellRemove(failure) => {
+            metaxploit::format_rshell_remove_failure(*failure).to_owned()
+        }
         Failure::ServiceControl(failure) => {
-            service_control::service_control_text(intrinsic, *failure).to_owned()
+            service_control::format_service_control_failure(intrinsic, *failure).to_owned()
         }
     })
 }

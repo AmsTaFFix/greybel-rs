@@ -1,8 +1,8 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::metaxploit_or_crash;
+use super::resolve_metaxploit;
 use crate::error::IntrinsicError;
-use crate::game::client::failure::sniffed_text;
+use crate::game::client::failure::format_sniffed_packet;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::object;
 use crate::game::client::server::{program, respond, server};
@@ -17,13 +17,13 @@ pub fn sniffer(
     #[name = "encode_source"]
     encode_source: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(Value::Null));
     }
 
     LoginEncryption::deny_in(vm, "sniffer")?;
 
-    let Some(metaxploit) = metaxploit_or_crash(vm, this)? else {
+    let Some(metaxploit) = resolve_metaxploit(vm, this)? else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -38,12 +38,11 @@ pub fn sniffer(
         vm,
         server(vm)?.send_metaxploit_sniffer(&message),
         |vm, packet: Option<SniffedPacket>| {
-            // Grey Hack flushes output when sniffing starts; sniffing returns the captured data.
             if packet.is_some() {
                 send_output(vm);
             }
 
-            packet.as_ref().map(sniffed_text)
+            packet.as_ref().map(format_sniffed_packet)
         },
     ))
 }

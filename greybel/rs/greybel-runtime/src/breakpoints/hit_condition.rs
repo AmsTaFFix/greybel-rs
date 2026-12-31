@@ -1,6 +1,5 @@
 use std::num::ParseIntError;
 
-/// Hit-condition validation error.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(super) enum HitConditionError {
     #[error(
@@ -15,7 +14,6 @@ pub(super) enum HitConditionError {
     ZeroEvery,
 }
 
-/// Predicate evaluated against a breakpoint hit count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HitCondition {
     Equal(u32),
@@ -27,14 +25,12 @@ pub(super) enum HitCondition {
 }
 
 impl HitCondition {
-    /// Parses an optional comparator and unsigned count. A bare number selects `AtLeast`; malformed counts and `% 0`
-    /// return descriptive errors.
     pub(super) fn parse(text: &str) -> Result<Self, HitConditionError> {
-        type Make = fn(u32) -> HitCondition;
+        type ConditionConstructor = fn(u32) -> HitCondition;
 
         let text = text.trim();
 
-        let operators: [(&str, Make); 7] = [
+        let operators: [(&str, ConditionConstructor); 7] = [
             ("==", Self::Equal),
             (">=", Self::AtLeast),
             ("<=", Self::AtMost),
@@ -61,7 +57,6 @@ impl HitCondition {
         }
     }
 
-    /// Checks `hits` against this predicate.
     pub(super) fn is_met(self, hits: u32) -> bool {
         match self {
             Self::Equal(count) => hits == count,

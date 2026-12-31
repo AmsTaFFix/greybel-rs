@@ -3,28 +3,28 @@ use greyhack_world::{PlayerOptions, World};
 use greyhack_world_core::CoinId;
 use greyhack_world_economy::{Coin, SubWallet};
 
-pub async fn bank_world(source_money: f64, destination_money: f64) -> World {
+pub async fn create_bank_world(source_balance: f64, destination_balance: f64) -> World {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
 
     world
         .modules
         .economy
         .bank
-        .add_bank("source", "pw", source_money)
+        .add_bank("source", "pw", source_balance)
         .await
         .unwrap();
     world
         .modules
         .economy
         .bank
-        .add_bank("destination", "pw", destination_money)
+        .add_bank("destination", "pw", destination_balance)
         .await
         .unwrap();
 
     world
 }
 
-pub async fn get_coin(world: &World, name: &str) -> Coin {
+pub async fn find_coin(world: &World, name: &str) -> Coin {
     world
         .modules
         .economy

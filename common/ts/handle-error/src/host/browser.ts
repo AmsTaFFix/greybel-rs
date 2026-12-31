@@ -1,6 +1,6 @@
 import { invoke, add, remove } from "../utils/methods.js";
 import { reporter as defaultReporter } from "./default.js";
-import { ERROR_HANDLER_CALLBACK, type HostCallback, type Ctx } from "../types.js";
+import { ERROR_HANDLER_CALLBACK, type HostCallback, type ErrorHandlerContext } from "../types.js";
 
 enum Mode {
   ReportError = 1
@@ -39,7 +39,7 @@ function createCallback(host: Host, mode: number): HostCallback {
   }
 }
 
-function buildCallback(this: Ctx): Ctx {
+function buildCallback(this: ErrorHandlerContext): ErrorHandlerContext {
   const self = this;
   const host = globalThis as Host;
 
@@ -59,5 +59,5 @@ function buildCallback(this: Ctx): Ctx {
   return self;
 }
 
-export const provider = () => buildCallback.call({});
-export const reporter = provider();
+export const createReporter = () => buildCallback.call({});
+export const reporter = createReporter();

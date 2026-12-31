@@ -1,4 +1,4 @@
-use text_mesh_core::{LineSplitRule, TerminalOutput, TextComponent};
+use text_mesh_core::{LineSplitRule, TerminalOutput, Text, TextComponent};
 
 use crate::layout::{Layout, LayoutGeometry};
 use crate::text_layout::TextLayout;
@@ -8,6 +8,8 @@ pub struct TerminalFrame {
     pub padding: f32,
     pub item_gap: f32,
     pub item_min_height: f32,
+    /// Width of the terminal the list's viewport gives up to the vertical scrollbar.
+    pub viewport_inset: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,7 +46,6 @@ impl<'a> TerminalLayout<'a> {
         Self { split_rule, ..self }
     }
 
-    /// The lines `output` shows as, split by this layout's [`LineSplitRule`].
     #[must_use]
     pub fn lines(&self, output: &str) -> Vec<String> {
         TerminalOutput::new(output)
@@ -60,7 +61,6 @@ impl<'a> TerminalLayout<'a> {
             .collect()
     }
 
-    /// Returns [`Self::layout`] output with [`LayoutGeometry`] for every item.
     #[must_use]
     pub fn layout_with_geometry(
         &self,
@@ -81,16 +81,30 @@ impl<'a> TerminalLayout<'a> {
         items
     }
 
-    /// Lays out one terminal line at `width`, returning geometry for callers that retain items between changes.
     #[must_use]
     pub fn layout_line(&self, line: &str, width: f32) -> (Layout, LayoutGeometry) {
         let text = self.component.parse(line);
 
         self.text.layout_with_min_height(
             &text,
-            width - 2.0 * self.frame.padding,
+            self.resolve_text_width(width),
             self.frame.item_min_height,
         )
+    }
+
+    #[must_use]
+    pub fn measure_line_height(&self, text: &Text, width: f32) -> f32 {
+        self.text
+            .preferred_height(text, self.resolve_text_width(width))
+    }
+
+    #[must_use]
+    pub const fn component(&self) -> TextComponent<'a> {
+        self.component
+    }
+
+    fn resolve_text_width(&self, width: f32) -> f32 {
+        width - self.frame.viewport_inset - 2.0 * self.frame.padding
     }
 
     #[must_use]

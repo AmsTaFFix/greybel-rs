@@ -5,7 +5,6 @@ use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminSetDate;
 
-/// Sets the world date returned by `current_date`.
 #[native(method)]
 pub fn set_date(vm: &mut Vm, this: &Value, date: &Value) -> Result<NativeFuture, IntrinsicError> {
     if !is_admin(vm, this, "set_date") {

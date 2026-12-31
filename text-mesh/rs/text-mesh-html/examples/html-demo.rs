@@ -7,7 +7,7 @@ use text_mesh_html::HtmlRenderer;
 
 const SAMPLE: &str = include_str!("../../text-mesh-core/examples/sample.txt");
 
-fn css(Color { r, g, b, .. }: Color) -> String {
+fn format_css_color(Color { r, g, b, .. }: Color) -> String {
     format!("rgb({r},{g},{b})")
 }
 
@@ -42,8 +42,8 @@ fn main() {
          .terminal{{padding:6px 10px;overflow-x:auto;background:{};color:{};font-family:'{}';font-size:{}px;line-height:{};white-space:pre-wrap;overflow-wrap:anywhere}}\
          .sprite{{display:inline-block;width:0;overflow:visible}}.sprite::before{{content:'';display:inline-block;width:.6em;height:1.15em;vertical-align:text-bottom;background:currentColor}}\
          </style>",
-        css(setup.background),
-        css(setup.text),
+        format_css_color(setup.background),
+        format_css_color(setup.text),
         font.name,
         setup.settings.font_size,
         cells.line_height,

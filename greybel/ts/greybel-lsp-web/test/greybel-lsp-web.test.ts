@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { LIBRARY_PROJECT, MISSING_PROJECT, session, uri } from './support/browser.js';
+import { LIBRARY_PROJECT, MISSING_PROJECT, session, toUri } from './support/browser.js';
 
 describe('greybel-lsp-web', () => {
   beforeAll(() => session.start());
   afterAll(() => session.close());
 
   it('should initialize as greybel-lsp', async () => {
-    const name = await session.page.evaluate((project) => lspPage.serverName(project), LIBRARY_PROJECT);
+    const name = await session.page.evaluate((project) => lspPage.getServerName(project), LIBRARY_PROJECT);
 
     expect(name).toBe('greybel-lsp');
   });
@@ -15,7 +15,7 @@ describe('greybel-lsp-web', () => {
   it('should read an include through the client', async () => {
     const openResult = await session.page.evaluate((project) => lspPage.open(project, 'main.src'), LIBRARY_PROJECT);
 
-    expect(openResult.reads).toContain(uri('lib.src'));
+    expect(openResult.reads).toContain(toUri('lib.src'));
   });
 
   it('should report no diagnostics for a name its include defines', async () => {
@@ -36,6 +36,16 @@ describe('greybel-lsp-web', () => {
     const hover = await session.page.evaluate((project) => lspPage.hover(project, 'main.src', 1, 7), LIBRARY_PROJECT);
 
     expect(hover?.contents).toStrictEqual({ kind: 'markdown', value: '```greyscript-signature\nhelper: number\n```' });
+  });
+
+  it('should respond to a hover cancelled before the worker reaches it with a cancellation error', async () => {
+    const result = await session.page.evaluate(
+      (project) => lspPage.cancelHover(project, 'main.src', 1, 7),
+      LIBRARY_PROJECT
+    );
+
+    expect(result.errorCode).toBe(-32800);
+    expect(result.hover?.contents.value).toContain('helper: number');
   });
 
   it.each(['{"jsonrpc":"2.0"}', 'not json'])(

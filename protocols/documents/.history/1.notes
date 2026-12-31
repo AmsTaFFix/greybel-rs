@@ -1,0 +1,15 @@
+# 1.0
+
++ core core
++ protocol protocol
++ protocol settings protocol
++ peer provider
++ peer client
+
+# 1.1
+
+~ protocol settings protocol
++ field provider.FindFiles.folder
++ message provider.ReadBinaryFile
++ message settings provider.ReadBinaryFile
++ field provider.ReadBinaryFile.uri

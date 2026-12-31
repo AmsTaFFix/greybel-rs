@@ -1,7 +1,3 @@
-//! Network, router, and switch storage. Each router combines a device computer row with a `routers`
-//! row and owns forwards and firewall rules.
-//! `computers.parent_id` defines the LAN tree (`computers.rs`).
-
 use greyhack_behaviour::{FirewallRule, NetworkKind};
 use greyhack_world_storage::sql::{
     FromRow, RowView, execute, fetch_all, fetch_column, fetch_opt, fetch_value, insert,
@@ -14,8 +10,6 @@ use crate::{
     RouterDraft, RouterId,
 };
 
-/// [`Router`] columns from router, computer, and network rows, including main router, LAN address,
-/// and Wi-Fi password.
 const ROUTER_COLUMNS: &str = "routers.computer_id, computers.network_id, computers.kind, \
      (SELECT mains.id FROM computers AS mains WHERE mains.network_id = computers.network_id \
      AND mains.parent_id IS NULL) AS main_id, networks.public_ip, computers.local_ip, networks.domain, \
@@ -25,10 +19,9 @@ const ROUTER_COLUMNS: &str = "routers.computer_id, computers.network_id, compute
      JOIN networks ON networks.id = computers.network_id \
      LEFT JOIN passwords ON passwords.hash = routers.wifi_password_hash";
 
-/// Filters [`ROUTER_COLUMNS`] to select main routers only.
+/// Main routers have no parent device.
 const MAIN: &str = "computers.parent_id IS NULL";
 
-/// [`PortForward`] columns with device, internal port, and port library version.
 const FORWARD_COLUMNS: &str = "port_forwards.number AS forward, computers.id AS computer_id, \
      computers.local_ip AS lan_ip, computer_ports.number, computer_ports.service, libraries.version, \
      computer_ports.closed, computer_ports.visible FROM port_forwards \
@@ -71,7 +64,7 @@ impl FromRow for Network {
             id: NetworkId(row.get("id")?),
             kind: row.get_code("kind")?,
             has_plan: row.get("has_plan")?,
-            disabled: row.get("disabled")?,
+            inactive: row.get("disabled")?,
             home: row.get("home")?,
             net_speed: row.get("net_speed")?,
         })
@@ -89,7 +82,7 @@ impl FromRow for PortForward {
     }
 }
 
-/// [`FirewallRule`], a type of another crate, read from a row.
+/// `FirewallRule` is a foreign type, so `FromRow` needs a wrapper.
 struct RuleRow(FirewallRule);
 
 impl FromRow for RuleRow {
@@ -103,7 +96,6 @@ impl FromRow for RuleRow {
     }
 }
 
-/// Queries of the tables owned by this area.
 pub(crate) struct RouterRepository {
     db: Database,
 }
@@ -113,7 +105,6 @@ impl RouterRepository {
         Self { db }
     }
 
-    /// Deletes all port forwards for `router`.
     pub async fn clear_port_forwards(&self, router: RouterId) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -125,8 +116,7 @@ impl RouterRepository {
         Ok(())
     }
 
-    /// Returns network `id`.
-    pub async fn network(&self, id: NetworkId) -> Result<Option<Network>> {
+    pub async fn find_network(&self, id: NetworkId) -> Result<Option<Network>> {
         Ok(fetch_opt(
             &self.db.connection(),
             "SELECT id, kind, has_plan, disabled, home, net_speed FROM networks WHERE id = ?1",
@@ -135,8 +125,6 @@ impl RouterRepository {
         .await?)
     }
 
-    /// Inserts `draft` network and police traffic data without devices.
-    /// Updates network connection speed (`NetworkLan.netSpeed`).
     pub async fn set_net_speed(&self, network: NetworkId, net_speed: u8) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -148,19 +136,18 @@ impl RouterRepository {
         Ok(())
     }
 
-    /// Enables or disables `network` for nonpayment (`BankSubs.DisableNetwork`).
-    pub async fn disable_network(&self, network: NetworkId, disabled: bool) -> Result<()> {
+    /// Grey Hack `BankSubs.DisableNetwork`.
+    pub async fn disable_network(&self, network: NetworkId, inactive: bool) -> Result<()> {
         execute(
             &self.db.connection(),
             "UPDATE networks SET disabled = ?2 WHERE id = ?1",
-            params![network.0, disabled],
+            params![network.0, inactive],
         )
         .await?;
 
         Ok(())
     }
 
-    /// Sets the main router's home marker (`RouterConfigOS.isHomeNetwork`).
     pub async fn set_home_network(&self, network: NetworkId, home: bool) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -172,7 +159,7 @@ impl RouterRepository {
         Ok(())
     }
 
-    /// Records the address the starter mission mail of `network`'s NPCs names (`Persona.GenerateMailStarterMission`).
+    /// The address named in NPC starter mission mail (`Persona.GenerateMailStarterMission`).
     pub async fn set_mission_contact(&self, network: NetworkId, contact: &str) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -184,8 +171,7 @@ impl RouterRepository {
         Ok(())
     }
 
-    /// The address the starter mission mail of `network`'s NPCs names, if a mission was placed in it.
-    pub async fn mission_contact(&self, network: NetworkId) -> Result<Option<String>> {
+    pub async fn find_mission_contact(&self, network: NetworkId) -> Result<Option<String>> {
         Ok(fetch_value::<Option<String>>(
             &self.db.connection(),
             "SELECT mission_contact FROM networks WHERE id = ?1",
@@ -195,7 +181,6 @@ impl RouterRepository {
         .flatten())
     }
 
-    /// Creates the network of `draft` and returns its ID.
     pub async fn insert_network(&self, draft: &NetworkDraft) -> Result<NetworkId> {
         let contact = draft.contact.as_ref();
         let id = insert(
@@ -219,7 +204,6 @@ impl RouterRepository {
         Ok(NetworkId(u32::try_from(id).expect("network ids fit u32")))
     }
 
-    /// Sets the kind of network `id`.
     pub async fn set_network_kind(&self, id: NetworkId, kind: NetworkKind) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -237,7 +221,6 @@ impl RouterRepository {
         Ok(())
     }
 
-    /// Deletes `network`, all devices and routers, and their dependent rows.
     pub async fn remove_network(&self, id: NetworkId) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -249,8 +232,7 @@ impl RouterRepository {
         Ok(())
     }
 
-    /// Returns the router or switch of computer `id`.
-    pub async fn router(&self, id: RouterId) -> Result<Option<Router>> {
+    pub async fn find_router(&self, id: RouterId) -> Result<Option<Router>> {
         Ok(fetch_opt(
             &self.db.connection(),
             &format!("SELECT {ROUTER_COLUMNS} WHERE routers.computer_id = ?1"),
@@ -259,8 +241,7 @@ impl RouterRepository {
         .await?)
     }
 
-    /// Returns the main router at `public_ip`.
-    pub async fn router_at(&self, public_ip: &str) -> Result<Option<Router>> {
+    pub async fn find_router_at(&self, public_ip: &str) -> Result<Option<Router>> {
         Ok(fetch_opt(
             &self.db.connection(),
             &format!("SELECT {ROUTER_COLUMNS} WHERE networks.public_ip = ?1 AND {MAIN}"),
@@ -269,8 +250,7 @@ impl RouterRepository {
         .await?)
     }
 
-    /// Returns the main router with `domain`.
-    pub async fn router_of_domain(&self, domain: &str) -> Result<Option<Router>> {
+    pub async fn find_router_of_domain(&self, domain: &str) -> Result<Option<Router>> {
         Ok(fetch_opt(
             &self.db.connection(),
             &format!(
@@ -282,8 +262,8 @@ impl RouterRepository {
         .await?)
     }
 
-    /// Returns the main router with Wi-Fi `bssid` and `essid` (`ServerMap.GetRouter`).
-    pub async fn router_of_wifi(&self, bssid: &str, essid: &str) -> Result<Option<Router>> {
+    /// Grey Hack `ServerMap.GetRouter`.
+    pub async fn find_router_of_wifi(&self, bssid: &str, essid: &str) -> Result<Option<Router>> {
         Ok(fetch_opt(
             &self.db.connection(),
             &format!(
@@ -295,8 +275,7 @@ impl RouterRepository {
         .await?)
     }
 
-    /// Returns network routers and switches with the main router first.
-    pub async fn routers_of(&self, network: NetworkId) -> Result<Vec<Router>> {
+    pub async fn list_routers_of(&self, network: NetworkId) -> Result<Vec<Router>> {
         Ok(fetch_all(
             &self.db.connection(),
             &format!(
@@ -308,8 +287,7 @@ impl RouterRepository {
         .await?)
     }
 
-    /// Returns main routers within `radius` of `map`.
-    pub async fn routers_near(&self, map: [f32; 2], radius: f32) -> Result<Vec<Router>> {
+    pub async fn list_routers_near(&self, map: [f32; 2], radius: f32) -> Result<Vec<Router>> {
         Ok(fetch_all(
             &self.db.connection(),
             &format!(
@@ -321,8 +299,7 @@ impl RouterRepository {
         .await?)
     }
 
-    /// Returns the public address of every network.
-    pub async fn public_addresses(&self) -> Result<Vec<String>> {
+    pub async fn list_public_addresses(&self) -> Result<Vec<String>> {
         Ok(fetch_column(
             &self.db.connection(),
             "SELECT public_ip FROM networks ORDER BY id",
@@ -331,7 +308,6 @@ impl RouterRepository {
         .await?)
     }
 
-    /// Updates router network public data, Wi-Fi, firewall state, and LAN address.
     pub async fn save_router(&self, router: &Router, password_hash: &str) -> Result<()> {
         let contact = router.contact.as_ref();
 
@@ -374,7 +350,7 @@ impl RouterRepository {
         Ok(())
     }
 
-    /// Inserts the router-specific rows after its computer and password were stored by `RouterService`.
+    /// The computer row and password must be stored first.
     pub async fn insert_router_row<L, S>(
         &self,
         draft: &RouterDraft<L, S>,
@@ -402,8 +378,7 @@ impl RouterRepository {
         Ok(id)
     }
 
-    /// Returns `router` forwards in creation order.
-    pub async fn port_forwards(&self, router: RouterId) -> Result<Vec<PortForward>> {
+    pub async fn list_port_forwards(&self, router: RouterId) -> Result<Vec<PortForward>> {
         Ok(fetch_all(
             &self.db.connection(),
             &format!("SELECT {FORWARD_COLUMNS} WHERE port_forwards.router_id = ?1 ORDER BY port_forwards.rowid"),
@@ -412,8 +387,11 @@ impl RouterRepository {
         .await?)
     }
 
-    /// Returns the forward of port `number` of `router`.
-    pub async fn port_forward(&self, router: RouterId, number: u16) -> Result<Option<PortForward>> {
+    pub async fn find_port_forward(
+        &self,
+        router: RouterId,
+        number: u16,
+    ) -> Result<Option<PortForward>> {
         Ok(fetch_opt(
             &self.db.connection(),
             &format!("SELECT {FORWARD_COLUMNS} WHERE port_forwards.router_id = ?1 AND port_forwards.number = ?2"),
@@ -422,8 +400,6 @@ impl RouterRepository {
         .await?)
     }
 
-    /// Forwards router public `number` to computer `port`. Returns whether both ports exist and the
-    /// public number was available.
     pub async fn insert_port_forward(
         &self,
         router: RouterId,
@@ -441,7 +417,6 @@ impl RouterRepository {
             > 0)
     }
 
-    /// Removes `router` forwards targeting `computer`.
     pub async fn remove_port_forwards_to(
         &self,
         router: RouterId,
@@ -458,8 +433,7 @@ impl RouterRepository {
         Ok(())
     }
 
-    /// Returns the firewall rules of `router` in order.
-    pub async fn firewall_rules(&self, router: RouterId) -> Result<Vec<FirewallRule>> {
+    pub async fn list_firewall_rules(&self, router: RouterId) -> Result<Vec<FirewallRule>> {
         Ok(fetch_all::<RuleRow>(
             &self.db.connection(),
             "SELECT allow, port, source, destination FROM router_firewall_rules WHERE router_id = ?1 ORDER BY id",
@@ -471,7 +445,6 @@ impl RouterRepository {
         .collect())
     }
 
-    /// Appends `rule` to the firewall rules of `router`.
     pub async fn insert_firewall_rule(&self, router: RouterId, rule: &FirewallRule) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -490,7 +463,6 @@ impl RouterRepository {
         Ok(())
     }
 
-    /// Removes the firewall rules of `router`.
     pub async fn clear_firewall(&self, router: RouterId) -> Result<()> {
         execute(
             &self.db.connection(),

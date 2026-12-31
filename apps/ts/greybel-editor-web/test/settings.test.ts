@@ -1,4 +1,3 @@
-import type { Page } from 'playwright';
 import { describe, expect, it } from 'vitest';
 
 import { EditorPage } from './support/editor-page.js';
@@ -12,14 +11,14 @@ describe("the project's greybel.json", () => {
     expect(await entry.getAttribute('class')).toContain('template');
     await editor.openFile('greybel.json');
     expect(await editor.getShownFile()).toBe('greybel.json');
-    expect(await page.locator('.cm-content').textContent()).toContain('"mode": "Uglify"');
+    expect(await page.locator('.cm-content').textContent()).toContain('"entries": [    "main.src"  ]');
     await editor.typeCode('{ "build": { "mode": "Beautify" } }');
 
     await expect.poll(() => entry.getAttribute('class')).not.toContain('template');
     await expect.poll(() => page.locator('.transform-mode').textContent()).toBe('Beautify');
   });
 
-  it("should show the language server's problem with it on its line and keep the last valid settings", async () => {
+  it("should show the language server's problem with it on its line and retain the last valid settings", async () => {
     const editor = await EditorPage.open(
       EditorPage.encodeProject('main.src', {
         'main.src': 'print(1)',
@@ -50,6 +49,29 @@ describe("the project's greybel.json", () => {
     await expect.poll(() => page.locator('.cm-lintRange-error').count()).toBeGreaterThan(0);
   });
 
+  it('should use and update a nested project manifest', async () => {
+    const editor = await EditorPage.open(
+      EditorPage.encodeProject('tools/main.src', {
+        'greybel.json': '{}',
+        'main.src': 'x = 1\nx += 1',
+        'tools/greybel.json': '{ "strictMode": true }',
+        'tools/main.src': 'x = 1\nx += 1'
+      })
+    );
+    const { page } = editor;
+
+    await expect.poll(() => page.locator('.cm-lintRange-error').count()).toBeGreaterThan(0);
+    await editor.openFile('main.src');
+    await expect.poll(() => page.locator('.cm-token-variable').count()).toBeGreaterThan(0);
+    expect(await page.locator('.cm-lintRange-error').count()).toBe(0);
+
+    await editor.openFile('tools/greybel.json');
+    await editor.typeCode('{ "strictMode": false }');
+    await editor.openFile('tools/main.src');
+
+    await expect.poll(() => page.locator('.cm-lintRange-error').count()).toBe(0);
+  });
+
   it('should complete and describe its settings', async () => {
     const editor = await EditorPage.open('print(1)');
     const { page } = editor;
@@ -65,26 +87,45 @@ describe("the project's greybel.json", () => {
     await editor.hoverCode('"seed"');
 
     await expect.poll(() => page.locator('.cm-manifest-hover').textContent()).toContain('Seed text');
+    expect(await page.locator('.cm-manifest-hover').textContent()).toContain('Default: "test"');
   });
 });
 
 describe('the world', () => {
-  it('should be generated from run.seed, also by New world', async () => {
-    const seeds = (page: Page) => page.workers().flatMap((worker) => new URL(worker.url()).searchParams.getAll('seed'));
+  it('should be generated from run.seed, and again by New world', async () => {
     const editor = await EditorPage.open(
       EditorPage.encodeProject('main.src', {
-        'main.src': 'print(1)',
+        'main.src': [
+          'computer = get_shell.host_computer',
+          'print("router " + get_router("8.8.8.8").essid_name + " " + (computer.File(home_dir + "/mark.txt") != null))',
+          'computer.touch(home_dir, "mark.txt")'
+        ].join('\n'),
         'greybel.json': JSON.stringify({ run: { seed: 'other' } })
       })
     );
     const { page } = editor;
+    const run = async (count: number): Promise<string> => {
+      await page.locator('button.run').click();
+      await expect.poll(async () => (await editor.getTerminalText()).match(/router \S+ \d/g)?.length ?? 0).toBe(count);
 
-    await expect.poll(() => seeds(page)).toContain('other');
+      return (await editor.getTerminalText()).match(/router \S+ \d/g)!.at(-1)!;
+    };
+
+    const firstRun = await run(1);
+    const secondRun = await run(2);
+
+    await page.locator('button.reset-world').click();
+
+    const resetRun = await run(3);
+
     await editor.openFile('greybel.json');
     await editor.typeCode(JSON.stringify({ run: { seed: 'third' } }));
     await page.locator('button.reset-world').click();
 
-    await expect.poll(() => seeds(page)).toContain('third');
+    const newSeedRun = await run(4);
+
+    expect([secondRun, resetRun]).toEqual([firstRun.replace(/0$/, '1'), firstRun]);
+    expect(newSeedRun.split(' ')[1]).not.toBe(firstRun.split(' ')[1]);
   });
 });
 
@@ -115,7 +156,7 @@ describe('the terminals', () => {
       'print(line)',
       'print("done")'
     ].join('\n');
-    const lineCount = async (manifest: object) => {
+    const countLines = async (manifest: object) => {
       const editor = await EditorPage.open(
         EditorPage.encodeProject('main.src', { 'main.src': script, 'greybel.json': JSON.stringify(manifest) })
       );
@@ -129,13 +170,13 @@ describe('the terminals', () => {
 
       await expect.poll(readClipboard).toContain('done');
 
-      const text = await readClipboard();
+      const text = (await readClipboard()).replaceAll('\r\n', '\n');
 
       return text.split('\n').filter((line) => line !== '' && line !== 'done').length;
     };
 
-    expect(await lineCount({})).toBe(34);
-    expect(await lineCount({ run: { lineLimits: { textPerLine: 256 } } })).toBe(1);
+    expect(await countLines({})).toBe(34);
+    expect(await countLines({ run: { lineLimits: { textPerLine: 256 } } })).toBe(1);
   });
 
   it('should follow the renaming of their script', async () => {

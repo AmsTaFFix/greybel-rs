@@ -3,13 +3,14 @@ use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::Vm;
+use super::{ProfileCodeKind, Vm};
 use crate::bytecode::Location;
 use crate::value::Value;
 
 #[derive(Debug, Default)]
 pub struct DebugControl {
     breakpoints: RefCell<FxHashMap<Rc<str>, FxHashSet<u32>>>,
+    pause_request: Cell<bool>,
     stop_depth: Cell<Option<usize>>,
     stop_reason: Cell<StopReason>,
 }
@@ -46,10 +47,12 @@ impl DebugControl {
     }
 
     pub fn pause(&self) {
+        self.pause_request.set(true);
         self.stop_depth.set(Some(usize::MAX));
     }
 
     pub fn step(&self, mode: StepMode, depth: usize) {
+        self.pause_request.set(false);
         self.stop_depth.set(Some(match mode {
             StepMode::Into => usize::MAX,
             StepMode::Over => depth,
@@ -58,6 +61,7 @@ impl DebugControl {
     }
 
     pub fn resume(&self) {
+        self.pause_request.set(false);
         self.stop_depth.set(None);
     }
 
@@ -66,12 +70,24 @@ impl DebugControl {
         self.stop_reason.get()
     }
 
-    fn should_stop(&self, depth: usize, location: impl FnOnce() -> Option<Location>) -> bool {
+    fn check_pause(&self) -> bool {
+        let pause_request = self.pause_request.replace(false);
+
+        if pause_request {
+            self.stop_depth.set(None);
+            self.stop_reason.set(StopReason::Step);
+        }
+
+        pause_request
+    }
+
+    fn check_stop(&self, depth: usize, location: impl FnOnce() -> Option<Location>) -> bool {
         if self
             .stop_depth
             .get()
             .is_some_and(|stop_depth| depth <= stop_depth)
         {
+            self.pause_request.set(false);
             self.stop_depth.set(None);
             self.stop_reason.set(StopReason::Step);
 
@@ -96,6 +112,7 @@ impl DebugControl {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameView {
+    pub name: String,
     pub location: Option<Location>,
     pub start: Option<Location>,
 }
@@ -113,16 +130,23 @@ impl Vm {
     #[must_use]
     pub fn frames(&self) -> Vec<FrameView> {
         self.all_frames()
-            .map(|(frame, _)| FrameView {
-                location: self.frame_location(frame),
-                start: self
-                    .program
-                    .code(frame.code)
-                    .sources
-                    .iter()
-                    .flatten()
-                    .next()
-                    .map(|source| self.program.location(*source)),
+            .map(|(frame, _)| {
+                let code = self.program.code(frame.code);
+                let kind = code.name.as_deref().map_or(
+                    ProfileCodeKind::AnonymousFunction,
+                    ProfileCodeKind::NamedFunction,
+                );
+
+                FrameView {
+                    name: kind.create_display_name(),
+                    location: self.frame_location(frame),
+                    start: code
+                        .sources
+                        .iter()
+                        .flatten()
+                        .next()
+                        .map(|source| self.program.location(*source)),
+                }
             })
             .collect()
     }
@@ -168,12 +192,18 @@ impl Vm {
         locals
     }
 
-    pub(super) fn debug_stop(&self) -> bool {
+    pub(super) fn check_debug_pause(&self) -> bool {
+        self.debug
+            .as_ref()
+            .is_some_and(|control| control.check_pause())
+    }
+
+    pub(super) fn check_debug_stop(&self) -> bool {
         let Some(control) = &self.debug else {
             return false;
         };
 
-        control.should_stop(self.depth(), || self.frame_location(self.frame()))
+        control.check_stop(self.depth(), || self.frame_location(self.frame()))
     }
 
     pub(super) fn take_debug_control(&mut self) -> Option<Rc<DebugControl>> {

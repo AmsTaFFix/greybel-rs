@@ -1,6 +1,3 @@
-# Checks, lints and tests (reman's tasks, without op-lint), then deploys the sites and the editor service.
-# Pull requests test the projects their changes reach (`reman impact`) and get Netlify previews; pushes to main test
-# everything and deploy what changed.
 name: CI
 
 on:
@@ -15,6 +12,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -24,6 +22,7 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -34,6 +33,7 @@ jobs:
       dotnet: ${{ steps.impact.outputs.dotnet }}
       editor: ${{ steps.impact.outputs.editor }}
       reference: ${{ steps.impact.outputs.reference }}
+      home: ${{ steps.impact.outputs.home }}
       service: ${{ steps.impact.outputs.service }}
     steps:
       - uses: actions/checkout@v4
@@ -41,8 +41,9 @@ jobs:
           fetch-depth: 0
       - id: setup
         uses: ./.github/actions/setup
-      # A push is measured from the commit of main's last successful CI run, so what a failed or cancelled run
-      # tested or deployed is tested and deployed again; without one, from the first commit, which reaches everything.
+        with:
+          rust-cache: 'false'
+      # Measure pushes from main's last successful CI run so failed or cancelled runs are retested.
       - id: base
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,11 +59,11 @@ jobs:
           echo "sha=$base" >> "$GITHUB_OUTPUT"
           echo "measured from $base"
       - name: Change files
-        run: cargo reman check --since "${{ steps.base.outputs.sha }}"
+        run: reman check --base "${{ steps.base.outputs.sha }}"
       - id: impact
         name: Projects the changes reach
         run: |
-          cargo reman impact --since "${{ steps.base.outputs.sha }}" | tee impact.txt
+          reman impact --since "${{ steps.base.outputs.sha }}" | tee impact.txt
           has() { grep -qE "$1" impact.txt && echo true || echo false; }
           {
             if [ "${{ github.event_name }}" != workflow_dispatch ]; then
@@ -77,10 +78,12 @@ jobs:
             if [ "${{ github.event_name }}" = workflow_dispatch ]; then
               echo "editor=true"
               echo "reference=true"
+              echo "home=true"
               echo "service=true"
             else
               echo "editor=$(has '^ts/greybel-editor-web$')"
               echo "reference=$(has '^ts/greybel-api-reference-site$')"
+              echo "home=$(has '^ts/greybel-home-site$')"
               echo "service=$(has '^rs/greybel-editor-service$')"
             fi
           } >> "$GITHUB_OUTPUT"
@@ -88,6 +91,7 @@ jobs:
   lint:
     needs: changes
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -97,96 +101,355 @@ jobs:
           nightly: 'true'
           node: 'true'
           dotnet: 'true'
-      - name: rustfmt, clippy, ESLint and Prettier, CSharpier
+          cache-save: ${{ github.ref == 'refs/heads/main' }}
+      - name: rustfmt, clippy, ESLint and Prettier, generated files, histories, CSharpier, install.sh
         run: >-
-          cargo reman lint --no-fail-fast
+          reman lint --no-fail-fast
           ${{ github.event_name != 'workflow_dispatch' && format('--since {0}', needs.changes.outputs.base) || '' }}
-          --task rustfmt --task clippy --task format --task csharpier
+          --task rustfmt --task clippy --task format --task generated --task typeport-generated --task histories
+          --task csharpier --task install-script
+
+  # greybel-cli embeds greyhack-script-window-page, which rust-build needs before the other WebAssembly.
+  window-page:
+    uses: ./.github/workflows/wasm.yml
+    with:
+      crates: '["greyhack-script-window-web"]'
+
+  wasm:
+    uses: ./.github/workflows/wasm.yml
+    with:
+      crates: >-
+        ["greybel-lsp-web", "greybel-daemon-web", "greybel-runtime-web", "greyhack-world-operations-web",
+        "greybel-builder-web", "greyhack-terminal-web", "greybel-api-reference-web"]
+
+  # rust-integration runs the integration tests archived here.
+  rust-build:
+    needs: [changes, window-page]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      archives: ${{ steps.archive.outputs.archives }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          sccache: 'true'
+          cache-shared-key: rust-build
+          cache-save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Download window-page
+        timeout-minutes: 17
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/download-artifacts.sh "greybel/ts/greyhack-script-window-page/dist" 'window-page'
+      - id: archive
+        name: Build and archive the integration tests
+        run: |
+          .github/scripts/rust-archive.sh build "$RUNNER_TEMP/archives" ${{ github.event_name != 'workflow_dispatch' && format('--since {0}', needs.changes.outputs.base) || '' }}
+          echo "archives=$([ -s "$RUNNER_TEMP/archives/tasks" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.archive.outputs.archives == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-archives
+          path: ${{ runner.temp }}/archives
+          compression-level: 0
+          retention-days: 1
+
+  # These integration tests invoke Cargo and require the original target folder, so they build separately from
+  # rust-build, in parallel.
+  rust-cargo-tests:
+    name: rust-cargo-tests (${{ matrix.slice }}/3)
+    needs: [changes, window-page]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [1, 2, 3]
+    env:
+      NEXTEST_FAILURE_OUTPUT: immediate-final
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          sccache: 'true'
+          cache-shared-key: rust-build
+          cache-save: 'false'
+      - name: Download window-page
+        timeout-minutes: 17
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/download-artifacts.sh "greybel/ts/greyhack-script-window-page/dist" 'window-page'
+      - name: Integration tests that call Cargo
+        run: .github/scripts/rust-archive.sh cargo "$RUNNER_TEMP/archives" ${{ matrix.slice }}/3 ${{ github.event_name != 'workflow_dispatch' && format('--since {0}', needs.changes.outputs.base) || '' }}
+      # A restored target/tmp/greybel-examples would lack its hard-linked example programs.
+      - name: Remove test files
+        if: always()
+        run: rm -rf target/tmp
+
+  # Runs tests that do not invoke Cargo from rust-build's archives.
+  rust-integration:
+    name: rust-integration (${{ matrix.slice }}/4)
+    needs: [changes, rust-build]
+    if: needs.rust-build.outputs.archives == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [1, 2, 3, 4]
+    env:
+      NEXTEST_FAILURE_OUTPUT: immediate-final
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Download rust-archives
+        timeout-minutes: 17
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/download-artifacts.sh "${{ runner.temp }}/archives" 'rust-archives'
+      - name: Integration tests
+        run: .github/scripts/rust-archive.sh run "$RUNNER_TEMP/archives" ${{ matrix.slice }}/4
 
   rust:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NEXTEST_FAILURE_OUTPUT: immediate-final
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
-          wasm: 'true'
-          node: 'true'
-          dotnet: 'true'
-      - name: Unit and integration tests
+          sccache: 'true'
+          cache-save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Unit and doc tests
         run: >-
-          cargo reman test unit integration --language rust --no-fail-fast
+          reman test unit integration --language rust --no-fail-fast --task unit --task binary-unit --task doc
           ${{ github.event_name != 'workflow_dispatch' && format('--since {0}', needs.changes.outputs.base) || '' }}
+      - name: Remove test files
+        if: always()
+        run: rm -rf target/tmp
+
+  # Feature and target builds use different dependency features, so they compile separately from the workspace build.
+  # Group `other` selects tasks not assigned to the other groups and jobs.
+  rust-features:
+    name: rust-features (${{ matrix.group }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: features
+            tasks: message-hook image
+          - group: wasm
+            tasks: wasm
+          - group: other
+            tasks: ''
+    env:
+      NEXTEST_FAILURE_OUTPUT: immediate-final
+      SINCE: ${{ github.event_name != 'workflow_dispatch' && format('--since {0}', needs.changes.outputs.base) || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          wasm: ${{ matrix.group != 'features' }}
+          dotnet: ${{ matrix.group != 'wasm' }}
+          mono-regex: ${{ matrix.group != 'wasm' }}
+          sccache: 'true'
+          cache-key: ${{ matrix.group }}
+          cache-save: ${{ github.ref == 'refs/heads/main' }}
+          # No Ultralight: these jobs omit suite `browser` while the browser plugin has `release = false`.
+      - id: tasks
+        name: Tasks
+        env:
+          TASKS: ${{ matrix.tasks }}
+        run: |
+          # shellcheck disable=SC2086
+          if [ -n "$TASKS" ]; then
+            tasks=$(printf -- ' --task %s' $TASKS)
+          else
+            tasks=$(.github/scripts/split-tasks.sh "integration unit binary-unit doc message-hook image wasm" \
+              unit integration --language rust $SINCE)
+          fi
+          echo "tasks=$tasks" >> "$GITHUB_OUTPUT"
+      - name: Feature and target tests
+        if: steps.tasks.outputs.tasks != ''
+        run: |
+          # shellcheck disable=SC2086
+          reman test unit integration --language rust --no-fail-fast $SINCE ${{ steps.tasks.outputs.tasks }}
+      - name: Remove test files
+        if: always()
+        run: rm -rf target/tmp
 
   dotnet:
     needs: changes
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
+          rust-cache: 'false'
           dotnet: 'true'
+          # No Ultralight: these jobs omit suite `browser` while the browser plugin has `release = false`.
       - name: Unit tests
         run: >-
-          cargo reman test unit --language dotnet --no-fail-fast
+          reman test unit --language dotnet --no-fail-fast
           ${{ github.event_name != 'workflow_dispatch' && format('--since {0}', needs.changes.outputs.base) || '' }}
 
+  # The TypeScript jobs read the WebAssembly jobs' builds (WASM_PREBUILT) and have no WebAssembly toolchain, so a build
+  # that compiled a crate would fail.
   typescript:
-    needs: changes
+    needs: [changes, window-page, wasm]
     if: needs.changes.outputs.typescript == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SINCE: ${{ github.event_name != 'workflow_dispatch' && format('--since {0}', needs.changes.outputs.base) || '' }}
+      WASM_PREBUILT: ${{ github.workspace }}/target/wasm/bindgen
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
-          wasm: 'true'
           node: 'true'
+          sccache: 'true'
+          cache-save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Download wasm-*
+        timeout-minutes: 17
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/download-artifacts.sh "${{ env.WASM_PREBUILT }}" 'wasm-*'
       - name: Build every workspace's packages
-        run: cargo reman run build --language typescript
-      - name: Chromium for the browser tests
-        # Through a package of each workspace that has playwright: neither workspace root does. Without --with-deps:
-        # the runner image has Chromium's libraries and xvfb, and the fonts it would add took minutes from apt.
-        run: |
-          pnpm --dir greybel/ts/greybel-lsp-web exec playwright install chromium
-          pnpm --dir apps/ts/greybel-editor-web exec playwright install chromium
-      - name: Unit tests
-        run: >-
-          cargo reman test unit --language typescript --no-fail-fast
-          ${{ github.event_name != 'workflow_dispatch' && format('--since {0}', needs.changes.outputs.base) || '' }}
-      - name: greybel-vs in VS Code, desktop and web
-        run: >-
-          xvfb-run -a cargo reman test integration --language typescript --no-fail-fast
-          ${{ github.event_name != 'workflow_dispatch' && format('--since {0}', needs.changes.outputs.base) || '' }}
-      # The production builds of the sites, with their .wasm URLs on Spaces (vite.config.ts, WASM_BASE_URL).
+        run: reman run build --language typescript
+      - name: Package the extension as the release does
+        working-directory: apps/ts/greybel-vs
+        run: node scripts/package.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: sites
           path: |
             apps/ts/greybel-editor-web/dist
             apps/ts/greybel-api-reference-site/dist
+            apps/ts/greybel-home-site/dist
           retention-days: 7
+      - id: tasks
+        name: Tasks besides typescript-web's
+        run: |
+          # shellcheck disable=SC2086
+          tasks=$(.github/scripts/split-tasks.sh "web" integration --language typescript $SINCE)
+          echo "tasks=$tasks" >> "$GITHUB_OUTPUT"
+      - name: greybel-vs in VS Code desktop
+        if: steps.tasks.outputs.tasks != ''
+        run: |
+          # shellcheck disable=SC2086
+          xvfb-run -a reman test integration --language typescript --no-fail-fast $SINCE ${{ steps.tasks.outputs.tasks }}
 
+  typescript-web:
+    needs: [changes, window-page, wasm]
+    if: needs.changes.outputs.typescript == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SINCE: ${{ github.event_name != 'workflow_dispatch' && format('--since {0}', needs.changes.outputs.base) || '' }}
+      WASM_PREBUILT: ${{ github.workspace }}/target/wasm/bindgen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          rust-cache: 'false'
+          node: 'true'
+      - id: tasks
+        name: Select web tasks
+        run: |
+          # shellcheck disable=SC2086
+          plan=$(reman test integration --language typescript $SINCE --task web --dry-run)
+          echo "$plan"
+          tasks=$(grep '^== ' <<<"$plan" || true)
+          echo "has_tasks=$([ -n "$tasks" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Download wasm-*
+        if: steps.tasks.outputs.has_tasks == 'true'
+        timeout-minutes: 17
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/download-artifacts.sh "${{ env.WASM_PREBUILT }}" 'wasm-*'
+      - name: Build every workspace's packages
+        if: steps.tasks.outputs.has_tasks == 'true'
+        run: reman run build --language typescript
+      - name: greybel-vs in VS Code for the Web
+        if: steps.tasks.outputs.has_tasks == 'true'
+        run: |
+          # shellcheck disable=SC2086
+          xvfb-run -a reman test integration --language typescript --no-fail-fast $SINCE --task web
+
+  typescript-unit:
+    needs: [changes, window-page, wasm]
+    if: needs.changes.outputs.typescript == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      WASM_PREBUILT: ${{ github.workspace }}/target/wasm/bindgen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          node: 'true'
+          sccache: 'true'
+          cache-save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Download wasm-*
+        timeout-minutes: 17
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/download-artifacts.sh "${{ env.WASM_PREBUILT }}" 'wasm-*'
+      - name: Build every workspace's packages
+        run: reman run build --language typescript
+      - name: Unit tests
+        run: >-
+          reman test unit --language typescript --no-fail-fast
+          ${{ github.event_name != 'workflow_dispatch' && format('--since {0}', needs.changes.outputs.base) || '' }}
+
+  # Deploys previews for same-repository pull requests, and production only from main.
   deploy:
-    needs: [changes, lint, rust, dotnet, typescript]
+    needs: [changes, lint, window-page, wasm, rust-build, rust-cargo-tests, rust-integration, rust, rust-features, dotnet, typescript, typescript-web, typescript-unit]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure')
-      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+          || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main'))
       && (needs.changes.outputs.editor == 'true' || needs.changes.outputs.reference == 'true'
+          || needs.changes.outputs.home == 'true'
           || (needs.changes.outputs.service == 'true' && github.event_name != 'pull_request'))
     uses: ./.github/workflows/deploy.yml
     with:
-      editor: ${{ needs.changes.outputs.editor == 'true' && needs.typescript.result == 'success' }}
-      reference: ${{ needs.changes.outputs.reference == 'true' && needs.typescript.result == 'success' }}
-      service: ${{ needs.changes.outputs.service == 'true' && needs.rust.result == 'success' && github.event_name != 'pull_request' }}
+      editor: ${{ needs.changes.outputs.editor == 'true' && needs.typescript.result == 'success' && needs.typescript-web.result == 'success' && needs.typescript-unit.result == 'success' }}
+      reference: ${{ needs.changes.outputs.reference == 'true' && needs.typescript.result == 'success' && needs.typescript-web.result == 'success' && needs.typescript-unit.result == 'success' }}
+      home: ${{ needs.changes.outputs.home == 'true' && needs.typescript.result == 'success' && needs.typescript-web.result == 'success' && needs.typescript-unit.result == 'success' }}
+      service: ${{ needs.changes.outputs.service == 'true' && needs.rust-build.result == 'success' && needs.rust-cargo-tests.result == 'success' && needs.rust-integration.result == 'success' && needs.rust.result == 'success' && needs.rust-features.result == 'success' && github.event_name != 'pull_request' }}
     permissions:
       contents: read
+      actions: read
       pull-requests: write
     secrets: inherit

@@ -1,5 +1,3 @@
-//! Shared helpers for `greyhack-test-support-client` integration tests.
-
 #[cfg(feature = "game")]
 pub mod game;
 #[cfg(feature = "game")]
@@ -35,9 +33,11 @@ pub mod parity_logs;
 #[cfg(feature = "game")]
 pub mod parity_missions;
 #[cfg(feature = "game")]
+pub mod parity_npc_lateness;
+#[cfg(feature = "game")]
 pub mod parity_npc_mail;
 #[cfg(feature = "game")]
-pub mod parity_payment_timing;
+pub mod parity_payment_schedule;
 #[cfg(feature = "game")]
 pub mod parity_random_content;
 #[cfg(feature = "game")]

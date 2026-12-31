@@ -2,7 +2,6 @@ use std::sync::LazyLock;
 
 use crate::TERMINAL_TEXT;
 
-/// Font atlas with one alpha byte per pixel, ordered by row from top to bottom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtlasFile {
     pub font: &'static str,
@@ -13,7 +12,6 @@ pub struct AtlasFile {
 }
 
 impl AtlasFile {
-    /// Returns font atlases in font declaration order.
     #[must_use]
     pub fn all() -> &'static [Self] {
         static ALL: LazyLock<Vec<AtlasFile>> = LazyLock::new(|| {

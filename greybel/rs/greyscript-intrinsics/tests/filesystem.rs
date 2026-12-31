@@ -1,17 +1,17 @@
 use greyhack_behaviour::{FileData, PermissionSet, ROOT_USER, parse_date};
 use greyhack_world_core::NodeDraft;
 
-use crate::support::filesystem::world;
+use crate::support::filesystem::create_world;
 use crate::support::scripts::run_on_host;
 
 #[test]
 fn should_print_file_dates_without_following_symlinks() {
-    let world = world();
+    let world = create_world();
     let computer = world.handle.player();
 
     world.modules.routines.set_date("05/Mar/2026 - 14:07");
 
-    let home = greybel_test_support::future::block_on(world.modules.core.files.lookup.folder(
+    let home = greybel_test_support::future::block_on(world.modules.core.files.lookup.find_folder(
         computer,
         "/home/test",
         false,
@@ -21,11 +21,11 @@ fn should_print_file_dates_without_following_symlinks() {
 
     greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
         &home,
-        &NodeDraft::file(
+        &NodeDraft::new_file(
             "dated",
             "test",
-            PermissionSet::default_for(false),
-            FileData::text("date"),
+            PermissionSet::from_folder_flag(false),
+            FileData::from_text("date"),
         ),
     ))
     .unwrap();
@@ -39,7 +39,7 @@ fn should_print_file_dates_without_following_symlinks() {
     assert_eq!(error, None);
     assert_eq!(output.trim_end(), "05/Mar/2026 14:07");
 
-    let file = greybel_test_support::future::block_on(world.modules.core.files.lookup.file(
+    let file = greybel_test_support::future::block_on(world.modules.core.files.lookup.find_file(
         computer,
         "/home/test/dated",
         false,
@@ -52,23 +52,24 @@ fn should_print_file_dates_without_following_symlinks() {
 
 #[test]
 fn should_check_write_on_the_file_for_set_content_and_update_size_and_date() {
-    let world = world();
+    let world = create_world();
     let computer = world.handle.player();
-    let mut home = greybel_test_support::future::block_on(world.modules.core.files.lookup.folder(
-        computer,
-        "/home/test",
-        false,
-    ))
-    .unwrap()
-    .unwrap();
+    let mut home =
+        greybel_test_support::future::block_on(world.modules.core.files.lookup.find_folder(
+            computer,
+            "/home/test",
+            false,
+        ))
+        .unwrap()
+        .unwrap();
     let mut file =
         greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
             &home,
-            &NodeDraft::file(
+            &NodeDraft::new_file(
                 "content",
                 "test",
                 PermissionSet::parse("-rw-r--r--").unwrap(),
-                FileData::text(""),
+                FileData::from_text(""),
             ),
         ))
         .unwrap();
@@ -94,10 +95,9 @@ fn should_check_write_on_the_file_for_set_content_and_update_size_and_date() {
     );
 }
 
-/// Validation wording and false results of `FileIntrinsics.copy`, `symlink`, and `set_content`.
 #[test]
 fn should_word_file_validation_failures_like_the_game() {
-    let world = world();
+    let world = create_world();
     let code = r#"f = get_shell.host_computer.File("/bin/ls")
 print f.copy("/" + "a/" * 17, "x")
 print f.symlink(home_dir, "x" * 129)
@@ -115,7 +115,7 @@ print f.set_content(null)"#;
 
 #[test]
 fn should_word_listing_and_self_copy_failures_like_the_game() {
-    let world = world();
+    let world = create_world();
     let computer = world.handle.player();
     let mut etc = greybel_test_support::future::block_on(
         world
@@ -123,7 +123,7 @@ fn should_word_listing_and_self_copy_failures_like_the_game() {
             .core
             .files
             .lookup
-            .folder(computer, "/etc", false),
+            .find_folder(computer, "/etc", false),
     )
     .unwrap()
     .unwrap();
@@ -147,19 +147,19 @@ fn should_word_listing_and_self_copy_failures_like_the_game() {
 
 #[test]
 fn should_return_null_when_an_intrinsic_cannot_traverse_the_file() {
-    let world = world();
+    let world = create_world();
     let computer = world.handle.player();
-    let home = greybel_test_support::future::block_on(world.modules.core.files.lookup.folder(
+    let home = greybel_test_support::future::block_on(world.modules.core.files.lookup.find_folder(
         computer,
         "/home/test",
         false,
     ))
     .unwrap()
     .unwrap();
-    let locked =
+    let locked_folder =
         greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
             &home,
-            &NodeDraft::folder(
+            &NodeDraft::new_folder(
                 "locked",
                 ROOT_USER,
                 PermissionSet::parse("drwx------").unwrap(),
@@ -168,12 +168,12 @@ fn should_return_null_when_an_intrinsic_cannot_traverse_the_file() {
         .unwrap();
 
     greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
-        &locked,
-        &NodeDraft::file(
+        &locked_folder,
+        &NodeDraft::new_file(
             "secret",
             ROOT_USER,
-            PermissionSet::default_for(false),
-            FileData::text("secret"),
+            PermissionSet::from_folder_flag(false),
+            FileData::from_text("secret"),
         ),
     ))
     .unwrap();
@@ -190,9 +190,9 @@ fn should_return_null_when_an_intrinsic_cannot_traverse_the_file() {
 
 #[test]
 fn should_warn_when_copy_and_delete_skip_entries() {
-    let world = world();
+    let world = create_world();
     let computer = world.handle.player();
-    let home = greybel_test_support::future::block_on(world.modules.core.files.lookup.folder(
+    let home = greybel_test_support::future::block_on(world.modules.core.files.lookup.find_folder(
         computer,
         "/home/test",
         false,
@@ -202,27 +202,27 @@ fn should_warn_when_copy_and_delete_skip_entries() {
     let source =
         greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
             &home,
-            &NodeDraft::folder("source", "test", PermissionSet::default_for(true)),
+            &NodeDraft::new_folder("source", "test", PermissionSet::from_folder_flag(true)),
         ))
         .unwrap();
 
     greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
         &source,
-        &NodeDraft::file(
+        &NodeDraft::new_file(
             "visible",
             "test",
-            PermissionSet::default_for(false),
-            FileData::text("visible"),
+            PermissionSet::from_folder_flag(false),
+            FileData::from_text("visible"),
         ),
     ))
     .unwrap();
     greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
         &source,
-        &NodeDraft::file(
+        &NodeDraft::new_file(
             "secret",
             ROOT_USER,
             PermissionSet::parse("-rw-------").unwrap(),
-            FileData::text("secret"),
+            FileData::from_text("secret"),
         ),
     ))
     .unwrap();
@@ -239,7 +239,7 @@ fn should_warn_when_copy_and_delete_skip_entries() {
         "Warning: one or more files or folders cannot be copied."
     );
 
-    let home = greybel_test_support::future::block_on(world.modules.core.files.lookup.folder(
+    let home = greybel_test_support::future::block_on(world.modules.core.files.lookup.find_folder(
         computer,
         "/home/test",
         false,
@@ -249,33 +249,33 @@ fn should_warn_when_copy_and_delete_skip_entries() {
     let top =
         greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
             &home,
-            &NodeDraft::folder("top", "test", PermissionSet::default_for(true)),
+            &NodeDraft::new_folder("top", "test", PermissionSet::from_folder_flag(true)),
         ))
         .unwrap();
-    let locked =
+    let locked_folder =
         greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
             &top,
-            &NodeDraft::folder("locked", ROOT_USER, PermissionSet::default_for(true)),
+            &NodeDraft::new_folder("locked", ROOT_USER, PermissionSet::from_folder_flag(true)),
         ))
         .unwrap();
 
     greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
         &top,
-        &NodeDraft::file(
+        &NodeDraft::new_file(
             "removed",
             "test",
-            PermissionSet::default_for(false),
-            FileData::text("removed"),
+            PermissionSet::from_folder_flag(false),
+            FileData::from_text("removed"),
         ),
     ))
     .unwrap();
     greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
-        &locked,
-        &NodeDraft::file(
+        &locked_folder,
+        &NodeDraft::new_file(
             "kept",
             ROOT_USER,
-            PermissionSet::default_for(false),
-            FileData::text("kept"),
+            PermissionSet::from_folder_flag(false),
+            FileData::from_text("kept"),
         ),
     ))
     .unwrap();
@@ -298,9 +298,9 @@ fn should_warn_when_copy_and_delete_skip_entries() {
 
 #[test]
 fn should_move_without_read_but_require_folder_write_only_across_parents() {
-    let world = world();
+    let world = create_world();
     let computer = world.handle.player();
-    let home = greybel_test_support::future::block_on(world.modules.core.files.lookup.folder(
+    let home = greybel_test_support::future::block_on(world.modules.core.files.lookup.find_folder(
         computer,
         "/home/test",
         false,
@@ -310,23 +310,23 @@ fn should_move_without_read_but_require_folder_write_only_across_parents() {
     let source =
         greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
             &home,
-            &NodeDraft::folder("source", "test", PermissionSet::default_for(true)),
+            &NodeDraft::new_folder("source", "test", PermissionSet::from_folder_flag(true)),
         ))
         .unwrap();
 
     greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
         &source,
-        &NodeDraft::file(
+        &NodeDraft::new_file(
             "no-read",
             ROOT_USER,
             PermissionSet::parse("-rw-------").unwrap(),
-            FileData::text("secret"),
+            FileData::from_text("secret"),
         ),
     ))
     .unwrap();
     greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
         &source,
-        &NodeDraft::folder("locked", ROOT_USER, PermissionSet::default_for(true)),
+        &NodeDraft::new_folder("locked", ROOT_USER, PermissionSet::from_folder_flag(true)),
     ))
     .unwrap();
 
@@ -345,23 +345,24 @@ fn should_move_without_read_but_require_folder_write_only_across_parents() {
 
 #[test]
 fn should_require_write_and_execute_on_the_parent_for_rename() {
-    let world = world();
+    let world = create_world();
     let computer = world.handle.player();
-    let mut home = greybel_test_support::future::block_on(world.modules.core.files.lookup.folder(
-        computer,
-        "/home/test",
-        false,
-    ))
-    .unwrap()
-    .unwrap();
+    let mut home =
+        greybel_test_support::future::block_on(world.modules.core.files.lookup.find_folder(
+            computer,
+            "/home/test",
+            false,
+        ))
+        .unwrap()
+        .unwrap();
     let file =
         greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
             &home,
-            &NodeDraft::file(
+            &NodeDraft::new_file(
                 "old",
                 "test",
-                PermissionSet::default_for(false),
-                FileData::text("old"),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_text("old"),
             ),
         ))
         .unwrap();
@@ -384,7 +385,7 @@ fn should_require_write_and_execute_on_the_parent_for_rename() {
 
 #[test]
 fn should_reject_a_text_file_renamed_as_the_apt_cache() {
-    let world = world();
+    let world = create_world();
     let computer = world.handle.player();
     let apt = greybel_test_support::future::block_on(
         world
@@ -392,18 +393,18 @@ fn should_reject_a_text_file_renamed_as_the_apt_cache() {
             .core
             .files
             .lookup
-            .folder(computer, "/etc/apt", false),
+            .find_folder(computer, "/etc/apt", false),
     )
     .unwrap()
     .unwrap();
 
     greybel_test_support::future::block_on(world.modules.libraries.generator.add_full_node(
         &apt,
-        &NodeDraft::file(
+        &NodeDraft::new_file(
             "aptcache.bin",
             ROOT_USER,
-            PermissionSet::default_for(false),
-            FileData::text("not a cache"),
+            PermissionSet::from_folder_flag(false),
+            FileData::from_text("not a cache"),
         ),
     ))
     .unwrap();

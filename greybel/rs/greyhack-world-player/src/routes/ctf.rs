@@ -1,5 +1,3 @@
-//! Operations on CTF events (`CTFIntrinsics`).
-
 use greyhack_world_programs::protocol::{
     CtfGetCreatorName, CtfGetDescription, CtfGetMailContent, CtfGetTemplate, CtfPlayerSuccess,
 };
@@ -19,7 +17,7 @@ pub(crate) fn register<
                     message: CtfGetDescription| {
             let world = &*ctx.modules;
 
-            event_text(
+            read_event_text(
                 world,
                 &ctx.trees.objects(call.tree).ctf(message.ctf)?,
                 |event| &event.description,
@@ -33,7 +31,7 @@ pub(crate) fn register<
                     message: CtfGetTemplate| {
             let world = &*ctx.modules;
 
-            event_text(
+            read_event_text(
                 world,
                 &ctx.trees.objects(call.tree).ctf(message.ctf)?,
                 |event| &event.public_address,
@@ -61,7 +59,7 @@ pub(crate) fn register<
                     message: CtfGetCreatorName| {
             let world = &*ctx.modules;
 
-            event_text(
+            read_event_text(
                 world,
                 &ctx.trees.objects(call.tree).ctf(message.ctf)?,
                 |event| &event.creator_name,
@@ -75,7 +73,7 @@ pub(crate) fn register<
                     message: CtfGetMailContent| {
             let world = &*ctx.modules;
 
-            event_text(
+            read_event_text(
                 world,
                 &ctx.trees.objects(call.tree).ctf(message.ctf)?,
                 |event| &event.mail_content,
@@ -85,20 +83,15 @@ pub(crate) fn register<
     );
 }
 
-/// Extracts event text with `read` if the event still exists.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
-async fn event_text(
+async fn read_event_text(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     ctf: &CtfRef,
-    read: impl FnOnce(&CtfEvent) -> &str,
+    field: impl FnOnce(&CtfEvent) -> &str,
 ) -> Result<Option<String>> {
     Ok(world
         .module::<crate::PlayerModule>()
         .ctf
         .ctf_event(&ctf.event)
         .await?
-        .map(|event| read(&event).to_owned()))
+        .map(|event| field(&event).to_owned()))
 }

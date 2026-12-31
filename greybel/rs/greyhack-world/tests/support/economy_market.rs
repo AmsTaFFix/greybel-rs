@@ -2,8 +2,7 @@ use greyhack_behaviour::{Side, hash_password};
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_economy::{Offer, SubWallet, WalletId};
 
-/// A world whose wallet `seller` has 40 Bitcoin and whose wallet `buyer` has $100000 in its bank.
-pub async fn market() -> (World, WalletId, WalletId) {
+pub async fn create_market_world() -> (World, WalletId, WalletId) {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
 
     world
@@ -83,7 +82,6 @@ pub async fn market() -> (World, WalletId, WalletId) {
     (world, seller, buyer)
 }
 
-/// The balance of `wallet` in `coin`.
 pub async fn balance(world: &World, wallet: WalletId, coin: &str) -> Option<f64> {
     world
         .modules
@@ -94,8 +92,7 @@ pub async fn balance(world: &World, wallet: WalletId, coin: &str) -> Option<f64>
         .unwrap()
 }
 
-/// The money of bank account `number`.
-pub async fn money(world: &World, number: &str) -> f64 {
+pub async fn bank_balance(world: &World, number: &str) -> f64 {
     world
         .modules
         .economy
@@ -107,7 +104,6 @@ pub async fn money(world: &World, number: &str) -> f64 {
         .money
 }
 
-/// The offers on `coin` named `name` on `side`.
 pub async fn offers(world: &World, name: &str, side: Side) -> Vec<Offer> {
     let coin = world
         .modules

@@ -3,7 +3,7 @@ use greyhack_world_core::{Computer, Hardware, Node, Port, Router, User};
 use greyhack_world_economy::Coin;
 use greyhack_world_libraries::Library;
 
-use crate::support::{computers, routers};
+use crate::support::{read_computers, read_routers};
 
 #[derive(Debug, PartialEq)]
 pub struct ComputerSnapshot {
@@ -24,16 +24,16 @@ pub struct WorldSnapshot {
     date: String,
 }
 
-pub async fn snapshot(world: &World) -> WorldSnapshot {
+pub async fn capture_snapshot(world: &World) -> WorldSnapshot {
     let mut router_rows = Vec::new();
 
-    for router in routers(world).await {
+    for router in read_routers(world).await {
         let kernel = world
             .modules
             .core
             .networks
             .routers
-            .kernel_version(router.id)
+            .read_kernel_version(router.id)
             .await
             .unwrap();
 
@@ -42,13 +42,13 @@ pub async fn snapshot(world: &World) -> WorldSnapshot {
 
     let mut computer_rows = Vec::new();
 
-    for computer in computers(world).await {
+    for computer in read_computers(world).await {
         let root = world
             .modules
             .core
             .files
             .lookup
-            .root(computer.id)
+            .find_root(computer.id)
             .await
             .unwrap()
             .expect("a root");
@@ -62,7 +62,7 @@ pub async fn snapshot(world: &World) -> WorldSnapshot {
                 .core
                 .files
                 .lookup
-                .children(&node)
+                .list_children(&node)
                 .await
                 .unwrap();
 
@@ -85,7 +85,7 @@ pub async fn snapshot(world: &World) -> WorldSnapshot {
                 .core
                 .computers
                 .users
-                .users(computer.id)
+                .list_users(computer.id)
                 .await
                 .unwrap(),
             ports: world
@@ -93,7 +93,7 @@ pub async fn snapshot(world: &World) -> WorldSnapshot {
                 .core
                 .computers
                 .processes
-                .ports(computer.id)
+                .list_ports(computer.id)
                 .await
                 .unwrap(),
             hardware: world
@@ -101,7 +101,7 @@ pub async fn snapshot(world: &World) -> WorldSnapshot {
                 .core
                 .computers
                 .hardware
-                .hardware(computer.id)
+                .read_hardware(computer.id)
                 .await
                 .unwrap(),
             row: computer,

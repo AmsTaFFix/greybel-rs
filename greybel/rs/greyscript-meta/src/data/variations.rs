@@ -9,6 +9,6 @@ pub(super) struct VariationGroup {
 }
 
 pub(super) fn groups() -> Vec<VariationGroup> {
-    serde_json::from_str(&super::text("variations.json"))
+    serde_json::from_str(&super::read_text("variations.json"))
         .unwrap_or_else(|error| panic!("data/variations.json: {error}"))
 }

@@ -2,10 +2,11 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::io;
 
-use duplex_core::{Channel, Driver, Error};
+use duplex_channel::Channel;
+use duplex_transport::{Driver, Error};
 use greybel_documents::{AsyncResourceProvider, PathResolution, Uri};
 
-use crate::protocol::{FindFiles, ReadFile, Server};
+use crate::protocol::client::{FindFiles, ReadBinaryFile, ReadFile, Server};
 
 pub struct HostProvider<D: Driver> {
     channel: Channel<Server, D>,
@@ -46,13 +47,14 @@ impl<D: Driver> HostProvider<D> {
         let request = FindFiles {
             include: include.into(),
             exclude: exclude.map(Into::into),
+            folder: None,
         };
         let uris = self
             .channel
             .send(&request)
-            .map_err(Self::failure)?
+            .map_err(Self::to_io_error)?
             .await
-            .map_err(Self::failure)?;
+            .map_err(Self::to_io_error)?;
         let client_uris: HashSet<Uri> =
             uris.iter().filter_map(|uri| Uri::parse(uri).ok()).collect();
         let count = client_uris.len();
@@ -77,11 +79,11 @@ impl<D: Driver> HostProvider<D> {
         }
 
         let content = self.read_file(&uri).await?;
-        let found = content.is_some();
+        let has_content = content.is_some();
 
         self.prefetch_cache.borrow_mut().insert(uri, content);
 
-        Ok(found)
+        Ok(has_content)
     }
 
     async fn read_file(&self, uri: &Uri) -> io::Result<Option<String>> {
@@ -91,25 +93,34 @@ impl<D: Driver> HostProvider<D> {
 
         self.channel
             .send(&request)
-            .map_err(Self::failure)?
+            .map_err(Self::to_io_error)?
             .await
-            .map_err(Self::failure)
+            .map_err(Self::to_io_error)
     }
 
-    fn failure(error: Error) -> io::Error {
+    fn to_io_error(error: Error) -> io::Error {
         io::Error::other(error)
     }
 }
 
 impl<D: Driver> AsyncResourceProvider for HostProvider<D> {
+    /// Relative paths resolve against the base folder because editor documents have no current folder.
     async fn resolve(&self, target: &str) -> io::Result<Uri> {
+        if let Some(folder) = self.resolution.folders().first()
+            && !target.contains(':')
+            && !target.starts_with('/')
+            && let Ok(uri) = folder.join_path(&[target])
+        {
+            return Ok(uri);
+        }
+
         Uri::from_path_or_uri(target)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))
     }
 
-    async fn relative_to(&self, source: &Uri, target: &str) -> io::Result<Uri> {
+    async fn resolve_relative(&self, source: &Uri, target: &str) -> io::Result<Uri> {
         self.resolution
-            .relative_to_async(source, target, |uri| self.exists(uri))
+            .resolve_relative_async(source, target, |uri| self.exists(uri))
             .await
     }
 
@@ -120,5 +131,40 @@ impl<D: Driver> AsyncResourceProvider for HostProvider<D> {
             Some(content) => Ok(content),
             None => self.read_file(uri).await,
         }
+    }
+
+    async fn find_files(
+        &self,
+        folder: &Uri,
+        include: &str,
+        exclude: Option<&str>,
+    ) -> io::Result<Vec<Uri>> {
+        let request = FindFiles {
+            include: include.into(),
+            exclude: exclude.map(Into::into),
+            folder: Some(folder.to_string().into()),
+        };
+        let uris = self
+            .channel
+            .send(&request)
+            .map_err(Self::to_io_error)?
+            .await
+            .map_err(Self::to_io_error)?;
+
+        Ok(uris.iter().filter_map(|uri| Uri::parse(uri).ok()).collect())
+    }
+
+    async fn read_bytes(&self, uri: &Uri) -> io::Result<Option<Vec<u8>>> {
+        let request = ReadBinaryFile {
+            uri: uri.to_string().into(),
+        };
+        let bytes = self
+            .channel
+            .send(&request)
+            .map_err(Self::to_io_error)?
+            .await
+            .map_err(Self::to_io_error)?;
+
+        Ok(bytes.map(|bytes| bytes.0))
     }
 }

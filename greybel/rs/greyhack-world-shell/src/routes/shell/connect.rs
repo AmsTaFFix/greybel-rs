@@ -1,6 +1,4 @@
-//! Remote shell creation through `connect_service`.
-
-use greyhack_behaviour::{forbidden_param_token, previous_address};
+use greyhack_behaviour::find_forbidden_param_token;
 use greyhack_world_core::routes::require_connection;
 use greyhack_world_core::{Access, ComputerId};
 
@@ -9,26 +7,21 @@ use crate::routes::protocol::{
     SourceFile,
 };
 use crate::routes::{OperationError, Result};
-use crate::{Encryption, EncryptionScript, ServiceOpen, ServiceRequest};
+use crate::{Encryption, EncryptionScript, ServiceOpenResult, ServiceRequest};
 
-/// Result of a `connect_service` login.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceAccess {
-    /// Login or connection failure.
     Failure(Failure),
     Shell(Access),
-    /// Encrypted login requiring guest-side encode/decode scripts, retaining the initial login result
-    /// The initial result follows `ShellIntrinsics.connect_service`.
     Encryption {
         access: Access,
-        message: bool,
+        message_flag: bool,
         failure: Option<LoginFailure>,
-        encode: SourceFile,
-        decode: SourceFile,
+        encoder: SourceFile,
+        decoder: SourceFile,
     },
 }
 
-/// Unvalidated script arguments for `connect_service`.
 pub struct ServiceLogin<'a> {
     pub address: Option<&'a str>,
     pub port: Option<i32>,
@@ -37,11 +30,6 @@ pub struct ServiceLogin<'a> {
     pub service: Option<&'a str>,
 }
 
-/// Applies `connect_service` validation in game order and opens a remote shell.
-///
-/// # Errors
-///
-/// Returns connection, argument, network, or database search failures.
 pub async fn connect_service(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     shell: &Access,
@@ -64,9 +52,9 @@ pub async fn connect_service(
         return Err(OperationError::Script(ScriptFailure::InvalidArguments));
     }
 
-    if let Some(forbidden) = forbidden_param_token(password) {
+    if let Some(forbidden_token) = find_forbidden_param_token(password) {
         return Ok(ServiceAccess::Failure(Failure::Shell(
-            ShellFailure::InvalidPasswordCharacter(forbidden.to_owned()),
+            ShellFailure::InvalidPasswordCharacter(forbidden_token.to_owned()),
         )));
     }
 
@@ -83,18 +71,18 @@ pub async fn connect_service(
         .open_service(shell.computer, &shell.prev_ip, terminal_computers, &request)
         .await?
     {
-        ServiceOpen::Missing => {
+        ServiceOpenResult::Missing => {
             return Ok(ServiceAccess::Failure(Failure::Shell(
                 ShellFailure::ComputerUnavailable,
             )));
         }
-        ServiceOpen::Offline => return Err(OperationError::Script(ScriptFailure::NoAccess)),
-        ServiceOpen::Failure(failure) => {
+        ServiceOpenResult::Offline => return Err(OperationError::Script(ScriptFailure::NoAccess)),
+        ServiceOpenResult::Failure(failure) => {
             return Ok(ServiceAccess::Failure(Failure::Login(
                 failure.into_protocol(),
             )));
         }
-        ServiceOpen::Connection {
+        ServiceOpenResult::Connection {
             target,
             origin,
             failure,
@@ -110,22 +98,22 @@ pub async fn connect_service(
         computer: target,
         user: user.to_owned(),
         ftp: service.eq_ignore_ascii_case("ftp"),
-        prev_ip: previous_address(&origin, address, &shell.prev_ip),
+        prev_ip: resolve_previous_address(shell, target, origin),
         bounces: shell.bounces + 1,
     };
 
     if let Some(Encryption {
-        message,
-        encode,
-        decode,
+        message_flag,
+        encoder,
+        decoder,
     }) = encryption
     {
         return Ok(ServiceAccess::Encryption {
             access,
-            message,
+            message_flag,
             failure,
-            encode: source_file(encode),
-            decode: source_file(decode),
+            encoder: to_source_file(encoder),
+            decoder: to_source_file(decoder),
         });
     }
 
@@ -135,19 +123,13 @@ pub async fn connect_service(
     })
 }
 
-/// Converts an encryption script to protocol form.
-fn source_file(script: EncryptionScript) -> SourceFile {
+fn to_source_file(script: EncryptionScript) -> SourceFile {
     SourceFile {
         path: script.path,
         source: script.source,
     }
 }
 
-/// Completes an encrypted login after the client runs encode and decode scripts (`PlayerUtils.ConnectService`).
-///
-/// # Errors
-///
-/// Returns database search or packet-recording failures.
 pub async fn complete_encrypted_login(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     source: &Access,
@@ -159,7 +141,7 @@ pub async fn complete_encrypted_login(
         .module::<greyhack_world_core::CoreModule>()
         .networks
         .topology
-        .public_ip(source.computer)
+        .read_public_ip(source.computer)
         .await?;
     let request = ServiceRequest {
         address: &login.address,
@@ -171,8 +153,6 @@ pub async fn complete_encrypted_login(
     let failure = if login.decoded_password == login.password {
         login.failure.clone()
     } else {
-        // `ShellIntrinsics.connect_service` retries authentication when
-        // `HelperScript.HelperSshSec.Completed` decodes a different password, replacing the initial result.
         world
             .module::<crate::ShellModule>()
             .connections
@@ -206,8 +186,17 @@ pub async fn complete_encrypted_login(
             computer: target.computer,
             user: login.user.to_string(),
             ftp: login.service.eq_ignore_ascii_case("ftp"),
-            prev_ip: previous_address(&origin, &login.address, &source.prev_ip),
+            prev_ip: resolve_previous_address(source, target.computer, origin),
             bounces: source.bounces + 1,
         }),
     })
+}
+
+/// Grey Hack `PlayerUtils.ConnectService`: a connection to the same computer isn't a hop.
+fn resolve_previous_address(source: &Access, target: ComputerId, origin: String) -> String {
+    if source.computer == target {
+        source.prev_ip.clone()
+    } else {
+        origin
+    }
 }

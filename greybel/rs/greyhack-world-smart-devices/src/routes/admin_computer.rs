@@ -1,5 +1,3 @@
-//! Smart-appliance and CCTV operations of the single-computer `get_greybel_util()` object.
-
 use greyhack_behaviour::SmartApplianceSettings;
 use greyhack_world_programs::protocol::{
     AdminAccessCctv, AdminAddSmartAppliance, AdminFailure, CctvAccess, Failure,
@@ -37,7 +35,6 @@ pub(crate) fn register<
     );
 }
 
-/// Enables smart-appliance settings on the computer at `lan_ip` behind `public_ip`.
 async fn add_smart_appliance(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     public_ip: &str,
@@ -48,7 +45,7 @@ async fn add_smart_appliance(
         .module::<greyhack_world_core::CoreModule>()
         .networks
         .routers
-        .computer_at(public_ip, lan_ip)
+        .find_computer_at(public_ip, lan_ip)
         .await?
     else {
         return Ok(false);
@@ -65,7 +62,6 @@ async fn add_smart_appliance(
         .await?)
 }
 
-/// Handles browser CCTV access (`NetworkHelperServer.AccessWebServerRpc`).
 async fn access_cctv(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     message: &AdminAccessCctv<'_>,
@@ -74,7 +70,7 @@ async fn access_cctv(
         .module::<greyhack_world_core::CoreModule>()
         .networks
         .routers
-        .computer_at(&message.public_ip, &message.lan_ip)
+        .find_computer_at(&message.public_ip, &message.lan_ip)
         .await?
     else {
         return Ok(CctvAccess::Failure(Failure::Admin(

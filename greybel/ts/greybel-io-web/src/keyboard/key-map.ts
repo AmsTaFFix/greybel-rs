@@ -1,4 +1,4 @@
-import { Key, Side } from '../protocol.generated.js';
+import { Key, Side } from '../io.generated.js';
 
 type ModifierKey = typeof Key.Shift | typeof Key.Control | typeof Key.Alt;
 
@@ -29,7 +29,7 @@ export class KeyMap {
 
   static readonly #FUNCTION_KEY_PATTERN = /^F([1-9]\d?)$/;
 
-  static of(event: Pick<KeyboardEvent, 'key' | 'code'>): Key | undefined {
+  static findKey(event: Pick<KeyboardEvent, 'key' | 'code'>): Key | undefined {
     const namedKey = KeyMap.#NAMED_KEYS[event.key];
 
     if (namedKey !== undefined) return namedKey;

@@ -29,6 +29,7 @@ impl<'a> GraphBuilder<'a> {
         let mut graph = self.graph;
 
         graph.index_native_imports();
+        graph.plan_once_loads();
 
         graph
     }

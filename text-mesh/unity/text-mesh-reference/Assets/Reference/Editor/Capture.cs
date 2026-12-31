@@ -117,7 +117,7 @@ namespace TextMeshReference.Editor
 
         public static void Run()
         {
-            var setup = Setup.FromCommandLine();
+            var setup = Setup.LoadFromCommandLine();
             ProjectSetup.Generate(setup);
             var input = CommandLine.GetRequiredArgument("-captureInput");
             var output = CommandLine.GetRequiredArgument("-captureOutput");

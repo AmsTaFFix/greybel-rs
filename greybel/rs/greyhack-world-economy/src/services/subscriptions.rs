@@ -1,14 +1,11 @@
-//! Monthly bank subscriptions and their payments (`BankSubs`).
-
 use greyhack_behaviour::{
-    NetworkEffect, RENTAL_ADMIN_PRICE, SubscriptionKind, add_month, admin_payment_ends,
-    payment_ends,
+    NetworkEffect, RENTAL_ADMIN_PRICE, SubscriptionKind, add_month, is_admin_payment_complete,
+    is_payment_complete,
 };
 use greyhack_world_core::Result;
 
 use crate::{Bank, BankSubscription, BankTransaction, Payment};
 
-/// Methods of [`World`] for economy subscriptions.
 impl Bank {
     pub async fn add_subscription(
         &self,
@@ -22,14 +19,13 @@ impl Bank {
         }
 
         if let Some(mut subscription) = self.subscriptions.subscription(bank, kind).await? {
-            // `BankSubs.Payment.AddMoneyPayment`
             subscription.amount += amount;
 
             if !public_ip.is_empty() && !subscription.public_ips.iter().any(|ip| ip == public_ip) {
                 subscription.public_ips.push(public_ip.to_owned());
             }
 
-            self.store_subscription(&subscription, payment_ends(subscription.amount))
+            self.store_subscription(&subscription, is_payment_complete(subscription.amount))
                 .await?;
         } else {
             let subscription = BankSubscription {
@@ -54,10 +50,9 @@ impl Bank {
     pub async fn store_subscription(
         &self,
         subscription: &BankSubscription,
-        ends: bool,
+        cancel: bool,
     ) -> Result<()> {
-        if ends {
-            // `BankSubs.StopAndRemovePayment`
+        if cancel {
             Payment::cancel_with(
                 &self.world,
                 &self.scheduler,
@@ -85,8 +80,11 @@ impl Bank {
 
         subscription.amount -= RENTAL_ADMIN_PRICE;
 
-        self.store_subscription(&subscription, admin_payment_ends(subscription.amount))
-            .await?;
+        self.store_subscription(
+            &subscription,
+            is_admin_payment_complete(subscription.amount),
+        )
+        .await?;
 
         Ok(true)
     }
@@ -106,14 +104,13 @@ impl Bank {
             return Ok(false);
         };
 
-        // `BankSubs.Payment.RemoveMoneyPayment`
         rental.amount -= rental_price;
 
         if let Some(index) = rental.public_ips.iter().position(|ip| ip == public_ip) {
             rental.public_ips.remove(index);
         }
 
-        self.store_subscription(&rental, payment_ends(rental.amount))
+        self.store_subscription(&rental, is_payment_complete(rental.amount))
             .await?;
 
         if has_admin {
@@ -127,7 +124,7 @@ impl Bank {
 
             admin.amount -= RENTAL_ADMIN_PRICE;
 
-            self.store_subscription(&admin, payment_ends(admin.amount))
+            self.store_subscription(&admin, is_payment_complete(admin.amount))
                 .await?;
         }
 
@@ -203,7 +200,6 @@ impl Bank {
             return Ok(());
         };
 
-        // `BankSubs.Payment.SecondsNextPayment`: a date in the past becomes one month from now.
         if subscription.next_payment_at < self.world.time_seconds() {
             subscription.next_payment_at = add_month(self.world.time_seconds());
             self.subscriptions.save_subscription(&subscription).await?;
@@ -213,7 +209,7 @@ impl Bank {
 
         let success = account.money >= subscription.amount as f64;
 
-        account.record_transaction(BankTransaction::payment(
+        account.record_transaction(BankTransaction::create_payment(
             subscription.amount,
             "Monthly Payment",
             &self.world.date(),

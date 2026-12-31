@@ -1,5 +1,3 @@
-//! Updating package caches and checking for upgrades.
-
 use greyhack_behaviour::{
     APT_CACHE_NAME, APT_FOLDER, APT_SOURCES_PATH, DOWNLOADS_PATH, FileData, FileKind,
     OFFICIAL_OMISSIONS, PermissionSet, ROOT_USER, ServiceId, compare_versions, format_apt_sources,
@@ -12,32 +10,23 @@ use greyhack_world_core::{
 use indexmap::IndexMap;
 use serde::Deserialize;
 
-use super::json_deserializes_to_null;
+use super::is_null_json;
 use crate::services::Apt;
 use crate::{AptFailure, AptUpgradeReport, RepositoryConfig};
 
-/// Output line produced by `AptClientIntrinsics.update` for one source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AptUpdateLine {
-    /// `sources.txt` did not exist and was created with the default configuration.
     MissingSources,
-    /// `sources.txt` contains malformed JSON.
     MalformedSources,
-    /// No router exists for a configured domain.
     UnknownRepository(String),
-    /// The source at this address is updating.
-    Update(String),
+    RepositoryUpdate(String),
     Connection(ConnectionFailure),
     Service(ServiceFailure),
-    /// The repository server has no repository configuration file.
     MissingConfig,
-    /// The repository configuration is a binary file.
     InvalidConfig,
-    /// The repository configuration does not use Grey Hack's format.
     MalformedConfig,
 }
 
-/// Methods of [`World`] for services apt updates.
 impl Apt {
     #[expect(
         clippy::too_many_lines,
@@ -51,16 +40,21 @@ impl Apt {
         let source_file = self
             .files
             .lookup
-            .file(computer, APT_SOURCES_PATH, true)
+            .find_file(computer, APT_SOURCES_PATH, true)
             .await?;
 
         if source_file.is_none() {
-            if let Some(folder) = self.files.lookup.folder(computer, APT_FOLDER, true).await? {
-                let sources = NodeDraft::file(
+            if let Some(folder) = self
+                .files
+                .lookup
+                .find_folder(computer, APT_FOLDER, true)
+                .await?
+            {
+                let sources = NodeDraft::new_file(
                     "sources.txt",
                     ROOT_USER,
-                    PermissionSet::default_for(false),
-                    FileData::text(&format_apt_sources(&[], true)),
+                    PermissionSet::from_folder_flag(false),
+                    FileData::from_text(&format_apt_sources(&[], true)),
                 );
 
                 self.files.changes.add_node(&folder, &sources).await?;
@@ -69,10 +63,10 @@ impl Apt {
             return Ok(vec![AptUpdateLine::MissingSources]);
         }
 
-        if source_file.as_ref().is_some_and(|node| {
-            node.data()
-                .is_some_and(|data| json_deserializes_to_null(&data.content))
-        }) {
+        if source_file
+            .as_ref()
+            .is_some_and(|node| node.data().is_some_and(|data| is_null_json(&data.content)))
+        {
             return Err(WorldError::GameCrash);
         }
 
@@ -84,18 +78,18 @@ impl Apt {
             return Ok(vec![AptUpdateLine::MalformedSources]);
         }
 
-        let sources = self.apt_sources(computer).await?;
-        let official = self.apt_official(computer).await?;
-        let mut output = Vec::new();
+        let sources = self.read_apt_sources(computer).await?;
+        let is_official_server = self.read_apt_official(computer).await?;
+        let mut update_lines = Vec::new();
         let mut servers = serde_json::Map::new();
 
         for source in &sources {
-            let Some(address) = self.source_address(source).await? else {
-                output.push(AptUpdateLine::UnknownRepository(source.address.clone()));
+            let Some(address) = self.resolve_source_address(source).await? else {
+                update_lines.push(AptUpdateLine::UnknownRepository(source.address.clone()));
                 continue;
             };
 
-            output.push(AptUpdateLine::Update(source.address.clone()));
+            update_lines.push(AptUpdateLine::RepositoryUpdate(source.address.clone()));
 
             let target = match self
                 .networks
@@ -105,11 +99,11 @@ impl Apt {
             {
                 Ok(target) => target,
                 Err(failure) => {
-                    output.push(AptUpdateLine::Connection(failure));
+                    update_lines.push(AptUpdateLine::Connection(failure));
                     continue;
                 }
             };
-            let public = self.networks.topology.public_ip(computer).await?;
+            let public = self.networks.topology.read_public_ip(computer).await?;
 
             if let Some(failure) = self
                 .networks
@@ -125,36 +119,36 @@ impl Apt {
                 })
                 .await?
             {
-                output.push(AptUpdateLine::Service(failure));
+                update_lines.push(AptUpdateLine::Service(failure));
                 continue;
             }
 
             let Some(node) = self
                 .files
                 .lookup
-                .file(target, ServiceId::Repository.config_path(), true)
+                .find_file(target, ServiceId::Repository.config_path(), true)
                 .await?
             else {
-                output.push(AptUpdateLine::MissingConfig);
+                update_lines.push(AptUpdateLine::MissingConfig);
                 continue;
             };
 
             let Some(data) = node.data() else {
-                output.push(AptUpdateLine::InvalidConfig);
+                update_lines.push(AptUpdateLine::InvalidConfig);
                 continue;
             };
 
             if data.kind == greyhack_behaviour::FileKind::Binary {
-                output.push(AptUpdateLine::InvalidConfig);
+                update_lines.push(AptUpdateLine::InvalidConfig);
                 continue;
             }
 
-            if json_deserializes_to_null(&data.content) {
+            if is_null_json(&data.content) {
                 return Err(WorldError::GameCrash);
             }
 
             let Ok(config) = serde_json::from_str::<RepositoryConfig>(&data.content) else {
-                output.push(AptUpdateLine::MalformedConfig);
+                update_lines.push(AptUpdateLine::MalformedConfig);
                 continue;
             };
 
@@ -169,7 +163,7 @@ impl Apt {
         }
 
         let cache = serde_json::json!({
-            "official_server": official,
+            "official_server": is_official_server,
             "serverList": servers,
         })
         .to_string();
@@ -178,22 +172,27 @@ impl Apt {
             content: cache,
             ..FileData::default()
         };
-        let node = NodeDraft::file(
+        let node = NodeDraft::new_file(
             APT_CACHE_NAME,
             ROOT_USER,
-            PermissionSet::default_for(false),
+            PermissionSet::from_folder_flag(false),
             data,
         );
 
-        if let Some(folder) = self.files.lookup.folder(computer, APT_FOLDER, true).await? {
+        if let Some(folder) = self
+            .files
+            .lookup
+            .find_folder(computer, APT_FOLDER, true)
+            .await?
+        {
             self.files.changes.add_node(&folder, &node).await?;
         }
 
-        Ok(output)
+        Ok(update_lines)
     }
 
     pub async fn validate_apt_cache(&self, computer: ComputerId) -> Result<Result<(), AptFailure>> {
-        Ok(self.apt_cache_official(computer).await?.map(|_| ()))
+        Ok(self.read_apt_cache_official(computer).await?.map(|_| ()))
     }
 
     #[expect(
@@ -218,7 +217,7 @@ impl Apt {
             Ok(target) => target,
             Err(failure) => return Ok(RepositoryUpgrade::Failure(AptFailure::Connection(failure))),
         };
-        let public = self.networks.topology.public_ip(computer).await?;
+        let public = self.networks.topology.read_public_ip(computer).await?;
 
         if let Some(failure) = self
             .networks
@@ -240,7 +239,7 @@ impl Apt {
         let Some(node) = self
             .files
             .lookup
-            .file(target, ServiceId::Repository.config_path(), true)
+            .find_file(target, ServiceId::Repository.config_path(), true)
             .await?
         else {
             return Ok(RepositoryUpgrade::Failure(AptFailure::MissingConfig));
@@ -249,11 +248,11 @@ impl Apt {
             return Ok(RepositoryUpgrade::Failure(AptFailure::MissingConfig));
         };
 
-        self.installs
-            .update_hackshop_libs(target, DOWNLOADS_PATH)
+        self.installer
+            .update_hackshop_libraries(target, DOWNLOADS_PATH)
             .await?;
 
-        if json_deserializes_to_null(&data.content) {
+        if is_null_json(&data.content) {
             return Err(WorldError::GameCrash);
         }
 
@@ -264,7 +263,7 @@ impl Apt {
         if self
             .files
             .lookup
-            .folder(target, &config.path_repo, true)
+            .find_folder(target, &config.path_repo, true)
             .await?
             .is_none()
         {
@@ -278,7 +277,7 @@ impl Apt {
         if self
             .files
             .lookup
-            .file(target, &remote_path, true)
+            .find_file(target, &remote_path, true)
             .await?
             .is_none()
         {
@@ -287,61 +286,65 @@ impl Apt {
             )));
         }
 
-        let Some(local) = self.files.lookup.file(computer, file_path, true).await? else {
+        let Some(local_file) = self
+            .files
+            .lookup
+            .find_file(computer, file_path, true)
+            .await?
+        else {
             return Ok(RepositoryUpgrade::Failure(AptFailure::MissingLocalFile(
                 name.to_owned(),
             )));
         };
-        let remote = self
+        let remote_file = self
             .files
             .lookup
-            .file(target, &remote_path, true)
+            .find_file(target, &remote_path, true)
             .await?
             .expect("the file was found");
 
-        if local
+        if local_file
             .data()
             .is_some_and(|data| data.kind == FileKind::Library)
-            && remote
+            && remote_file
                 .data()
                 .is_some_and(|data| data.kind == FileKind::Library)
         {
             let local_version = self
                 .files
                 .libraries
-                .file_library(computer, file_path, true)
+                .find_file_library(computer, file_path, true)
                 .await?
                 .map(|library| library.version)
                 .or_else(|| {
-                    local
+                    local_file
                         .data()
-                        .and_then(|data| serialized_library_version(&data.content))
+                        .and_then(|data| parse_serialized_library_version(&data.content))
                 });
             let remote_version = self
                 .files
                 .libraries
-                .file_library(target, &remote_path, true)
+                .find_file_library(target, &remote_path, true)
                 .await?
                 .map(|library| library.version)
                 .or_else(|| {
-                    remote
+                    remote_file
                         .data()
-                        .and_then(|data| serialized_library_version(&data.content))
+                        .and_then(|data| parse_serialized_library_version(&data.content))
                 });
             let (Some(local_version), Some(remote_version)) = (local_version, remote_version)
             else {
-                // The catch-all around these reads also catches the NullReferenceException from a null Library.
                 return Ok(RepositoryUpgrade::MalformedConfig);
             };
 
-            return Ok(RepositoryUpgrade::Upgrade(
+            return Ok(RepositoryUpgrade::Availability(
                 compare_versions(&remote_version, &local_version).is_gt(),
             ));
         }
 
-        Ok(RepositoryUpgrade::Upgrade(
-            match (local.data(), remote.data()) {
-                (Some(local), Some(remote)) => local.content != remote.content,
+        Ok(RepositoryUpgrade::Availability(
+            match (local_file.data(), remote_file.data()) {
+                (Some(local_data), Some(remote_data)) => local_data.content != remote_data.content,
                 _ => false,
             },
         ))
@@ -353,8 +356,14 @@ impl Apt {
         file_path: &str,
         terminal_computers: &[ComputerId],
     ) -> Result<AptUpgradeReport> {
-        if self.networks.topology.computer(computer).await?.is_none() {
-            return Ok(AptUpgradeReport::new(Err(AptFailure::ComputerUnavailable)));
+        if self
+            .networks
+            .topology
+            .find_computer(computer)
+            .await?
+            .is_none()
+        {
+            return Ok(AptUpgradeReport::new(Err(AptFailure::UnavailableComputer)));
         }
 
         if !self
@@ -366,7 +375,7 @@ impl Apt {
             return Ok(AptUpgradeReport::new(Err(AptFailure::NoInternet)));
         }
 
-        let content = match self.apt_cache_content(computer).await? {
+        let content = match self.read_apt_cache_content(computer).await? {
             Ok(content) => content,
             Err(failure) => return Ok(AptUpgradeReport::new(Err(failure))),
         };
@@ -375,7 +384,7 @@ impl Apt {
             return Ok(AptUpgradeReport::new(Err(AptFailure::EmptyPackageName)));
         }
 
-        if json_deserializes_to_null(&content) {
+        if is_null_json(&content) {
             return Err(WorldError::GameCrash);
         }
 
@@ -386,13 +395,17 @@ impl Apt {
 
         if cache.official_server
             && !OFFICIAL_OMISSIONS.contains(&name)
-            && let Some(latest) = self.official_library(name).await?
-            && let Some(latest) = self.files.libraries.library_identity(latest).await?
+            && let Some(latest_library) = self.resolve_official_library(name).await?
+            && let Some(latest_identity) = self
+                .files
+                .libraries
+                .find_library_identity(latest_library)
+                .await?
         {
             if self
                 .files
                 .lookup
-                .file(computer, file_path, true)
+                .find_file(computer, file_path, true)
                 .await?
                 .is_none()
             {
@@ -404,10 +417,10 @@ impl Apt {
             return Ok(AptUpgradeReport::new(Ok(self
                 .files
                 .libraries
-                .file_library(computer, file_path, true)
+                .find_file_library(computer, file_path, true)
                 .await?
                 .is_some_and(|library| {
-                    compare_versions(&latest.version, &library.version).is_gt()
+                    compare_versions(&latest_identity.version, &library.version).is_gt()
                 }))));
         }
 
@@ -429,9 +442,9 @@ impl Apt {
                 )
                 .await?
             {
-                RepositoryUpgrade::Upgrade(upgrade) => {
+                RepositoryUpgrade::Availability(has_upgrade) => {
                     return Ok(AptUpgradeReport {
-                        result: Ok(upgrade),
+                        result: Ok(has_upgrade),
                         malformed_repositories,
                     });
                 }
@@ -452,16 +465,13 @@ impl Apt {
     }
 }
 
-/// Result of checking one repository source.
 enum RepositoryUpgrade {
-    Upgrade(bool),
+    Availability(bool),
     Failure(AptFailure),
-    /// The catch-all around repository configuration and library reads printed the malformed-config line.
     MalformedConfig,
 }
 
-/// Reads the game's serialized `Library.version` without requiring unrelated weakness content.
-fn serialized_library_version(content: &str) -> Option<String> {
+fn parse_serialized_library_version(content: &str) -> Option<String> {
     #[derive(Deserialize)]
     struct SerializedLibrary {
         version: SerializedVersion,
@@ -478,7 +488,6 @@ fn serialized_library_version(content: &str) -> Option<String> {
     Some(format!("{major}.{minor}.{patch}"))
 }
 
-/// What `update` saved in `aptcache.bin` (`Service_repod.ClientCacheRepos`).
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub(crate) struct AptCache {
@@ -487,7 +496,6 @@ pub(crate) struct AptCache {
     pub(crate) server_list: IndexMap<String, CachedServer>,
 }
 
-/// A source's entry in the apt cache (`Service_repod.HelperClientCache`).
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub(crate) struct CachedServer {

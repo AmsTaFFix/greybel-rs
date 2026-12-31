@@ -39,7 +39,7 @@ impl Number {
 
     fn format_with(self, format: &Format) -> String {
         let text = format
-            .f64(self.0)
+            .format_f64(self.0)
             .expect("MiniScript's formats apply to doubles");
 
         if text == NEGATIVE_ZERO {

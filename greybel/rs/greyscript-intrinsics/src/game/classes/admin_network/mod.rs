@@ -1,10 +1,8 @@
-//! Sandbox/test `adminNetwork` objects obtained through `get_greybel_util()` (`admin.network(public_ip)`).
-
 use greybel_interpreter::{Native, Value, Vm};
 
 use crate::game::client::object;
 use crate::game::client::object::{GameObject, Kind};
-use crate::game::client::receiver::{self, receiver_for};
+use crate::game::client::receiver::{self, find_method_receiver};
 use crate::protocol::PhoneAlarmConfig;
 
 mod add_computer;
@@ -60,13 +58,11 @@ pub(crate) fn create(vm: &mut Vm, public_ip: String) -> Value {
     object::create(vm, Kind::AdminNetwork, GameObject::AdminNetwork(public_ip))
 }
 
-/// Returns this network's public address when `this` is an `adminNetwork` providing `method`.
-fn public_ip(vm: &Vm, this: &Value, method: &str) -> Option<String> {
-    receiver_for::<receiver::AdminNetwork>(vm, this, method).cloned()
+fn find_public_ip(vm: &Vm, this: &Value, method: &str) -> Option<String> {
+    find_method_receiver::<receiver::AdminNetwork>(vm, this, method).cloned()
 }
 
-/// Converts a smartphone alarm into the map `phone_alarm` and `set_phone_alarm` return, or null without one.
-fn alarm_map(vm: &mut Vm, alarm: Option<PhoneAlarmConfig>) -> Value {
+fn create_alarm_map(vm: &mut Vm, alarm: Option<PhoneAlarmConfig>) -> Value {
     let heap = vm.heap_mut();
 
     alarm.map_or(Value::Null, |alarm| {

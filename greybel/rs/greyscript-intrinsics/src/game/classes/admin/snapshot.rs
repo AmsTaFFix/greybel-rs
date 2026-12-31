@@ -5,8 +5,6 @@ use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminSnapshot;
 
-/// Immediately writes the world to the game-server database.
-/// Returns `true` on success; returns `false` if no database exists or the write fails.
 #[native(method)]
 pub fn snapshot(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
     if !is_admin(vm, this, "snapshot") {

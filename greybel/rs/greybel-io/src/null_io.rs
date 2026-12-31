@@ -1,9 +1,9 @@
 use std::future::ready;
 use std::io;
 
+use crate::schema::{Echo, Key, PrintOptions};
 use crate::stdin::{InputFuture, Stdin};
 use crate::stdout::Stdout;
-use crate::types::{Echo, Key, PrintOptions};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NullIo;

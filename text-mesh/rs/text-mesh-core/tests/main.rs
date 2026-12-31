@@ -1,5 +1,6 @@
 mod colors;
 mod fonts;
+mod issues;
 mod layout;
 mod line_layout;
 mod preprocessing;

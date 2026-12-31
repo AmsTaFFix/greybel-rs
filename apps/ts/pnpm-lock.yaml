@@ -9,18 +9,22 @@ overrides:
   handle-error: link:../../common/ts/handle-error
   presets: link:../../common/ts/presets
   wasm-host: link:../../common/ts/wasm-host
-  duplex-core: link:../../duplex/ts/duplex-core
-  duplex-driver-stdio: link:../../duplex/ts/duplex-driver-stdio
-  duplex-driver-worker: link:../../duplex/ts/duplex-driver-worker
   greybel-api-reference-web: link:../../greybel/ts/greybel-api-reference-web
   greybel-builder: link:../../greybel/ts/greybel-builder
   greybel-builder-web: link:../../greybel/ts/greybel-builder-web
   greybel-documents-host-provider: link:../../greybel/ts/greybel-documents-host-provider
   greybel-io-web: link:../../greybel/ts/greybel-io-web
   greybel-lsp-web: link:../../greybel/ts/greybel-lsp-web
+  greybel-daemon-client: link:../../greybel/ts/greybel-daemon-client
+  greybel-runtime-client: link:../../greybel/ts/greybel-runtime-client
+  greybel-daemon-web: link:../../greybel/ts/greybel-daemon-web
+  greybel-editor-service-client: link:../../greybel/ts/greybel-editor-service-client
+  greybel-endpoints: link:../../greybel/ts/greybel-endpoints
+  greybel-project: link:../../greybel/ts/greybel-project
   greybel-runtime: link:../../greybel/ts/greybel-runtime
   greybel-runtime-web: link:../../greybel/ts/greybel-runtime-web
   greyhack-terminal-text: link:../../greybel/ts/greyhack-terminal-text
+  greyhack-script-window-web: link:../../greybel/ts/greyhack-script-window-web
   greyhack-terminal-web: link:../../greybel/ts/greyhack-terminal-web
   greyhack-world-operations: link:../../greybel/ts/greyhack-world-operations
   greyhack-world-operations-web: link:../../greybel/ts/greyhack-world-operations-web
@@ -60,6 +64,9 @@ importers:
       greybel-api-reference-web:
         specifier: link:../../../greybel/ts/greybel-api-reference-web
         version: link:../../../greybel/ts/greybel-api-reference-web
+      greybel-endpoints:
+        specifier: link:../../../greybel/ts/greybel-endpoints
+        version: link:../../../greybel/ts/greybel-endpoints
     devDependencies:
       playwright:
         specifier: 1.64.1
@@ -97,15 +104,45 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
+      '@typeport/duplex-channel':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-client':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)))(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-client-driver-worker':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-core':
+        specifier: ^1.0.1
+        version: 1.0.1
+      '@typeport/duplex-provider':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)))(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-provider-driver-worker':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-transport':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/typecast-binary':
+        specifier: ^1.0.1
+        version: 1.0.1
+      '@typeport/typecast-json':
+        specifier: ^1.0.1
+        version: 1.0.1
+      '@typeport/typedef-core':
+        specifier: ^1.0.1
+        version: 1.0.1
+      '@vscode/codicons':
+        specifier: ^0.0.36
+        version: 0.0.36
       codemirror:
         specifier: ^6.0.2
         version: 6.0.2
-      duplex-core:
-        specifier: link:../../../duplex/ts/duplex-core
-        version: link:../../../duplex/ts/duplex-core
-      duplex-driver-worker:
-        specifier: link:../../../duplex/ts/duplex-driver-worker
-        version: link:../../../duplex/ts/duplex-driver-worker
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
       greybel-api-reference-web:
         specifier: link:../../../greybel/ts/greybel-api-reference-web
         version: link:../../../greybel/ts/greybel-api-reference-web
@@ -115,21 +152,42 @@ importers:
       greybel-builder-web:
         specifier: link:../../../greybel/ts/greybel-builder-web
         version: link:../../../greybel/ts/greybel-builder-web
+      greybel-daemon-client:
+        specifier: link:../../../greybel/ts/greybel-daemon-client
+        version: link:../../../greybel/ts/greybel-daemon-client
+      greybel-daemon-web:
+        specifier: link:../../../greybel/ts/greybel-daemon-web
+        version: link:../../../greybel/ts/greybel-daemon-web
       greybel-documents-host-provider:
         specifier: link:../../../greybel/ts/greybel-documents-host-provider
         version: link:../../../greybel/ts/greybel-documents-host-provider
+      greybel-editor-service-client:
+        specifier: link:../../../greybel/ts/greybel-editor-service-client
+        version: link:../../../greybel/ts/greybel-editor-service-client
+      greybel-endpoints:
+        specifier: link:../../../greybel/ts/greybel-endpoints
+        version: link:../../../greybel/ts/greybel-endpoints
       greybel-io-web:
         specifier: link:../../../greybel/ts/greybel-io-web
         version: link:../../../greybel/ts/greybel-io-web
       greybel-lsp-web:
         specifier: link:../../../greybel/ts/greybel-lsp-web
         version: link:../../../greybel/ts/greybel-lsp-web
+      greybel-project:
+        specifier: link:../../../greybel/ts/greybel-project
+        version: link:../../../greybel/ts/greybel-project
       greybel-runtime:
         specifier: link:../../../greybel/ts/greybel-runtime
         version: link:../../../greybel/ts/greybel-runtime
+      greybel-runtime-client:
+        specifier: link:../../../greybel/ts/greybel-runtime-client
+        version: link:../../../greybel/ts/greybel-runtime-client
       greybel-runtime-web:
         specifier: link:../../../greybel/ts/greybel-runtime-web
         version: link:../../../greybel/ts/greybel-runtime-web
+      greyhack-script-window-web:
+        specifier: link:../../../greybel/ts/greyhack-script-window-web
+        version: link:../../../greybel/ts/greyhack-script-window-web
       greyhack-terminal-text:
         specifier: link:../../../greybel/ts/greyhack-terminal-text
         version: link:../../../greybel/ts/greyhack-terminal-text
@@ -142,6 +200,9 @@ importers:
       greyhack-world-operations-web:
         specifier: link:../../../greybel/ts/greyhack-world-operations-web
         version: link:../../../greybel/ts/greyhack-world-operations-web
+      lodash-es:
+        specifier: ^4.18.1
+        version: 4.18.1
       picomatch:
         specifier: ^4.0.3
         version: 4.0.7
@@ -155,15 +216,67 @@ importers:
         specifier: link:../../../common/ts/wasm-host
         version: link:../../../common/ts/wasm-host
     devDependencies:
+      '@types/lodash-es':
+        specifier: ^4.17.12
+        version: 4.17.12
       '@types/picomatch':
         specifier: ^4.0.2
         version: 4.0.3
       playwright:
         specifier: 1.64.1
         version: 1.64.1
+      type-fest:
+        specifier: ^4.41.0
+        version: 4.41.0
+
+  greybel-home-site:
+    dependencies:
+      greybel-endpoints:
+        specifier: link:../../../greybel/ts/greybel-endpoints
+        version: link:../../../greybel/ts/greybel-endpoints
+      preact:
+        specifier: ^11.1.1
+        version: 11.2.0
+    devDependencies:
+      playwright:
+        specifier: 1.64.1
+        version: 1.64.1
 
   greybel-vs:
     dependencies:
+      '@typeport/duplex-channel':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-client':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)))(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-client-driver-worker':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-core':
+        specifier: ^1.0.1
+        version: 1.0.1
+      '@typeport/duplex-provider':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)))(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-provider-driver-worker':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-transport':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-transport-worker':
+        specifier: ^1.0.1
+        version: 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/typecast-binary':
+        specifier: ^1.0.1
+        version: 1.0.1
+      '@typeport/typecast-json':
+        specifier: ^1.0.1
+        version: 1.0.1
+      '@typeport/typedef-core':
+        specifier: ^1.0.1
+        version: 1.0.1
       '@vscode/debugadapter':
         specifier: ^1.68.0
         version: 1.68.0
@@ -176,15 +289,6 @@ importers:
       crlf-normalize:
         specifier: ^1.0.20
         version: 1.0.26(ts-toolbelt@9.6.0)
-      duplex-core:
-        specifier: link:../../../duplex/ts/duplex-core
-        version: link:../../../duplex/ts/duplex-core
-      duplex-driver-stdio:
-        specifier: link:../../../duplex/ts/duplex-driver-stdio
-        version: link:../../../duplex/ts/duplex-driver-stdio
-      duplex-driver-worker:
-        specifier: link:../../../duplex/ts/duplex-driver-worker
-        version: link:../../../duplex/ts/duplex-driver-worker
       greybel-api-reference-web:
         specifier: link:../../../greybel/ts/greybel-api-reference-web
         version: link:../../../greybel/ts/greybel-api-reference-web
@@ -194,21 +298,42 @@ importers:
       greybel-builder-web:
         specifier: link:../../../greybel/ts/greybel-builder-web
         version: link:../../../greybel/ts/greybel-builder-web
+      greybel-daemon-client:
+        specifier: link:../../../greybel/ts/greybel-daemon-client
+        version: link:../../../greybel/ts/greybel-daemon-client
+      greybel-daemon-web:
+        specifier: link:../../../greybel/ts/greybel-daemon-web
+        version: link:../../../greybel/ts/greybel-daemon-web
       greybel-documents-host-provider:
         specifier: link:../../../greybel/ts/greybel-documents-host-provider
         version: link:../../../greybel/ts/greybel-documents-host-provider
+      greybel-editor-service-client:
+        specifier: link:../../../greybel/ts/greybel-editor-service-client
+        version: link:../../../greybel/ts/greybel-editor-service-client
+      greybel-endpoints:
+        specifier: link:../../../greybel/ts/greybel-endpoints
+        version: link:../../../greybel/ts/greybel-endpoints
       greybel-io-web:
         specifier: link:../../../greybel/ts/greybel-io-web
         version: link:../../../greybel/ts/greybel-io-web
       greybel-lsp-web:
         specifier: link:../../../greybel/ts/greybel-lsp-web
         version: link:../../../greybel/ts/greybel-lsp-web
+      greybel-project:
+        specifier: link:../../../greybel/ts/greybel-project
+        version: link:../../../greybel/ts/greybel-project
       greybel-runtime:
         specifier: link:../../../greybel/ts/greybel-runtime
         version: link:../../../greybel/ts/greybel-runtime
+      greybel-runtime-client:
+        specifier: link:../../../greybel/ts/greybel-runtime-client
+        version: link:../../../greybel/ts/greybel-runtime-client
       greybel-runtime-web:
         specifier: link:../../../greybel/ts/greybel-runtime-web
         version: link:../../../greybel/ts/greybel-runtime-web
+      greyhack-script-window-web:
+        specifier: link:../../../greybel/ts/greyhack-script-window-web
+        version: link:../../../greybel/ts/greyhack-script-window-web
       greyhack-terminal-text:
         specifier: link:../../../greybel/ts/greyhack-terminal-text
         version: link:../../../greybel/ts/greyhack-terminal-text
@@ -224,16 +349,25 @@ importers:
       greyscript-textmate:
         specifier: link:../../../greybel/ts/greyscript-textmate
         version: link:../../../greybel/ts/greyscript-textmate
+      lodash-es:
+        specifier: ^4.18.1
+        version: 4.18.1
       vscode-languageclient:
         specifier: ^9.0.1
         version: 9.0.1
+      vscode-uri:
+        specifier: ^3.2.0
+        version: 3.2.0
     devDependencies:
+      '@types/lodash-es':
+        specifier: ^4.17.12
+        version: 4.17.12
       '@types/mocha':
         specifier: ^10.0.10
         version: 10.0.10
       '@types/node':
-        specifier: ^12.12.0
-        version: 12.20.55
+        specifier: ^22.20.5
+        version: 22.20.5
       '@types/vscode':
         specifier: ^1.90.0
         version: 1.145.0
@@ -243,6 +377,9 @@ importers:
       '@typescript-eslint/parser':
         specifier: ^5.27.1
         version: 5.62.0(eslint@8.57.1(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2)
+      '@vscode/codicons':
+        specifier: ^0.0.36
+        version: 0.0.36
       '@vscode/test-cli':
         specifier: ^0.0.15
         version: 0.0.15
@@ -300,9 +437,15 @@ importers:
       ovsx:
         specifier: ^0.10.6
         version: 0.10.12
+      preact:
+        specifier: 11.2.0
+        version: 11.2.0
       source-map-support:
         specifier: ^0.5.12
         version: 0.5.21
+      type-fest:
+        specifier: ^4.41.0
+        version: 4.41.0
       wasm-host:
         specifier: link:../../../common/ts/wasm-host
         version: link:../../../common/ts/wasm-host
@@ -1122,6 +1265,7 @@ packages:
   '@secretlint/secretlint-rule-preset-recommend@10.2.2':
     resolution: {integrity: sha512-K3jPqjva8bQndDKJqctnGfwuAxU2n9XNCPtbXVI5JvC7FnQiNg/yWlQPbMUlBXtBoBGFYp08A94m6fvtc9v+zA==}
     engines: {node: '>=20.0.0'}
+    deprecated: Built into secretlint v14 and later. Remove this package; the rule id still works. https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/preset-recommend.md
 
   '@secretlint/source-creator@10.2.2':
     resolution: {integrity: sha512-h6I87xJfwfUTgQ7irWq7UTdq/Bm1RuQ/fYhA3dtTIAop5BwSFmZyrchph4WcoEvbN460BWKmk4RYSvPElIIvxw==}
@@ -1151,6 +1295,116 @@ packages:
   '@textlint/types@15.8.0':
     resolution: {integrity: sha512-Anhc6y5736YIsvqae0U6k0YmB2M/QVHkEeOv2aydAn/WIkdI69dCOiDbe3/+RagS3qstFTSFWJzNRA2lUjv19w==}
 
+  '@typeport/duplex-channel@1.0.1':
+    resolution: {integrity: sha512-iqGzFHtnBze/Ba9qTXGHPcMaYA5WGmU4a4yHTL9QpVRrcKlzSBWeLDoPinHmaHPSpGfjmQrSHx1mq5jlONTvnQ==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+      '@typeport/duplex-transport': ^1.0.1
+
+  '@typeport/duplex-client-driver-worker@1.0.1':
+    resolution: {integrity: sha512-gI/5sOkBbDtKAlmndRuEIkVp8v2pHRjET6m6gxuS0GjD/BNESR7dOByuaJm/uDNDvMEsgi7Fpc/+xuPrAiNVKg==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+      '@typeport/duplex-transport': ^1.0.1
+      '@typeport/duplex-transport-stream': ^1.0.1
+    peerDependenciesMeta:
+      '@typeport/duplex-transport-stream':
+        optional: true
+
+  '@typeport/duplex-client-strategy-batch@1.0.1':
+    resolution: {integrity: sha512-BeTmRyQnfO6yAZ9cKSTq/pu+bw+QG+2C1nOSzscQoRcycm5pS77a5cN65Jap5n32v2RFHqhv7kBRXGlg+UaTEg==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+
+  '@typeport/duplex-client-strategy@1.0.1':
+    resolution: {integrity: sha512-h2XbBvm1/EA6NSJzyBqtCL86lFLWort6OZY4L5p1vCaBsAksJl7bPDvpmcM0YIIYA86TYlKi7hP/2coMfjTrGw==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+
+  '@typeport/duplex-client@1.0.1':
+    resolution: {integrity: sha512-FMuwU8by5/NRX3hvxa7aUCqjcb0d6VrWdAtSFyM3SYxhjuD1vs9PoypY+DG6KNB+Z8+VG/qdssXAbDMwwtKHxA==}
+    peerDependencies:
+      '@typeport/duplex-channel': ^1.0.1
+      '@typeport/duplex-core': ^1.0.1
+      '@typeport/duplex-transport': ^1.0.1
+
+  '@typeport/duplex-core@1.0.1':
+    resolution: {integrity: sha512-QTIGrqFMNhGB9ObfFnB+oFVhEOwszko9Awm2lJN6Kic5gZ4L/rbHAAmQpA65+Lwi0rFHBXjOOYh6ehRahtbKqQ==}
+
+  '@typeport/duplex-local-messaging@1.0.1':
+    resolution: {integrity: sha512-Reo2piQVpuja+aZfiPaoYea5btso/oEE2COHo/F6+e/axBZAhOkG48sIfjurnxr0WD79mMHZWolm9L1hI+f0dA==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+
+  '@typeport/duplex-provider-driver-worker@1.0.1':
+    resolution: {integrity: sha512-o8a9GDrZQcmQt1WGkGSkrmwwRrI/ZLEl+HqSwVRE25S2CLl6dSEjYfKPNTfX34GfAo+zVNATuw4onEF/1xsfGw==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+      '@typeport/duplex-transport': ^1.0.1
+      '@typeport/duplex-transport-stream': ^1.0.1
+    peerDependenciesMeta:
+      '@typeport/duplex-transport-stream':
+        optional: true
+
+  '@typeport/duplex-provider-strategy-batch@1.0.1':
+    resolution: {integrity: sha512-t5r/Zu4Wc63NMzGEynnnG7qL1y3I7Z9vpz9gzkgWiqGWu6uKlihRuNxALM4H+zTM3pBGsot/uhB3Za/WSPXCdg==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+
+  '@typeport/duplex-provider-strategy@1.0.1':
+    resolution: {integrity: sha512-Vku7ANXPcXri1G5pXRDUaoVf3XfKpkJZd2PEpQubIupPtMoBanf6b5IBss1qi+QjrsWoLctCrtO9BqVKh0upVw==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+
+  '@typeport/duplex-provider@1.0.1':
+    resolution: {integrity: sha512-sKmNtBaBGbcjHgYn0k6gJjxcYEjRjEkUoviihZutx95GeC3x15zeqnxW2esTQFhHgLYZ9DqK2DrAT81KfG9dQQ==}
+    peerDependencies:
+      '@typeport/duplex-channel': ^1.0.1
+      '@typeport/duplex-core': ^1.0.1
+      '@typeport/duplex-transport': ^1.0.1
+
+  '@typeport/duplex-strategy-batch@1.0.1':
+    resolution: {integrity: sha512-ieEcw1rI0Ob9Kp4WitC3RuomJq21MJMR/jecsOMDi4iicMMdkTy2eezde8yGlaB34l/yWR0xnm7m7zMbjCnxEw==}
+
+  '@typeport/duplex-strategy@1.0.1':
+    resolution: {integrity: sha512-pceY4XX/H26ofv1tVtcBTN8j4hBLkaWcI0i91IxpyUD9nlthy/vfUl0hFVQF6qG/Wm05rEODPsLAe8OuvldEPw==}
+
+  '@typeport/duplex-transport-worker@1.0.1':
+    resolution: {integrity: sha512-Y5PJnVAlxphOj4qR+9vqfdMRB1i9S+4vjjOeJFLxsJ9hQ1WXju+lQnV5ULp6wlNQZrYSs8i10roekaGoZO53bw==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+      '@typeport/duplex-transport': ^1.0.1
+      '@typeport/duplex-transport-stream': ^1.0.1
+    peerDependenciesMeta:
+      '@typeport/duplex-transport-stream':
+        optional: true
+
+  '@typeport/duplex-transport@1.0.1':
+    resolution: {integrity: sha512-/6T7KRG3XS1rzIv33yfB7ofaUkhx+NOEjxZkvIc9j9TR9FvU1P8sEAo77DSVvOx+rkE0s6BgaBvk3awyptkkgw==}
+    peerDependencies:
+      '@typeport/duplex-core': ^1.0.1
+
+  '@typeport/emitter@1.0.1':
+    resolution: {integrity: sha512-tYbj9UoJ85CWCIoKXCTPe7iQ0yZLYxFk4gu1T97EZianxN4bAY7JAMFXFnVTrIjwbUVP9hpBqRYUqAeDdPOe0w==}
+
+  '@typeport/handle-error@1.0.1':
+    resolution: {integrity: sha512-DYqVqFP47Cu+YCHZtcEFrUsGw51RwqEF37Quors7VsNXQkrd5K66uZTEDfpHwTLaXTcYm6Q9+eiobs+OngkGhg==}
+
+  '@typeport/typecast-binary@1.0.1':
+    resolution: {integrity: sha512-0Up3ke8ZZXWCjAzrNNb37G6r4dWbjnteJ7QhRWdSXgV6VImM5C6MXuCKYLG8XfzZOa/sXEVtyuoM6qe2I7ZiIQ==}
+
+  '@typeport/typecast-core@1.0.1':
+    resolution: {integrity: sha512-+mdWmvWiyj/qABwY57lKbYCLSs3QRDcrUqL9W6j/zMv2NJAblBl7E4BkO/zWOBHbuDI7NQDHG+Am8kpx3dbeWQ==}
+
+  '@typeport/typecast-json@1.0.1':
+    resolution: {integrity: sha512-ZjwHycCHayltrX0N0i1au+PbcI7lW7+vdpYMBpRnv0ui9i4McgFpWChQab6tpMJkneljdVI70BapoaXn29eHlA==}
+
+  '@typeport/typecast-stream@1.0.1':
+    resolution: {integrity: sha512-Iy6iNfA2EOswTeOiV5Sca/7glVJhd6dVdq/Q5Y+48fDsOzmbqdkwBUdfDjCnEQR8YoGZ9ijJlKWLM7NkLn1DLw==}
+
+  '@typeport/typedef-core@1.0.1':
+    resolution: {integrity: sha512-oH52oYKd8tLE6WyjwaikVHD+5DLD6Qij4Qer+fIZAHjXCoD+rSRuDI5nNV9Wev3l5ld7iuLimvqS23W9jFKBrQ==}
+
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
 
@@ -1172,11 +1426,17 @@ packages:
   '@types/json5@0.0.29':
     resolution: {integrity: sha512-dRLjCWHYg4oaA77cxO64oO+7JwCwnIzkZPdrrC71jQmQtlhM556pwKo5bUzqvZndkVbeFLIIi+9TC40JNF5hNQ==}
 
+  '@types/lodash-es@4.17.12':
+    resolution: {integrity: sha512-0NgftHUcV4v34VhXm8QBSftKVXtbkBG3ViCjs6+eJ5a6y6Mi/jiFGPc1sC7QK+9BFhWrURE3EOggmWaSxL9OzQ==}
+
+  '@types/lodash@4.17.28':
+    resolution: {integrity: sha512-2iP9dTMtHQOGZq086o7CyIVz5h3hCS7xqG1dZg3hfbxqcB5/ZaFD+vOp9ebR8YlbCQr84OQjBiv/qgITjHSrYA==}
+
   '@types/mocha@10.0.10':
     resolution: {integrity: sha512-xPyYSz1cMPnJQhl0CLMH68j3gprKZaTjG3s5Vi+fDgx+uhG9NOXwbVt52eFS8ECyXhyKcjDLCBEqBExKuiZb7Q==}
 
-  '@types/node@12.20.55':
-    resolution: {integrity: sha512-J8xLz7q2OFulZ2cyGTLE1TbbZcjpno7FaN6zdJNrgAdrJ+DZzh/uFR6YrTb4C+nXakvud8Q4+rbhoIWlYQbUFQ==}
+  '@types/node@22.20.5':
+    resolution: {integrity: sha512-U2+DNr+wSjpsTS/wZGYHq7GcwfuSmKiKvoPvK22zwTlRhU91yOniN4qRR5KhIjvif7ysw/dz/hKmfDH0Ris4aA==}
 
   '@types/node@24.19.2':
     resolution: {integrity: sha512-93d49wCWJkCyN87MxLpNN6KXPCwFw7bVUg79mGUV1OS40JGWwVCr8n61DXCSqz7CV6/VfPkb7xec7uP2M+QHWQ==}
@@ -1394,6 +1654,9 @@ packages:
 
   '@vitest/spy@5.1.0':
     resolution: {integrity: sha512-2DPO5OMHWKrBngC+fCmTQqemNF0gidRhp3lxbBmRhW+M1XJrfgPpqNqWVevXtn2f2ufD5ZaR1B6B641aAlcX5A==}
+
+  '@vscode/codicons@0.0.36':
+    resolution: {integrity: sha512-wsNOvNMMJ2BY8rC2N2MNBG7yOowV3ov8KlvUE/AiVUlHKTfWsw3OgAOQduX7h0Un6GssKD3aoTVH+TF3DSQwKQ==}
 
   '@vscode/debugadapter@1.68.0':
     resolution: {integrity: sha512-D6gk5Fw2y4FV8oYmltoXpj+VAZexxJFopN/mcZ6YcgzQE9dgq2L45Aj3GLxScJOD6GeLILcxJIaA8l3v11esGg==}
@@ -2326,6 +2589,9 @@ packages:
       picomatch:
         optional: true
 
+  fflate@0.8.3:
+    resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
+
   file-entry-cache@11.1.5:
     resolution: {integrity: sha512-+PFTHITI08JIGhnNpGNI8T8inUpgZfk3GNEqfT9R2zZV2iFXg3CvqzSl/uEhs7TSGujYRELEANyDvS8Fj7+S7Q==}
 
@@ -2451,6 +2717,7 @@ packages:
   glob@13.0.7:
     resolution: {integrity: sha512-wfsFgXQ8A3SEI9XGf7Nl3Y9l7ffSrGh7SUCT7vU/2CzYPep9kjxAn1S40F9OPKxAMGCVl7HtNlJhrCJUeUq83g==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@7.2.3:
     resolution: {integrity: sha512-nFR0zLpU2YCaRxwoCJvL6UvCH2JFyFVIvwTLsIf21AuHlMskA1hhTdk+LlYJtOlYt9v6dvszD2BGRqBL+iQK9Q==}
@@ -2919,6 +3186,9 @@ packages:
   locate-path@6.0.0:
     resolution: {integrity: sha512-iPZK6eYjbxRu3uB4/WZ3EsEIMJFMqAoopl3R+zuq0UjcAm/MO6KCweDgPfP3elTztoKP3KtnVHxTn2NHBSDVUw==}
     engines: {node: '>=10'}
+
+  lodash-es@4.18.1:
+    resolution: {integrity: sha512-J8xewKD/Gk22OZbhpOVSwcs60zhd95ESDwezOFuA3/099925PdHJ7OFHNTGtajL3AlZkykD32HykiMo+BIBI8A==}
 
   lodash.includes@4.3.0:
     resolution: {integrity: sha512-W3Bx6mdkRTGtlJISOvVD/lbqjTlPPUDTMnlXZFnVwi9NKJ6tiAk6LVdlhZMm17VZisqhKcgzpO5Wz91PCt5b0w==}
@@ -3892,6 +4162,9 @@ packages:
 
   underscore@1.13.8:
     resolution: {integrity: sha512-DXtD3ZtEQzc7M8m4cXotyHR+FAS18C64asBYY5vqZexfYryNNnDc02W4hKg3rdQuqOYas1jkseX0+nZXjTXnvQ==}
+
+  undici-types@6.21.0:
+    resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
 
   undici-types@7.24.6:
     resolution: {integrity: sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==}
@@ -4890,6 +5163,119 @@ snapshots:
     dependencies:
       '@textlint/ast-node-types': 15.8.0
 
+  '@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-strategy': 1.0.1
+      '@typeport/duplex-transport': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/emitter': 1.0.1
+      '@typeport/handle-error': 1.0.1
+      '@typeport/typecast-binary': 1.0.1
+      '@typeport/typecast-stream': 1.0.1
+      '@typeport/typedef-core': 1.0.1
+
+  '@typeport/duplex-client-driver-worker@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-transport': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-transport-worker': 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+
+  '@typeport/duplex-client-strategy-batch@1.0.1(@typeport/duplex-core@1.0.1)':
+    dependencies:
+      '@typeport/duplex-client-strategy': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-strategy': 1.0.1
+
+  '@typeport/duplex-client-strategy@1.0.1(@typeport/duplex-core@1.0.1)':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-strategy': 1.0.1
+
+  '@typeport/duplex-client@1.0.1(@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)))(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))':
+    dependencies:
+      '@typeport/duplex-channel': 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-client-strategy': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-client-strategy-batch': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-transport': 1.0.1(@typeport/duplex-core@1.0.1)
+
+  '@typeport/duplex-core@1.0.1':
+    dependencies:
+      '@typeport/typedef-core': 1.0.1
+
+  '@typeport/duplex-local-messaging@1.0.1(@typeport/duplex-core@1.0.1)':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+
+  '@typeport/duplex-provider-driver-worker@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-transport': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-transport-worker': 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+
+  '@typeport/duplex-provider-strategy-batch@1.0.1(@typeport/duplex-core@1.0.1)':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-provider-strategy': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-strategy': 1.0.1
+
+  '@typeport/duplex-provider-strategy@1.0.1(@typeport/duplex-core@1.0.1)':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-strategy': 1.0.1
+
+  '@typeport/duplex-provider@1.0.1(@typeport/duplex-channel@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)))(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))':
+    dependencies:
+      '@typeport/duplex-channel': 1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-provider-strategy': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-provider-strategy-batch': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-transport': 1.0.1(@typeport/duplex-core@1.0.1)
+
+  '@typeport/duplex-strategy-batch@1.0.1':
+    dependencies:
+      '@typeport/duplex-strategy': 1.0.1
+
+  '@typeport/duplex-strategy@1.0.1': {}
+
+  '@typeport/duplex-transport-worker@1.0.1(@typeport/duplex-core@1.0.1)(@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1))':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-local-messaging': 1.0.1(@typeport/duplex-core@1.0.1)
+      '@typeport/duplex-transport': 1.0.1(@typeport/duplex-core@1.0.1)
+
+  '@typeport/duplex-transport@1.0.1(@typeport/duplex-core@1.0.1)':
+    dependencies:
+      '@typeport/duplex-core': 1.0.1
+      '@typeport/duplex-strategy': 1.0.1
+      '@typeport/duplex-strategy-batch': 1.0.1
+      '@typeport/handle-error': 1.0.1
+      '@typeport/typecast-binary': 1.0.1
+
+  '@typeport/emitter@1.0.1':
+    dependencies:
+      '@typeport/handle-error': 1.0.1
+
+  '@typeport/handle-error@1.0.1': {}
+
+  '@typeport/typecast-binary@1.0.1':
+    dependencies:
+      '@typeport/typecast-core': 1.0.1
+      '@typeport/typedef-core': 1.0.1
+
+  '@typeport/typecast-core@1.0.1': {}
+
+  '@typeport/typecast-json@1.0.1':
+    dependencies:
+      '@typeport/typecast-core': 1.0.1
+      '@typeport/typedef-core': 1.0.1
+
+  '@typeport/typecast-stream@1.0.1':
+    dependencies:
+      '@typeport/typecast-core': 1.0.1
+
+  '@typeport/typedef-core@1.0.1': {}
+
   '@types/chai@5.2.3':
     dependencies:
       '@types/deep-eql': 4.0.2
@@ -4907,9 +5293,17 @@ snapshots:
 
   '@types/json5@0.0.29': {}
 
+  '@types/lodash-es@4.17.12':
+    dependencies:
+      '@types/lodash': 4.17.28
+
+  '@types/lodash@4.17.28': {}
+
   '@types/mocha@10.0.10': {}
 
-  '@types/node@12.20.55': {}
+  '@types/node@22.20.5':
+    dependencies:
+      undici-types: 6.21.0
 
   '@types/node@24.19.2':
     dependencies:
@@ -5089,6 +5483,8 @@ snapshots:
       vite: 7.3.7(@types/node@24.19.2)
 
   '@vitest/spy@5.1.0': {}
+
+  '@vscode/codicons@0.0.36': {}
 
   '@vscode/debugadapter@1.68.0':
     dependencies:
@@ -6246,6 +6642,8 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
+  fflate@0.8.3: {}
+
   file-entry-cache@11.1.5:
     dependencies:
       flat-cache: 6.1.23
@@ -6923,6 +7321,8 @@ snapshots:
   locate-path@6.0.0:
     dependencies:
       p-locate: 5.0.0
+
+  lodash-es@4.18.1: {}
 
   lodash.includes@4.3.0: {}
 
@@ -7934,7 +8334,7 @@ snapshots:
 
   ts-type@3.0.19(ts-toolbelt@9.6.0):
     dependencies:
-      '@types/node': 12.20.55
+      '@types/node': 24.19.2
       ts-toolbelt: 9.6.0
       tslib: 2.9.1
       typedarray-dts: 1.0.0
@@ -8053,6 +8453,8 @@ snapshots:
       which-boxed-primitive: 1.1.1
 
   underscore@1.13.8: {}
+
+  undici-types@6.21.0: {}
 
   undici-types@7.24.6: {}
 

@@ -68,4 +68,4 @@ duplex/world-host: none
 rs/text-mesh-core: none
 ---
 
-Changes after the release preparations, part of the first release: one simulated world server per machine, which saves the world of each seed and records its database layout (world-host protocol, greybel world serve/reset, greybel.world.* settings); a runtime without a world of its own; multiline strings written with a replaced marker by default; builds refuse files Grey Hack can't save; the Grey Hack editor colors; the Exploits chapter and zoomable diagrams of the API reference; trimmed setup-wizard builds; checked API examples; Grey Hack parity work on the simulated world.
+This follow-up to the first release adds persistent per-seed world servers, a runtime without an embedded world, multiline-string transpilation and stricter build validation. It also updates editor colors, API-reference diagrams and examples, setup-wizard builds and simulated-world parity.

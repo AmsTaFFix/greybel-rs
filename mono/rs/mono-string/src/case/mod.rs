@@ -1,47 +1,54 @@
-//! Mono-compatible UTF-16 case conversion using Mono's older Unicode tables.
+//! Uses Mono's older Unicode case tables.
 
 mod tables;
 
 use std::borrow::Cow;
 
-use tables::{LOWER, UPPER};
+use tables::{LOWERCASE_MAPPINGS, UPPERCASE_MAPPINGS};
 
 #[must_use]
 pub fn to_upper(text: &str) -> Cow<'_, str> {
-    map(text, &UPPER, |c| c.to_ascii_uppercase())
+    map_case(text, &UPPERCASE_MAPPINGS, |character| {
+        character.to_ascii_uppercase()
+    })
 }
 
 #[must_use]
 pub fn to_lower(text: &str) -> Cow<'_, str> {
-    map(text, &LOWER, |c| c.to_ascii_lowercase())
+    map_case(text, &LOWERCASE_MAPPINGS, |character| {
+        character.to_ascii_lowercase()
+    })
 }
 
-fn map<'t>(text: &'t str, table: &[(u16, u16)], ascii: fn(char) -> char) -> Cow<'t, str> {
-    let unit = |c: char| -> char {
-        if c.is_ascii() {
-            return ascii(c);
+fn map_case<'t>(text: &'t str, table: &[(u16, u16)], map_ascii: fn(char) -> char) -> Cow<'t, str> {
+    let map_unit = |character: char| -> char {
+        if character.is_ascii() {
+            return map_ascii(character);
         }
 
-        let Ok(code) = u16::try_from(u32::from(c)) else {
-            return c;
+        let Ok(code) = u16::try_from(u32::from(character)) else {
+            return character;
         };
 
         table
-            .binary_search_by_key(&code, |&(from, _)| from)
+            .binary_search_by_key(&code, |&(source_unit, _)| source_unit)
             .ok()
-            .and_then(|at| char::from_u32(u32::from(table[at].1)))
-            .unwrap_or(c)
+            .and_then(|index| char::from_u32(u32::from(table[index].1)))
+            .unwrap_or(character)
     };
 
-    match text.char_indices().find(|&(_, c)| unit(c) != c) {
+    match text
+        .char_indices()
+        .find(|&(_, character)| map_unit(character) != character)
+    {
         None => Cow::Borrowed(text),
-        Some((first, _)) => {
-            let mut out = String::with_capacity(text.len());
+        Some((change_start, _)) => {
+            let mut output = String::with_capacity(text.len());
 
-            out.push_str(&text[..first]);
-            out.extend(text[first..].chars().map(unit));
+            output.push_str(&text[..change_start]);
+            output.extend(text[change_start..].chars().map(map_unit));
 
-            Cow::Owned(out)
+            Cow::Owned(output)
         }
     }
 }

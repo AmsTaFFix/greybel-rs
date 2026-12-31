@@ -1,0 +1,28 @@
+[package]
+name = "text-mesh-raster"
+description = "TextMesh Pro meshes drawn in software: text-mesh-webgl's meshes rasterized with its Distance Field, Sprite and multisample resolve shaders ported to Rust, into an RGBA image or PNG"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+autotests = false
+
+[lib]
+doctest = false
+
+[dependencies]
+png.workspace = true
+text-mesh-core.workspace = true
+text-mesh-font.workspace = true
+text-mesh-webgl.workspace = true
+
+[dev-dependencies]
+text-mesh-test-support = { workspace = true, features = ["meshes"] }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"

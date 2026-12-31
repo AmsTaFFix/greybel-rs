@@ -1,23 +1,21 @@
-use greyhack_behaviour::{DeviceKind, NetworkKind, is_lan_ip, same_subnet};
+use greyhack_behaviour::{DeviceKind, NetworkKind, is_lan_ip, is_same_subnet};
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_core::ComputerId;
 use greyhack_world_creation::NetworkOptions;
 
 use crate::support::generation::address_for_kind;
-use crate::support::lan::world;
+use crate::support::lan::generate_world;
 
-/// Generated networks have the game's devices: LAN routers, switches and hubs under the main router, each router
-/// and switch with a LAN address, a hub with none.
 #[tokio::test]
 async fn should_generate_lan_routers_switches_and_hubs() {
-    let (world, mains) = world().await;
+    let (world, main_routers) = generate_world().await;
     let mut kinds = std::collections::HashSet::new();
 
-    for main in &mains {
+    for main_router in &main_routers {
         assert!(
-            main.local_ip == "192.168.0.1" || main.local_ip == "192.168.1.1",
+            main_router.local_ip == "192.168.0.1" || main_router.local_ip == "192.168.1.1",
             "{}",
-            main.local_ip
+            main_router.local_ip
         );
 
         let lan = world
@@ -25,7 +23,7 @@ async fn should_generate_lan_routers_switches_and_hubs() {
             .core
             .networks
             .lan
-            .lan(main.network)
+            .build_lan(main_router.network)
             .await
             .unwrap()
             .unwrap();
@@ -50,19 +48,17 @@ async fn should_generate_lan_routers_switches_and_hubs() {
     assert!(kinds.contains(&DeviceKind::Hub));
 }
 
-/// Every computer uses a router or switch of its network, or a computer gateway of a private subnet, as its
-/// gateway, in the gateway's subnet; the main router forwards every port a network is generated with.
 #[tokio::test]
 async fn should_give_computers_gateways_of_their_subnet() {
-    let (world, mains) = world().await;
+    let (world, main_routers) = generate_world().await;
 
-    for main in &mains {
+    for main_router in &main_routers {
         let lan = world
             .modules
             .core
             .networks
             .lan
-            .lan(main.network)
+            .build_lan(main_router.network)
             .await
             .unwrap()
             .unwrap();
@@ -73,14 +69,14 @@ async fn should_give_computers_gateways_of_their_subnet() {
             }
 
             if node.gateway.is_empty() {
-                // A hub's computer no router adopted keeps no gateway, as in the game.
+                // Grey Hack gives a hub computer no gateway when no router adopts it.
                 continue;
             }
 
             let gateway = lan.find(&node.gateway).expect("the gateway is in the LAN");
 
             assert!(
-                same_subnet(&node.local_ip, &node.gateway),
+                is_same_subnet(&node.local_ip, &node.gateway),
                 "{} uses {}",
                 node.local_ip,
                 lan.node(gateway).local_ip
@@ -92,7 +88,7 @@ async fn should_give_computers_gateways_of_their_subnet() {
             .core
             .networks
             .routers
-            .routers_in(main.network)
+            .list_routers_in(main_router.network)
             .await
             .unwrap()
         {
@@ -101,13 +97,17 @@ async fn should_give_computers_gateways_of_their_subnet() {
                 .core
                 .networks
                 .lan
-                .port_table(router.id)
+                .build_port_table(router.id)
                 .await
                 .unwrap();
-            let own = table.first().expect("the configuration page");
+            let config_page = table.first().expect("the configuration page");
 
             assert_eq!(
-                (own.number, own.port.closed, own.port.visible),
+                (
+                    config_page.number,
+                    config_page.port.closed,
+                    config_page.port.visible
+                ),
                 (8080, true, false)
             );
 
@@ -118,19 +118,18 @@ async fn should_give_computers_gateways_of_their_subnet() {
     }
 }
 
-/// Only LAN routers and switches get firewalls, each denying everything but what it allows.
 #[tokio::test]
 async fn should_firewall_only_lan_routers_and_switches() {
-    let (world, mains) = world().await;
-    let mut firewalled = 0;
+    let (world, main_routers) = generate_world().await;
+    let mut firewalled_count = 0;
 
-    for main in &mains {
+    for main_router in &main_routers {
         for router in world
             .modules
             .core
             .networks
             .routers
-            .routers_in(main.network)
+            .list_routers_in(main_router.network)
             .await
             .unwrap()
         {
@@ -139,7 +138,7 @@ async fn should_firewall_only_lan_routers_and_switches() {
                 .core
                 .networks
                 .router_config
-                .firewall_rules(router.id)
+                .list_firewall_rules(router.id)
                 .await
                 .unwrap();
 
@@ -149,38 +148,36 @@ async fn should_firewall_only_lan_routers_and_switches() {
             }
 
             if rules.iter().any(|rule| !rule.allow) {
-                firewalled += 1;
+                firewalled_count += 1;
                 assert!(!rules[0].allow, "the DENY rule comes first");
                 assert!(rules.iter().skip(1).all(|rule| rule.allow));
             }
         }
     }
 
-    assert!(firewalled > 0);
+    assert!(firewalled_count > 0);
 }
 
-/// A computer behind a LAN router answers a ping from anywhere in the network; one behind a switch only from its
-/// own subnet.
 #[tokio::test]
 async fn should_ping_across_lan_routers_and_only_within_a_switch() {
-    let (world, mains) = world().await;
-    let mut checked = (false, false);
+    let (world, main_routers) = generate_world().await;
+    let mut checked_cases = (false, false);
 
-    for main in &mains {
+    for main_router in &main_routers {
         let lan = world
             .modules
             .core
             .networks
             .lan
-            .lan(main.network)
+            .build_lan(main_router.network)
             .await
             .unwrap()
             .unwrap();
-        let first = lan
+        let first_computer = lan
             .nodes()
-            .find(|(_, node)| !node.is_device() && node.gateway == main.local_ip)
+            .find(|(_, node)| !node.is_device() && node.gateway == main_router.local_ip)
             .map(|(_, node)| node.key);
-        let Some(from) = first else {
+        let Some(source_computer) = first_computer else {
             continue;
         };
         let targets: Vec<(ComputerId, String, bool)> = lan
@@ -195,71 +192,68 @@ async fn should_ping_across_lan_routers_and_only_within_a_switch() {
             })
             .collect();
 
-        for (_, address, behind_router) in targets {
+        for (_, address, is_behind_router) in targets {
             let answers = world
                 .modules
                 .core
                 .networks
                 .reach
-                .ping(from, &address)
+                .ping(source_computer, &address)
                 .await
                 .unwrap();
 
-            assert_eq!(answers, behind_router, "{address}");
+            assert_eq!(answers, is_behind_router, "{address}");
 
-            if behind_router {
-                checked.0 = true;
+            if is_behind_router {
+                checked_cases.0 = true;
             } else {
-                checked.1 = true;
+                checked_cases.1 = true;
             }
         }
     }
 
-    assert_eq!(checked, (true, true));
+    assert_eq!(checked_cases, (true, true));
 }
 
-/// A script holding the shell of another computer than the player's has network on the player's computer only while
-/// that computer and the devices it is connected through are available (`Computer.IsNetworkActive` with the
-/// interpreter, `NetworkLan.ReversePing`).
 #[tokio::test]
 async fn should_need_the_devices_up_to_the_scripts_computer_for_network() {
-    let (world, mains) = world().await;
+    let (world, main_routers) = generate_world().await;
     let player = world.handle.player();
-    let home = world
+    let home_network = world
         .modules
         .core
         .networks
         .topology
-        .computer(player)
+        .find_computer(player)
         .await
         .unwrap()
         .unwrap()
         .network;
-    let main = mains
+    let main_router = main_routers
         .iter()
-        .find(|main| main.network != home)
+        .find(|main_router| main_router.network != home_network)
         .expect("a network other than the player's");
     let lan = world
         .modules
         .core
         .networks
         .lan
-        .lan(main.network)
+        .build_lan(main_router.network)
         .await
         .unwrap()
         .unwrap();
-    let remote = lan
+    let remote_computer = lan
         .nodes()
         .find(|(_, node)| node.kind == DeviceKind::Computer)
         .map(|(_, node)| node.key)
         .expect("the network has a computer");
 
-    let before = world
+    let active_before_reboot = world
         .modules
         .core
         .networks
         .reach
-        .is_network_active(player, &[remote])
+        .is_network_active(player, &[remote_computer])
         .await
         .unwrap();
 
@@ -268,19 +262,19 @@ async fn should_need_the_devices_up_to_the_scripts_computer_for_network() {
         .core
         .computers
         .processes
-        .reboot(main.id.computer(), false)
+        .reboot(main_router.id.computer(), false)
         .await
         .unwrap();
 
-    let after = world
+    let active_after_reboot = world
         .modules
         .core
         .networks
         .reach
-        .is_network_active(player, &[remote])
+        .is_network_active(player, &[remote_computer])
         .await
         .unwrap();
-    let holding_none = world
+    let active_without_devices = world
         .modules
         .core
         .networks
@@ -289,13 +283,11 @@ async fn should_need_the_devices_up_to_the_scripts_computer_for_network() {
         .await
         .unwrap();
 
-    assert!(before);
-    assert!(!after);
-    assert!(holding_none);
+    assert!(active_before_reboot);
+    assert!(!active_after_reboot);
+    assert!(active_without_devices);
 }
 
-/// A fixed-size network draws the kinds of its devices like the planner (`NetworkLan.GetRandomTypeDevice`): at most
-/// six cameras, one fridge and one microwave, and only computers in a residential network.
 #[tokio::test]
 async fn should_draw_the_devices_of_a_fixed_size_network_by_the_games_rule() {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
@@ -324,7 +316,7 @@ async fn should_draw_the_devices_of_a_fixed_size_network_by_the_games_rule() {
             .core
             .networks
             .routers
-            .router_at(&address)
+            .find_router_at(&address)
             .await
             .unwrap()
             .unwrap()
@@ -334,7 +326,7 @@ async fn should_draw_the_devices_of_a_fixed_size_network_by_the_games_rule() {
             .core
             .networks
             .lan
-            .lan(network)
+            .build_lan(network)
             .await
             .unwrap()
             .unwrap();
@@ -343,16 +335,20 @@ async fn should_draw_the_devices_of_a_fixed_size_network_by_the_games_rule() {
                 .filter(|(_, node)| !node.is_device() && node.kind == wanted)
                 .count()
         };
-        let gadgets =
+        let smart_device_count =
             count(DeviceKind::Camera) + count(DeviceKind::Fridge) + count(DeviceKind::Microwave);
 
         assert!(count(DeviceKind::Camera) <= 6, "{kind:?}");
         assert!(count(DeviceKind::Fridge) <= 1, "{kind:?}");
         assert!(count(DeviceKind::Microwave) <= 1, "{kind:?}");
-        assert_eq!(count(DeviceKind::Computer) + gadgets, 40, "{kind:?}");
+        assert_eq!(
+            count(DeviceKind::Computer) + smart_device_count,
+            40,
+            "{kind:?}"
+        );
 
         if kind == NetworkKind::Residential {
-            assert_eq!(gadgets, 0);
+            assert_eq!(smart_device_count, 0);
         }
     }
 }

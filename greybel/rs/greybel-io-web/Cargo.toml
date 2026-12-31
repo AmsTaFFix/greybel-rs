@@ -13,13 +13,24 @@ doctest = false
 
 [dependencies]
 greybel-io.workspace = true
+greybel-terminal-extension.workspace = true
 duplex-core.workspace = true
-duplex-driver-web.workspace = true
+duplex-client.workspace = true
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-scheduler.workspace = true
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typedef-core.workspace = true
+
+[features]
+default = ["program"]
+protocol = []
+program = ["protocol"]
 
 [dev-dependencies]
-duplex-test-support.workspace = true
-duplex-ts.workspace = true
-greybel-test-support = { workspace = true, features = ["io", "terminal"] }
+greybel-test-support = { workspace = true, features = ["binary", "io", "memory", "terminal"] }
 serde_json.workspace = true
 
 [[test]]

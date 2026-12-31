@@ -5,12 +5,15 @@ use crate::Rng;
 fn should_drop_the_first_letter_of_a_start_that_doesnt_sound_like_one() {
     let words = ["Xbcd", "Aabc", "Shan", "Brad", "Mcka", "Ebon"];
 
-    let fixed: Vec<String> = words
+    let corrected_words: Vec<String> = words
         .iter()
         .map(|word| MarkovNameGenerator::fix_start(word))
         .collect();
 
-    assert_eq!(fixed, ["Bcd", "Abc", "Shan", "Brad", "Mcka", "Ebon"]);
+    assert_eq!(
+        corrected_words,
+        ["Bcd", "Abc", "Shan", "Brad", "Mcka", "Ebon"]
+    );
 }
 
 #[test]

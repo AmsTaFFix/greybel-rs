@@ -1,0 +1,39 @@
+// What both renderers share: which sprite picture shows an actor from the
+// camera, and the camera itself.
+
+#include_once "lib/math.src"
+#include type "interfaces.src"
+
+export class View
+	// `sprite_table` from assets.load_sprite_table.
+	constructor(sprite_table: map)
+		self.sprite_table = sprite_table
+		return self
+	end function
+
+	// The picture of an actor's frame seen from x, y, [name, is_mirrored,
+	// rotation], or null when the art has none. Frames drawn from eight
+	// sides show the side that faces the camera, 1 being the actor's front.
+	sprite_picture(actor: map, x: number, y: number): list|null
+		if not self.sprite_table.hasIndex(actor.sprite) then return null
+		frames = self.sprite_table[actor.sprite]
+		if not frames.hasIndex(actor.frame) then return null
+		views = frames[actor.frame]
+		if views.hasIndex(0) then return views[0]
+		side = floor(((actor.angle - angle_to(x, y, actor.x, actor.y) + 202.5) % 360 + 360) % 360 / 45) + 1
+		if side > 8 then side = 1
+		if views.hasIndex(side) then return views[side]
+		return views.values[0]
+	end function
+
+	// The renderer's frame of the game; `show_map` draws the automap.
+	draw(_game: World, _show_map: number)
+	end function
+
+	// Starts drawing a new game of the same map, such as after a restart.
+	begin(_game: World)
+	end function
+
+	close()
+	end function
+end class

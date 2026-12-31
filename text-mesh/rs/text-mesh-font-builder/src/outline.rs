@@ -14,7 +14,6 @@ pub struct OutlinePoint {
     pub kind: PointKind,
 }
 
-/// Pixel extent of an outline's control box, including off-curve points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ControlBox {
     pub x_min: i64,
@@ -30,7 +29,6 @@ pub enum Segment {
     Cubic([(f64, f64); 4]),
 }
 
-/// Glyph outline in 26.6 pixels with y up, laid out like FreeType's `FT_Outline`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Outline {
     points: Vec<OutlinePoint>,
@@ -98,43 +96,47 @@ impl Outline {
         }))
     }
 
-    /// Returns pixel curve segments for contours and inserts implied on-curve points between consecutive quadratic controls.
     #[must_use]
     pub fn segments(&self) -> Vec<Segment> {
         let mut segments = Vec::new();
         let mut start = 0;
 
         for &end in &self.contour_ends {
-            self.contour_segments(&self.points[start..=end], &mut segments);
+            self.push_contour_segments(&self.points[start..=end], &mut segments);
             start = end + 1;
         }
 
         segments
     }
 
-    fn contour_segments(&self, contour: &[OutlinePoint], segments: &mut Vec<Segment>) {
-        let pixel = |point: &OutlinePoint| (point.x as f64 / 64.0, point.y as f64 / 64.0);
+    fn push_contour_segments(&self, contour: &[OutlinePoint], segments: &mut Vec<Segment>) {
+        let to_pixel = |point: &OutlinePoint| (point.x as f64 / 64.0, point.y as f64 / 64.0);
         let Some(first_on) = contour
             .iter()
             .position(|point| point.kind == PointKind::OnCurve)
         else {
-            self.quadratic_ring(contour, segments);
+            self.push_quadratic_ring(contour, segments);
 
             return;
         };
         let count = contour.len();
-        let origin = pixel(&contour[first_on]);
+        let origin = to_pixel(&contour[first_on]);
         let mut current = origin;
         let mut quadratic: Option<(f64, f64)> = None;
         let mut cubic: Vec<(f64, f64)> = Vec::new();
 
         for step in 1..=count {
             let point = &contour[(first_on + step) % count];
-            let position = pixel(point);
+            let position = to_pixel(point);
 
             match point.kind {
                 PointKind::OnCurve => {
-                    segments.push(Self::segment(current, quadratic.take(), &cubic, position));
+                    segments.push(Self::create_segment(
+                        current,
+                        quadratic.take(),
+                        &cubic,
+                        position,
+                    ));
                     cubic.clear();
                     current = position;
                 }
@@ -156,7 +158,7 @@ impl Outline {
         }
     }
 
-    fn segment(
+    fn create_segment(
         from: (f64, f64),
         quadratic: Option<(f64, f64)>,
         cubic: &[(f64, f64)],
@@ -170,23 +172,24 @@ impl Outline {
         }
     }
 
-    fn quadratic_ring(&self, contour: &[OutlinePoint], segments: &mut Vec<Segment>) {
+    fn push_quadratic_ring(&self, contour: &[OutlinePoint], segments: &mut Vec<Segment>) {
         let count = contour.len();
-        let pixel = |index: usize| {
+        let to_pixel = |index: usize| {
             let point = &contour[index % count];
 
             (point.x as f64 / 64.0, point.y as f64 / 64.0)
         };
-        let middle = |a: (f64, f64), b: (f64, f64)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-        let origin = middle(pixel(count - 1), pixel(0));
+        let calculate_midpoint =
+            |a: (f64, f64), b: (f64, f64)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+        let origin = calculate_midpoint(to_pixel(count - 1), to_pixel(0));
         let mut current = origin;
 
         for index in 0..count {
-            let control = pixel(index);
+            let control = to_pixel(index);
             let next = if index + 1 == count {
                 origin
             } else {
-                middle(control, pixel(index + 1))
+                calculate_midpoint(control, to_pixel(index + 1))
             };
 
             segments.push(Segment::Quadratic([current, control, next]));

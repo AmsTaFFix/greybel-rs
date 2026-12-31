@@ -1,0 +1,33 @@
+[package]
+name = "greyhack-terminal-video"
+description = "Frames of a Grey Hack terminal: contact sheets of selected frames, and live Motion JPEG and YUV4MPEG2 streams over HTTP"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+autotests = false
+
+[lib]
+doctest = false
+
+[dependencies]
+greybel-terminal-extension.workspace = true
+greyhack-terminal-text = { workspace = true, features = ["image"] }
+jpeg-encoder.workspace = true
+png.workspace = true
+text-mesh-core.workspace = true
+zune-core.workspace = true
+zune-jpeg.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+
+[dev-dependencies]
+jpeg-encoder.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

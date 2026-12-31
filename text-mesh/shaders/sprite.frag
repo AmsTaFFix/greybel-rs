@@ -1,5 +1,4 @@
 #version 300 es
-// TMP_Sprite.shader's frag.
 precision highp float;
 
 uniform sampler2D u_sprites;

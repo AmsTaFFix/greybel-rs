@@ -1,6 +1,7 @@
 {
   "type": "port",
   "extends": "map",
+  "classID": "port",
   "definitions": {
     "port_number": {
       "id": "port_number",

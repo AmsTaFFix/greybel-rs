@@ -5,7 +5,6 @@ use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::PlayerWhois;
 
-/// Returns the owner of the network at public address `address`.
 #[native]
 pub fn whois(vm: &mut Vm, address: &Value) -> Result<NativeFuture, IntrinsicError> {
     let address = match address.as_str() {
@@ -31,6 +30,6 @@ pub fn whois(vm: &mut Vm, address: &Value) -> Result<NativeFuture, IntrinsicErro
     Ok(respond(
         vm,
         server(vm)?.send_player_whois(&message),
-        |_, owner| owner.response(),
+        |_, owner| owner.into_value(),
     ))
 }

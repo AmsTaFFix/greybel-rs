@@ -1,12 +1,11 @@
 use greyhack_behaviour::{NetworkKind, RENTAL_ADMIN_PRICE, SubscriptionKind};
 use greyhack_world_npcs::RentalAdminFailure;
 
-use crate::support::npcs_jobs::{public_ip, world_with};
+use crate::support::npcs_jobs::{create_world_with_network, public_ip};
 
 #[tokio::test]
 async fn should_hire_a_rented_servers_admin_who_intercepts_while_alive() {
-    // Arrange
-    let (world, network) = world_with(NetworkKind::Supermarket).await;
+    let (world, network) = create_world_with_network(NetworkKind::Supermarket).await;
     let address = public_ip(&world, network).await;
 
     world
@@ -18,15 +17,14 @@ async fn should_hire_a_rented_servers_admin_who_intercepts_while_alive() {
         .await
         .unwrap();
 
-    // Act
-    let none = world
+    let fire_result_without_admin = world
         .modules
         .npcs
         .jobs
         .fire_rental_admin(&address)
         .await
         .unwrap();
-    let without = world
+    let admin_before_hire = world
         .modules
         .npcs
         .jobs
@@ -42,25 +40,25 @@ async fn should_hire_a_rented_servers_admin_who_intercepts_while_alive() {
         .unwrap()
         .unwrap()
         .unwrap();
-    let with = world
+    let admin_after_hire = world
         .modules
         .npcs
         .jobs
         .has_super_admin(network)
         .await
         .unwrap();
-    let twice = world
+    let second_hire = world
         .modules
         .npcs
         .jobs
         .hire_rental_admin(&address)
         .await
         .unwrap();
-    let row = world.modules.npcs.npcs.npc(admin).await.unwrap().unwrap();
+    let npc_row = world.modules.npcs.npcs.npc(admin).await.unwrap().unwrap();
 
-    world.modules.npcs.jobs.set_dead(&row).await.unwrap();
+    world.modules.npcs.jobs.set_dead(&npc_row).await.unwrap();
 
-    let after_death = world
+    let has_admin_after_death = world
         .modules
         .npcs
         .jobs
@@ -68,8 +66,7 @@ async fn should_hire_a_rented_servers_admin_who_intercepts_while_alive() {
         .await
         .unwrap();
 
-    // Hiring again removes the dead administrator and their charge (`NetworkLan.RemoveInvalidSuperAdminRental`,
-    // `BankSubs.RemoveAdminPayment`), then charges the new one's first month and registers its charge.
+    // Rehiring removes the dead administrator's old charge before registering the replacement's charge.
     world
         .modules
         .economy
@@ -78,7 +75,7 @@ async fn should_hire_a_rented_servers_admin_who_intercepts_while_alive() {
         .await
         .unwrap();
 
-    let again = world
+    let rehire_result = world
         .modules
         .npcs
         .jobs
@@ -93,7 +90,7 @@ async fn should_hire_a_rented_servers_admin_who_intercepts_while_alive() {
         .await
         .unwrap()
         .map(|subscription| subscription.amount);
-    let fired = world
+    let fire_result = world
         .modules
         .npcs
         .jobs
@@ -101,15 +98,17 @@ async fn should_hire_a_rented_servers_admin_who_intercepts_while_alive() {
         .await
         .unwrap();
 
-    // Assert
-    assert_eq!(none, Some(Err(RentalAdminFailure::NoAdmin)));
-    assert!(!without);
-    assert!(with);
-    assert_eq!(twice, Some(Err(RentalAdminFailure::AdminExists)));
-    assert!(!after_death);
-    assert!(matches!(again, Some(Ok(_))));
+    assert_eq!(
+        fire_result_without_admin,
+        Some(Err(RentalAdminFailure::NoAdmin))
+    );
+    assert!(!admin_before_hire);
+    assert!(admin_after_hire);
+    assert_eq!(second_hire, Some(Err(RentalAdminFailure::AdminExists)));
+    assert!(!has_admin_after_death);
+    assert!(matches!(rehire_result, Some(Ok(_))));
     assert_eq!(charge, Some(RENTAL_ADMIN_PRICE));
-    assert_eq!(fired, Some(Ok(())));
+    assert_eq!(fire_result, Some(Ok(())));
     assert!(
         world
             .modules

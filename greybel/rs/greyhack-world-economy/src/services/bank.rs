@@ -1,18 +1,13 @@
-//! Bank accounts and transfers between them (`BankAccount`).
-
-use greyhack_behaviour::{SubscriptionKind, transfer_fee, valid_transfer_amount, verify_password};
+use greyhack_behaviour::{
+    SubscriptionKind, calculate_transfer_fee, is_valid_transfer_amount, verify_password,
+};
 use greyhack_world_core::{NetworkId, PersonId, Result};
 
 use crate::{BankAccount, BankSubscription, BankTransaction, BankTransferFailure, PurchaseFailure};
 
-/// Methods of [`World`] for economy bank.
 impl Bank {
     pub async fn player_bank(&self) -> Result<Option<String>> {
-        self.bank_number_of(self.world.player_person()).await
-    }
-
-    pub async fn bank_number_of(&self, person: PersonId) -> Result<Option<String>> {
-        self.banks.bank_number(person).await
+        self.bank_number(self.world.player_person()).await
     }
 
     pub async fn bank_account(&self, number: &str) -> Result<Option<BankAccount>> {
@@ -38,7 +33,7 @@ impl Bank {
         Ok(())
     }
 
-    pub async fn bank_transfer(
+    pub async fn transfer(
         &self,
         from: &str,
         password: &str,
@@ -61,11 +56,11 @@ impl Bank {
             return Ok(Err(BankTransferFailure::UnknownAccount(to.to_owned())));
         };
 
-        if !valid_transfer_amount(i64::from(amount)) || source.money < f64::from(amount) {
+        if !is_valid_transfer_amount(i64::from(amount)) || source.money < f64::from(amount) {
             return Ok(Err(BankTransferFailure::InsufficientFunds));
         }
 
-        let fee = transfer_fee(i64::from(amount));
+        let fee = calculate_transfer_fee(i64::from(amount));
         let net = i64::from(amount) - fee;
         let date = self.world.date();
 
@@ -87,7 +82,7 @@ impl Bank {
         Ok(())
     }
 
-    /// `BankHelperServer.PagarCompra`: records a purchase without shop-coupon handling.
+    /// Shop-coupon handling is not modeled.
     #[expect(
         clippy::cast_precision_loss,
         reason = "BankHelperServer.PagarCompra compares integral prices with a floating-point balance"
@@ -109,7 +104,7 @@ impl Bank {
             return Ok(Err(PurchaseFailure::InsufficientFunds));
         }
 
-        bank.record_transaction(BankTransaction::payment(
+        bank.record_transaction(BankTransaction::create_payment(
             price,
             reason,
             &self.world.date(),
@@ -122,7 +117,6 @@ impl Bank {
     }
 }
 
-/// A world service with only its declared dependencies.
 pub struct Bank {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) banks: std::rc::Rc<crate::storage::BankRepository>,
@@ -153,52 +147,46 @@ impl Bank {
             rentals,
             coins,
             offers,
-            wallets: registry.get(),
-            computers: registry.get(),
-            networks: registry.get(),
-            mine_jobs: registry.works(),
+            wallets: registry.request(),
+            computers: registry.request(),
+            networks: registry.request(),
+            mine_jobs: registry.work_queue(),
             scheduler: registry.scheduler(),
         }
     }
 }
 
 impl Bank {
-    /// Returns the bank account number linked to `person`.
     pub async fn bank_number(&self, person: PersonId) -> Result<Option<String>> {
         self.banks.bank_number(person).await
     }
 }
 
 impl Bank {
-    /// Links `person` to `number`, or removes that link when `number` is `None`.
     pub async fn set_bank_number(&self, person: PersonId, number: Option<&str>) -> Result<()> {
         self.banks.set_bank_number(person, number).await
     }
 }
 
 impl Bank {
-    /// Returns bank account `number`, including its transaction history.
     pub async fn bank(&self, number: &str) -> Result<Option<BankAccount>> {
         self.banks.bank(number).await
     }
 }
 
 impl Bank {
-    /// Writes the account password hash and balance.
     pub async fn save_bank(&self, bank: &BankAccount) -> Result<()> {
         self.banks.save_bank(bank).await
     }
 }
 
 impl Bank {
-    /// Replaces the account transaction history with `bank.transactions`.
     pub async fn save_bank_transactions(&self, bank: &BankAccount) -> Result<()> {
         self.banks.save_bank_transactions(bank).await
     }
 }
 
 impl Bank {
-    /// Returns the account subscription of `kind`, if one exists.
     pub async fn subscription(
         &self,
         bank: &str,
@@ -209,14 +197,12 @@ impl Bank {
 }
 
 impl Bank {
-    /// Returns the administrator used in rental pricing.
     pub async fn rental_admin(&self, network: NetworkId) -> Result<Option<PersonId>> {
         self.rentals.rental_admin(network).await
     }
 }
 
 impl Bank {
-    /// Changes the administrator used in rental pricing.
     pub async fn set_rental_admin(
         &self,
         network: NetworkId,

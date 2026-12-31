@@ -1,24 +1,24 @@
 use greyhack_behaviour::{
-    MissionKind, NetworkKind, ServiceId, kind_for_ip, mission_for_group, random_group_for_mission,
+    MissionKind, NetworkKind, ServiceId, derive_kind_for_ip, draw_group_for_mission,
+    select_mission_for_group,
 };
 use greyhack_world::{PlayerOptions, World};
-use greyhack_world_missions::mission_json;
+use greyhack_world_missions::build_mission_json;
 use greyhack_world_player::MissionFailure;
 
 use crate::support::missions::{
-    LISTED, mission_file_names, mission_world, mission_world_at, network_files, shop_address,
+    LISTED_MISSION_KINDS, create_mission_world, create_mission_world_at, mission_file_names,
+    network_files, shop_address,
 };
 
-/// The networks of a hackshop procedural mission hold the files the mission's templates ask for, and the closure's
-/// objective (`NetworkLan.CreateMission`, `Router.PostGenMission`).
 #[tokio::test]
 async fn should_give_the_networks_of_a_procedural_mission_its_files() {
     for index in 0..1 {
-        let (world, group) = mission_world(MissionKind::Procedural, index).await;
-        let mut texts = 0;
+        let (world, group) = create_mission_world(MissionKind::Procedural, index).await;
+        let mut text_file_count = 0;
 
         for address in &group {
-            texts += network_files(&world, address)
+            text_file_count += network_files(&world, address)
                 .await
                 .iter()
                 .filter(|(path, content)| {
@@ -37,27 +37,23 @@ async fn should_give_the_networks_of_a_procedural_mission_its_files() {
                 .count();
         }
 
-        assert!(texts > 0, "mission {index} left no files");
+        assert!(text_file_count > 0, "mission {index} left no files");
     }
 }
 
-/// A mission's network does not keep the random content of the computers the mission uses, and keeps the other
-/// computers' (`Router.GeneraLanPc`).
 #[tokio::test]
 async fn should_generate_the_same_world_twice() {
-    let (first, group) = mission_world(MissionKind::PoliceProcedural, 1).await;
-    let (second, _) = mission_world(MissionKind::PoliceProcedural, 1).await;
+    let (first_world, group) = create_mission_world(MissionKind::PoliceProcedural, 1).await;
+    let (second_world, _) = create_mission_world(MissionKind::PoliceProcedural, 1).await;
 
     for address in &group {
         assert_eq!(
-            network_files(&first, address).await,
-            network_files(&second, address).await
+            network_files(&first_world, address).await,
+            network_files(&second_world, address).await
         );
     }
 }
 
-/// Accepting a mission needs a mission shop and the player's mail account, and mails the contract naming the first
-/// network of the mission (`MissionsHelperServer.AcceptMissionServerRpc`).
 #[tokio::test]
 async fn should_mail_the_contract_of_an_accepted_mission() {
     let player = PlayerOptions {
@@ -99,12 +95,12 @@ async fn should_mail_the_contract_of_an_accepted_mission() {
             .accept_procedural_mission(&supermarket)
             .await
             .unwrap(),
-        Some(Err(MissionFailure::NotAMissionShop))
+        Some(Err(MissionFailure::NonMissionShop))
     );
 
     world.begin().await.unwrap();
 
-    let accepted = world
+    let accepted_mission = world
         .modules
         .player
         .mission_offers
@@ -117,7 +113,8 @@ async fn should_mail_the_contract_of_an_accepted_mission() {
     world.commit().await.unwrap();
 
     assert_eq!(
-        mission_for_group(&world.handle.world_seed(), &accepted.group).map(|(kind, _)| kind),
+        select_mission_for_group(&world.handle.world_seed(), &accepted_mission.group)
+            .map(|(kind, _)| kind),
         Some(MissionKind::Procedural)
     );
     assert!(
@@ -126,7 +123,7 @@ async fn should_mail_the_contract_of_an_accepted_mission() {
             .core
             .networks
             .routers
-            .router_at(&accepted.group[0])
+            .find_router_at(&accepted_mission.group[0])
             .await
             .unwrap()
             .is_some()
@@ -145,10 +142,9 @@ async fn should_mail_the_contract_of_an_accepted_mission() {
         .find(|mail| mail.subject == "Mission Contract")
         .expect("the contract");
 
-    assert!(contract.body.contains(&accepted.group[0]));
+    assert!(contract.body.contains(&accepted_mission.group[0]));
 }
 
-/// Accepting a mission without a mail account is refused.
 #[tokio::test]
 async fn should_refuse_a_mission_without_a_mail_account() {
     let player = PlayerOptions {
@@ -181,28 +177,27 @@ async fn should_refuse_a_mission_without_a_mail_account() {
     );
 }
 
-/// Every kind of mission puts the files its items name in the home of an account of the computers it takes, in each
-/// network of its group (`NetworkLan.CreateMission`, `Router.PostGenMission`).
 #[tokio::test]
 async fn should_give_the_networks_of_every_kind_of_mission_its_files() {
-    for kind in LISTED {
+    for kind in LISTED_MISSION_KINDS {
         for index in 0..kind.count().min(2) {
-            let (world, group) = mission_world(kind, index).await;
-            let mission = mission_json(&world.handle.world_seed(), &group, kind, index).unwrap();
+            let (world, group) = create_mission_world(kind, index).await;
+            let mission =
+                build_mission_json(&world.handle.world_seed(), &group, kind, index).unwrap();
 
             let parts = mission["parts"].as_array().unwrap().len();
 
             for (network, address) in group.iter().enumerate().take(parts) {
-                let (homes, _) = mission_file_names(&mission, network);
-                let present: Vec<String> = network_files(&world, address)
+                let (home_names, _) = mission_file_names(&mission, network);
+                let present_names: Vec<String> = network_files(&world, address)
                     .await
                     .into_iter()
                     .map(|(path, _)| path.rsplit('/').next().unwrap_or_default().to_owned())
                     .collect();
 
-                for name in homes {
+                for name in home_names {
                     assert!(
-                        present.contains(&name),
+                        present_names.contains(&name),
                         "{name} of network {network} of mission {index} of {}",
                         kind.name()
                     );
@@ -212,14 +207,12 @@ async fn should_give_the_networks_of_every_kind_of_mission_its_files() {
     }
 }
 
-/// The later networks of a zero-day mission forward the services of the mission from the service's own port
-/// (`NetworkLan.ConfigureChainMission`).
 #[tokio::test]
 async fn should_forward_the_services_of_a_zero_day_mission_from_their_own_ports() {
-    let (world, group) = mission_world(MissionKind::ZeroDay, 0).await;
+    let (world, group) = create_mission_world(MissionKind::ZeroDay, 0).await;
     let mission =
-        mission_json(&world.handle.world_seed(), &group, MissionKind::ZeroDay, 0).unwrap();
-    let mut checked = 0;
+        build_mission_json(&world.handle.world_seed(), &group, MissionKind::ZeroDay, 0).unwrap();
+    let mut checked_count = 0;
 
     for (network, part) in mission["parts"]
         .as_array()
@@ -233,7 +226,7 @@ async fn should_forward_the_services_of_a_zero_day_mission_from_their_own_ports(
             .core
             .networks
             .routers
-            .router_at(&group[network])
+            .find_router_at(&group[network])
             .await
             .unwrap()
             .unwrap();
@@ -242,7 +235,7 @@ async fn should_forward_the_services_of_a_zero_day_mission_from_their_own_ports(
             .core
             .networks
             .router_config
-            .port_forwards(router.id)
+            .list_port_forwards(router.id)
             .await
             .unwrap();
 
@@ -263,24 +256,22 @@ async fn should_forward_the_services_of_a_zero_day_mission_from_their_own_ports(
                 "{service:?} of network {network}"
             );
 
-            checked += 1;
+            checked_count += 1;
         }
     }
 
-    assert!(checked > 0);
+    assert!(checked_count > 0);
 }
 
-/// A hidden mission that adds firewall rules gives them to the main router of its network, and the router allows
-/// each forwarded port (`NetworkLan.ConfigureChainMission`, `NetworkLan.ConfigMainFirewall`).
 #[tokio::test]
 async fn should_give_the_main_router_the_firewall_rules_of_the_mission() {
-    let (world, group) = mission_world(MissionKind::Secret, 4).await;
+    let (world, group) = create_mission_world(MissionKind::Secret, 4).await;
     let router = world
         .modules
         .core
         .networks
         .routers
-        .router_at(&group[1])
+        .find_router_at(&group[1])
         .await
         .unwrap()
         .unwrap();
@@ -289,7 +280,7 @@ async fn should_give_the_main_router_the_firewall_rules_of_the_mission() {
         .core
         .networks
         .router_config
-        .firewall_rules(router.id)
+        .list_firewall_rules(router.id)
         .await
         .unwrap();
     let forwards = world
@@ -297,7 +288,7 @@ async fn should_give_the_main_router_the_firewall_rules_of_the_mission() {
         .core
         .networks
         .router_config
-        .port_forwards(router.id)
+        .list_port_forwards(router.id)
         .await
         .unwrap();
 
@@ -324,10 +315,9 @@ async fn should_give_the_main_router_the_firewall_rules_of_the_mission() {
     }
 }
 
-/// A network the mission gives no firewall rules keeps the main router without any.
 #[tokio::test]
 async fn should_leave_the_main_router_of_other_missions_without_rules() {
-    let (world, group) = mission_world(MissionKind::Grey, 0).await;
+    let (world, group) = create_mission_world(MissionKind::Grey, 0).await;
 
     for address in &group {
         let router = world
@@ -335,7 +325,7 @@ async fn should_leave_the_main_router_of_other_missions_without_rules() {
             .core
             .networks
             .routers
-            .router_at(address)
+            .find_router_at(address)
             .await
             .unwrap()
             .unwrap();
@@ -346,7 +336,7 @@ async fn should_leave_the_main_router_of_other_missions_without_rules() {
                 .core
                 .networks
                 .router_config
-                .firewall_rules(router.id)
+                .list_firewall_rules(router.id)
                 .await
                 .unwrap()
                 .is_empty()
@@ -354,12 +344,10 @@ async fn should_leave_the_main_router_of_other_missions_without_rules() {
     }
 }
 
-/// A computer the mission gives the http service keeps the mission's web file over the website of the service: its
-/// text id is empty, so the website the service writes is empty, and `Router.PostGenMission` replaces it with the web
-/// item's text (`NetworkLan.ConfigureChainMission`, `Computer.ConfiguringServices`).
+/// Mission web items have no text id, so Grey Hack replaces the service's empty website with the item's text.
 #[tokio::test]
 async fn should_replace_the_empty_website_of_a_mission_service_by_the_web_item() {
-    let (world, group) = mission_world(MissionKind::Secret, 2).await;
+    let (world, group) = create_mission_world(MissionKind::Secret, 2).await;
     let files = network_files(&world, &group[1]).await;
     let party = greyhack_world_assets::content_file("PartyMission");
 
@@ -375,12 +363,10 @@ async fn should_replace_the_empty_website_of_a_mission_service_by_the_web_item()
     );
 }
 
-/// A mission puts its files in the folders the services of its computer create, and over the files the services
-/// write, because the game configures the services of a computer before it adds the mission's files
-/// (`Router.GeneraLanPc`, `Router.PostGenMission`).
+/// Grey Hack configures a computer's services before adding its mission files (`Router.GeneraLanPc`, `Router.PostGenMission`).
 #[tokio::test]
 async fn should_add_the_files_of_a_mission_after_the_services_of_its_computers() {
-    let (world, group) = mission_world(MissionKind::Secret, 9).await;
+    let (world, group) = create_mission_world(MissionKind::Secret, 9).await;
     let service_files = network_files(&world, &group[1]).await;
     let project = network_files(&world, &group[2]).await;
     let repod = service_files
@@ -401,8 +387,7 @@ async fn should_add_the_files_of_a_mission_after_the_services_of_its_computers()
     assert!(!repod.1.contains("helloworld"));
 }
 
-/// A zero-day mission's repository configuration replaces the one `Router.PostGenComputer` writes for a HackShop,
-/// because `Router.GeneraLanPc` calls `Router.PostGenMission` afterwards.
+/// Grey Hack calls `Router.PostGenMission` after `Router.PostGenComputer` (`Router.GeneraLanPc`).
 #[tokio::test]
 async fn should_put_a_zero_day_missions_repository_config_over_the_hackshops() {
     let probe = World::from_seed("procedural missions", &PlayerOptions::default())
@@ -411,15 +396,15 @@ async fn should_put_a_zero_day_missions_repository_config_over_the_hackshops() {
     let seed = probe.handle.world_seed();
     let start = (0..1_000)
         .find(|start| {
-            random_group_for_mission(&seed, MissionKind::ZeroDay, 0, *start)
-                .is_some_and(|group| kind_for_ip(&seed, &group[2]) == NetworkKind::HackShop)
+            draw_group_for_mission(&seed, MissionKind::ZeroDay, 0, *start)
+                .is_some_and(|group| derive_kind_for_ip(&seed, &group[2]) == NetworkKind::HackShop)
         })
         .expect("a zero-day group whose third network is a HackShop");
-    let (world, group) = mission_world_at(MissionKind::ZeroDay, 0, start).await;
+    let (world, group) = create_mission_world_at(MissionKind::ZeroDay, 0, start).await;
     let address = &group[2];
 
     assert_eq!(
-        kind_for_ip(&world.handle.world_seed(), address),
+        derive_kind_for_ip(&world.handle.world_seed(), address),
         NetworkKind::HackShop
     );
 

@@ -17,7 +17,7 @@ pub(super) enum Extender {
     Simple,
     Dakuten,
     Conditional,
-    Buggy,
+    Irregular,
 }
 
 pub(super) fn dash_type(extender: Extender) -> i32 {
@@ -39,7 +39,7 @@ pub(super) fn extender_type(unit: i32) -> Extender {
         ARABIC_SHADDA_ISOLATED_FORM | ARABIC_SHADDA_MEDIAL_FORM => Extender::Simple,
         HALFWIDTH_PROLONGED_SOUND_MARK => Extender::Conditional,
         _ if unit > KATAKANA_VOICED_ITERATION_MARK => Extender::None,
-        IDEOGRAPHIC_ITERATION_MARK => Extender::Buggy,
+        IDEOGRAPHIC_ITERATION_MARK => Extender::Irregular,
         VERTICAL_KANA_REPEAT_MARK
         | VERTICAL_KANA_REPEAT_WITH_VOICED_SOUND_MARK
         | HIRAGANA_ITERATION_MARK

@@ -1,13 +1,13 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::ctf;
+use super::find_ctf;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::CtfPlayerSuccess;
 
 #[native(method)]
 pub fn player_success(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let Some(ctf) = ctf(vm, this, "player_success") else {
+    let Some(ctf) = find_ctf(vm, this, "player_success") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 

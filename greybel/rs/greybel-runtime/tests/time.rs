@@ -1,12 +1,10 @@
-//! Tests that `wait`, `time`, and `clear_screen` cooldowns use the editor transport's clock.
-
 use std::time::Duration;
 
 use greybel_runtime::Runtime;
 use greybel_runtime::protocol::Exit;
 
 use crate::support::editor::Exit as EditorExit;
-use crate::support::host::{launch, run, setup};
+use crate::support::host::{create_setup, launch, run};
 use crate::support::{Harness, MAIN};
 
 #[test]
@@ -29,7 +27,7 @@ fn should_clear_the_screen_again_after_a_wait() {
     let mut harness = Harness::new(&[(MAIN, code)]);
 
     let exit = harness.launch(false, false);
-    let exit = harness.wait_advancing(exit, Duration::from_millis(100));
+    let exit = harness.wait_with_advance(exit, Duration::from_millis(100));
 
     assert_eq!(exit, Ok(EditorExit::Completion));
     assert_eq!(
@@ -45,7 +43,7 @@ fn should_clear_the_screen_again_after_a_wait() {
 
 #[test]
 fn should_terminate_a_program_while_it_waits() {
-    let setup = setup("wait(60)\nprint(\"after\")", Vec::new());
+    let setup = create_setup("wait(60)\nprint(\"after\")", Vec::new());
 
     run(async move {
         let (runtime, controller) = Runtime::with_host(setup.host);
@@ -63,6 +61,21 @@ fn should_terminate_a_program_while_it_waits() {
             .expect("the launch completes");
 
         assert!(matches!(exit, Ok(Exit::Termination)), "{exit:?}");
-        assert!(setup.printed.borrow().is_empty());
+        assert!(setup.print_log.borrow().is_empty());
     });
+}
+
+#[test]
+fn should_respond_to_hello_once_and_return_no_key_from_its_snapshot() {
+    let mut harness = Harness::new(&[(
+        MAIN,
+        "#import greybel from \"greybel:util\"\nprint(\"available \" + greybel.init)\nprint(\"again \" + greybel.init)\nwait(0.3)\nprint(\"next [\" + poll_input + \"]\")",
+    )]);
+
+    let launch = harness.launch(false, false);
+    let exit = harness.wait_with_advance(launch, Duration::from_millis(50));
+    let output = harness.terminal.print_log.borrow().join("\n");
+
+    assert_eq!(exit, Ok(EditorExit::Completion));
+    assert_eq!(output, "available 1\nagain 1\nnext []", "{output:?}");
 }

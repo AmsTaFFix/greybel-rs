@@ -51,22 +51,21 @@ impl<'o> Transpiler<'o> {
     }
 
     fn parse_target(&self, target: &Uri, filename: &str, source: &str) -> Result<Ast> {
-        greybel_core::parse(source, self.options.load_options().parser_options(filename)).map_err(
-            |error| {
+        greybel_core::Ast::parse(source, self.options.load_options().parser_options(filename))
+            .map_err(|error| {
                 DocumentError::Parse {
                     target: target.clone(),
                     error,
                 }
                 .into()
-            },
-        )
+            })
     }
 
     fn emit_standalone<E: Emitter>(&self, emitter: &mut E, ast: &Ast) -> Result<String> {
         let options = self.options;
         let multiline_string =
             emit_multiline_string_function(emitter, std::iter::once(ast), options)?;
-        let constants = ConstantTable::of([ast]);
+        let constants = ConstantTable::from_asts([ast]);
         let mut state = EmitState::new(ast, options).with_constants(&constants);
 
         emitter.emit(&mut state, ast.root(), EmitFlags::default())?;

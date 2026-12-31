@@ -25,8 +25,6 @@ pub struct BeautifyOptions {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MultilineStringStyle {
-    /// `"a¶b".replace("¶",char(10))` with a marker character the string doesn't contain: about the source's size,
-    /// and one pass at run time. Falls back to `Concatenation` when the string contains every marker.
     #[default]
     Replace,
     Concatenation,
@@ -54,7 +52,10 @@ pub struct TranspileOptions {
     pub path_mapping: Option<PathMapping>,
     pub retain_debugger: bool,
     pub retain_multiline_strings: bool,
-    pub multiline_strings: MultilineStringStyle,
+    pub multiline_string_style: MultilineStringStyle,
+    /// The output runs in Greybel's simulator, which provides modules such as `greybel:admin`; builds for Grey Hack
+    /// refuse them.
+    pub simulation: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,15 +67,15 @@ pub struct PathMapping {
 impl PathMapping {
     #[must_use]
     pub fn map(&self, uri: &Uri) -> String {
-        match self.relative(uri) {
+        match self.relative_path(uri) {
             Some(relative) => format!("{}/{relative}", self.ingame_directory.trim_end_matches('/')),
-            None => uri.label(),
+            None => uri.slash_label(),
         }
     }
 
     #[must_use]
-    pub fn relative(&self, uri: &Uri) -> Option<String> {
-        PathResolution::path_in(&self.local_root, uri)
+    pub fn relative_path(&self, uri: &Uri) -> Option<String> {
+        PathResolution::strip_folder(&self.local_root, uri)
             .filter(|path| !path.is_empty())
             .map(ToOwned::to_owned)
     }
@@ -88,12 +89,13 @@ impl TranspileOptions {
                 environment: self.environment.clone(),
                 strict_mode: self.strict_mode,
                 syntax_features: self.syntax_features,
-                preserve: true,
-                mono_number_parsing: false,
+                preserve_comments: true,
+                mono_numbers: false,
                 ..ParserOptions::new(self.dialect)
             },
             unsafe_mode: false,
             native_imports: NativeImportMode::Emission,
+            resolution: PathResolution::default(),
         }
     }
 
@@ -126,7 +128,8 @@ impl Default for TranspileOptions {
             path_mapping: None,
             retain_debugger: false,
             retain_multiline_strings: false,
-            multiline_strings: MultilineStringStyle::Replace,
+            multiline_string_style: MultilineStringStyle::Replace,
+            simulation: false,
         }
     }
 }

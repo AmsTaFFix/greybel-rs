@@ -1,26 +1,14 @@
-//! Parses and formats game dates without using the host clock.
-
-/// Number of world seconds per real second (`Clock.multTiempo`).
 pub const TIME_SCALE: u64 = 14;
-/// Number of seconds in one world day.
 pub const SECONDS_PER_DAY: u64 = 86_400;
-/// Number of seconds in one world hour.
 pub const SECONDS_PER_HOUR: u64 = 3_600;
-/// Number of seconds in one world minute.
 pub const SECONDS_PER_MINUTE: u64 = 60;
-/// Number of milliseconds in one real second.
 pub const MILLIS_PER_SECOND: u64 = 1000;
 
-/// World seconds that `ms` real milliseconds last, rounded up (`Task.Delay`).
 #[must_use]
-pub const fn world_seconds(ms: u64) -> u64 {
+pub const fn to_world_seconds(ms: u64) -> u64 {
     (ms * TIME_SCALE).div_ceil(MILLIS_PER_SECOND)
 }
 
-/// World seconds `ticks` ticks add at `rate` ticks per real second given `carry` units left over
-/// from earlier ticks; returns the seconds and the new carry. Each tick adds [`TIME_SCALE`] /
-/// `rate` seconds, so `rate` ticks add exactly [`TIME_SCALE`] seconds at every rate. A carry of
-/// `rate` or more (from a faster rate) is dropped.
 #[must_use]
 pub fn advance_ticks(carry: u32, ticks: u64, rate: u32) -> (u64, u32) {
     let rate = u128::from(rate.max(1));
@@ -33,10 +21,9 @@ pub fn advance_ticks(carry: u32, ticks: u64, rate: u32) -> (u64, u32) {
     )
 }
 
-/// World time after `ticks` ticks at `rate` ticks per real second, starting from `seconds` and
-/// ignoring any carry, so it is never earlier than the time [`advance_ticks`] reaches.
+/// Ignores carry so it is never earlier than [`advance_ticks`].
 #[must_use]
-pub fn time_after_ticks(seconds: u64, ticks: u64, rate: u32) -> u64 {
+pub fn calculate_time_after_ticks(seconds: u64, ticks: u64, rate: u32) -> u64 {
     let span = ticks
         .saturating_mul(TIME_SCALE)
         .div_ceil(u64::from(rate.max(1)));
@@ -44,20 +31,17 @@ pub fn time_after_ticks(seconds: u64, ticks: u64, rate: u32) -> u64 {
     seconds.saturating_add(span)
 }
 
-/// Starting world date from `Clock`'s `iniDia`, `iniMes`, `iniYear`, and `iniHora`.
 pub const START_DATE: &str = "03/Jan/2000 - 06:00";
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-/// Converts `01/Jan/2000 - 00:00` text to Unix-epoch seconds, returning 0 for other formats.
 #[must_use]
 pub fn parse_date(text: &str) -> u64 {
     try_parse_date(text).unwrap_or(0)
 }
 
-/// Converts `01/Jan/2000 - 00:00` text to Unix-epoch seconds, returning `None` for other formats.
 #[must_use]
 pub fn try_parse_date(text: &str) -> Option<u64> {
     let (date, time) = text.split_once(" - ")?;
@@ -83,7 +67,7 @@ pub fn try_parse_date(text: &str) -> Option<u64> {
 
     Some(
         (u64::try_from(
-            days_from_civil(
+            calculate_days_from_civil(
                 year,
                 u32::try_from(month).expect("the month position fits u32"),
                 day,
@@ -96,7 +80,6 @@ pub fn try_parse_date(text: &str) -> Option<u64> {
     )
 }
 
-/// Formats Unix-epoch seconds for `current_date`.
 #[must_use]
 #[expect(
     clippy::cast_possible_wrap,
@@ -105,7 +88,7 @@ pub fn try_parse_date(text: &str) -> Option<u64> {
 pub fn format_date(seconds: u64) -> String {
     let days = (seconds / SECONDS_PER_DAY) as i64;
     let within_day = seconds % SECONDS_PER_DAY;
-    let (year, month, day) = civil_from_days(days);
+    let (year, month, day) = calculate_civil_date(days);
 
     format!(
         "{day:02}/{}/{year:04} - {:02}:{:02}",
@@ -115,29 +98,26 @@ pub fn format_date(seconds: u64) -> String {
     )
 }
 
-/// Formats Unix-epoch seconds for `file.date` (`FileIntrinsics.date`).
 #[must_use]
 pub fn format_file_date(seconds: u64) -> String {
     format_date(seconds).replace(" - ", " ")
 }
 
-/// Returns the calendar year, month, and day of `at`.
 #[must_use]
 #[expect(
     clippy::cast_possible_wrap,
     reason = "The signed civil-date algorithm intentionally wraps the Unix-day count"
 )]
 pub fn date_parts(at: u64) -> (i64, u32, u32) {
-    civil_from_days((at / SECONDS_PER_DAY) as i64)
+    calculate_civil_date((at / SECONDS_PER_DAY) as i64)
 }
 
-/// Adds one calendar month to `at`, clamping the day like `DateTime.AddMonths(1)`.
 #[must_use]
 pub fn add_month(at: u64) -> u64 {
     add_months(at, 1)
 }
 
-/// Adds `months` calendar months to `at`, clamping the day like `DateTime.AddMonths`.
+/// Clamps the day like `DateTime.AddMonths`.
 #[must_use]
 pub fn add_months(at: u64, months: u32) -> u64 {
     let (year, month, day) = date_parts(at);
@@ -153,13 +133,12 @@ pub fn add_months(at: u64, months: u32) -> u64 {
         _ => 31,
     };
 
-    u64::try_from(days_from_civil(year, month, day.min(days)).max(0))
+    u64::try_from(calculate_days_from_civil(year, month, day.min(days)).max(0))
         .expect("clamped days are nonnegative")
         * SECONDS_PER_DAY
         + at % SECONDS_PER_DAY
 }
 
-/// Returns the one-based day of `at` within its calendar year (`DateTime.DayOfYear`).
 #[must_use]
 #[expect(
     clippy::cast_possible_wrap,
@@ -167,12 +146,12 @@ pub fn add_months(at: u64, months: u32) -> u64 {
 )]
 pub fn day_of_year(at: u64) -> u32 {
     let days = (at / SECONDS_PER_DAY) as i64;
-    let (year, _, _) = civil_from_days(days);
+    let (year, _, _) = calculate_civil_date(days);
 
-    u32::try_from(days - days_from_civil(year, 1, 1) + 1).expect("the day of year is positive")
+    u32::try_from(days - calculate_days_from_civil(year, 1, 1) + 1)
+        .expect("the day of year is positive")
 }
 
-/// Formats Unix-epoch seconds as the auto-patch date shown by `is_patched(1)`.
 #[must_use]
 pub fn format_auto_patch_date(seconds: u64) -> String {
     let (year, month, day) = date_parts(seconds);
@@ -180,14 +159,13 @@ pub fn format_auto_patch_date(seconds: u64) -> String {
     format!("{day:02}/{month:02}/{year:04}")
 }
 
-/// Checks whether `at` is a Saturday or Sunday.
 #[must_use]
 pub const fn is_weekend(at: u64) -> bool {
     // Unix day zero was Thursday, three days after Monday.
     matches!((at / SECONDS_PER_DAY + 3) % 7, 5 | 6)
 }
 
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+fn calculate_days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let year = year - i64::from(month <= 2);
     let era = if year >= 0 { year } else { year - 399 } / 400;
     let year_of_era = year - era * 400;
@@ -198,7 +176,7 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     era * 146_097 + day_of_era - 719_468
 }
 
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
+fn calculate_civil_date(days: i64) -> (i64, u32, u32) {
     let days = days + 719_468;
     let era = if days >= 0 { days } else { days - 146_096 } / 146_097;
     let day_of_era = days - era * 146_097;

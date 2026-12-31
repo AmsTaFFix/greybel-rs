@@ -1,23 +1,17 @@
-//! Service records and the viewer of them (`FileHelperServer.LeerFichaServerRpc`).
-
 use greyhack_behaviour::{FileData, PermissionSet, ServiceId, path};
 use greyhack_world_core::{ComputerId, Result};
 
 use crate::services::InstallService;
 use crate::{Record, RecordDatabase};
 
-/// Service record-update errors (`FileHelperServer.UpdateFichaServerRpc`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordFailure {
-    /// The service records cannot be read.
-    Unreadable,
-    /// The record no longer exists.
+    UnreadableRecords,
     MissingEntry,
 }
 
-/// Methods of [`World`] for services install records.
 impl InstallService {
-    pub async fn service_records(
+    pub async fn read_service_records(
         &self,
         computer: ComputerId,
         service: ServiceId,
@@ -32,7 +26,7 @@ impl InstallService {
         Ok(self
             .files
             .lookup
-            .content(computer, service.config_path(), false)
+            .read_content(computer, service.config_path(), false)
             .await?
             .and_then(|content| RecordDatabase::parse(&content)))
     }
@@ -43,8 +37,8 @@ impl InstallService {
         service: ServiceId,
         record: Record,
     ) -> Result<Result<(), RecordFailure>> {
-        let Some(mut database) = self.service_records(computer, service).await? else {
-            return Ok(Err(RecordFailure::Unreadable));
+        let Some(mut database) = self.read_service_records(computer, service).await? else {
+            return Ok(Err(RecordFailure::UnreadableRecords));
         };
 
         if !database.update(record) {
@@ -56,7 +50,7 @@ impl InstallService {
             .write_file(
                 computer,
                 service.config_path(),
-                FileData::text(&database.to_json()),
+                FileData::from_text(&database.to_json()),
             )
             .await?;
 
@@ -69,12 +63,15 @@ impl InstallService {
         path: &str,
         target: &str,
     ) -> Result<()> {
-        let mut data = FileData::binary(FileData::binary_size(path::file_name(path), false));
+        let mut data = FileData::from_binary_size(FileData::calculate_binary_size(
+            path::file_name(path),
+            false,
+        ));
 
         target.clone_into(&mut data.content);
         path::file_name(path).clone_into(&mut data.command_name);
         self.files.changes.write_file(computer, path, data).await?;
-        if let Some(mut launcher) = self.files.lookup.file(computer, path, false).await? {
+        if let Some(mut launcher) = self.files.lookup.find_file(computer, path, false).await? {
             launcher.permissions =
                 PermissionSet::parse("-r-xr-xr-x").expect("launcher permissions");
             self.files.changes.save_node(&launcher).await?;

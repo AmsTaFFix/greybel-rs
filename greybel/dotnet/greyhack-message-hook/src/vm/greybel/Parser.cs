@@ -173,13 +173,8 @@ namespace GreyHackMessageHook.Greybel
         public bool isExternal = false;
         public string FilePath;
 
-        /// <summary>
-        /// True when statement-initial <c>debugger</c> is a breakpoint, matching non-strict Greybel code. Otherwise it
-        /// is an identifier, matching the game.
-        /// </summary>
         public bool debuggerStatements;
 
-        /// <summary>Maps each parsed line of built code to its original file and line.</summary>
         public SourceMap sourceMap;
 
         private string partialInput;
@@ -335,10 +330,6 @@ namespace GreyHackMessageHook.Greybel
             }
         }
 
-        /// <summary>
-        /// Throws if the current function has an open block at <c>end function</c> or end of code
-        /// (<c>Parser.CheckForOpenBackpatches</c>).
-        /// </summary>
         private void CheckForOpenBackpatches(int sourceLineNum)
         {
             if (output.backpatches.Count == 0)

@@ -20,9 +20,7 @@ greyhack-world-programs.workspace = true
 greyhack-world-router.workspace = true
 greyhack-world-effects.workspace = true
 greyhack-world-storage.workspace = true
-greybel-source-map = { workspace = true, features = ["serde"] }
-serde.workspace = true
-serde_json.workspace = true
+greybel-source-map = { workspace = true, features = ["json"] }
 thiserror.workspace = true
 turso.workspace = true
 

@@ -1,5 +1,3 @@
-//! The game server's process, and programs run against it.
-
 pub mod store;
 
 use std::io::{BufRead, BufReader};
@@ -7,27 +5,27 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_driver_stdio::StreamDriver;
-use greybel_runtime::{ServerCommand, SharedWorld};
-use greybel_test_support::interpreter::{inline, snapshot_options};
+use duplex_client_driver_stream::{ClientStream, StreamOptions};
+use greybel_daemon_client::{DaemonClient, DaemonCommand};
+use greybel_daemon_server::{DaemonAccess, NativeDaemon, NativeOptions};
+use greybel_runtime_client::{WorldServerCommand, WorldService, WorldServiceFailure};
+use greybel_test_support::interpreter::{create_inline_provider, create_snapshot_options};
+use greybel_test_support::port::PortProbe;
+use greybel_toolchain::ReleaseArchive;
 use greyhack_world::PlayerOptions;
 use greyscript_intrinsics::{GreyHackInterpreter, ServerConnection};
 use tokio::net::TcpStream;
 
-/// Game-server child process stopped when dropped.
 pub struct GameServerProcess {
     child: Child,
     port: u16,
 }
 
 impl GameServerProcess {
-    /// Starts a server with a memory-only world.
     pub fn start() -> Self {
         Self::start_with(&["--memory"], Stdio::inherit())
     }
 
-    /// Starts a server with `arguments`, writing its error output to `stderr`.
     pub fn start_with(arguments: &[&str], stderr: Stdio) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_greyhack-world-server"))
             .args(arguments)
@@ -48,8 +46,6 @@ impl GameServerProcess {
         }
     }
 
-    /// Closes the server's input, which stops and saves it, waits for it to exit, and returns its error output when
-    /// it was captured.
     pub fn stop(mut self) -> String {
         drop(self.child.stdin.take());
 
@@ -69,10 +65,7 @@ impl GameServerProcess {
             .await
             .expect("the game server accepts");
 
-        ServerConnection::new(Channel::new(
-            &StreamDriver::tcp(stream).expect("the connection is set up"),
-            ChannelOptions::default(),
-        ))
+        open_connection(stream).expect("the connection is set up")
     }
 }
 
@@ -84,19 +77,31 @@ impl Drop for GameServerProcess {
     }
 }
 
-/// Idle timeout of the shared world servers the tests start.
 pub const IDLE: Duration = Duration::from_secs(2);
 
-/// Unused port of the loopback address.
-pub fn unused_port() -> u16 {
-    std::net::TcpListener::bind(("127.0.0.1", 0))
-        .and_then(|listener| listener.local_addr())
-        .expect("a free port is found")
-        .port()
+pub const EVENT_LIMIT: Duration = Duration::from_secs(60);
+
+/// Query the daemon because connecting to the world server restarts its idle timeout.
+pub async fn wait_for_shutdown(world: &WorldService) {
+    let client = DaemonClient::connect(world.daemon().0)
+        .await
+        .expect("connects to the daemon");
+
+    loop {
+        let tasks = client.list_tasks().await.expect("lists the daemon's tasks");
+
+        if !tasks
+            .iter()
+            .any(|task| task.service.is_some() && task.end.is_none())
+        {
+            return;
+        }
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
-/// Empty worlds folder of a test named `name`.
-pub fn worlds_folder(name: &str) -> PathBuf {
+pub fn create_worlds_folder(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!(
         "greyhack-world-server-test-{name}-{}",
         std::process::id()
@@ -108,27 +113,90 @@ pub fn worlds_folder(name: &str) -> PathBuf {
     folder
 }
 
-/// Shared world server on an unused port, saving worlds in `worlds`, started from this package's program and stopped
-/// after `idle_timeout`.
-pub fn shared_world(idle_timeout: Duration, worlds: &Path) -> SharedWorld {
-    SharedWorld::new(
-        unused_port(),
-        idle_timeout,
-        ServerCommand::new(
-            env!("CARGO_BIN_EXE_greyhack-world-server"),
-            ["--worlds".into(), worlds.as_os_str().to_owned()],
+pub async fn start_shared_world(idle_timeout: Duration, worlds: &Path) -> WorldService {
+    let port = PortProbe::find();
+    let access = DaemonAccess {
+        port,
+        token_file: std::env::temp_dir().join(format!(
+            "greyhack-world-server-test-{}-{port}.token",
+            std::process::id()
+        )),
+    };
+    let options = NativeOptions::new(access.clone(), None, Some(create_store(worlds)), "0.0.1");
+
+    tokio::task::spawn_local(async move {
+        let _ = NativeDaemon::serve(options).await;
+    });
+
+    while DaemonClient::connect(&access).await.is_err() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    WorldService::new(
+        access,
+        DaemonCommand::new(
+            "greybel-daemon-is-running",
+            Vec::<String>::new(),
+            Duration::ZERO,
         ),
+        WorldServerCommand::new(Vec::<String>::new()).with_worlds(Some(worlds.to_owned())),
+        idle_timeout,
     )
 }
 
-/// Runs `code` as the default player through `server` and returns its printed output.
+fn create_store(worlds: &Path) -> PathBuf {
+    let store = worlds.with_extension("toolchains");
+    let version = store.join("0.0.1");
+    // A new file each time: macOS can't start an executable overwritten in place.
+    let _ = std::fs::remove_dir_all(&store);
+
+    std::fs::create_dir_all(&version).expect("the version's folder is created");
+
+    for program in ReleaseArchive::PROGRAMS {
+        let path = ReleaseArchive::resolve_program_path(&version, program);
+
+        std::fs::hard_link(env!("CARGO_BIN_EXE_greyhack-world-server"), &path)
+            .or_else(|_| {
+                std::fs::copy(env!("CARGO_BIN_EXE_greyhack-world-server"), &path).map(drop)
+            })
+            .expect("the world server is linked");
+    }
+
+    store
+}
+
+pub async fn connect(
+    world: &WorldService,
+    seed: &str,
+) -> Result<ServerConnection, WorldServiceFailure> {
+    let address = world.resolve_endpoint(seed).await?;
+    let stream =
+        TcpStream::connect(&address)
+            .await
+            .map_err(|_| WorldServiceFailure::Unresponsive {
+                address: address.clone(),
+            })?;
+
+    open_connection(stream).map_err(|_| WorldServiceFailure::Unresponsive { address })
+}
+
+pub fn open_connection(stream: TcpStream) -> std::io::Result<ServerConnection> {
+    let transport = ClientStream::prepare_tcp(stream, StreamOptions::default())?;
+    let connection =
+        ServerConnection::open(transport.transport()).map_err(std::io::Error::other)?;
+
+    transport.start().map_err(std::io::Error::other)?;
+
+    Ok(connection)
+}
+
 pub async fn run(server: &ServerConnection, code: &str) -> String {
-    let (lines, options) = snapshot_options();
+    let (lines, options) = create_snapshot_options();
     let mut program = GreyHackInterpreter::start(
         server,
         &PlayerOptions::default().user,
         options,
-        inline(code),
+        create_inline_provider(code),
     )
     .await
     .expect("the program starts");

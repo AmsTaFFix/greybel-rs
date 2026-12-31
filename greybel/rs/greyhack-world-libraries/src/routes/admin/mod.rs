@@ -1,5 +1,3 @@
-//! Library versions, exploit reports and purchases (`get_greybel_util()`).
-
 use greyhack_world_core::ObjectTableExt as _;
 use greyhack_world_router::RouteTable;
 
@@ -13,7 +11,7 @@ mod shop;
 mod zero_day;
 
 use self::library_versions::{release_library_version, report_exploit};
-use self::shop::{buy_exploit, exploit_shop};
+use self::shop::{buy_exploit, list_exploit_offers};
 
 pub(crate) fn register<
     W: greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId> + 'static,
@@ -46,7 +44,7 @@ pub(crate) fn register<
         async move |ctx: &greyhack_world_router::RouteContext<'_, W>,
                     _call,
                     message: AdminExploitShop<'static>| {
-            exploit_shop(&*ctx.modules, &message.library, &message.version).await
+            list_exploit_offers(&*ctx.modules, &message.library, &message.version).await
         },
     );
     routes.change::<_, _, W, greyhack_world_core::WorldError>(

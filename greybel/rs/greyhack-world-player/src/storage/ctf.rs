@@ -1,5 +1,3 @@
-//! CTF account, event, and player storage.
-
 use greyhack_world_core::{Database, PersonId, Result};
 use greyhack_world_storage::sql::{FromRow, RowView, execute, fetch_all, fetch_opt};
 use turso::params;
@@ -31,7 +29,7 @@ impl FromRow for CtfEvent {
             quality_rank: row.get("quality_rank")?,
             difficulty_rank: row.get("difficulty_rank")?,
             num_votes: row.get("num_votes")?,
-            is_rated: row.get("is_rated")?,
+            rated_flag: row.get("is_rated")?,
         })
     }
 }
@@ -43,14 +41,13 @@ impl FromRow for CtfPlayer {
             person: PersonId(row.get("person_id")?),
             mail_user: row.get("mail_user")?,
             bank_user: row.get("bank_user")?,
-            completed: row.get("completed")?,
+            completed_flag: row.get("completed")?,
             quality_rate: row.get("quality_rate")?,
             difficulty_rate: row.get("difficulty_rate")?,
         })
     }
 }
 
-/// CTF event row with owner bank account.
 macro_rules! ctf_event_query {
     ($where:literal) => {
         concat!(
@@ -64,7 +61,6 @@ macro_rules! ctf_event_query {
     };
 }
 
-/// CTF player row with mail and bank accounts from its computer.
 macro_rules! ctf_player_query {
     ($where:literal) => {
         concat!(
@@ -78,8 +74,6 @@ macro_rules! ctf_player_query {
     };
 }
 
-/// Queries of [`Database`] for ctf.
-/// Queries of the tables owned by this area.
 pub(crate) struct CtfRepository {
     db: Database,
 }
@@ -123,7 +117,10 @@ impl CtfRepository {
         .await?)
     }
 
-    pub(crate) async fn ctf_events_of(&self, creator: PersonId) -> Result<Vec<CtfEvent>> {
+    pub(crate) async fn find_ctf_events_by_creator(
+        &self,
+        creator: PersonId,
+    ) -> Result<Vec<CtfEvent>> {
         Ok(fetch_all(
             &self.db.connection(),
             ctf_event_query!("WHERE ctf_events.creator_id = ?1 ORDER BY ctf_events.name"),
@@ -155,7 +152,7 @@ impl CtfRepository {
                 event.quality_rank,
                 event.difficulty_rank,
                 event.num_votes,
-                event.is_rated,
+                event.rated_flag,
             ],
         )
         .await?;
@@ -193,7 +190,7 @@ impl CtfRepository {
             params![
                 player.event.as_str(),
                 player.person.0,
-                player.completed,
+                player.completed_flag,
                 player.quality_rate,
                 player.difficulty_rate,
             ],

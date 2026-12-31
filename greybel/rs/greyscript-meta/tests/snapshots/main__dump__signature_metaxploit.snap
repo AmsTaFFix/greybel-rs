@@ -2,6 +2,7 @@
 source: greyscript-meta/tests/dump.rs
 expression: part
 ---
+classID: MetaxploitLib
 definitionOrder:
   - load
   - net_use
@@ -23,7 +24,7 @@ definitions:
           opt: false
           types:
             - string
-      description: "Loads a library binary as a `metaLib`, or `null` on failure. An empty path returns `\"load: Invalid arguments\"` instead of raising."
+      description: "Loads a library binary as a `metaLib`, or `null` on failure. An empty path returns `\"load: Invalid arguments\"`."
       example:
         - "metax = include_lib(\"/lib/metaxploit.so\")"
         - "libFolder = get_shell.host_computer.File(\"/lib\")"
@@ -70,7 +71,7 @@ definitions:
           opt: false
           types:
             - number
-      description: "Returns a `netSession` for an IP address and port, or `null` on failure. Disabled internet returns `\"net_use: No internet connection\"`; invalid addresses print an error and return `null`. SSH encryption still raises."
+      description: "Returns a `netSession` for an IP address and port, or `null` on failure. Disabled internet returns `\"net_use: No internet connection\"`; invalid addresses print an error and return `null`. SSH encryption raises a runtime error."
       example:
         - "metax = include_lib(\"/lib/metaxploit.so\")"
         - "ports = get_router(\"12.12.12.12\").used_ports"
@@ -260,7 +261,7 @@ definitions:
           opt: false
           types:
             - metaLib
-      description: "Returns a `list` where each item is a `string` representing a memory area which has vulnerabilities related to the provided library. These memory areas can be used to make further scans via `scan_address`. In case of failure, this method returns `null` instead. An example of a memory area would be \"0x7BFC1EAA\". Using this method within a SSH encryption process will throw a runtime exception."
+      description: "Returns a `list` where each item is a `string` representing a memory area which has vulnerabilities related to the provided library. These memory areas can be used to make further scans via `scan_address`. In case of failure, this method returns `null` instead. An example of a memory area would be \"0x7BFC1EAA\". Using it in an SSH encryption process raises a runtime error."
       example:
         - "metax = include_lib(\"/lib/metaxploit.so\")"
         - "metaLib = metax.load(\"/lib/init.so\")"
@@ -384,10 +385,10 @@ descriptionOrder:
   - sniffer
 descriptions:
   $meta:
-    description: "A `metaxploit` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB). The `classID` used for this object is `\"MetaxploitLib\"`."
+    description: "A `metaxploit` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB)."
     example: ~
   load:
-    description: "Loads a library binary as a `metaLib`, or `null` on failure. An empty path returns `\"load: Invalid arguments\"` instead of raising."
+    description: "Loads a library binary as a `metaLib`, or `null` on failure. An empty path returns `\"load: Invalid arguments\"`."
     example:
       - "metax = include_lib(\"/lib/metaxploit.so\")"
       - "libFolder = get_shell.host_computer.File(\"/lib\")"
@@ -396,7 +397,7 @@ descriptions:
       - "   print(\"Library: \" + metaLib.lib_name + \" - \" + metaLib.version)"
       - end for
   net_use:
-    description: "Returns a `netSession` for an IP address and port, or `null` on failure. Disabled internet returns `\"net_use: No internet connection\"`; invalid addresses print an error and return `null`. SSH encryption still raises."
+    description: "Returns a `netSession` for an IP address and port, or `null` on failure. Disabled internet returns `\"net_use: No internet connection\"`; invalid addresses print an error and return `null`. SSH encryption raises a runtime error."
     example:
       - "metax = include_lib(\"/lib/metaxploit.so\")"
       - "ports = get_router(\"12.12.12.12\").used_ports"
@@ -425,7 +426,7 @@ descriptions:
       - "firstShell = shells[0]"
       - "firstShell.host_computer.File(\"/\").chmod(\"o-wrx\", true)"
   scan:
-    description: "Returns a `list` where each item is a `string` representing a memory area which has vulnerabilities related to the provided library. These memory areas can be used to make further scans via `scan_address`. In case of failure, this method returns `null` instead. An example of a memory area would be \"0x7BFC1EAA\". Using this method within a SSH encryption process will throw a runtime exception."
+    description: "Returns a `list` where each item is a `string` representing a memory area which has vulnerabilities related to the provided library. These memory areas can be used to make further scans via `scan_address`. In case of failure, this method returns `null` instead. An example of a memory area would be \"0x7BFC1EAA\". Using it in an SSH encryption process raises a runtime error."
     example:
       - "metax = include_lib(\"/lib/metaxploit.so\")"
       - "metaLib = metax.load(\"/lib/init.so\")"

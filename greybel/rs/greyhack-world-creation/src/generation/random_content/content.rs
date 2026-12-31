@@ -3,26 +3,16 @@ use greyhack_world_assets::{WorldItem, WorldItemTable};
 use mono_random::Random;
 
 use super::{ContentFile, ConversationMail};
-use crate::generation::network::web_domain;
+use crate::generation::network::generate_web_domain;
 
-/// What `Router.GenerateRandomContent` adds to a computer.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct RandomContent {
-    /// Files and images in the order they are added; later ones replace earlier ones of the same
-    /// name.
     pub files: Vec<ContentFile>,
     pub mails: Vec<ConversationMail>,
 }
 
 impl RandomContent {
-    /// Draws the random content of a computer (`Router.GenerateRandomContent`) with `random`, which
-    /// the game seeds with the network seed plus the seed of the computer's LAN address. `users` are
-    /// the computer's accounts, root first. `exists` tells whether a user's home already has an
-    /// entry of a name, `has_persona` whether an account belongs to an NPC. Neurobox networks use
-    /// other texts and have no images or mails.
-    ///
-    /// The files do not depend on `exists` or `has_persona` in the random numbers they draw, only
-    /// the mails do (through `has_persona`).
+    /// File draws do not depend on `exists` or `has_persona`; only mail draws depend on `has_persona`.
     pub(crate) fn draw(
         random: &mut Random,
         users: &[String],
@@ -30,22 +20,21 @@ impl RandomContent {
         exists: &dyn Fn(&str, &str) -> bool,
         has_persona: &dyn Fn(&str) -> bool,
     ) -> Self {
-        let items = WorldItemTable::get();
+        let items = WorldItemTable::load();
         let mut content = Self::default();
-        let mut images = 2;
-        let mails = if neurobox { 7 } else { 5 };
-        // `Computer.GetRandomUser` skips root unless it is the only account.
+        let mut image_chance = 2;
+        let mail_chance = if neurobox { 7 } else { 5 };
         let user = if users.len() == 1 {
             &users[0]
         } else {
             &users[1 + random.next_below(users.len() - 1)]
         };
 
-        if random.next_below(10) < mails {
-            images += 2;
+        if random.next_below(10) < mail_chance {
+            image_chance += 2;
 
             for _ in 0..=random.next_below(2) {
-                if let Some(file) = random_file(random, user, neurobox, items)
+                if let Some(file) = draw_file(random, user, neurobox, items)
                     && !exists(user, &file.name)
                     && !content
                         .files
@@ -61,9 +50,9 @@ impl RandomContent {
             return content;
         }
 
-        if random.next_below(10) < images {
+        if random.next_below(10) < image_chance {
             for _ in 0..=random.next_below(2) {
-                let image = random_image(random, user, items);
+                let image = draw_image(random, user, items);
 
                 content
                     .files
@@ -72,9 +61,9 @@ impl RandomContent {
             }
         }
 
-        if random.next_below(10) < mails {
+        if random.next_below(10) < mail_chance {
             for _ in 0..=random.next_below(2) {
-                if let Some(mail) = random_mail(random, user, items, has_persona) {
+                if let Some(mail) = draw_mail(random, user, items, has_persona) {
                     content.mails.push(mail);
                 }
             }
@@ -84,8 +73,7 @@ impl RandomContent {
     }
 }
 
-/// `ItemsWorldGen.GetRandomImage`.
-fn random_image(random: &mut Random, user: &str, items: &WorldItemTable) -> ContentFile {
+fn draw_image(random: &mut Random, user: &str, items: &WorldItemTable) -> ContentFile {
     let item = &items.images[random.next_below(items.images.len())];
     let name = if item.name.is_empty() {
         format!("Img_{}.jpg", random.next_below(5000))
@@ -93,11 +81,10 @@ fn random_image(random: &mut Random, user: &str, items: &WorldItemTable) -> Cont
         item.name.clone()
     };
 
-    ContentFile::of_kind(user, name, FileKind::Image, String::new())
+    ContentFile::new(user, name, FileKind::Image, String::new())
 }
 
-/// `ItemsWorldGen.GetRandomFile`. Mail-only conversations give no file.
-fn random_file(
+fn draw_file(
     random: &mut Random,
     user: &str,
     neurobox: bool,
@@ -120,7 +107,7 @@ fn random_file(
         } else {
             Gender::Female
         };
-        let receive = gender.first_name_with_index(|length| random.next_below(length));
+        let recipient = gender.select_first_name(|length| random.next_below(length));
         let name = format!("chat{}.log", random.next_below(1000));
 
         (
@@ -128,15 +115,15 @@ fn random_file(
             FileKind::ChatLog,
             format!(
                 r#"{{"chatID":{},"users":{{"SEND":{},"RECEIVE":{}}},"idxPublicIPs":{{}},"idxLocalIPs":{{}},"idxNpcs":{{}},"runtimeTags":{{}},"zeroDayNetworkIP":""}}"#,
-                json(&item.id),
-                json(user),
-                json(&receive)
+                to_json(&item.id),
+                to_json(user),
+                to_json(&recipient)
             ),
         )
     } else if item.id.contains("FILE") {
         let content = format!(
             r#"{{"textID":{},"imgID":"","idxPublicIPs":{{}},"idxLocalIPs":{{}},"idxNpcs":{{}},"runtimeTags":{{}}}}"#,
-            json(&item.id)
+            to_json(&item.id)
         );
         let name = if item.name.is_empty() {
             format!("file_{}.pdf", random.next_below(5000))
@@ -149,11 +136,10 @@ fn random_file(
         return None;
     };
 
-    Some(ContentFile::of_kind(user, name, kind, content))
+    Some(ContentFile::new(user, name, kind, content))
 }
 
-/// `ItemsWorldGen.GenRandomMail`.
-fn random_mail(
+fn draw_mail(
     random: &mut Random,
     user: &str,
     items: &WorldItemTable,
@@ -167,15 +153,15 @@ fn random_mail(
 
     let surname = Word::Surname.generate_with_index(|length| random.next_below(length));
     let company = Word::Corporation.generate_with_index(|length| random.next_below(length));
-    let domain = web_domain(&company, random);
+    let domain = generate_web_domain(&company, random);
 
     Some(ConversationMail {
         user: user.to_owned(),
         conversation: item.id.clone(),
-        receive_user: format!("{surname}@{domain}"),
+        recipient: format!("{surname}@{domain}"),
     })
 }
 
-fn json(text: &str) -> String {
+fn to_json(text: &str) -> String {
     serde_json::to_string(text).expect("a string is JSON")
 }

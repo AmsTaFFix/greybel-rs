@@ -1,5 +1,3 @@
-//! Persistence entry points for generated drafts containing full library entities.
-
 use std::rc::Rc;
 
 use greyhack_world_core::{ComputerId, LanPlace, NetworkId, Result, RouterId};
@@ -7,7 +5,6 @@ use greyhack_world_core::{ComputerId, LanPlace, NetworkId, Result, RouterId};
 use crate::storage::LibraryRepository;
 use crate::{ComputerDraft, FileSystemDraft, RouterDraft};
 
-/// Stores generated core drafts together with their full library entities.
 pub struct LibraryService {
     pub(crate) libraries: Rc<LibraryRepository>,
 }
@@ -17,7 +14,6 @@ impl LibraryService {
         Self { libraries }
     }
 
-    /// Stores a generated file system and its full library entities on `computer`.
     pub async fn insert_full_filesystem(
         &self,
         computer: ComputerId,
@@ -26,7 +22,6 @@ impl LibraryService {
         self.libraries.insert_full_filesystem(computer, draft).await
     }
 
-    /// Stores a generated computer and its full library entities, returning its ID.
     pub async fn insert_full_computer(
         &self,
         draft: &ComputerDraft,
@@ -38,7 +33,6 @@ impl LibraryService {
             .await
     }
 
-    /// Stores a generated router and its full library entities, returning its ID.
     pub async fn insert_full_router(
         &self,
         draft: &RouterDraft,

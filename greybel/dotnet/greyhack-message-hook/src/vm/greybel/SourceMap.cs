@@ -1,35 +1,35 @@
 using System.Collections.Generic;
-using Newtonsoft.Json;
+using System.Linq;
+using GreyHackMessageHook.Payloads;
 
 namespace GreyHackMessageHook.Greybel
 {
     /// <summary>
-    /// Describes built-code origins in the greybel runtime format. <see cref="Sources"/> contains file names; each
-    /// mapping <c>[first, last, source, line]</c> maps built lines <c>first..last</c> to one-based lines
-    /// <c>line..</c> in source <c>source</c>.
+    /// Mappings are <c>[first, last, source, line]</c>: built lines <c>first..last</c> map to one-based lines
+    /// <c>line..</c> in <c>Sources[source]</c>.
     /// </summary>
     public class SourceMap
     {
-        [JsonProperty("sources")]
-        public List<string> Sources = new List<string>();
+        public readonly List<string> Sources;
 
-        [JsonProperty("mappings")]
-        public List<int[]> Mappings = new List<int[]>();
+        public readonly List<int[]> Mappings;
 
-        /// <summary>Parses the map in <paramref name="json"/>, or returns null if none exists.</summary>
-        public static SourceMap FromJson(string json)
+        private SourceMap(LineMap map)
         {
-            if (string.IsNullOrEmpty(json))
-            {
-                return null;
-            }
-
-            SourceMap map = JsonConvert.DeserializeObject<SourceMap>(json);
-
-            return map == null || map.Mappings.Count == 0 ? null : map;
+            Sources = new List<string>(map.Sources);
+            Mappings = map
+                .Mappings.Where(mapping => mapping.Count == 4)
+                .Select(mapping => mapping.Select(number => (int)number).ToArray())
+                .ToList();
         }
 
-        /// <summary>Gets the original file and line for built line <paramref name="line"/> when mapped.</summary>
+        public static SourceMap CreateFromLineMap(LineMap map)
+        {
+            SourceMap sourceMap = new SourceMap(map);
+
+            return sourceMap.Mappings.Count == 0 ? null : sourceMap;
+        }
+
         public bool TryLocate(int line, out string source, out int sourceLine)
         {
             int low = 0;
@@ -66,12 +66,10 @@ namespace GreyHackMessageHook.Greybel
         }
     }
 
-    /// <summary>Source origins and compilation settings for a plugin-generated run binary.</summary>
     public class ProgramBinary
     {
         public readonly SourceMap SourceMap;
 
-        /// <summary>True for strict GreyScript, in which <c>debugger</c> is an identifier.</summary>
         public readonly bool StrictMode;
 
         public ProgramBinary(SourceMap sourceMap, bool strictMode)
@@ -82,8 +80,7 @@ namespace GreyHackMessageHook.Greybel
     }
 
     /// <summary>
-    /// Indexes plugin-generated run binaries by code. When the game compiles one, including during self-launch,
-    /// error lines can be attributed to their original files.
+    /// Lets error lines of game-compiled binaries, including self-launches, be attributed to their original files.
     /// </summary>
     public static class ProgramBinaryTable
     {
@@ -111,10 +108,7 @@ namespace GreyHackMessageHook.Greybel
             }
         }
 
-        /// <summary>
-        /// Gets the binary compiled from <paramref name="source"/>. The game prefixes launched binary code with the
-        /// program <c>params</c> on its first line.
-        /// </summary>
+        /// <summary>The game prefixes launched binary code with the program <c>params</c> on its first line.</summary>
         public static ProgramBinary Find(string source)
         {
             if (source == null)

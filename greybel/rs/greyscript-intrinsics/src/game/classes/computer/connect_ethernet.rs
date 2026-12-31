@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, Value, Vm, native};
 
-use super::{computer, restart_switch_watch, switch_wait};
+use super::{find_computer, read_switch_wait, restart_switch_watch};
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, raise, server, settle};
 use crate::protocol::{ComputerConnectEthernet, EthernetSettings};
@@ -21,7 +21,7 @@ pub fn connect_ethernet(
         return Err(IntrinsicError::InvalidArguments("connect_ethernet"));
     }
 
-    let Some(access) = computer(vm, this, "connect_ethernet") else {
+    let Some(access) = find_computer(vm, this, "connect_ethernet") else {
         return Err(IntrinsicError::InvalidArguments("connect_ethernet"));
     };
     let settings = Some(EthernetSettings {
@@ -29,7 +29,7 @@ pub fn connect_ethernet(
         address: address.as_str().unwrap().to_owned(),
         gateway: gateway.as_str().unwrap().to_owned(),
     });
-    let (now, wait) = switch_wait(vm);
+    let (now, wait) = read_switch_wait(vm);
     let message = ComputerConnectEthernet {
         program: program(vm)?,
         computer: access.reference(),

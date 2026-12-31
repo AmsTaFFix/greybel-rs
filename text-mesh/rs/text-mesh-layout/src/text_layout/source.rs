@@ -92,7 +92,7 @@ impl Source {
             return adjustment;
         };
         let asset = fonts.font(font);
-        let neighbour = |index: usize| match self.elements.get(index)?.kind {
+        let find_neighbour = |index: usize| match self.elements.get(index)?.kind {
             ElementKind::Glyph {
                 character,
                 font: other,
@@ -100,13 +100,13 @@ impl Source {
             _ => None,
         };
 
-        if let Some(next) = neighbour(index + 1)
+        if let Some(next) = find_neighbour(index + 1)
             && let Some(pair) = asset.kerning(character, next)
         {
             adjustment = pair.first;
         }
 
-        if let Some(previous) = index.checked_sub(1).and_then(neighbour)
+        if let Some(previous) = index.checked_sub(1).and_then(find_neighbour)
             && let Some(pair) = asset.kerning(previous, character)
         {
             adjustment = GlyphAdjustment {
@@ -151,27 +151,27 @@ impl SourceBuilder<'_> {
         match run {
             Run::Text { text, style } => {
                 for character in text.chars() {
-                    self.glyph(character, *style);
+                    self.push_glyph(character, *style);
                 }
             }
             Run::Sprite {
                 index,
                 color,
                 style,
-            } => self.sprite(*index, *color, *style),
+            } => self.push_sprite(*index, *color, *style),
             Run::Position { x } => self.tokens.push(Token::Position(*x)),
             Run::Space { width } => self.tokens.push(Token::Space(*width)),
             Run::Layout(change) => self.tokens.push(Token::Layout(*change)),
-            Run::LineBreak => self.glyph('\n', self.style),
+            Run::LineBreak => self.push_glyph('\n', self.style),
         }
     }
 
-    fn glyph(&mut self, character: char, style: Style) {
+    fn push_glyph(&mut self, character: char, style: Style) {
         let style_font = self.style_font(&style);
         let base = style_font.unwrap_or(self.fonts.primary);
         let (character, font, glyph) = self.fonts.element(base, character);
 
-        self.element(SourceElement {
+        self.push_element(SourceElement {
             kind: ElementKind::Glyph { character, font },
             glyph,
             element_scale: 1.0,
@@ -182,13 +182,13 @@ impl SourceBuilder<'_> {
         });
     }
 
-    fn sprite(&mut self, index: u32, color: Color, style: Style) {
+    fn push_sprite(&mut self, index: u32, color: Color, style: Style) {
         let Some((character, glyph)) = self.fonts.sprites.sprite(index as usize) else {
             return;
         };
         let style_font = self.style_font(&style);
 
-        self.element(SourceElement {
+        self.push_element(SourceElement {
             kind: ElementKind::Sprite { index, color },
             glyph: glyph.metrics,
             element_scale: character.scale,
@@ -199,7 +199,7 @@ impl SourceBuilder<'_> {
         });
     }
 
-    fn element(&mut self, element: SourceElement) {
+    fn push_element(&mut self, element: SourceElement) {
         let spacing = element.style.character_spacing;
 
         if spacing == 0.0

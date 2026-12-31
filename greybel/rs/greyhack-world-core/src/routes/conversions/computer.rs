@@ -1,5 +1,3 @@
-//! Conversions of account, process, network card, startup, and computer failures.
-
 use greyhack_world_programs::protocol::{
     ComputerFailure, Failure, NetCardFailure, NetworkSwitch, Outcome, ProcessFailure,
     StartupFailure, UserFailure,
@@ -14,9 +12,9 @@ impl IntoProtocol for crate::UserFailure {
         let failure = self;
 
         match failure {
-            crate::UserFailure::RootExists => UserFailure::RootExists,
+            crate::UserFailure::ReservedRoot => UserFailure::RootExists,
             crate::UserFailure::ReservedGuest => UserFailure::ReservedGuest,
-            crate::UserFailure::UserExists(user) => UserFailure::UserExists(user),
+            crate::UserFailure::ExistingUser(user) => UserFailure::UserExists(user),
             crate::UserFailure::TooManyUsers => UserFailure::TooManyUsers,
         }
     }
@@ -139,10 +137,10 @@ impl IntoProtocol for crate::NetworkSwitch {
         NetworkSwitch {
             outcome: match switch.result {
                 crate::SwitchResult::Null => Outcome::Null,
-                crate::SwitchResult::Connect => Outcome::True,
+                crate::SwitchResult::Success => Outcome::True,
                 crate::SwitchResult::Refusal(failure) => Outcome::Failure(failure.into_protocol()),
             },
-            starts_wait: switch.starts_wait,
+            starts_wait: switch.cooldown,
         }
     }
 }

@@ -1,10 +1,8 @@
-//! Comment annotations (`@param`, `@return`, `@define`) and their effect on types.
-
 use greybel_core::Position;
 use greybel_type_analyzer::{Analyzer, Dialect};
 
 use crate::support::{
-    PATH, global, greyscript, locals, main_global, miniscript, uri, with_document,
+    PATH, global, greyscript_globals, locals, main_global, miniscript_globals, uri, with_document,
 };
 
 #[test]
@@ -59,8 +57,8 @@ fn should_let_the_body_decide_without_a_return_tag() {
         "// Hello world\n// @param {number} a\ntest = function(a)\nend function\noutput = test";
     let unknown_tags = "// @public\n// @description Hello world\n// @example print \"test\"\n// Hello world\ntest = function(a)\nend function\noutput = test";
 
-    let params_only = miniscript(params_only, &["output"]);
-    let unknown_tags = miniscript(unknown_tags, &["output"]);
+    let params_only = miniscript_globals(params_only, &["output"]);
+    let unknown_tags = miniscript_globals(unknown_tags, &["output"]);
 
     assert_eq!(params_only, ["null"]);
     assert_eq!(unknown_tags, ["null"]);
@@ -68,14 +66,14 @@ fn should_let_the_body_decide_without_a_return_tag() {
 
 #[test]
 fn should_take_nested_types_in_return_tags() {
-    let nested = "// @return {map<string,list<string>>} - Some info\ntest = function\nend function\noutput = test";
+    let nested_return = "// @return {map<string,list<string>>} - Some info\ntest = function\nend function\noutput = test";
     let alternative =
         "// @returns {string}\ntest = function\n  return 1\nend function\noutput = test";
 
-    let nested = miniscript(nested, &["output"]);
-    let alternative = miniscript(alternative, &["output"]);
+    let nested_return = miniscript_globals(nested_return, &["output"]);
+    let alternative = miniscript_globals(alternative, &["output"]);
 
-    assert_eq!(nested, ["map<string,list<string>>"]);
+    assert_eq!(nested_return, ["map<string,list<string>>"]);
     assert_eq!(alternative, ["string"]);
 }
 
@@ -84,17 +82,17 @@ fn should_override_the_assigned_type_with_define() {
     let list = "// @define {list<string>}\nfoo = 123";
     let unknown = "// @define {unknown}\nfoo = 123";
     let unknown_function = "// @define {unknown}\nfoo = function(bar = 123)\nend function";
-    let indexed = "// @define {list<string>}\nresult = []\nchosenIdx = \"1\"\nchosenIdx = 0\nselectedItem = result[chosenIdx]";
+    let indexed_access = "// @define {list<string>}\nresult = []\nchosenIdx = \"1\"\nchosenIdx = 0\nselectedItem = result[chosenIdx]";
 
-    let list = miniscript(list, &["foo"]);
-    let unknown = miniscript(unknown, &["foo"]);
-    let unknown_function = miniscript(unknown_function, &["foo"]);
-    let indexed = miniscript(indexed, &["selectedItem"]);
+    let list = miniscript_globals(list, &["foo"]);
+    let unknown = miniscript_globals(unknown, &["foo"]);
+    let unknown_function = miniscript_globals(unknown_function, &["foo"]);
+    let indexed_access = miniscript_globals(indexed_access, &["selectedItem"]);
 
     assert_eq!(list, ["list<string>"]);
     assert_eq!(unknown, ["number"]);
     assert_eq!(unknown_function, ["function(bar: number = 123): null"]);
-    assert_eq!(indexed, ["string"]);
+    assert_eq!(indexed_access, ["string"]);
 }
 
 #[test]
@@ -153,7 +151,7 @@ fn should_name_api_classes_and_program_maps_in_types() {
         end function
         result = count";
 
-    let types = greyscript(source, &["result"]);
+    let types = greyscript_globals(source, &["result"]);
 
     assert_eq!(types, ["list<computer or number>"]);
 }
@@ -169,7 +167,7 @@ fn should_document_only_the_next_code_line() {
         b = 1
         c = 1 // @define {string}";
 
-    let types = miniscript(source, &["a", "b", "c"]);
+    let types = miniscript_globals(source, &["a", "b", "c"]);
 
     assert_eq!(types, ["string", "number", "number"]);
 }
@@ -210,13 +208,30 @@ fn should_show_optional_parameters_in_signature_help() {
 
     let help = Analyzer::new(&workspace).signature_help(&uri(PATH), Position::new(4, 3));
 
-    let help = help.expect("inside a call");
+    let [help] = help.as_slice() else {
+        panic!("one signature inside a call: {help:?}");
+    };
 
     assert_eq!(help.label, "f(count: number?): null");
     assert_eq!(
         help.parameters[0].documentation.as_deref(),
         Some("how many")
     );
+}
+
+#[test]
+fn should_show_optional_method_parameters_of_a_type_statement_in_signature_help() {
+    let source =
+        "type Store\n  put(id: number, count?: number): null\nend type\nlet s: Store = {}\ns.put(";
+    let workspace = with_document(Dialect::Greybel, source);
+
+    let help = Analyzer::new(&workspace).signature_help(&uri(PATH), Position::new(5, 7));
+
+    let [help] = help.as_slice() else {
+        panic!("one signature inside a call: {help:?}");
+    };
+
+    assert_eq!(help.label, "put(id: number, count: number?): null");
 }
 
 #[test]
@@ -268,7 +283,7 @@ fn should_see_what_the_program_adds_to_a_param_type() {
             end function
             result = test({})";
 
-    let types = miniscript(source, &["result"]);
+    let types = miniscript_globals(source, &["result"]);
 
     assert_eq!(types, ["string"]);
 }

@@ -50,11 +50,11 @@ impl IgnoreTable {
                 continue;
             };
             let line = lines.line(comment.span.start);
-            let names_codes = matches!(codes, DiagnosticSelection::Kinds(_));
+            let has_explicit_codes = matches!(codes, DiagnosticSelection::Kinds(_));
 
             match tag {
                 Tag::IgnoreFile => {
-                    if names_codes {
+                    if has_explicit_codes {
                         table.file_comment = Some(comment.text_span);
                     }
 
@@ -74,7 +74,7 @@ impl IgnoreTable {
                     };
 
                     if let Some(target) = target {
-                        if names_codes {
+                        if has_explicit_codes {
                             table.line_comments.insert(target, comment.text_span);
                         }
 
@@ -119,13 +119,13 @@ impl IgnoreTable {
             .unwrap_or((tag_text, ""));
         let tag = Tag::parse(tag).filter(|tag| matches!(tag, Tag::Ignore | Tag::IgnoreFile))?;
         let mut kinds = FxHashSet::default();
-        let mut named = false;
+        let mut has_explicit_codes = false;
 
         for code in remainder
             .split(|character: char| character == ',' || character.is_whitespace())
             .filter(|code| !code.is_empty())
         {
-            named = true;
+            has_explicit_codes = true;
 
             match DiagnosticKind::from_code(code) {
                 Some(kind) => {
@@ -148,7 +148,7 @@ impl IgnoreTable {
             }
         }
 
-        let codes = if named {
+        let codes = if has_explicit_codes {
             DiagnosticSelection::Kinds(kinds)
         } else {
             DiagnosticSelection::All

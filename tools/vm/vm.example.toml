@@ -1,0 +1,22 @@
+# Copy to `vm.local.toml` at the repository root (ignored by git) and fill in the machine.
+
+[machines.windows]
+provider = "parallels"
+system = "windows"
+# `prlctl list --all` shows the UUID.
+id = "{00000000-0000-0000-0000-000000000000}"
+# The guest's own clone, on its disk: builds in a shared folder are slow and can't create links.
+repository = 'C:\src\greybel-rs'
+# prlctl = "/Applications/Parallels Desktop.app/Contents/MacOS/prlctl"
+
+# Variables the guest's commands get; the game tests find Grey Hack through GREY_HACK_PATH.
+# [machines.windows.environment]
+# GREY_HACK_PATH = 'C:\Program Files (x86)\Steam\steamapps\common\Grey Hack'
+
+# [machines.linux]
+# provider = "parallels"
+# system = "linux"
+# id = "{00000000-0000-0000-0000-000000000000}"
+# repository = "/home/me/src/greybel-rs"
+# # The account the commands run as; `prlctl exec` starts them as root.
+# user = "me"

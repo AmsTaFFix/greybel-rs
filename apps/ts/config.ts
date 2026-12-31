@@ -1,4 +1,4 @@
-import { vitestConfig } from 'presets/vitest';
+import { createVitestConfig } from 'presets/vitest';
 
 export const folders = {
   rust: new URL('../../greybel/rs/', import.meta.url),
@@ -6,4 +6,4 @@ export const folders = {
   shaders: new URL('../../text-mesh/shaders/', import.meta.url)
 };
 
-export const vitest = vitestConfig(folders);
+export const vitest = createVitestConfig(folders);

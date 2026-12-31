@@ -1,6 +1,6 @@
 use crate::config::{Modality, TemplateOption};
 
-/// `ProcMissionBuilder.BeatSelection` without its runtime tags.
+/// Grey Hack `ProcMissionBuilder.BeatSelection`, without runtime tags.
 #[derive(Clone)]
 pub(super) struct Beat<'c> {
     pub(super) index: i32,

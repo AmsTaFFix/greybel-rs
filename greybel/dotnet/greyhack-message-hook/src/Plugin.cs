@@ -13,6 +13,7 @@ namespace GreyHackMessageHook
         public static Harmony Harmony = new Harmony("mod.greyhack_message_hook");
         public static ConfigEntry<int> Port;
         public static ConfigEntry<string> FileExtensions;
+        public static ConfigEntry<string> Features;
 
         void Awake()
         {
@@ -23,6 +24,13 @@ namespace GreyHackMessageHook
             {
                 Logger.LogError(
                     $"The game has none of these members the plugin uses: {string.Join(", ", absent)}. The game changed: update RelevantGameMemberTable."
+                );
+            }
+            var absentOptional = RelevantGameMemberTable.GetMissingOptionalMembers();
+            if (absentOptional.Count > 0)
+            {
+                Logger.LogInfo(
+                    $"The game predates these members, so the plugin skips what uses them: {string.Join(", ", absentOptional)}."
                 );
             }
 
@@ -37,7 +45,7 @@ namespace GreyHackMessageHook
             Port = Config.Bind(
                 "General",
                 "Port",
-                7777,
+                (int)GreyHackMessageHook.Protocol.Provider.Constants.DEFAULT_PORT,
                 "Port of the listener speaking duplex (protocols/greyhack)"
             );
 
@@ -48,7 +56,22 @@ namespace GreyHackMessageHook
                 "Supported file extensions"
             );
 
+            Features = Config.Bind(
+                "General",
+                "Features",
+                FeatureSet.TerminalExtension,
+                "Enabled Greybel features, separated by commas"
+            );
+
+            StreamingModeSettings.Load();
             Harmony.PatchAll();
+            Proxy.RegisterMessageListener(ContextRegistry.HandleTerminalMessage);
+            WindowCoverWatch.Create();
+        }
+
+        public static bool IsFeatureEnabled(string feature)
+        {
+            return Features == null || FeatureSet.Contains(Features.Value, feature);
         }
     }
 
@@ -78,6 +101,7 @@ namespace GreyHackMessageHook
         [HarmonyPatch("Disconnect")]
         static bool DisconnectPrefix(PlayerClient __instance)
         {
+            TerminalExtension.TerminalExtensionHost.Clear();
             Proxy.ResetPlayerClient();
             return true;
         }

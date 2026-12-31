@@ -1,5 +1,3 @@
-//! Guild operations of the global `get_greybel_util()` program.
-
 use greyhack_world_programs::protocol::{
     AdminCreateGuild, AdminHireCrownShield, AdminSetCompanyShares, Failure, Outcome,
 };
@@ -28,8 +26,8 @@ pub(crate) fn register<
                         total_exp: message.total_exp,
                         investment_perks: message.investment_perks,
                         admin_restore_perks: message.admin_restore_perks,
-                        player_member: message.join,
-                        player_owner: message.join,
+                        is_player_member: message.join,
+                        is_player_owner: message.join,
                     })
                     .await?
                 {

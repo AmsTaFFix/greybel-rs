@@ -2,6 +2,8 @@ use std::ops::{Add, Div, Sub};
 
 use text_mesh_core::Alignment;
 
+use crate::layout::LineCause;
+
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct Point {
     pub x: f32,
@@ -137,6 +139,7 @@ pub(crate) struct LineInfo {
     pub first_visible: usize,
     pub last: usize,
     pub last_visible: usize,
+    pub cause: LineCause,
     pub character_count: usize,
     pub visible_character_count: usize,
     pub whitespace_count: i32,
@@ -160,6 +163,7 @@ impl LineInfo {
             first_visible: 0,
             last: 0,
             last_visible: 0,
+            cause: LineCause::Start,
             character_count: 0,
             visible_character_count: 0,
             whitespace_count: 0,

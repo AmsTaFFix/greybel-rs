@@ -2,7 +2,6 @@ use super::DistanceScale;
 use super::envelope::LowerEnvelope;
 use crate::raster::MonochromeRaster;
 
-/// Measures Unity SDF8/16/32 distances on an `upsampling`-scaled bitmap by searching `spread` output pixels in both directions.
 #[derive(Debug, Clone, Copy)]
 pub struct SampledDistance<'a> {
     raster: &'a MonochromeRaster,
@@ -20,7 +19,6 @@ impl<'a> SampledDistance<'a> {
         }
     }
 
-    /// `width` by `height` alpha values, rows from the top.
     #[must_use]
     pub fn alpha(&self, width: usize, height: usize) -> Vec<u8> {
         let scale = DistanceScale::new(self.spread);
@@ -52,7 +50,7 @@ impl<'a> SampledDistance<'a> {
                     column * self.upsampling as usize + self.upsampling as usize / 2;
                 let inside = self.raster.is_set(sample_column, sample_row);
                 let opposite_state = usize::from(!inside);
-                let distance = self.nearest(
+                let distance = self.find_nearest_distance(
                     column,
                     &envelopes[opposite_state],
                     &vertical[opposite_state],
@@ -63,9 +61,9 @@ impl<'a> SampledDistance<'a> {
                         let pixels =
                             (squared_distance as f64).sqrt() / 2.0 / self.upsampling as f64;
 
-                        scale.alpha(if inside { pixels } else { -pixels })
+                        scale.to_alpha(if inside { pixels } else { -pixels })
                     }
-                    None => scale.far_alpha(inside),
+                    None => scale.to_far_alpha(inside),
                 };
             }
         }
@@ -81,8 +79,7 @@ impl<'a> SampledDistance<'a> {
         (first, last)
     }
 
-    /// Computes twice the squared distance from the center of `column`'s block to the nearest searched-state pixel in the window.
-    fn nearest(
+    fn find_nearest_distance(
         &self,
         column: usize,
         envelope: &LowerEnvelope,

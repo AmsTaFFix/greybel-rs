@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::computer;
+use super::find_computer;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::ComputerGroups;
@@ -10,7 +10,7 @@ pub fn groups(vm: &mut Vm, this: &Value, username: &Value) -> Result<NativeFutur
     let Some(name) = username.as_str() else {
         return Ok(NativeOutput::ready(Value::Null));
     };
-    let Some(access) = computer(vm, this, "groups") else {
+    let Some(access) = find_computer(vm, this, "groups") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -27,6 +27,6 @@ pub fn groups(vm: &mut Vm, this: &Value, username: &Value) -> Result<NativeFutur
     Ok(respond(
         vm,
         server(vm)?.send_computer_groups(&message),
-        |_, groups| groups.response("groups"),
+        |_, groups| groups.into_value("groups"),
     ))
 }

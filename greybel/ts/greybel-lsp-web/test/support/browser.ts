@@ -18,7 +18,7 @@ export const MISSING_PROJECT = {
   'main.src': 'print missing\n'
 };
 
-export const uri = (path: string): string => `file:///project/${path}`;
+export const toUri = (path: string): string => `file:///project/${path}`;
 
 export class BrowserSession {
   #browser: Browser | undefined;

@@ -1,0 +1,397 @@
+// One game of a map: the player, the actors spawned from the map's things,
+// the moving sectors and lights, and the rules that connect them: shots and
+// explosions, pickups, lines that are used or crossed, damaging floors and
+// secrets. `tic` advances it by one of Doom's tics, 35 a second.
+
+#include_once "lib/math.src"
+#import {GameMap, cross_fraction, point_on_front, segment_distance} from "map.src"
+#import actors from "actors.src"
+#import monsters from "monsters.src"
+#import pickups from "pickups.src"
+#import {Player} from "player.src"
+#import specials from "specials.src"
+
+const BLOCK_SIZE = 128
+const USE_RANGE = 64
+const MELEE_RANGE = 64
+
+// Doom's thing types, the numbers map editors use, and the classes they spawn.
+const THING_CLASSES = {
+	3004: monsters.Zombieman, 9: monsters.ShotgunGuy, 3001: monsters.Imp, 3002: monsters.Demon, 58: monsters.Spectre,
+	2007: pickups.Clip, 2048: pickups.AmmoBox, 2008: pickups.Shells, 2049: pickups.ShellBox,
+	2010: pickups.RocketAmmo, 2046: pickups.RocketBox, 2047: pickups.Cell, 17: pickups.CellPack, 8: pickups.Backpack,
+	2011: pickups.Stimpack, 2012: pickups.Medikit, 2014: pickups.HealthBonus, 2013: pickups.Soulsphere, 2023: pickups.Berserk,
+	2015: pickups.ArmorBonus, 2018: pickups.GreenArmor, 2019: pickups.BlueArmor,
+	2001: pickups.ShotgunPickup, 2002: pickups.ChaingunPickup, 2003: pickups.RocketLauncherPickup,
+	2004: pickups.PlasmaRiflePickup, 2005: pickups.ChainsawPickup,
+	5: pickups.BlueCard, 6: pickups.YellowCard, 13: pickups.RedCard,
+	40: pickups.BlueSkull, 39: pickups.YellowSkull, 38: pickups.RedSkull,
+	2035: actors.Barrel}
+
+// Decorations by thing type: sprite, animation, radius, whether solid, and
+// for things hanging from the ceiling their height.
+decoration = function(sprite: string, animation: string, radius: number, is_solid: number, hang_height: number = 0): map
+	return {"sprite": sprite, "sequences": actors.parse_sequences({"spawn": animation}), "radius": radius, "is_solid": is_solid, "hang_height": hang_height}
+end function
+const DECORATIONS = {
+	10: decoration("PLAY", "W-1", 20, 0), 12: decoration("PLAY", "W-1", 20, 0), 15: decoration("PLAY", "N-1", 20, 0),
+	18: decoration("POSS", "L-1", 20, 0), 19: decoration("SPOS", "L-1", 20, 0), 20: decoration("TROO", "M-1", 20, 0),
+	21: decoration("SARG", "N-1", 20, 0), 24: decoration("POL5", "A-1", 20, 0),
+	25: decoration("POL1", "A-1", 16, 1), 26: decoration("POL6", "A6 B8 >spawn", 16, 1), 27: decoration("POL4", "A-1", 16, 1),
+	28: decoration("POL2", "A-1", 16, 1), 29: decoration("POL3", "A6* B6* >spawn", 16, 1),
+	30: decoration("COL1", "A-1", 16, 1), 31: decoration("COL2", "A-1", 16, 1), 32: decoration("COL3", "A-1", 16, 1),
+	33: decoration("COL4", "A-1", 16, 1), 36: decoration("COL5", "A14 B14 >spawn", 16, 1), 37: decoration("COL6", "A-1", 16, 1),
+	34: decoration("CAND", "A-1*", 20, 0), 35: decoration("CBRA", "A-1*", 16, 1),
+	41: decoration("CEYE", "A6* B6* C10* B6* >spawn", 16, 1), 42: decoration("FSKU", "A6* B6* C6* >spawn", 16, 1),
+	43: decoration("TRE1", "A-1", 16, 1), 54: decoration("TRE2", "A-1", 32, 1), 47: decoration("SMIT", "A-1", 16, 1),
+	48: decoration("ELEC", "A-1", 16, 1), 2028: decoration("COLU", "A-1*", 16, 1),
+	44: decoration("TBLU", "A4* B4* C4* D4* >spawn", 16, 1), 45: decoration("TGRN", "A4* B4* C4* D4* >spawn", 16, 1),
+	46: decoration("TRED", "A4* B4* C4* D4* >spawn", 16, 1), 55: decoration("SMBT", "A4* B4* C4* D4* >spawn", 16, 1),
+	56: decoration("SMGT", "A4* B4* C4* D4* >spawn", 16, 1), 57: decoration("SMRT", "A4* B4* C4* D4* >spawn", 16, 1),
+	49: decoration("GOR1", "A10 B15 C8 B6 >spawn", 16, 1, 68), 50: decoration("GOR2", "A-1", 16, 1, 84),
+	51: decoration("GOR3", "A-1", 16, 1, 84), 52: decoration("GOR4", "A-1", 16, 1, 68), 53: decoration("GOR5", "A-1", 16, 1, 52),
+	63: decoration("GOR1", "A10 B15 C8 B6 >spawn", 16, 0, 68), 59: decoration("GOR2", "A-1", 16, 0, 84),
+	61: decoration("GOR3", "A-1", 16, 0, 52), 60: decoration("GOR4", "A-1", 16, 0, 68), 62: decoration("GOR5", "A-1", 16, 0, 52)}
+
+// The skill flags of map things: bit 1 for the two easiest skills, 2 for the
+// middle one, 4 for the two hardest.
+const SKILL_FLAGS = [1, 1, 2, 4, 4]
+const AMBUSH_FLAG = 8
+
+export class Game implements World
+	// `skill` 0 (easiest) to 4; `turn_speed` the player's fastest turn in
+	// degrees a second.
+	constructor(game_map: GameMap, skill: number, turn_speed: number)
+		self.map = game_map
+		self.skill = skill
+		self.turn_speed = turn_speed
+		self.last_id = 0
+		self.leveltime = 0
+		self.noise = 0
+		self.is_finished = 0
+		self.kills = 0
+		self.items = 0
+		self.secrets = 0
+		self.total_kills = 0
+		self.total_items = 0
+		self.total_secrets = 0
+		self.actors = [] as list<Actor>
+		// the actors that move or animate, which tic every tic
+		self.thinkers = [] as list<Actor>
+		self.movers = []
+		self.lights = []
+		self.switches = []
+		// what changed since the renderer last drew, by index
+		self.sector_changes = {}
+		self.light_changes = {}
+		self.line_changes = {}
+		self.blocks = []
+		for i in range(1, game_map.columns * game_map.rows)
+			self.blocks.push([])
+		end for
+		for change in game_map.reset
+			if change.hasIndex("floor") then self.sector_changes[change.index] = change else self.line_changes[change.index] = change
+		end for
+		self.player = null
+		for thing in game_map.things
+			if thing.type == 1 then
+				self.player = Player.create(self, thing.x, thing.y, thing.angle)
+				self.link(self.player)
+			else if thing.skills & SKILL_FLAGS[skill] then
+				self.spawn_thing(thing.type, thing.x, thing.y, thing.angle, thing.skills & AMBUSH_FLAG)
+			end if
+		end for
+		for sector in game_map.sectors
+			effect = specials.light_effect(self, sector)
+			if effect != null then self.lights.push(effect)
+			if sector.special == 9 then self.total_secrets += 1
+		end for
+		return self
+	end function
+
+	// Spawns a thing of a map type, or null for a type this game doesn't know.
+	spawn_thing(type: number, x: number, y: number, angle: number, is_deaf: number = 0): map|null
+		if THING_CLASSES.hasIndex(type) then
+			kind = THING_CLASSES[type]
+			if kind.is_monster then
+				actor = kind.create(self, x, y, angle, is_deaf)
+				self.total_kills += 1
+			else
+				actor = kind.create(self, x, y, angle)
+				if kind.is_pickup and kind.counts_as_item then self.total_items += 1
+			end if
+		else if DECORATIONS.hasIndex(type) then
+			kind = DECORATIONS[type]
+			actor = actors.Decoration.create(self, x, y, angle, kind)
+			if kind.hang_height > 0 then
+				actor.is_floating = 1
+				actor.z = actor.ceiling_z - kind.hang_height
+			end if
+		else
+			return null
+		end if
+		self.add(actor)
+		return actor
+	end function
+
+	add(actor: Actor)
+		self.actors.push(actor)
+		if actor.is_solid or actor.is_pickup then self.link(actor)
+		if not is_settled(actor) then self.thinkers.push(actor)
+	end function
+
+	// Lists an actor in the block of its position, where collisions and
+	// pickups look for it.
+	link(actor: Actor)
+		actor.block = self.block_of(actor.x, actor.y)
+		self.blocks[actor.block].push(actor)
+	end function
+
+	block_of(x: number, y: number): number
+		column = clamp(floor((x - self.map.left) / BLOCK_SIZE), 0, self.map.columns - 1)
+		row = clamp(floor((y - self.map.top) / BLOCK_SIZE), 0, self.map.rows - 1)
+		return row * self.map.columns + column
+	end function
+
+	// Keeps a moving actor in the block list of its position.
+	relink(actor: Actor)
+		block = self.block_of(actor.x, actor.y)
+		if block == actor.block then return
+		block_actors = self.blocks[actor.block]
+		block_actors.remove(block_actors.indexOf(actor))
+		self.blocks[block].push(actor)
+		actor.block = block
+	end function
+
+	// The actors listed in the blocks around a box.
+	actors_near(x: number, y: number, reach: number): list
+		matches = []
+		game_map = self.map
+		column0 = clamp(floor((x - reach - game_map.left) / BLOCK_SIZE), 0, game_map.columns - 1)
+		column1 = clamp(floor((x + reach - game_map.left) / BLOCK_SIZE), 0, game_map.columns - 1)
+		row0 = clamp(floor((y - reach - game_map.top) / BLOCK_SIZE), 0, game_map.rows - 1)
+		row1 = clamp(floor((y + reach - game_map.top) / BLOCK_SIZE), 0, game_map.rows - 1)
+		for row in range(row0, row1)
+			for column in range(column0, column1)
+				matches += self.blocks[row * game_map.columns + column]
+			end for
+		end for
+		return matches
+	end function
+
+	// The solid actor that `actor` would run into at x, y, or null. An actor
+	// already overlapping another isn't stopped by it, so it can walk free.
+	blocking_actor(actor: Actor, x: number, y: number): map|null
+		for other in self.actors_near(x, y, actor.radius + 32)
+			if other == actor or not other.is_solid or other.is_removed then continue
+			reach = other.radius + actor.radius
+			if abs(other.x - x) >= reach or abs(other.y - y) >= reach then continue
+			if actor.is_missile then
+				if actor.z > other.z + other.height or actor.z + actor.height < other.z then continue
+				return other
+			end if
+			if abs(other.x - actor.x) < reach and abs(other.y - actor.y) < reach then continue
+			return other
+		end for
+		return null
+	end function
+
+	// One tic: the player, then every actor, the moving sectors, the lights
+	// and switches, and what the floor under the player does.
+	tic(command: map)
+		self.leveltime += 1
+		self.noise = 0
+		self.player.think(command)
+		for actor in self.thinkers[0:]
+			if not actor.is_removed then actor.tic
+		end for
+		if self.leveltime % 35 == 0 then self.forget_settled
+		active_movers = []
+		for mover in self.movers
+			if mover.tic then active_movers.push(mover) else mover.finish
+		end for
+		self.movers = active_movers
+		for light in self.lights
+			light.tic
+		end for
+		if self.switches.len > 0 then specials.update_switches(self)
+		self.check_floor(self.player)
+	end function
+
+	// Drops removed actors, and from the thinkers those that settled.
+	forget_settled()
+		active_actors = [] as list<Actor>
+		for actor in self.actors
+			if not actor.is_removed then
+				active_actors.push(actor)
+			else if actor.hasIndex("block") then
+				block_actors = self.blocks[actor.block]
+				block_actors.remove(block_actors.indexOf(actor))
+			end if
+		end for
+		self.actors = active_actors
+		active_thinkers = [] as list<Actor>
+		for actor in self.thinkers
+			if not actor.is_removed and not is_settled(actor) then active_thinkers.push(actor)
+		end for
+		self.thinkers = active_thinkers
+	end function
+
+	// Secrets count when the player enters their sector; damaging floors
+	// hurt every 32 tics.
+	check_floor(player: Player)
+		if player.health <= 0 or player.z > player.floor_z then return
+		sector = player.sector
+		if sector.special == 9 then
+			sector.special = 0
+			self.secrets += 1
+			player.show_message("A secret is revealed!")
+		end if
+		damage = specials.floor_damage(sector)
+		if damage > 0 and self.leveltime % 32 == 0 then player.damage(damage, null)
+	end function
+
+	// After a sector's floor or ceiling moved: every actor in or at the edge
+	// of it follows, unless one no longer fits, which returns false.
+	sector_moved(sector: map): number
+		self.sector_changes[sector.index] = sector
+		if not sector.hasIndex("box") then sector.box = sector_box(sector)
+		box = sector.box
+		for actor in self.actors_near((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, max(box[2] - box[0], box[3] - box[1]) / 2 + 32) + [self.player]
+			if actor.is_removed or actor.x < box[0] - actor.radius or actor.x > box[2] + actor.radius or actor.y < box[1] - actor.radius or actor.y > box[3] + actor.radius then continue
+			place = self.map.check_lines(actor.x, actor.y, actor.radius, 0)
+			if place == null then continue
+			if (actor.is_solid or actor.is_shootable) and place.ceiling - place.floor < actor.height then return false
+			actor.follow_sector
+		end for
+		return true
+	end function
+
+	// The nearest shootable actor a shot along `angle` from `shooter` hits
+	// within `range`, with how far it flies: [actor or null, distance].
+	aim(shooter: Actor, angle: number, range: number): [Actor|null, number]
+		nearest = null
+		reach = self.map.shot_distance(shooter.x, shooter.y, shooter.z + 32, angle, range)
+		forward_x = cos(angle * DEG)
+		forward_y = sin(angle * DEG)
+		for actor in self.actors
+			if not actor.is_shootable or actor == shooter or actor.health <= 0 or actor.is_removed then continue
+			dx = actor.x - shooter.x
+			dy = actor.y - shooter.y
+			along = dx * forward_x + dy * forward_y
+			if along <= 0 or along - actor.radius > reach then continue
+			if abs(dy * forward_x - dx * forward_y) > actor.radius then continue
+			if not self.map.may_see(shooter.sector, actor.sector) or not self.map.check_sight(shooter.x, shooter.y, shooter.z + 32, actor.x, actor.y, actor.z, actor.z + actor.height) then continue
+			reach = max(0, along - actor.radius)
+			nearest = actor
+		end for
+		return [nearest, reach]
+	end function
+
+	// A bullet: damages what it hits with blood, or puffs on a wall.
+	line_attack(shooter: Actor, angle: number, range: number, damage: number)
+		[target, reach] = self.aim(shooter, angle, range)
+		reach = max(0, reach - 4)
+		x = shooter.x + cos(angle * DEG) * reach
+		y = shooter.y + sin(angle * DEG) * reach
+		z = shooter.z + 32 + (random_byte - random_byte) / 64
+		if target != null then
+			target.damage(damage, shooter)
+			if target isa monsters.Monster or target isa Player then
+				self.add(actors.Blood.create(self, x, y, z))
+				return
+			end if
+		end if
+		if reach < range - 4 then self.add(actors.Puff.create(self, x, y, z))
+	end function
+
+	// A punch or the chainsaw: the nearest actor in reach, which the player
+	// turns to face.
+	melee_attack(shooter: Actor, damage: number)
+		target = self.aim(shooter, shooter.angle, MELEE_RANGE)[0]
+		if target == null then return
+		target.damage(damage, shooter)
+		shooter.angle = angle_to(shooter.x, shooter.y, target.x, target.y)
+	end function
+
+	// An explosion: `damage` less the distance to each shootable actor in
+	// sight, which it pushes away.
+	splash_damage(source: Actor, owner: Actor|null, damage: number)
+		for actor in self.actors[0:]
+			if not actor.is_shootable or actor.is_removed then continue
+			gap = max(0, max(abs(actor.x - source.x), abs(actor.y - source.y)) - actor.radius)
+			if gap >= damage then continue
+			if not self.map.check_sight(source.x, source.y, source.z + 8, actor.x, actor.y, actor.z, actor.z + actor.height) then continue
+			actor.damage(floor(damage - gap), owner)
+		end for
+	end function
+
+	touch_pickups(player: Player)
+		for actor in self.actors_near(player.x, player.y, player.radius + 20)
+			if not actor.is_pickup or actor.is_removed then continue
+			reach = actor.radius + player.radius
+			if abs(actor.x - player.x) >= reach or abs(actor.y - player.y) >= reach then continue
+			if actor.z > player.z + player.height or actor.z + 8 < player.z then continue
+			message = actor.give(player)
+			if message == null then continue
+			actor.remove
+			if actor.counts_as_item then self.items += 1
+			player.bonus_count += 6
+			player.show_message(message)
+		end for
+	end function
+
+	// The use key: the first line with a special within reach in front of
+	// the player, if its special works when used from this side. Like Doom's
+	// PTR_UseTraverse, the reach passes through two-sided lines with an
+	// opening, such as a door frame in front of the door, and ends at a wall
+	// or a closed opening.
+	use_line(player: Player)
+		reach_x = player.x + cos(player.angle * DEG) * USE_RANGE
+		reach_y = player.y + sin(player.angle * DEG) * USE_RANGE
+		for line in self.map.lines_crossed(player.x, player.y, reach_x, reach_y)
+			if line.special == 0 then
+				if line.back == null then return
+				if min(line.front_sector.ceiling, line.back_sector.ceiling) <= max(line.front_sector.floor, line.back_sector.floor) then return
+				continue
+			end if
+			if not point_on_front(line, player.x, player.y) then return
+			trigger = specials.trigger_of(line)
+			if trigger == "use" or trigger == "switch" then specials.activate(self, line, player)
+			return
+		end for
+	end function
+
+	// Lines with a special that the player crossed moving from x0, y0.
+	cross_lines(player: Player, x0: number, y0: number)
+		for line in self.map.lines_along(x0, y0, player.x, player.y)
+			if line.special == 0 or specials.trigger_of(line) != "walk" then continue
+			if point_on_front(line, x0, y0) == point_on_front(line, player.x, player.y) then continue
+			if cross_fraction(line, x0, y0, player.x, player.y) < 0 then continue
+			specials.activate(self, line, player)
+		end for
+	end function
+
+	// A monster that walks into a door opens it.
+	open_doors_near(monster: Actor)
+		for line in self.map.lines_in_box(monster.x - monster.radius - 8, monster.y - monster.radius - 8, monster.x + monster.radius + 8, monster.y + monster.radius + 8)
+			if line.special == 0 or specials.trigger_of(line) != "use" then continue
+			if segment_distance(line, monster.x, monster.y) < monster.radius + 8 then specials.activate(self, line, monster)
+		end for
+	end function
+end class
+
+// Whether an actor will neither move nor animate again unless something
+// pushes it: a held frame, no momentum, resting on the floor, not shootable.
+is_settled = function(actor: Actor): number
+	return actor.tics < 0 and not actor.is_shootable and not actor.is_missile and actor.momentum_x == 0 and actor.momentum_y == 0 and actor.momentum_z == 0 and (actor.z == actor.floor_z or actor.is_floating)
+end function
+
+// The box around a sector's lines: [x0, y0, x1, y1].
+sector_box = function(sector: map): list
+	box = [1e9, 1e9, -1e9, -1e9]
+	for line in sector.lines
+		box = [min(box[0], min(line.x0, line.x1)), min(box[1], min(line.y0, line.y1)), max(box[2], max(line.x0, line.x1)), max(box[3], max(line.y0, line.y1))]
+	end for
+	return box
+end function

@@ -25,10 +25,35 @@ pub struct Element {
     pub scale: f32,
 }
 
+impl Element {
+    #[must_use]
+    pub fn is_transparent(&self) -> bool {
+        let color = match self.kind {
+            ElementKind::Glyph { .. } => self.style.color,
+            ElementKind::Sprite { color, .. } => color,
+        };
+
+        color.a == 0
+            && self
+                .style
+                .highlight
+                .is_none_or(|highlight| highlight.a == 0)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LineCause {
+    #[default]
+    Start,
+    Explicit,
+    Wrap,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Line {
     pub first: usize,
     pub last: usize,
+    pub cause: LineCause,
     pub ascender: f32,
     pub descender: f32,
     pub baseline: f32,
@@ -46,7 +71,6 @@ pub struct Position {
     pub y: f32,
 }
 
-/// Corners of an element's quad in TMP's vertex order (BL, TL, TR, BR), padded, sheared for italics and rotated or scaled.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Quad {
     pub bottom_left: Position,
@@ -55,7 +79,6 @@ pub struct Quad {
     pub bottom_right: Position,
 }
 
-/// Additional TMP vertex-buffer data for an [`Element`]: font, base font, and quad and UV padding.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ElementGeometry {
     pub quad: Quad,
@@ -71,7 +94,6 @@ pub struct LineGeometry {
     pub last_visible: usize,
 }
 
-/// Per-element and per-line [`Layout`] data consumed by TMP mesh generation.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LayoutGeometry {
     pub elements: Vec<ElementGeometry>,

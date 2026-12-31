@@ -1,6 +1,6 @@
 use crate::ast::{AstNode, DumpContext, NodeFieldContainer, NodeId, NodeList};
 use crate::error::ParseResult;
-use crate::lexer::{AnyToken, Punct};
+use crate::lexer::Punct;
 use crate::parser::{ExprContext, InfixRule, Parser, Precedence, Trigger};
 use crate::position::Span;
 use crate::syntax::{Binary, BinaryOp};
@@ -28,18 +28,6 @@ impl AstNode for ComparisonGroup {
         }
 
         format!("{type_name}[{}][{}]", ctx.location(), group.join(" "))
-    }
-}
-
-fn comparison_op(token: &AnyToken) -> Option<BinaryOp> {
-    match token.punct()? {
-        Punct::Equal => Some(BinaryOp::Equal),
-        Punct::NotEqual => Some(BinaryOp::NotEqual),
-        Punct::Greater => Some(BinaryOp::Greater),
-        Punct::GreaterEqual => Some(BinaryOp::GreaterEqual),
-        Punct::Less => Some(BinaryOp::Less),
-        Punct::LessEqual => Some(BinaryOp::LessEqual),
-        _ => None,
     }
 }
 
@@ -71,10 +59,19 @@ impl InfixRule for ComparisonRule {
         start: Span,
         _context: ExprContext,
     ) -> ParseResult<NodeId> {
-        let operator = comparison_op(parser.token()).expect("the rule triggers on comparisons");
+        let operator = parser
+            .token()
+            .punct()
+            .and_then(BinaryOp::from_comparison)
+            .expect("the rule triggers on comparisons");
         let right = parser.parse_right_operand(Precedence::Comparison)?;
 
-        if comparison_op(parser.token()).is_none() {
+        if parser
+            .token()
+            .punct()
+            .and_then(BinaryOp::from_comparison)
+            .is_none()
+        {
             let span = parser.span_from(&start);
 
             return Ok(parser.alloc(
@@ -87,13 +84,13 @@ impl InfixRule for ComparisonRule {
             ));
         }
 
-        let mut expressions = parser.stream.nodes.list_buffer();
+        let mut expressions = parser.stream.nodes.take_list_buffer();
 
         expressions.extend([left, right]);
 
         let mut operators = vec![operator];
 
-        while let Some(operator) = comparison_op(parser.token()) {
+        while let Some(operator) = parser.token().punct().and_then(BinaryOp::from_comparison) {
             operators.push(operator);
             expressions.push(parser.parse_right_operand(Precedence::Comparison)?);
         }

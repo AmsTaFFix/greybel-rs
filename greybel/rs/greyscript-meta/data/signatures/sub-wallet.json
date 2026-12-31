@@ -1,6 +1,7 @@
 {
   "type": "subWallet",
   "extends": "map",
+  "classID": "subwallet",
   "definitions": {
     "get_balance": {
       "id": "get_balance_subwallet",

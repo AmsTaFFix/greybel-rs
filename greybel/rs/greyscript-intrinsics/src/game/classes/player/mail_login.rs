@@ -2,12 +2,11 @@ use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
 use crate::error::IntrinsicError;
 use crate::game::classes::meta_mail;
-use crate::game::client::failure::failure_value;
+use crate::game::client::failure::create_failure_value;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{ObjectOutcome, PlayerMailLogin};
 
-/// Authenticates mail account `user` with `password` and returns a host-computer-bound `metaMail` (`mail_login`).
 #[native]
 pub fn mail_login(
     vm: &mut Vm,
@@ -40,7 +39,7 @@ pub fn mail_login(
             ObjectOutcome::Object(account) => meta_mail::create(vm, account),
             ObjectOutcome::Null => Ok(Value::Null),
             ObjectOutcome::False => Ok(Value::FALSE),
-            ObjectOutcome::Failure(failure) => failure_value("mail_login", &failure),
+            ObjectOutcome::Failure(failure) => create_failure_value("mail_login", &failure),
         },
     ))
 }

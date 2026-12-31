@@ -1,5 +1,3 @@
-//! Tests folding ranges and selection ranges.
-
 use greybel_core::Position;
 use greybel_type_analyzer::ColorInformation;
 use greybel_type_analyzer::FoldKind::{Block, Comment, Imports};
@@ -71,6 +69,6 @@ fn should_find_the_color_values_of_tags_in_strings() {
 
 #[test]
 fn should_write_colors_as_hex() {
-    assert_eq!(ColorInformation::hex(255, 128, 0, 255), "#FF8000");
-    assert_eq!(ColorInformation::hex(255, 0, 0, 128), "#FF000080");
+    assert_eq!(ColorInformation::format_hex(255, 128, 0, 255), "#FF8000");
+    assert_eq!(ColorInformation::format_hex(255, 0, 0, 128), "#FF000080");
 }

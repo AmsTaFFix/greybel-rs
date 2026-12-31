@@ -4,7 +4,7 @@ use super::{Heap, Value};
 
 impl Heap {
     #[must_use]
-    pub fn order(&self, a: &Value, b: &Value) -> Ordering {
+    pub fn compare(&self, a: &Value, b: &Value) -> Ordering {
         match (a, b) {
             (Value::Null, Value::Null) => Ordering::Equal,
             (Value::Null, _) => Ordering::Greater,

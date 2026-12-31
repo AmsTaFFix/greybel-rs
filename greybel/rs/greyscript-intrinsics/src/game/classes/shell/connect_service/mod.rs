@@ -1,15 +1,12 @@
-//! `connect_service` opens a remote shell, running server-side SSH encode/decode scripts first when encryption is enabled.
-//! Hand-written because those scripts execute asynchronously after the game-server response.
-
 use greybel_interpreter::{
     ArgContainer, Native, NativeDefault, NativeFuture, NativeOutput, NativeParam, Value, Vm,
 };
-use greyhack_behaviour::forbidden_param_token;
+use greyhack_behaviour::find_forbidden_param_token;
 
 use self::encryption::EncryptedLogin;
-use super::shell;
+use super::find_shell;
 use crate::error::IntrinsicError;
-use crate::game::client::failure::{failure_text, invalid_password_text};
+use crate::game::client::failure::{format_failure, format_invalid_password};
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::object::{self, Access};
 use crate::game::client::server::{operate, program, server};
@@ -39,7 +36,7 @@ fn call(vm: &mut Vm, args: &ArgContainer) -> NativeFuture {
 }
 
 fn send(vm: &mut Vm, args: &ArgContainer) -> Result<NativeFuture, IntrinsicError> {
-    let Some(from) = shell(vm, args.self_value(), NAME) else {
+    let Some(from) = find_shell(vm, args.self_value(), NAME) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -48,9 +45,9 @@ fn send(vm: &mut Vm, args: &ArgContainer) -> Result<NativeFuture, IntrinsicError
     if let Some(forbidden) = args
         .get("password")
         .as_str()
-        .and_then(forbidden_param_token)
+        .and_then(find_forbidden_param_token)
     {
-        return Ok(NativeOutput::ready(invalid_password_text(forbidden)));
+        return Ok(NativeOutput::ready(format_invalid_password(forbidden)));
     }
 
     let text = |name: &str| args.get(name).as_str().map(|text| text.to_owned().into());
@@ -82,9 +79,9 @@ fn send(vm: &mut Vm, args: &ArgContainer) -> Result<NativeFuture, IntrinsicError
         match connection {
             ServiceConnection::Null => NativeOutput::new(Value::Null),
             ServiceConnection::Failure(failure) => {
-                NativeOutput::new(failure_text("connect_service", &failure).map(Value::from))
+                NativeOutput::new(format_failure("connect_service", &failure).map(Value::from))
             }
-            ServiceConnection::Shell { shell, ftp } => shell_output(Access {
+            ServiceConnection::Shell { shell, ftp } => create_shell_output(Access {
                 object: game.server.object(shell),
                 computer: None,
                 ftp,
@@ -121,7 +118,6 @@ fn send(vm: &mut Vm, args: &ArgContainer) -> Result<NativeFuture, IntrinsicError
     }))
 }
 
-/// Constructs a VM shell object for `access`.
-fn shell_output(access: Access) -> NativeOutput {
+fn create_shell_output(access: Access) -> NativeOutput {
     NativeOutput::with_vm(move |vm: &mut Vm| object::create_shell(vm, access))
 }

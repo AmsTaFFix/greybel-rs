@@ -1,5 +1,3 @@
-//! Lazy typed service dependencies.
-
 use std::any::type_name;
 use std::cell::OnceCell;
 use std::ops::Deref;
@@ -7,7 +5,6 @@ use std::rc::{Rc, Weak};
 
 use crate::Registry;
 
-/// A service dependency resolved on first use and cached afterwards.
 pub struct Dep<T: ?Sized + 'static> {
     pub(crate) registry: Weak<Registry>,
     pub(crate) service: OnceCell<Rc<T>>,
@@ -25,11 +22,6 @@ impl<T: ?Sized + 'static> Clone for Dep<T> {
 impl<T: ?Sized + 'static> Deref for Dep<T> {
     type Target = T;
 
-    /// Resolves the service on first use.
-    ///
-    /// # Panics
-    ///
-    /// Panics with the service type's name if it was never registered.
     fn deref(&self) -> &Self::Target {
         self.service
             .get_or_init(|| {

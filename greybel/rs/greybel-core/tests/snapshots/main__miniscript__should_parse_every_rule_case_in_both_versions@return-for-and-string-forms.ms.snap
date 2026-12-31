@@ -25,7 +25,7 @@ Chunk[1:1-3:13][
 1.6, latest: ok
 Chunk[1:1-1:19][
 	IfStatement[1:1-1:19][
-		IfShortcutClause[1:1-1:19][Identifier[1:4-1:5][a]
+		IfShorthandClause[1:1-1:19][Identifier[1:4-1:5][a]
 			ReturnStatement[1:11-1:19][Literal[1:18-1:19][1]]
 		]
 	]

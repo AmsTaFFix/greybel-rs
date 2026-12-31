@@ -1,6 +1,7 @@
 {
   "type": "metaxploit",
   "extends": "map",
+  "classID": "MetaxploitLib",
   "definitions": {
     "load": {
       "id": "load",

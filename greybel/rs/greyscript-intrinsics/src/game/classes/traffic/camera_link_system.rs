@@ -1,13 +1,13 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::{device, use_camera};
+use super::{find_device, use_camera};
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::TrafficNetCameraLinkSystem;
 
 #[native(method)]
 pub fn camera_link_system(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let Some(traffic) = device(vm, this, "camera_link_system") else {
+    let Some(traffic) = find_device(vm, this, "camera_link_system") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = TrafficNetCameraLinkSystem {

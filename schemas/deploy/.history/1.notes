@@ -1,0 +1,6 @@
+# 1.0
+
++ struct AssetHash
++ union Command
++ union Response
++ union Progress

@@ -1,0 +1,35 @@
+use core 2.0;
+use world_list as saved;
+
+/// The saved worlds of a worlds folder, served without opening any of them.
+protocol WorldStore = "greyhack-world-store" {
+    provider Store {
+        /// Ordered by seed.
+        message ListWorlds {} -> Result<list<saved.WorldListEntry>, StoreFailure>
+        /// Fails with `Busy` while a world server uses the world.
+        message DeleteWorld {
+            seed: string(1..=256),
+        } -> Result<saved.WorldListEntry, DeletionFailure>
+    }
+
+    client Admin {}
+}
+
+union StoreFailure {
+    /// The worlds folder or its index can't be read.
+    Storage {
+        message: string,
+    },
+}
+
+union DeletionFailure {
+    Absent {
+        seed: string,
+    },
+    Busy {
+        seed: string,
+    },
+    Storage {
+        message: string,
+    },
+}

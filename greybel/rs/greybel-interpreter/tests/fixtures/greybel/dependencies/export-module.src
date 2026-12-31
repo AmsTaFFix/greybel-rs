@@ -1,0 +1,2 @@
+#include "export-module-part.src"
+export answer = 41

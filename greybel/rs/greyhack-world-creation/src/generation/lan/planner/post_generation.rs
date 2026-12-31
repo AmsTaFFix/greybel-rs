@@ -1,11 +1,9 @@
-//! The planning that follows generation (`PostGeneration`): adoption, main services, and allowed addresses.
-
-use greyhack_behaviour::{DeviceKind, FirewallRule, ROUTER_PORT, same_subnet};
+use greyhack_behaviour::{DeviceKind, FirewallRule, ROUTER_PORT, is_same_subnet};
 
 use super::Planner;
-use super::services::repeatable;
+use super::services::is_repeatable;
 
-pub(super) fn rule(
+pub(super) fn create_rule(
     allow: bool,
     port: Option<u16>,
     source: Option<String>,
@@ -20,35 +18,33 @@ pub(super) fn rule(
 }
 
 impl Planner<'_> {
-    /// `NetworkLan.PostGeneration`: adds a router for waiting hub computers, a main-services
-    /// router, a camera if smart appliances exist without one, and firewall ALLOW rules.
-    pub(super) fn post_generation(&mut self) {
-        if !self.pending_hub.is_empty() && !self.adopt_somewhere(0) {
+    pub(super) fn run_post_generation(&mut self) {
+        if !self.pending_hub.is_empty() && !self.adopt_in_subtree(0) {
             let children = self.children(0);
 
             if !children.is_empty() {
-                let parent = children[self.next(
+                let parent = children[self.draw_range(
                     0,
                     u32::try_from(children.len()).expect("value fits the target integer type"),
                 ) as usize];
-                let router = self.adoption_router(parent);
+                let router = self.add_adoption_router(parent);
 
                 self.devices[parent].routers.push(router);
             }
         }
 
-        self.main_services();
+        self.place_main_services();
 
         if self.device_draw.cameras() == 0 && self.has_smart_appliance() {
             let address = self.next_ip(&self.devices[0].local_ip.clone());
 
-            self.camera(0, address);
+            self.add_camera(0, address);
         }
 
         self.allow_addresses();
         self.create_mission();
         self.allow_main_services();
-        self.config_main_firewall();
+        self.configure_main_firewall();
     }
 
     pub(super) fn children(&self, device: usize) -> Vec<usize> {
@@ -57,11 +53,9 @@ impl Planner<'_> {
         device.hubs.iter().chain(&device.routers).copied().collect()
     }
 
-    /// `CrearGateway`: attaches a router for waiting computers to the first device selected by a
-    /// one-in-four draw.
-    pub(crate) fn adopt_somewhere(&mut self, device: usize) -> bool {
-        if self.next(0, 4) == 0 {
-            let router = self.adoption_router(device);
+    pub(crate) fn adopt_in_subtree(&mut self, device: usize) -> bool {
+        if self.draw_range(0, 4) == 0 {
+            let router = self.add_adoption_router(device);
 
             self.devices[device].routers.push(router);
 
@@ -69,7 +63,7 @@ impl Planner<'_> {
         }
 
         for child in self.children(device) {
-            if self.adopt_somewhere(child) {
+            if self.adopt_in_subtree(child) {
                 return true;
             }
         }
@@ -77,38 +71,35 @@ impl Planner<'_> {
         false
     }
 
-    /// `ConfigureMainServices`: assigns unassigned public services to the first computer of an
-    /// additional router.
-    pub(crate) fn main_services(&mut self) {
-        self.public
-            .retain(|entry| !repeatable(entry.service, self.kind));
+    pub(crate) fn place_main_services(&mut self) {
+        self.public_services
+            .retain(|entry| !is_repeatable(entry.service, self.kind));
 
         let children = self.children(0);
 
-        if self.public.is_empty() || children.is_empty() {
+        if self.public_services.is_empty() || children.is_empty() {
             return;
         }
 
-        let parent = children[self.next(
+        let parent = children[self.draw_range(
             0,
             u32::try_from(children.len()).expect("value fits the target integer type"),
         ) as usize];
-        let router = self.adoption_router(parent);
-        let computers = self.next(1, 5);
+        let router = self.add_adoption_router(parent);
+        let computers = self.draw_range(1, 5);
 
-        self.computers(router, computers, true, None);
+        self.add_computers(router, computers, true, None);
         self.devices[parent].routers.push(router);
     }
 
-    /// `ConfigMainFirewall`: a main router that has rules (only a mission gives it any) allows each forwarded port.
-    pub(crate) fn config_main_firewall(&mut self) {
+    pub(crate) fn configure_main_firewall(&mut self) {
         if self.devices[0].firewall.is_empty() {
             return;
         }
 
         let router_ip = self.devices[0].local_ip.clone();
         let forwards: Vec<(u16, String)> = self
-            .table
+            .forward_table
             .iter()
             .filter(|forward| forward.lan_ip != router_ip)
             .map(|forward| (forward.number, forward.lan_ip.clone()))
@@ -117,18 +108,17 @@ impl Planner<'_> {
         for (number, lan_ip) in forwards {
             self.devices[0]
                 .firewall
-                .push(rule(true, Some(number), None, Some(lan_ip)));
+                .push(create_rule(true, Some(number), None, Some(lan_ip)));
         }
     }
 
-    /// `AllowMainServicesFw`: adds ALLOW rules to every firewall above a forwarded computer.
     pub(crate) fn allow_main_services(&mut self) {
-        if self.deny_devices.is_empty() {
+        if self.denied_devices.is_empty() {
             return;
         }
 
         let targets: Vec<String> = self
-            .table
+            .forward_table
             .iter()
             .filter(|forward| forward.number != ROUTER_PORT)
             .map(|forward| forward.lan_ip.clone())
@@ -139,9 +129,7 @@ impl Planner<'_> {
         }
     }
 
-    /// Returns the device containing the computer at `lan_ip`, or its parent device
-    /// (`FindDevice(..).GetParent()`).
-    pub(super) fn holder_of(&self, lan_ip: &str) -> Option<usize> {
+    pub(super) fn find_holder(&self, lan_ip: &str) -> Option<usize> {
         for (index, device) in self.devices.iter().enumerate() {
             if device.local_ip == lan_ip {
                 return device.parent;
@@ -159,12 +147,10 @@ impl Planner<'_> {
         None
     }
 
-    /// `AllowAddressFw`: each denying firewall allows one to four external computers, or denies
-    /// nothing if none exist.
     pub(crate) fn allow_addresses(&mut self) {
-        for device in self.deny_devices.clone() {
-            let count = self.next(1, 5);
-            let sources = self.allowed_computers(device, count);
+        for device in self.denied_devices.clone() {
+            let count = self.draw_range(1, 5);
+            let sources = self.sample_allowed_computers(device, count);
 
             if sources.is_empty() {
                 self.devices[device].firewall.remove(0);
@@ -173,14 +159,12 @@ impl Planner<'_> {
             for source in sources {
                 self.devices[device]
                     .firewall
-                    .push(rule(true, None, Some(source), None));
+                    .push(create_rule(true, None, Some(source), None));
             }
         }
     }
 
-    /// `GetPropFwComputers`: selects up to `count` non-camera computers outside the `device` subnet
-    /// from unfirewalled neighboring and ancestor devices.
-    pub(crate) fn allowed_computers(&mut self, device: usize, count: u32) -> Vec<String> {
+    pub(crate) fn sample_allowed_computers(&mut self, device: usize, count: u32) -> Vec<String> {
         let own_subnet = self.devices[device].local_ip.clone();
         let mut candidates: Vec<(String, DeviceKind)> = Vec::new();
         let mut child = own_subnet.clone();
@@ -214,7 +198,7 @@ impl Planner<'_> {
         }
 
         candidates.retain(|(address, kind)| {
-            !same_subnet(address, &own_subnet) && *kind != DeviceKind::Camera
+            !is_same_subnet(address, &own_subnet) && *kind != DeviceKind::Camera
         });
 
         let mut sample = Vec::new();
@@ -224,7 +208,7 @@ impl Planner<'_> {
                 break;
             }
 
-            let index = self.next(
+            let index = self.draw_range(
                 0,
                 u32::try_from(candidates.len()).expect("value fits the target integer type"),
             ) as usize;

@@ -1,10 +1,9 @@
 import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect } from 'preact/hooks';
 
-/** Gap between a fitted element and the bottom of the visible area, in pixels. */
+/** In pixels. */
 const MARGIN = 8;
 
-/** The visible area of an element's nearest scrolling ancestor, or of its window. */
 class ViewMeasure {
   readonly #element: HTMLElement;
   readonly #container: HTMLElement | Window;
@@ -24,7 +23,6 @@ class ViewMeasure {
       : this.#container.innerHeight;
   }
 
-  /** Calls `update` now and whenever the container scrolls or it or the window resizes; returns the cleanup. */
   observe(update: () => void): () => void {
     const view = this.#element.ownerDocument.defaultView ?? window;
     const observer = new ResizeObserver(update);
@@ -54,10 +52,7 @@ class ViewMeasure {
   }
 }
 
-/**
- * Sets `--reference-view-height` on `root` to the height of its scroll container: the nearest scrolling ancestor, such
- * as an editor panel, or the window.
- */
+/** Sets `--reference-view-height` to the scroll container's height. */
 export function useViewHeight(root: RefObject<HTMLElement | null>, isReady: boolean): void {
   useEffect(() => {
     const element = root.current;
@@ -71,7 +66,6 @@ export function useViewHeight(root: RefObject<HTMLElement | null>, isReady: bool
   }, [isReady]);
 }
 
-/** Limits the height of `target` while `isOpen`, so its bottom stays inside the visible area of its scroll container. */
 export function useFitToView(target: RefObject<HTMLElement | null>, isOpen: boolean): void {
   useLayoutEffect(() => {
     const element = target.current;

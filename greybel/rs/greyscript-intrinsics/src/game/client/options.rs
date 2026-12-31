@@ -1,11 +1,8 @@
-//! Parses intrinsic option maps whose keys configure individual options.
-
 use greybel_interpreter::{Heap, Map, Value};
 
 use crate::error::IntrinsicError;
 
-/// Returns an optional options map; rejects every other value type.
-pub(in crate::game) fn options(
+pub(in crate::game) fn parse_options(
     value: &Value,
     intrinsic: &'static str,
 ) -> Result<Option<Map>, IntrinsicError> {
@@ -16,8 +13,7 @@ pub(in crate::game) fn options(
     }
 }
 
-/// Returns the value at `key`; `null` counts as unset.
-pub(in crate::game) fn option<'h>(
+pub(in crate::game) fn find_option<'h>(
     heap: &'h Heap,
     map: Option<Map>,
     key: &str,
@@ -26,14 +22,13 @@ pub(in crate::game) fn option<'h>(
         .filter(|value| !value.is_null())
 }
 
-/// Returns the string at `key`, if present.
-pub(in crate::game) fn string_option(
+pub(in crate::game) fn parse_string_option(
     heap: &Heap,
     map: Option<Map>,
     key: &str,
     intrinsic: &'static str,
 ) -> Result<Option<String>, IntrinsicError> {
-    option(heap, map, key)
+    find_option(heap, map, key)
         .map(|value| {
             value
                 .as_str()

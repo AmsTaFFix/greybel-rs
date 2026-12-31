@@ -14,7 +14,7 @@ pub struct Charset {
 
 impl Charset {
     #[must_use]
-    pub fn variables(obfuscation: bool) -> Self {
+    pub fn build_variable_charset(obfuscation: bool) -> Self {
         Self {
             digits: false,
             obfuscation,
@@ -22,7 +22,7 @@ impl Charset {
     }
 
     #[must_use]
-    pub fn modules(obfuscation: bool) -> Self {
+    pub fn build_module_charset(obfuscation: bool) -> Self {
         Self {
             digits: true,
             obfuscation,

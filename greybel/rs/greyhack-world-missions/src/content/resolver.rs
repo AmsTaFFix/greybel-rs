@@ -1,14 +1,14 @@
 use mono_random::Random;
 
-use super::context::Context;
+use super::context::MissionContext;
 use super::functions::{
-    PlaceholderList, apply_replacements, conversation_lines, json, json_map, seed_from_ip,
-    shuffle_rows, tag_index, text,
+    PlaceholderList, apply_replacements, derive_seed_from_ip, encode_json, encode_json_object,
+    parse_conversation_lines, parse_tag_index, resolve_game_text, shuffle_rows,
 };
 use crate::model::{FileItem, TagMap};
 
 pub(super) struct Resolver<'a> {
-    pub(super) context: &'a Context<'a>,
+    pub(super) context: &'a MissionContext<'a>,
 }
 
 impl Resolver<'_> {
@@ -21,15 +21,15 @@ impl Resolver<'_> {
         let mut tags = tags.clone();
 
         if let Some(remote) = tags.get("$IP_REMOTE").cloned()
-            && let Some(network) = tag_index(&remote, "$IP_IDX")
+            && let Some(network) = parse_tag_index(&remote, "$IP_IDX")
             && let Some(placeholder) = tags.get("$IP_REMLOCAL").cloned()
-            && let Some(local) = tag_index(&placeholder, "$IP_LOCAL_IDX")
+            && let Some(local) = parse_tag_index(&placeholder, "$IP_LOCAL_IDX")
         {
-            let hits = self.remote_local(network, local);
+            let remote_local_ip = self.resolve_network_local_ip(network, local);
 
             tags.insert(
                 "$IP_REMLOCAL".to_owned(),
-                hits.unwrap_or_else(|| "unknown".to_owned()),
+                remote_local_ip.unwrap_or_else(|| "unknown".to_owned()),
             );
         }
 
@@ -39,15 +39,15 @@ impl Resolver<'_> {
     }
 
     /// `Router.TryResolveNetworkLocalIp`.
-    pub(super) fn remote_local(&self, network: usize, local: usize) -> Option<String> {
+    pub(super) fn resolve_network_local_ip(&self, network: usize, local: usize) -> Option<String> {
         let address = self.context.group.get(network)?;
-        let list = if address == self.context.public_ip {
+        let local_ips = if address == self.context.public_ip {
             self.context.local_ips.to_vec()
         } else {
             (self.context.remote_local_ips)(network)
         };
 
-        list.get(local).cloned()
+        local_ips.get(local).cloned()
     }
 
     /// `MissionTextReplacer.ResolveDecoyIpCollisions`.
@@ -64,10 +64,10 @@ impl Resolver<'_> {
             return;
         }
 
-        let resolve = |value: &str| {
-            if let Some(index) = tag_index(value, "$IP_IDX") {
+        let resolve_address = |value: &str| {
+            if let Some(index) = parse_tag_index(value, "$IP_IDX") {
                 self.context.group.get(index).cloned().unwrap_or_default()
-            } else if let Some(index) = tag_index(value, "$IP_LOCAL_IDX") {
+            } else if let Some(index) = parse_tag_index(value, "$IP_LOCAL_IDX") {
                 self.context
                     .local_ips
                     .get(index)
@@ -81,23 +81,23 @@ impl Resolver<'_> {
 
         for key in ["$IP_LOCAL", "$IP_REMOTE", "$IP_REMLOCAL"] {
             if let Some(value) = tags.get(key) {
-                unavailable.insert(resolve(value));
+                unavailable.insert(resolve_address(value));
             }
         }
 
         // The keys are visited in ordinal order (`BTreeMap` order is byte order).
         for key in keys {
-            let local = key.starts_with("$RANDOM_LOCAL_IP");
+            let is_local = key.starts_with("$RANDOM_LOCAL_IP");
             let mut value = tags[&key].clone();
 
             if !unavailable.insert(value.clone()) {
-                let mut random = Random::new(seed_from_ip(&value));
+                let mut random = Random::new(derive_seed_from_ip(&value));
 
                 loop {
-                    value = if local {
-                        crate::tags::random_local_ip(&mut random)
+                    value = if is_local {
+                        crate::tags::generate_local_ip(&mut random)
                     } else {
-                        crate::tags::random_public_ip(&mut random)
+                        crate::tags::generate_public_ip(&mut random)
                     };
 
                     if unavailable.insert(value.clone()) {
@@ -110,7 +110,7 @@ impl Resolver<'_> {
         }
     }
 
-    /// `FileItem.ResolveText`: applies the tags and the network placeholders.
+    /// Grey Hack `FileItem.ResolveText`.
     pub(super) fn resolve_text(
         &self,
         text: &str,
@@ -144,69 +144,72 @@ impl Resolver<'_> {
         text
     }
 
-    /// `HelperConversation`/`HelperPDF`: the placeholders of `lines` that are IP indexes or NPC indexes with what
-    /// they stand for, in the order the game finds them.
-    pub(super) fn references(
+    /// Grey Hack `HelperConversation`/`HelperPDF`, in the order the game finds them.
+    pub(super) fn collect_references(
         &self,
         lines: &[String],
     ) -> (PlaceholderList, PlaceholderList, PlaceholderList) {
-        let mut public = Vec::new();
-        let mut local = Vec::new();
-        let mut npcs = Vec::new();
+        let mut public_references = Vec::new();
+        let mut local_references = Vec::new();
+        let mut npc_references = Vec::new();
 
         for line in lines {
-            for (tag, list, hits) in [
-                ("$IP_IDX", self.context.group, &mut public),
-                ("$IP_LOCAL_IDX", self.context.local_ips, &mut local),
+            for (tag, addresses, references) in [
+                ("$IP_IDX", self.context.group, &mut public_references),
+                (
+                    "$IP_LOCAL_IDX",
+                    self.context.local_ips,
+                    &mut local_references,
+                ),
             ] {
-                if let Some(at) = line.find(tag)
-                    && let Some(key) = line.get(at..at + tag.len() + 1)
+                if let Some(tag_start) = line.find(tag)
+                    && let Some(key) = line.get(tag_start..tag_start + tag.len() + 1)
                     && let Some(digit) = key.chars().last().and_then(|c| c.to_digit(10))
-                    && !hits.iter().any(|(current, _)| current == key)
-                    && let Some(address) = list.get(digit as usize)
+                    && !references.iter().any(|(current, _)| current == key)
+                    && let Some(address) = addresses.get(digit as usize)
                 {
-                    hits.push((key.to_owned(), address.clone()));
+                    references.push((key.to_owned(), address.clone()));
                 }
             }
 
             let mut tail = line.as_str();
 
             for _ in 0..self.context.npcs.len() {
-                let Some(at) = tail.find("$NPC_IDX") else {
+                let Some(tag_start) = tail.find("$NPC_IDX") else {
                     continue;
                 };
-                let Some(key) = tail.get(at..at + "$NPC_IDX".len() + 1) else {
+                let Some(key) = tail.get(tag_start..tag_start + "$NPC_IDX".len() + 1) else {
                     break;
                 };
 
                 if let Some(digit) = key.chars().last().and_then(|c| c.to_digit(10))
-                    && !npcs.iter().any(|(current, _)| current == key)
+                    && !npc_references.iter().any(|(current, _)| current == key)
                     && let Some(npc) = self.context.npcs.get(digit as usize)
                 {
-                    npcs.push((key.to_owned(), npc.complete_name()));
+                    npc_references.push((key.to_owned(), npc.complete_name()));
                 }
 
-                tail = &tail[at + "$NPC_IDX".len() + 1..];
+                tail = &tail[tag_start + "$NPC_IDX".len() + 1..];
             }
         }
 
-        (public, local, npcs)
+        (public_references, local_references, npc_references)
     }
 
-    /// `HelperConversation.ToJson` of conversation `id`.
-    pub(super) fn conversation_json(
+    /// Grey Hack `HelperConversation.ToJson`.
+    pub(super) fn to_conversation_json(
         &self,
         id: &str,
-        send: &str,
-        receive: &str,
+        sender_name: &str,
+        recipient_name: &str,
         tags: &TagMap,
     ) -> String {
-        let lines = conversation_lines(id);
+        let lines = parse_conversation_lines(id);
         let lines: Vec<String> = lines
             .iter()
             .map(|(_, line)| apply_replacements(line, tags))
             .collect();
-        let (public, local, npcs) = self.references(&lines);
+        let (public_references, local_references, npc_references) = self.collect_references(&lines);
         let tag_list: Vec<(String, String)> = tags.clone().into_iter().collect();
         // `HelperConversation.ConfigZeroDayIP`.
         let zero_day_ip = if lines.iter().any(|line| line.contains("$IP_ZERODAY")) {
@@ -217,33 +220,33 @@ impl Resolver<'_> {
 
         format!(
             r#"{{"chatID":{},"users":{{"SEND":{},"RECEIVE":{}}},"idxPublicIPs":{},"idxLocalIPs":{},"idxNpcs":{},"runtimeTags":{},"zeroDayNetworkIP":{}}}"#,
-            json(id),
-            json(send),
-            json(receive),
-            json_map(&public),
-            json_map(&local),
-            json_map(&npcs),
-            json_map(&tag_list),
-            json(zero_day_ip),
+            encode_json(id),
+            encode_json(sender_name),
+            encode_json(recipient_name),
+            encode_json_object(&public_references),
+            encode_json_object(&local_references),
+            encode_json_object(&npc_references),
+            encode_json_object(&tag_list),
+            encode_json(zero_day_ip),
         )
     }
 
-    /// `HelperPDF.ToJson` of text `id`.
-    pub(super) fn pdf_json(&self, id: &str, tags: &TagMap) -> String {
-        let lines: Vec<String> = text(id)
+    /// Grey Hack `HelperPDF.ToJson`.
+    pub(super) fn to_pdf_json(&self, id: &str, tags: &TagMap) -> String {
+        let lines: Vec<String> = resolve_game_text(id)
             .split('\n')
             .map(|line| apply_replacements(line, tags))
             .collect();
-        let (public, local, npcs) = self.references(&lines);
+        let (public_references, local_references, npc_references) = self.collect_references(&lines);
         let tag_list: Vec<(String, String)> = tags.clone().into_iter().collect();
 
         format!(
             r#"{{"textID":{},"imgID":"","idxPublicIPs":{},"idxLocalIPs":{},"idxNpcs":{},"runtimeTags":{}}}"#,
-            json(id),
-            json_map(&public),
-            json_map(&local),
-            json_map(&npcs),
-            json_map(&tag_list),
+            encode_json(id),
+            encode_json_object(&public_references),
+            encode_json_object(&local_references),
+            encode_json_object(&npc_references),
+            encode_json_object(&tag_list),
         )
     }
 }

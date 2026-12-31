@@ -1,6 +1,6 @@
 {
   "$meta": {
-    "description": "A `debugLibrary` object can be acquired by using [debug_tools](#METALIB_DEBUG_TOOLS). The `classID` used for this object is `\"debugLibrary\"`."
+    "description": "A `debugLibrary` object can be acquired by using [debug_tools](#METALIB_DEBUG_TOOLS)."
   },
   "scan": {
     "description": "Scans the library in debug mode to identify potential code errors that may lead to vulnerabilities. If issues are detected, the relevant code snippets are printed. In case of an error, a `string` containing the error message is returned.",

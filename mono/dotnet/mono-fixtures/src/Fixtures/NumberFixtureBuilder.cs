@@ -289,11 +289,11 @@ internal sealed class NumberFixtureBuilder : IFixtureBuilder
         {
             string number =
                 (style & NumberStyles.AllowHexSpecifier) == 0
-                && double.TryParse(text, style, Invariant, out double d)
-                    ? Json.FormatBits(d)
+                && double.TryParse(text, style, Invariant, out double parsedDouble)
+                    ? Json.FormatBits(parsedDouble)
                     : Json.Null;
-            string integer = int.TryParse(text, style, Invariant, out int i)
-                ? Json.FormatInt(i)
+            string integer = int.TryParse(text, style, Invariant, out int parsedInt)
+                ? Json.FormatInt(parsedInt)
                 : Json.Null;
             results.Add(Json.FormatArray([number, integer]));
         }
@@ -457,8 +457,8 @@ internal sealed class NumberFixtureBuilder : IFixtureBuilder
         }
         for (int i = 0; i < 30; i++)
         {
-            double halves = random.NextDigits(1 + random.NextInt(14)) * 10 + 5;
-            yield return random.ApplyRandomSign(halves / Math.Pow(10, 1 + random.NextInt(16)));
+            double midpoint = random.NextDigits(1 + random.NextInt(14)) * 10 + 5;
+            yield return random.ApplyRandomSign(midpoint / Math.Pow(10, 1 + random.NextInt(16)));
         }
         for (int i = 0; i < 20; i++)
         {

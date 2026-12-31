@@ -22,7 +22,7 @@ pub(super) fn register<W: greyhack_world_router::WorldContext<Computer = Compute
                 .module::<greyhack_world_core::CoreModule>()
                 .networks
                 .routers
-                .computer_at(&message.public_ip, &message.lan_ip)
+                .find_computer_at(&message.public_ip, &message.lan_ip)
                 .await?
             else {
                 return Ok(false);
@@ -38,14 +38,16 @@ pub(super) fn register<W: greyhack_world_router::WorldContext<Computer = Compute
     routes.change::<_, _, W, greyhack_world_core::WorldError>(
         async move |ctx: &RouteContext<'_, W>, _call, message: AdminDebugOffer<'static>| {
             let debug = &ctx.modules.module::<crate::LibraryModule>().debug;
+
             if message.user.is_empty() {
                 return Ok(debug
-                    .get_best_offer_creds()
+                    .best_offer_creds()
                     .await?
                     .map_or(ZeroDayOffer::Null, |offer| {
-                        ZeroDayOffer::Offer(offer_info(offer))
+                        ZeroDayOffer::Offer(create_offer_info(offer))
                     }));
             }
+
             if message.password.is_empty()
                 || message.user.encode_utf16().count() > 32
                 || message.password.encode_utf16().count() > 32
@@ -56,6 +58,7 @@ pub(super) fn register<W: greyhack_world_router::WorldContext<Computer = Compute
                         .to_owned(),
                 ));
             }
+
             let Some(bank) = ctx
                 .modules
                 .module::<greyhack_world_economy::EconomyModule>()
@@ -72,14 +75,16 @@ pub(super) fn register<W: greyhack_world_router::WorldContext<Computer = Compute
             let error = debug
                 .add_offer_creds(&player, &bank, message.price, &message.user, &message.password)
                 .await?;
+
             if !error.is_empty() {
                 return Ok(ZeroDayOffer::Failure(error));
             }
+
             Ok(debug
-                .get_best_offer_creds()
+                .best_offer_creds()
                 .await?
                 .map_or(ZeroDayOffer::Null, |offer| {
-                    ZeroDayOffer::Offer(offer_info(offer))
+                    ZeroDayOffer::Offer(create_offer_info(offer))
                 }))
         },
     );
@@ -87,13 +92,14 @@ pub(super) fn register<W: greyhack_world_router::WorldContext<Computer = Compute
         async move |ctx: &RouteContext<'_, W>, _call, message: AdminBuyDebugOffer<'static>| {
             let debug = &ctx.modules.module::<crate::LibraryModule>().debug;
             let player = debug.player_id();
+
             Ok(
                 match debug
                     .buy_offer_creds(&message.seller, message.price, &player)
                     .await?
                 {
-                    DebugPurchase::Purchased(offer) => ZeroDayOffer::Offer(offer_info(offer)),
-                    DebugPurchase::Refused(error) => ZeroDayOffer::Failure(error),
+                    DebugPurchase::Purchase(offer) => ZeroDayOffer::Offer(create_offer_info(offer)),
+                    DebugPurchase::Refusal(error) => ZeroDayOffer::Failure(error),
                 },
             )
         },
@@ -101,18 +107,18 @@ pub(super) fn register<W: greyhack_world_router::WorldContext<Computer = Compute
     routes.change::<_, _, W, greyhack_world_core::WorldError>(
         async move |ctx: &RouteContext<'_, W>, _call, message: AdminAnswerZeroDay<'static>| {
             let debug = &ctx.modules.module::<crate::LibraryModule>().debug;
-            let answer = match &*message.answer {
+            let alignment = match &*message.answer {
                 "GOOD" => CompanyAlign::Good,
                 "BAD" => CompanyAlign::Bad,
                 _ => CompanyAlign::None,
             };
 
             Ok(debug
-                .answer_zero_day(
+                .respond_zero_day(
                     &message.public_ip,
                     &message.user,
                     &message.from_mail,
-                    answer,
+                    alignment,
                     &debug.player_id(),
                 )
                 .await?)
@@ -120,7 +126,7 @@ pub(super) fn register<W: greyhack_world_router::WorldContext<Computer = Compute
     );
 }
 
-fn offer_info(offer: DebugOffer) -> DebugOfferInfo {
+fn create_offer_info(offer: DebugOffer) -> DebugOfferInfo {
     DebugOfferInfo {
         seller: offer.seller,
         user: offer.user,

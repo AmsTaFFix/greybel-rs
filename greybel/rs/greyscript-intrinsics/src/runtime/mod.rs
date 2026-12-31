@@ -1,12 +1,10 @@
-//! Runtime for a game interpreter and its launched programs.
-
 mod child;
 mod connection;
 mod handle;
 mod interpreter;
 mod programs;
 
-pub use child::ChildRunner;
+pub use child::{ChildRunner, SingleSourceProvider};
 pub use connection::ServerConnection;
 use greybel_documents::AsyncResourceProvider;
 use greybel_interpreter::{Interpreter, Scheduler};
@@ -15,7 +13,6 @@ pub use interpreter::{GreyHackError, GreyHackInterpreter, ProgramBinary};
 
 use crate::{GAME_API, Game};
 
-/// Registers the game API, child runner, and required host data.
 fn register_game<P, S>(
     interpreter: Interpreter<P, S>,
     runner: ChildRunner,

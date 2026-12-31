@@ -1,23 +1,35 @@
 mod client_requests;
 mod error;
 mod from_lsp;
-mod initialization;
+mod input_monitor;
 mod message;
 mod semantic_tokens;
 mod server;
 mod settings;
 mod to_lsp;
+#[allow(
+    clippy::all,
+    clippy::pedantic,
+    clippy::nursery,
+    reason = "the modules of `typeport generate`, from typeport.toml"
+)]
+#[rustfmt::skip]
+mod bindings {
+    use greybel_project as greybel;
+
+    pub mod language_server;
+}
 
 pub use client_requests::{
-    FileSearch, FindFilesRequest, ImportedFiles, ImportedFilesRequest, Project, ProjectRequest,
-    ProjectResult, ReadFile, ReadFileRequest,
+    FileRead, FileSearch, FindFilesRequest, FindFolderFilesRequest, FolderSearch, ImportSearch,
+    ImportSearchRequest, LibraryModuleRead, LibraryModuleRequest, ReadFileRequest,
 };
 pub use error::{ResponseError, Result};
 pub use gen_lsp_types as types;
 pub use greybel_documents::Uri;
-pub use initialization::InitializationOptions;
+pub use input_monitor::InputMonitor;
 pub use message::{Message, Notification, Request, RequestId, Response};
 pub use server::Server;
 pub use settings::{
-    BeautifySettings, IndentationKind, Settings, TranspilerSettings, TypeAnalyzerSettings,
+    Dialect, FeatureSwitches, InitializationOptions, InlayHintSwitches, LanguageServerSettings,
 };

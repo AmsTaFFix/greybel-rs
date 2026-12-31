@@ -1,13 +1,13 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::computer;
+use super::find_computer;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{ActiveCard, ComputerActiveNetCard};
 
 #[native(method)]
 pub fn active_net_card(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let Some(access) = computer(vm, this, "active_net_card") else {
+    let Some(access) = find_computer(vm, this, "active_net_card") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = ComputerActiveNetCard {

@@ -1,5 +1,7 @@
 using System.Reflection;
-using Duplex;
+using GreyHackMessageHook.Protocol.Provider;
+using Typeport.Duplex;
+using Typeport.Typedef.Core.Tags;
 
 namespace GreyHackMessageHook.Tests.Support;
 
@@ -7,10 +9,12 @@ internal sealed class Filler
 {
     private int next = 1;
 
-    public static Duplex.Message CreateMessage(MessageType type)
+    public static Typeport.Duplex.Message CreateMessage(MessageType type)
     {
         var filler = new Filler();
-        return type.Create(type.Fields.Select(field => filler.CreateValue(field.Type)).ToArray());
+        return GreyHack
+            .Binding.GetMessage(type)
+            .Create(type.Fields.Select(field => filler.CreateValue(field.Type)).ToArray());
     }
 
     private object CreateValue(Type type)
@@ -32,12 +36,24 @@ internal sealed class Filler
             return new[] { (byte)n, (byte)(n + 1) };
         if (type == typeof(double))
             return n + 0.25;
-        if (type == typeof(IReadOnlyList<int>))
-            return new[] { n, n + 100 };
-        if (type == typeof(IReadOnlyList<string>))
-            return new[] { "item" + n, "item" + (n + 100) };
-        if (Nullable.GetUnderlyingType(type) is Type underlying)
-            return CreateValue(underlying);
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyList<>))
+        {
+            Type item = type.GetGenericArguments()[0];
+            var items = Array.CreateInstance(item, 2);
+            items.SetValue(CreateValue(item), 0);
+            items.SetValue(CreateValue(item), 1);
+            return items;
+        }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>))
+        {
+            Type[] arguments = type.GetGenericArguments();
+            var entries = (System.Collections.IDictionary)
+                Activator.CreateInstance(typeof(Dictionary<,>).MakeGenericType(arguments))!;
+            entries.Add(CreateValue(arguments[0]), CreateValue(arguments[1]));
+            return entries;
+        }
+        if (Nullable.GetUnderlyingType(type) is Type inner)
+            return CreateValue(inner);
         if (type.IsEnum)
         {
             Array members = Enum.GetValues(type);

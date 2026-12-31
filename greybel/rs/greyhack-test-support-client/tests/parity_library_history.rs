@@ -1,18 +1,19 @@
-use greybel_test_support::game::Game;
+use greybel_test_support::game::headless::Game;
 use greyhack_behaviour::LibraryKind;
 
-use crate::support::game::{join_fixture, setup_player, ssh_network_of_kind, test_client};
-use crate::support::intrinsics::snapshot_world;
+use crate::support::game::{
+    connect_test_client, create_ssh_network_with_kind, join_fixture, setup_player,
+};
+use crate::support::intrinsics::build_world_from_snapshot;
 use crate::support::mirror;
 
-/// Saved library contents and the router-node's choices are visible in the mirrored world.
 #[tokio::test]
 async fn should_mirror_library_history_and_network_choices() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
 
     for kind in ["RentServer", "Supermercados", "Comisaria"] {
-        let network = ssh_network_of_kind(&client, kind).await;
+        let network = create_ssh_network_with_kind(&client, kind).await;
         let snapshot = join_fixture(&client, &network).await;
         let user = setup_player(&client).await;
 
@@ -40,21 +41,22 @@ async fn should_mirror_library_history_and_network_choices() {
                 .iter()
                 .find(|history| history.kind == choice.kind)
                 .expect("the choice has a history");
-            let version_exists = history.contents.iter().any(|content| {
-                mirror::library(content).is_some_and(|library| library.version == choice.version)
+            let has_version = history.contents.iter().any(|content| {
+                mirror::parse_library(content)
+                    .is_some_and(|library| library.version == choice.version)
             });
 
-            assert!(version_exists, "{kind}: {}@{}", choice.kind, choice.version);
+            assert!(has_version, "{kind}: {}@{}", choice.kind, choice.version);
         }
 
-        let layout = mirror::layout(&snapshot);
+        let layout = mirror::to_network_layout(&snapshot);
         let choices = layout.library_choices.clone();
-        let world = snapshot_world(&user, &snapshot);
+        let world = build_world_from_snapshot(&user, &snapshot);
         let router = world
             .modules
             .core
             .networks
-            .router_at(&snapshot.public_ip)
+            .find_router_at(&snapshot.public_ip)
             .await
             .unwrap()
             .expect("the mirrored router");
@@ -73,7 +75,7 @@ async fn should_mirror_library_history_and_network_choices() {
             .modules
             .core
             .computers
-            .computers_in(router.network)
+            .list_computers_in(router.network)
             .await
             .unwrap()
         {
@@ -82,7 +84,7 @@ async fn should_mirror_library_history_and_network_choices() {
             }
 
             for (kind, version) in &choices_in_world {
-                let path = greyhack_behaviour::library_path(kind.file_name());
+                let path = greyhack_behaviour::to_library_path(kind.file_name());
                 let Some(library) = world
                     .modules
                     .libraries

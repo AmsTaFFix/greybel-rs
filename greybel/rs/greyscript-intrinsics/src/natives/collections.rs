@@ -3,7 +3,6 @@ use greybel_ms_intrinsics::natives::collections as base;
 
 use crate::error::IntrinsicError;
 
-/// Inserts into a list or string. Grey Hack dereferences a null string insertion value and crashes the script.
 #[native(method)]
 pub fn insert(
     vm: &mut Vm,
@@ -12,7 +11,6 @@ pub fn insert(
     value: &Value,
 ) -> Result<Value, IntrinsicError> {
     if matches!(this, Value::String(_)) && value.is_null() {
-        // Validate the index first; the game only dereferences the value after its type and range checks.
         base::insert(vm, this, index, &Value::from(""))?;
 
         return Err(IntrinsicError::GameCrash);
@@ -21,11 +19,9 @@ pub fn insert(
     Ok(base::insert(vm, this, index, value)?)
 }
 
-/// C# `ValList.maxSize` limit.
 const MAX_LIST_SIZE: usize = 0xFF_FFFF;
 const MAX_DELIMITER_LEN: usize = 128;
 
-/// MiniScript-compatible, with list-size and delimiter-size limits.
 #[native(method)]
 pub fn join(
     vm: &mut Vm,
@@ -37,7 +33,7 @@ pub fn join(
     };
 
     if id.items(vm.heap()).len() > MAX_LIST_SIZE {
-        return Err(IntrinsicError::JoinTooLarge);
+        return Err(IntrinsicError::JoinSizeLimit);
     }
 
     let delimiter_len = match delimiter {
@@ -46,14 +42,13 @@ pub fn join(
     };
 
     if delimiter_len > MAX_DELIMITER_LEN {
-        return Err(IntrinsicError::JoinDelimiterTooLarge);
+        return Err(IntrinsicError::JoinDelimiterSizeLimit);
     }
 
     Ok(base::join(vm, this, delimiter))
 }
 
-/// Tests reference identity using C# object comparison semantics.
-fn same_object(a: &Value, b: &Value) -> bool {
+fn is_same_object(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::List(a), Value::List(b)) => a == b,
         (Value::Map(a), Value::Map(b)) => a == b,
@@ -62,7 +57,6 @@ fn same_object(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// Rejects `method` for game objects and class type maps.
 fn refuse_game_object(vm: &Vm, this: &Value, method: &'static str) -> Result<(), IntrinsicError> {
     match this {
         Value::Map(id) if id.is_sealed(vm.heap()) => Err(IntrinsicError::GameObject(method)),
@@ -70,10 +64,9 @@ fn refuse_game_object(vm: &Vm, this: &Value, method: &'static str) -> Result<(),
     }
 }
 
-/// MiniScript-compatible, except self-pushes and game-object targets are forbidden, and map keys cannot be `null`.
 #[native(method)]
 pub fn push(vm: &mut Vm, this: &Value, value: &Value) -> Result<Value, IntrinsicError> {
-    if same_object(this, value) {
+    if is_same_object(this, value) {
         return Err(IntrinsicError::PushSelf);
     }
 
@@ -85,7 +78,6 @@ pub fn push(vm: &mut Vm, this: &Value, value: &Value) -> Result<Value, Intrinsic
     Ok(base::push(vm, this, value))
 }
 
-/// Replaces list or map values; strings instead use their regex-based `replace` method.
 #[native(method)]
 pub fn replace(
     vm: &mut Vm,
@@ -103,7 +95,6 @@ pub fn replace(
     Ok(base::replace(vm, this, oldval, newval, max_count)?)
 }
 
-/// Reverses list elements in place.
 #[native(method)]
 pub fn reverse(vm: &mut Vm, this: &Value) {
     if let Value::List(id) = this {
@@ -111,7 +102,6 @@ pub fn reverse(vm: &mut Vm, this: &Value) {
     }
 }
 
-/// MiniScript operation, rejected for game objects.
 #[native(method)]
 pub fn pop(vm: &mut Vm, this: &Value) -> Result<Value, IntrinsicError> {
     refuse_game_object(vm, this, "pop")?;
@@ -119,7 +109,6 @@ pub fn pop(vm: &mut Vm, this: &Value) -> Result<Value, IntrinsicError> {
     Ok(base::pop(vm, this))
 }
 
-/// MiniScript operation, rejected for game objects.
 #[native(method)]
 pub fn pull(vm: &mut Vm, this: &Value) -> Result<Value, IntrinsicError> {
     refuse_game_object(vm, this, "pull")?;
@@ -127,7 +116,6 @@ pub fn pull(vm: &mut Vm, this: &Value) -> Result<Value, IntrinsicError> {
     Ok(base::pull(vm, this))
 }
 
-/// MiniScript operation, rejected for game objects.
 #[native(method)]
 pub fn remove(vm: &mut Vm, this: &Value, k: &Value) -> Result<Value, IntrinsicError> {
     refuse_game_object(vm, this, "remove")?;
@@ -135,7 +123,6 @@ pub fn remove(vm: &mut Vm, this: &Value, k: &Value) -> Result<Value, IntrinsicEr
     Ok(base::remove(vm, this, k)?)
 }
 
-/// MiniScript operation, rejected for game objects.
 #[native(method)]
 pub fn shuffle(vm: &mut Vm, this: &Value) -> Result<(), IntrinsicError> {
     refuse_game_object(vm, this, "shuffle")?;

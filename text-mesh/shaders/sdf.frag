@@ -1,6 +1,5 @@
 #version 300 es
-// TMP_SDF.shader's PixShader with TMPro.cginc's GetColor (no keywords; the
-// face and outline textures are Unity's default white).
+// The face and outline textures are Unity's default white.
 precision highp float;
 
 uniform sampler2D u_atlas;
@@ -18,7 +17,7 @@ in vec4 v_param;
 
 out vec4 fragment;
 
-vec4 face_and_outline(float d, vec4 face_color, vec4 outline_color, float outline, float softness) {
+vec4 blend_face_and_outline(float d, vec4 face_color, vec4 outline_color, float outline, float softness) {
     float face_alpha = 1.0 - clamp((d - outline * 0.5 + softness * 0.5) / (1.0 + softness), 0.0, 1.0);
     float outline_alpha = clamp(d + outline * 0.5, 0.0, 1.0) * sqrt(min(1.0, outline));
 
@@ -32,9 +31,6 @@ vec4 face_and_outline(float d, vec4 face_color, vec4 outline_color, float outlin
     return face_color;
 }
 
-// The atlas value at the pixel centre: one bilinear tap or, with anisotropic
-// filtering, `taps` of them along the footprint's major axis, one texel apart
-// or closer when the footprint is shorter.
 float distance_at_centre() {
     vec2 atlas = v_atlas - dFdx(v_atlas) * u_sample_offset.x - dFdy(v_atlas) * u_sample_offset.y;
     vec2 size = vec2(textureSize(u_atlas, 0));
@@ -74,7 +70,7 @@ void main() {
 
     face_color.rgb *= v_color.rgb;
 
-    face_color = face_and_outline(sd, face_color, outline_color, outline, softness);
+    face_color = blend_face_and_outline(sd, face_color, outline_color, outline, softness);
 
     fragment = face_color * v_color.a;
 }

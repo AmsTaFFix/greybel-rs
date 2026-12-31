@@ -1,16 +1,22 @@
+use std::time::Duration;
+
 use super::{GuildSetup, RequestKind, TestClient};
 use crate::TestClientError;
 use crate::protocol::test_support::{
-    BlockchainReadyReply, CtfRatedReply, DebugReadyReply, ExecutionResultReply, ExploitBoughtReply,
-    ExploitsReply, FileStateReply, FileWrittenReply, FixtureLibraryReply, FixtureNetworkReply,
-    FixtureTarget, FixtureWeakness, GameEndedReply, GuildsReply, KernelReplacedReply,
-    LibraryReleasedReply, LibraryReportedReply, MissionReply, NetworkConnectionReply,
-    NetworkCreatedReply, NetworkSnapshot, NetworkStateReply, PairExecutionResultReply,
-    PlayerReadyReply, PlayerStateReply, Reply, TracesReply, TrafficReadyReply, WordListsReply,
+    BlockchainReadyReply, CtfRatingReply, DebugReadyReply, ExecutionResultReply,
+    ExploitPurchaseReply, ExploitsReply, FileStateReply, FileWriteReply, FixtureLibraryReply,
+    FixtureNetworkReply, FixtureTarget, FixtureWeakness, GameEndReply, GuildsReply, HookStateReply,
+    KernelReplacementReply, LibraryReleaseReply, LibraryReportReply, MemoryReply, MissionReply,
+    NetworkConnectionReply, NetworkCreationReply, NetworkSnapshot, NetworkStateReply,
+    PairExecutionResultReply, PlayerReadyReply, PlayerStateReply, PlayerTerminalReply, Reply,
+    ScriptWindowImageReply, TracesReply, TrafficReadyReply, WindowImageReply, WordListsReply,
     ZeroDayRumorReply, ZeroDayStateReply,
 };
 
 impl TestClient {
+    /// Greybel windows and panels lay out and finish their opening animations within this delay.
+    const LAYOUT_DELAY_MS: u32 = 600;
+
     pub async fn setup_player(&self) -> Result<PlayerReadyReply, TestClientError> {
         match self.request(RequestKind::SetupPlayer).await? {
             Reply::PlayerReady(result) => Ok(result),
@@ -37,7 +43,7 @@ impl TestClient {
         &self,
         path: &str,
         content: &str,
-    ) -> Result<FileWrittenReply, TestClientError> {
+    ) -> Result<FileWriteReply, TestClientError> {
         match self
             .request(RequestKind::WriteFile {
                 path: path.to_owned(),
@@ -45,27 +51,26 @@ impl TestClient {
             })
             .await?
         {
-            Reply::FileWritten(result) => Ok(result),
-            _ => Err(TestClientError::UnexpectedResponse("FileWritten")),
+            Reply::FileWrite(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("FileWrite")),
         }
     }
 
     pub async fn create_network(
         &self,
         public_ip: &str,
-    ) -> Result<NetworkCreatedReply, TestClientError> {
+    ) -> Result<NetworkCreationReply, TestClientError> {
         match self
             .request(RequestKind::CreateNetwork {
                 public_ip: public_ip.to_owned(),
             })
             .await?
         {
-            Reply::NetworkCreated(result) => Ok(result),
-            _ => Err(TestClientError::UnexpectedResponse("NetworkCreated")),
+            Reply::NetworkCreation(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("NetworkCreation")),
         }
     }
 
-    /// Creates a fresh mission-free network with the requested generated targets.
     pub async fn create_fixture_network(
         &self,
         kind: &str,
@@ -87,8 +92,6 @@ impl TestClient {
         }
     }
 
-    /// Generates debug credentials for the current player through the game.
-    /// Applies a deterministic File/Computer boundary or fault fixture to a computer in the player's network.
     pub async fn configure_computer(
         &self,
         local_ip: &str,
@@ -108,7 +111,6 @@ impl TestClient {
         }
     }
 
-    /// Uses the game's mission RPCs to create and accept a CTF event.
     pub async fn setup_ctf(&self, event_name: &str) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::SetupCtf {
             event_name: event_name.to_owned(),
@@ -116,13 +118,12 @@ impl TestClient {
         .await
     }
 
-    /// Rates a CTF event through the game's `CTF_Event.AddScore` path.
     pub async fn rate_ctf(
         &self,
         event_name: &str,
         quality: i64,
         difficulty: i64,
-    ) -> Result<CtfRatedReply, TestClientError> {
+    ) -> Result<CtfRatingReply, TestClientError> {
         match self
             .request(RequestKind::RateCtf {
                 event_name: event_name.to_owned(),
@@ -131,8 +132,8 @@ impl TestClient {
             })
             .await?
         {
-            Reply::CtfRated(result) => Ok(result),
-            _ => Err(TestClientError::UnexpectedResponse("CtfRated")),
+            Reply::CtfRating(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("CtfRating")),
         }
     }
 
@@ -157,8 +158,27 @@ impl TestClient {
         }
     }
 
-    /// Executes a script as typed into the safe-mode terminal of the player's computer when `safe_terminal` is set,
-    /// otherwise into a terminal that isn't protected (`ExecuteInTerminalRpc`).
+    pub async fn capture_mirror(
+        &self,
+        source: &str,
+        width: u32,
+        height: u32,
+        captures: u32,
+    ) -> Result<ExecutionResultReply, TestClientError> {
+        match self
+            .request(RequestKind::CaptureMirror {
+                source: source.to_owned(),
+                width,
+                height,
+                captures,
+            })
+            .await?
+        {
+            Reply::ExecutionResult(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("ExecutionResult")),
+        }
+    }
+
     pub async fn execute_in_terminal(
         &self,
         source: &str,
@@ -182,7 +202,200 @@ impl TestClient {
         }
     }
 
-    /// Executes a script and supplies each input after it prints `marker`.
+    pub async fn run_in_player_terminal(
+        &self,
+        source: &str,
+        program_name: &str,
+    ) -> Result<PlayerTerminalReply, TestClientError> {
+        match self
+            .request(RequestKind::RunInPlayerTerminal {
+                source: source.to_owned(),
+                program_name: program_name.to_owned(),
+            })
+            .await?
+        {
+            Reply::PlayerTerminal(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("PlayerTerminal")),
+        }
+    }
+
+    pub async fn capture_player_terminal(
+        &self,
+        pid: i32,
+        title: &str,
+    ) -> Result<WindowImageReply, TestClientError> {
+        match self
+            .request(RequestKind::CapturePlayerTerminal {
+                pid,
+                title: title.to_owned(),
+            })
+            .await?
+        {
+            Reply::WindowImage(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("WindowImage")),
+        }
+    }
+
+    /// Empty `focus` selects no widget.
+    pub async fn capture_script_window(
+        &self,
+        pid: i32,
+        title: &str,
+        focus: &str,
+    ) -> Result<ScriptWindowImageReply, TestClientError> {
+        match self
+            .request(RequestKind::CaptureScriptWindow {
+                pid,
+                title: title.to_owned(),
+                focus: focus.to_owned(),
+            })
+            .await?
+        {
+            Reply::ScriptWindowImage(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("ScriptWindowImage")),
+        }
+    }
+
+    pub async fn press_player_terminal_key(
+        &self,
+        pid: i32,
+        key: &str,
+    ) -> Result<(), TestClientError> {
+        match self
+            .request(RequestKind::PressPlayerTerminalKey {
+                pid,
+                key: key.to_owned(),
+            })
+            .await?
+        {
+            Reply::Application => Ok(()),
+            _ => Err(TestClientError::UnexpectedResponse("Application")),
+        }
+    }
+
+    pub async fn toggle_player_terminal_region(&self, pid: i32) -> Result<(), TestClientError> {
+        match self
+            .request(RequestKind::TogglePlayerTerminalRegion { pid })
+            .await?
+        {
+            Reply::Application => Ok(()),
+            _ => Err(TestClientError::UnexpectedResponse("Application")),
+        }
+    }
+
+    pub async fn close_player_terminal(&self, pid: i32) -> Result<(), TestClientError> {
+        match self
+            .request(RequestKind::ClosePlayerTerminal { pid })
+            .await?
+        {
+            Reply::Application => Ok(()),
+            _ => Err(TestClientError::UnexpectedResponse("Application")),
+        }
+    }
+
+    /// Blocks the game's main thread for `frame` in every frame until `Duration::ZERO` or the client's shutdown.
+    pub async fn pace_frames(&self, frame: Duration) -> Result<(), TestClientError> {
+        let frame_milliseconds = u32::try_from(frame.as_millis()).unwrap_or(u32::MAX);
+
+        match self
+            .request(RequestKind::PaceFrames { frame_milliseconds })
+            .await?
+        {
+            Reply::Application => Ok(()),
+            _ => Err(TestClientError::UnexpectedResponse("Application")),
+        }
+    }
+
+    /// Makes the message hook report the game's window covered, as macOS does while other windows hide it, or follow
+    /// macOS's report again with `false`; the client's shutdown also restores it.
+    pub async fn cover_window(&self, is_covered: bool) -> Result<(), TestClientError> {
+        match self
+            .request(RequestKind::CoverWindow { is_covered })
+            .await?
+        {
+            Reply::Application => Ok(()),
+            _ => Err(TestClientError::UnexpectedResponse("Application")),
+        }
+    }
+
+    pub async fn query_hook(&self) -> Result<HookStateReply, TestClientError> {
+        self.request_hook_state(RequestKind::QueryHook).await
+    }
+
+    pub async fn open_hook_panel(&self) -> Result<HookStateReply, TestClientError> {
+        self.request_hook_state(RequestKind::OpenHookPanel).await
+    }
+
+    pub async fn press_hook_panel_entry(
+        &self,
+        label: &str,
+    ) -> Result<HookStateReply, TestClientError> {
+        self.request_hook_state(RequestKind::PressHookPanelEntry {
+            label: label.to_owned(),
+        })
+        .await
+    }
+
+    pub async fn press_hook_button(
+        &self,
+        window: &str,
+        label: &str,
+    ) -> Result<HookStateReply, TestClientError> {
+        self.request_hook_state(RequestKind::PressHookButton {
+            window: window.to_owned(),
+            label: label.to_owned(),
+        })
+        .await
+    }
+
+    pub async fn capture_desktop(&self, area: &str) -> Result<WindowImageReply, TestClientError> {
+        self.capture_desktop_after(area, Self::LAYOUT_DELAY_MS)
+            .await
+    }
+
+    pub async fn capture_desktop_after(
+        &self,
+        area: &str,
+        delay_ms: u32,
+    ) -> Result<WindowImageReply, TestClientError> {
+        match self
+            .request(RequestKind::CaptureDesktop {
+                area: area.to_owned(),
+                delay: delay_ms,
+            })
+            .await?
+        {
+            Reply::WindowImage(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("WindowImage")),
+        }
+    }
+
+    /// Applies a built-in theme until the next player setup restores the previous theme.
+    pub async fn apply_theme(&self, name: &str) -> Result<(), TestClientError> {
+        self.apply_fixture(RequestKind::ApplyTheme {
+            name: name.to_owned(),
+        })
+        .await
+    }
+
+    /// The game's memory after a full garbage collection.
+    pub async fn query_memory(&self) -> Result<MemoryReply, TestClientError> {
+        match self.request(RequestKind::QueryMemory).await? {
+            Reply::Memory(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("Memory")),
+        }
+    }
+
+    async fn request_hook_state(
+        &self,
+        kind: RequestKind,
+    ) -> Result<HookStateReply, TestClientError> {
+        match self.request(kind).await? {
+            Reply::HookState(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("HookState")),
+        }
+    }
+
     pub async fn execute_interactive(
         &self,
         source: &str,
@@ -206,7 +419,6 @@ impl TestClient {
         }
     }
 
-    /// Runs a script until it requests input or exits.
     pub async fn execute_until_input(
         &self,
         source: &str,
@@ -221,20 +433,17 @@ impl TestClient {
             program_name: program_name.to_owned(),
         })
         .await
-        .and_then(ExecutionStep::of)
+        .and_then(ExecutionStep::from_reply)
     }
 
-    /// Supplies `input` to the script started by [`execute_until_input`](Self::execute_until_input), then resumes it
-    /// until its next input request or exit.
     pub async fn type_input(&self, input: &str) -> Result<ExecutionStep, TestClientError> {
         self.request(RequestKind::TypeInput {
             input: input.to_owned(),
         })
         .await
-        .and_then(ExecutionStep::of)
+        .and_then(ExecutionStep::from_reply)
     }
 
-    /// Runs two scripts concurrently and returns results in argument order.
     pub async fn execute_pair(
         &self,
         first_source: &str,
@@ -277,12 +486,11 @@ impl TestClient {
         }
     }
 
-    /// Selects a game-generated router kernel that has the required weakness and returns its original JSON.
     pub async fn set_router_kernel_requirement(
         &self,
         local_ip: &str,
         requirement: u8,
-    ) -> Result<KernelReplacedReply, TestClientError> {
+    ) -> Result<KernelReplacementReply, TestClientError> {
         match self
             .request(RequestKind::SetRouterKernelRequirement {
                 local_ip: local_ip.to_owned(),
@@ -290,12 +498,11 @@ impl TestClient {
             })
             .await?
         {
-            Reply::KernelReplaced(result) => Ok(result),
-            _ => Err(TestClientError::UnexpectedResponse("KernelReplaced")),
+            Reply::KernelReplacement(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("KernelReplacement")),
         }
     }
 
-    /// Restores the router kernel's original JSON content.
     pub async fn write_router_kernel(
         &self,
         local_ip: &str,
@@ -308,12 +515,11 @@ impl TestClient {
             })
             .await?
         {
-            Reply::Applied => Ok(()),
-            _ => Err(TestClientError::UnexpectedResponse("Applied")),
+            Reply::Application => Ok(()),
+            _ => Err(TestClientError::UnexpectedResponse("Application")),
         }
     }
 
-    /// Returns the player's computer and current network as reported by the game.
     pub async fn network_state(&self) -> Result<NetworkSnapshot, TestClientError> {
         match self.request(RequestKind::QueryNetwork).await? {
             Reply::NetworkState(NetworkStateReply { network }) => Ok(network),
@@ -321,8 +527,6 @@ impl TestClient {
         }
     }
 
-    /// Places a new game-generated library `name` with a free weakness for `reward` in `/lib` on `local_ip`.
-    /// An empty `local_ip` selects the player's computer.
     pub async fn install_library(
         &self,
         local_ip: &str,
@@ -332,8 +536,6 @@ impl TestClient {
         self.install_library_with(local_ip, name, &[reward]).await
     }
 
-    /// Places a new game-generated library `name` with a requirement-free weakness for each of `rewards` in `/lib`
-    /// on `local_ip` in the player's network.
     pub async fn install_library_with(
         &self,
         local_ip: &str,
@@ -348,12 +550,11 @@ impl TestClient {
             })
             .await?
         {
-            Reply::Applied => Ok(()),
-            _ => Err(TestClientError::UnexpectedResponse("Applied")),
+            Reply::Application => Ok(()),
+            _ => Err(TestClientError::UnexpectedResponse("Application")),
         }
     }
 
-    /// Installs a new game-generated library version with exact weakness coverage.
     pub async fn install_fixture_library(
         &self,
         local_ip: &str,
@@ -375,7 +576,6 @@ impl TestClient {
         }
     }
 
-    /// Creates the game's bank, custom-coin, and counterparty fixtures for blockchain comparisons.
     pub async fn setup_blockchain(
         &self,
         coin_name: &str,
@@ -393,7 +593,6 @@ impl TestClient {
         }
     }
 
-    /// Registers the player's mail account with the current network's SMTP server.
     pub async fn setup_mail(&self, user: &str, password: &str) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::SetupMail {
             user: user.to_owned(),
@@ -402,7 +601,6 @@ impl TestClient {
         .await
     }
 
-    /// Applies an exact stale-account, market, or mining boundary state.
     pub async fn configure_economy(
         &self,
         fixture: &str,
@@ -419,7 +617,6 @@ impl TestClient {
         .await
     }
 
-    /// Creates a player-owned wallet with its initial password reset available.
     pub async fn setup_wallet(&self, user: &str, password: &str) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::SetupWallet {
             user: user.to_owned(),
@@ -428,7 +625,6 @@ impl TestClient {
         .await
     }
 
-    /// Applies a mail body/filter fixture or removes an account during a paused script.
     pub async fn configure_mail(
         &self,
         fixture: &str,
@@ -443,7 +639,6 @@ impl TestClient {
         .await
     }
 
-    /// Deletes an event after its CTF object has been created.
     pub async fn delete_ctf(&self, event_name: &str) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::DeleteCtf {
             event_name: event_name.to_owned(),
@@ -451,7 +646,6 @@ impl TestClient {
         .await
     }
 
-    /// Applies a broken or timed-accident appliance state.
     pub async fn configure_appliance(
         &self,
         local_ip: &str,
@@ -464,7 +658,6 @@ impl TestClient {
         .await
     }
 
-    /// Creates a coin for the fixture counterparty.
     pub async fn setup_foreign_coin(
         &self,
         coin_name: &str,
@@ -479,7 +672,6 @@ impl TestClient {
         .await
     }
 
-    /// Maps public port 1222 to the player's reverse-shell service.
     pub async fn forward_rshell(&self, local_ip: &str) -> Result<(), TestClientError> {
         match self
             .request(RequestKind::ForwardService {
@@ -490,12 +682,11 @@ impl TestClient {
             })
             .await?
         {
-            Reply::Applied => Ok(()),
-            _ => Err(TestClientError::UnexpectedResponse("Applied")),
+            Reply::Application => Ok(()),
+            _ => Err(TestClientError::UnexpectedResponse("Application")),
         }
     }
 
-    /// Relocks override settings for the smart appliance at `local_ip` in the player's network.
     pub async fn lock_appliance(&self, local_ip: &str) -> Result<(), TestClientError> {
         match self
             .request(RequestKind::LockAppliance {
@@ -503,12 +694,11 @@ impl TestClient {
             })
             .await?
         {
-            Reply::Applied => Ok(()),
-            _ => Err(TestClientError::UnexpectedResponse("Applied")),
+            Reply::Application => Ok(()),
+            _ => Err(TestClientError::UnexpectedResponse("Application")),
         }
     }
 
-    /// Sets a computer's flood counter so the next scripted flood triggers a reboot.
     pub async fn prime_flood(&self, local_ip: &str) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::PrimeFlood {
             local_ip: local_ip.to_owned(),
@@ -516,30 +706,27 @@ impl TestClient {
         .await
     }
 
-    /// Freezes the game clock at the current minute for date comparison.
     pub async fn freeze_clock(&self) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::FreezeClock).await
     }
 
-    /// Marks the network at `public_ip` unpaid and disabled, or restores it.
     pub async fn disable_network(
         &self,
         public_ip: &str,
-        disabled: bool,
+        is_disabled: bool,
     ) -> Result<(), TestClientError> {
         match self
             .request(RequestKind::DisableNetwork {
                 public_ip: public_ip.to_owned(),
-                disabled,
+                is_disabled,
             })
             .await?
         {
-            Reply::Applied => Ok(()),
-            _ => Err(TestClientError::UnexpectedResponse("Applied")),
+            Reply::Application => Ok(()),
+            _ => Err(TestClientError::UnexpectedResponse("Application")),
         }
     }
 
-    /// Grants super-administrator status to the administrator of the network at `public_ip`.
     pub async fn promote_admin(&self, public_ip: &str) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::PromoteAdmin {
             public_ip: public_ip.to_owned(),
@@ -547,7 +734,6 @@ impl TestClient {
         .await
     }
 
-    /// Dismisses NPC `user` from the network at `public_ip`.
     pub async fn fire_npc(&self, public_ip: &str, user: &str) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::FireNpc {
             public_ip: public_ip.to_owned(),
@@ -556,8 +742,6 @@ impl TestClient {
         .await
     }
 
-    /// Has NPC `user`'s workstation in the network at `public_ip` refresh and save its account of the NPC, as the
-    /// game does the next time a player connects to it.
     pub async fn refresh_npc_account(
         &self,
         public_ip: &str,
@@ -570,16 +754,13 @@ impl TestClient {
         .await
     }
 
-    /// Gives NPCs of the network at `public_ip` a company stance and a zero-day contact
-    /// (`NetworkLan.ConfigZeroDayInfo`).
-    pub async fn config_zero_day_info(&self, public_ip: &str) -> Result<(), TestClientError> {
+    pub async fn configure_zero_day_info(&self, public_ip: &str) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::ConfigZeroDayInfo {
             public_ip: public_ip.to_owned(),
         })
         .await
     }
 
-    /// Uses the game's alarm methods to change the alarm on NPC `user`'s smartphone.
     pub async fn set_phone_alarm(
         &self,
         public_ip: &str,
@@ -598,7 +779,6 @@ impl TestClient {
         .await
     }
 
-    /// Freezes the police network during a driver's commute and activates its traffic override.
     pub async fn setup_traffic(&self) -> Result<TrafficReadyReply, TestClientError> {
         match self.request(RequestKind::SetupTraffic).await? {
             Reply::TrafficReady(result) => Ok(result),
@@ -606,8 +786,7 @@ impl TestClient {
         }
     }
 
-    /// Invokes the game's car-accident RPC for the most recently located driver.
-    pub async fn traffic_accident(
+    pub async fn trigger_traffic_accident(
         &self,
         user: &str,
         public_ip: &str,
@@ -621,12 +800,10 @@ impl TestClient {
         .await
     }
 
-    /// Expires the traffic cooldown while retaining the consumed override and dead driver.
     pub async fn reset_traffic_cooldown(&self) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::ResetTrafficCooldown).await
     }
 
-    /// Hires an administrator for the rented-server network at `public_ip`.
     pub async fn hire_rental_admin(&self, public_ip: &str) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::HireRentalAdmin {
             public_ip: public_ip.to_owned(),
@@ -634,8 +811,6 @@ impl TestClient {
         .await
     }
 
-    /// Makes the network at `public_ip` one the player rents, charged `amount` a month by the player's rental
-    /// payment (`BankHelperServer.RentServer`, `BankSubs.AddPayment`).
     pub async fn rent_network(
         &self,
         public_ip: &str,
@@ -650,9 +825,6 @@ impl TestClient {
         .await
     }
 
-    /// Hires (`hire`) or removes the administrator of the rented network at `public_ip` through the bank's page,
-    /// paying and registering the monthly charge or taking it off
-    /// (`BankHelperServer.HireAdminRentalServerRpc`, `FireAdminRentalServerRpc`).
     pub async fn serve_rental_admin(
         &self,
         public_ip: &str,
@@ -665,13 +837,10 @@ impl TestClient {
         .await
     }
 
-    /// Runs each of the player's monthly payments now (`BankSubs.Payment.RunPayment`).
     pub async fn run_payments(&self) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::RunPayments).await
     }
 
-    /// Runs the player's monthly payment `kind` (`BANK`, `RENTED` or `ADMIN`) alone, as the game does when its own
-    /// date comes (`BankSubs.Payment.RunPayment`).
     pub async fn run_payment(&self, kind: &str) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::RunPayment {
             kind: kind.to_owned(),
@@ -679,13 +848,11 @@ impl TestClient {
         .await
     }
 
-    /// Sets the money of the player's bank account (`BankAccount.SetMoney`).
     pub async fn set_player_money(&self, money: f64) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::SetPlayerMoney { money })
             .await
     }
 
-    /// Logs in the administrator of the network at `public_ip` for one hour, matching social-engineering mail.
     pub async fn force_admin_login(&self, public_ip: &str) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::ForceAdminLogin {
             public_ip: public_ip.to_owned(),
@@ -693,41 +860,39 @@ impl TestClient {
         .await
     }
 
-    /// Advances the game clock by `seconds` and returns the resulting game date.
     pub async fn advance_clock(&self, seconds: u64) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::AdvanceClock { seconds })
             .await
     }
 
-    /// Restarts the player's computer from a terminal connected to it, as `ComputerIntrinsics.reboot` does (with
-    /// `safe_mode` for `reboot(1)`), and returns once the game's client has started it again.
     pub async fn reboot_player(&self, safe_mode: bool) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::RebootPlayer { safe_mode })
             .await
     }
 
-    /// Returns the public address of a new `kind` network spawned through the game without a generated address.
-    pub async fn spawn_network(&self, kind: &str) -> Result<NetworkCreatedReply, TestClientError> {
+    pub async fn disconnect_player(&self) -> Result<(), TestClientError> {
+        self.apply_fixture(RequestKind::DisconnectPlayer).await
+    }
+
+    pub async fn spawn_network(&self, kind: &str) -> Result<NetworkCreationReply, TestClientError> {
         match self
             .request(RequestKind::SpawnNetwork {
                 kind: kind.to_owned(),
             })
             .await?
         {
-            Reply::NetworkCreated(result) => Ok(result),
-            _ => Err(TestClientError::UnexpectedResponse("NetworkCreated")),
+            Reply::NetworkCreation(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("NetworkCreation")),
         }
     }
 
-    /// Creates a CTF-kind network before the player joins it and returns its addresses.
-    pub async fn spawn_ctf_network(&self) -> Result<NetworkCreatedReply, TestClientError> {
+    pub async fn spawn_ctf_network(&self) -> Result<NetworkCreationReply, TestClientError> {
         match self.request(RequestKind::SpawnCtfNetwork).await? {
-            Reply::NetworkCreated(result) => Ok(result),
-            _ => Err(TestClientError::UnexpectedResponse("NetworkCreated")),
+            Reply::NetworkCreation(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("NetworkCreation")),
         }
     }
 
-    /// Sets every firewall rule on the router or switch at `local_ip` in the player's network to allow.
     pub async fn allow_firewall(&self, local_ip: &str) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::AllowFirewall {
             local_ip: local_ip.to_owned(),
@@ -735,9 +900,11 @@ impl TestClient {
         .await
     }
 
-    /// Draws a group of addresses for mission `index` of the kind with the game's `TypeMission` name `kind`, and
-    /// returns the mission the game builds for it and the networks it generated for the group.
-    pub async fn mission(&self, kind: &str, index: u32) -> Result<MissionReply, TestClientError> {
+    pub async fn generate_mission(
+        &self,
+        kind: &str,
+        index: u32,
+    ) -> Result<MissionReply, TestClientError> {
         match self
             .request(RequestKind::Mission {
                 kind: kind.to_owned(),
@@ -750,16 +917,14 @@ impl TestClient {
         }
     }
 
-    /// Runs the game's debug-tools offer flow and its first/second purchase and expiry.
-    pub async fn zero_day_rumor(&self) -> Result<ZeroDayRumorReply, TestClientError> {
+    pub async fn run_zero_day_rumor(&self) -> Result<ZeroDayRumorReply, TestClientError> {
         match self.request(RequestKind::ZeroDayRumor).await? {
             Reply::ZeroDayRumor(result) => Ok(result),
             _ => Err(TestClientError::UnexpectedResponse("ZeroDayRumor")),
         }
     }
 
-    /// Drives the selected ZeroDaySystem calls and returns its persisted state and rumor chats.
-    pub async fn zero_day_state(
+    pub async fn configure_zero_day_state(
         &self,
         player_id: &str,
         open: bool,
@@ -784,7 +949,6 @@ impl TestClient {
         }
     }
 
-    /// Builds the zero-day mission chain with a weak aptclient service.
     pub async fn create_zero_day_chain(&self) -> Result<MissionReply, TestClientError> {
         match self.request(RequestKind::CreateZeroDayChain).await? {
             Reply::Mission(result) => Ok(result),
@@ -792,7 +956,6 @@ impl TestClient {
         }
     }
 
-    /// Builds a seeded procedural mission.
     pub async fn create_procedural_mission(&self) -> Result<MissionReply, TestClientError> {
         match self.request(RequestKind::CreateProceduralMission).await? {
             Reply::Mission(result) => Ok(result),
@@ -800,7 +963,6 @@ impl TestClient {
         }
     }
 
-    /// Unlocks a saved zero-day zone into a library on a real game computer.
     pub async fn unlock_debug_library(
         &self,
         public_ip: &str,
@@ -815,12 +977,11 @@ impl TestClient {
             })
             .await?
         {
-            Reply::ZeroDayUnlocked(result) => Ok(result),
-            _ => Err(TestClientError::UnexpectedResponse("ZeroDayUnlocked")),
+            Reply::ZeroDayUnlock(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("ZeroDayUnlock")),
         }
     }
 
-    /// Returns the exploits of the game's exploit database for the library file `library` at `version`.
     pub async fn query_exploits(
         &self,
         library: &str,
@@ -838,7 +999,6 @@ impl TestClient {
         }
     }
 
-    /// Buys exploit `exploit` into `folder` of the player computer through the game's shop and download RPCs.
     pub async fn buy_exploit(
         &self,
         library: &str,
@@ -846,7 +1006,7 @@ impl TestClient {
         exploit: &str,
         folder: &str,
         compile: bool,
-    ) -> Result<ExploitBoughtReply, TestClientError> {
+    ) -> Result<ExploitPurchaseReply, TestClientError> {
         match self
             .request(RequestKind::BuyExploit {
                 library: library.to_owned(),
@@ -857,18 +1017,16 @@ impl TestClient {
             })
             .await?
         {
-            Reply::ExploitBought(result) => Ok(result),
-            _ => Err(TestClientError::UnexpectedResponse("ExploitBought")),
+            Reply::ExploitPurchase(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("ExploitPurchase")),
         }
     }
 
-    /// Has the administrator of the network at `public_ip` report the newest library file `library` as its network's
-    /// update (`Persona.UpdateReportedNetworks`), and returns the library the game reported.
     pub async fn report_library_update(
         &self,
         public_ip: &str,
         library: &str,
-    ) -> Result<LibraryReportedReply, TestClientError> {
+    ) -> Result<LibraryReportReply, TestClientError> {
         match self
             .request(RequestKind::ReportLibraryUpdate {
                 public_ip: public_ip.to_owned(),
@@ -876,35 +1034,30 @@ impl TestClient {
             })
             .await?
         {
-            Reply::LibraryReported(result) => Ok(result),
-            _ => Err(TestClientError::UnexpectedResponse("LibraryReported")),
+            Reply::LibraryReport(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("LibraryReport")),
         }
     }
 
-    /// Releases the next version of the library file `library` in the game, as it does for a world's first versions
-    /// (`VersionsControl.CheckUpdatePrograms`), and returns the game's newest library and metaxploit before and after.
     pub async fn release_library_version(
         &self,
         library: &str,
-    ) -> Result<LibraryReleasedReply, TestClientError> {
+    ) -> Result<LibraryReleaseReply, TestClientError> {
         match self
             .request(RequestKind::ReleaseLibraryVersion {
                 library: library.to_owned(),
             })
             .await?
         {
-            Reply::LibraryReleased(result) => Ok(result),
-            _ => Err(TestClientError::UnexpectedResponse("LibraryReleased")),
+            Reply::LibraryRelease(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("LibraryRelease")),
         }
     }
 
-    /// Adds a guild with the game's guild types: see [`GuildSetup`].
     pub async fn setup_guild(&self, guild: GuildSetup) -> Result<(), TestClientError> {
         self.apply_fixture(RequestKind::SetupGuild(guild)).await
     }
 
-    /// Reads the game's guilds, the share holders of the companies at `company_ips` and the networks CrownShield
-    /// protects.
     pub async fn query_guilds(
         &self,
         company_ips: &[String],
@@ -920,7 +1073,6 @@ impl TestClient {
         }
     }
 
-    /// Reads the player's active traces, the computers the passive trace has queued and the strikes.
     pub async fn query_traces(&self) -> Result<TracesReply, TestClientError> {
         match self.request(RequestKind::QueryTraces).await? {
             Reply::Traces(result) => Ok(result),
@@ -928,13 +1080,11 @@ impl TestClient {
         }
     }
 
-    /// Gives the player strike `strikes` as the end of an active trace on the company at `company_ip` does
-    /// (`PlayerHelperServer.ActiveGameOver`), and returns what the game has of the player afterwards.
     pub async fn end_game(
         &self,
         strikes: u32,
         company_ip: &str,
-    ) -> Result<GameEndedReply, TestClientError> {
+    ) -> Result<GameEndReply, TestClientError> {
         match self
             .request(RequestKind::EndGame {
                 strikes,
@@ -942,12 +1092,11 @@ impl TestClient {
             })
             .await?
         {
-            Reply::GameEnded(result) => Ok(result),
-            _ => Err(TestClientError::UnexpectedResponse("GameEnded")),
+            Reply::GameEnd(result) => Ok(result),
+            _ => Err(TestClientError::UnexpectedResponse("GameEnd")),
         }
     }
 
-    /// Reads the game's name lists as `WordGenerator` loads them.
     pub async fn query_word_lists(&self) -> Result<WordListsReply, TestClientError> {
         match self.request(RequestKind::QueryWordLists).await? {
             Reply::WordLists(result) => Ok(result),
@@ -955,31 +1104,27 @@ impl TestClient {
         }
     }
 
-    /// Sends `request`; the plugin responds by writing a file.
     async fn apply_fixture(&self, request: RequestKind) -> Result<(), TestClientError> {
         match self.request(request).await? {
-            Reply::Applied => Ok(()),
-            _ => Err(TestClientError::UnexpectedResponse("Applied")),
+            Reply::Application => Ok(()),
+            _ => Err(TestClientError::UnexpectedResponse("Application")),
         }
     }
 }
 
-/// Current state of a script started by [`TestClient::execute_until_input`].
 #[derive(Debug)]
 pub enum ExecutionStep {
-    /// The script awaits input for [`TestClient::type_input`].
     Input,
-    /// The script exited.
     End(ExecutionResultReply),
 }
 
 impl ExecutionStep {
-    fn of(reply: Reply) -> Result<Self, TestClientError> {
+    fn from_reply(reply: Reply) -> Result<Self, TestClientError> {
         match reply {
-            Reply::InputRequested => Ok(Self::Input),
+            Reply::InputRequest => Ok(Self::Input),
             Reply::ExecutionResult(result) => Ok(Self::End(result)),
             _ => Err(TestClientError::UnexpectedResponse(
-                "InputRequested or ExecutionResult",
+                "InputRequest or ExecutionResult",
             )),
         }
     }

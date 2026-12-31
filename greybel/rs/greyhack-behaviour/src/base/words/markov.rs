@@ -2,7 +2,6 @@ use std::collections::HashMap;
 
 use crate::Rng;
 
-/// Generates words using `order`-letter Markov chains trained on sample lines.
 #[derive(Debug)]
 pub(crate) struct MarkovNameGenerator {
     chains: HashMap<Vec<char>, Vec<char>>,
@@ -14,8 +13,6 @@ pub(crate) struct MarkovNameGenerator {
 impl MarkovNameGenerator {
     const NO_LETTER: char = '?';
 
-    /// Splits samples at commas, discards parts shorter than `order + 1`, and uppercases retained
-    /// parts.
     pub(crate) fn new<'a>(
         samples: impl IntoIterator<Item = &'a str>,
         order: usize,
@@ -47,13 +44,11 @@ impl MarkovNameGenerator {
         }
     }
 
-    /// Generates a word with Grey Hack-compatible behavior: two random draws per step and
-    /// first-letter loss after an invalid start.
+    /// Grey Hack compatibility: two draws per step, first letter dropped after an invalid start.
     pub(crate) fn next_name(&self, rng: &mut Rng) -> String {
-        self.next_name_with(|len| rng.index(len))
+        self.next_name_with(|len| rng.draw_index(len))
     }
 
-    /// Generates a word using caller-provided random indices.
     pub(crate) fn next_name_with(&self, mut index: impl FnMut(usize) -> usize) -> String {
         let word = loop {
             let sample = &self.samples[index(self.samples.len())];
@@ -63,11 +58,11 @@ impl MarkovNameGenerator {
             while text.len() < sample.len() {
                 let token = &text[text.len() - self.order..];
 
-                if self.letter_with(token, &mut index) == Self::NO_LETTER {
+                if self.select_letter(token, &mut index) == Self::NO_LETTER {
                     break;
                 }
 
-                let letter = self.letter_with(token, &mut index);
+                let letter = self.select_letter(token, &mut index);
 
                 text.push(letter);
             }
@@ -82,20 +77,18 @@ impl MarkovNameGenerator {
         Self::fix_start(&word)
     }
 
-    fn letter_with(&self, token: &[char], index: &mut impl FnMut(usize) -> usize) -> char {
+    fn select_letter(&self, token: &[char], index: &mut impl FnMut(usize) -> usize) -> char {
         match self.chains.get(token) {
             Some(letters) => letters[index(letters.len())],
             None => Self::NO_LETTER,
         }
     }
 
-    /// Capitalizes each nonempty space-separated part by uppercasing its first letter and
-    /// lowercasing the others.
     fn capitalize(text: &[char]) -> String {
         let text: String = text.iter().collect();
 
         if !text.contains(' ') {
-            return Self::title(&text);
+            return Self::to_title_case(&text);
         }
 
         text.split(' ')
@@ -104,14 +97,14 @@ impl MarkovNameGenerator {
                 if part.chars().count() == 1 {
                     part.to_uppercase()
                 } else {
-                    Self::title(part)
+                    Self::to_title_case(part)
                 }
             })
             .collect::<Vec<_>>()
             .join(" ")
     }
 
-    fn title(text: &str) -> String {
+    fn to_title_case(text: &str) -> String {
         let mut chars = text.chars();
 
         chars.next().map_or_else(String::new, |first| {
@@ -125,7 +118,7 @@ impl MarkovNameGenerator {
         let chars: Vec<char> = word.chars().collect();
         let (first, second) = (chars[0], chars[1]);
         let pair: String = [first, second].iter().collect();
-        let unchanged = !first.to_lowercase().eq(std::iter::once(second))
+        let has_valid_start = !first.to_lowercase().eq(std::iter::once(second))
             && (matches!(second, 'h' | 'r' | 'l' | '\'')
                 || pair == "Ch"
                 || Self::is_vowel(first)
@@ -133,7 +126,7 @@ impl MarkovNameGenerator {
                 || Self::is_vowel(second)
                 || first == 'S');
 
-        if unchanged {
+        if has_valid_start {
             word.to_owned()
         } else {
             second

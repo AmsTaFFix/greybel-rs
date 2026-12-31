@@ -1,23 +1,21 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Text, Value, Vm, native};
 use greyhack_behaviour::MAIL_PREVIEW as PREVIEW;
 
-use super::account_after_cooldown;
+use super::resolve_account_after_cooldown;
 use crate::error::IntrinsicError;
 use crate::game::client::check::proceed;
-use crate::game::client::failure::failure_value;
+use crate::game::client::failure::create_failure_value;
 use crate::game::client::object;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{InboxContent, MetaMailFetch};
 
-/// Returns Grey Hack's `MailID: <id> From: <sender> Subject: <subject>` inbox summaries.
-/// Truncates each body to its first [`PREVIEW`] string positions.
 #[native(method)]
 pub fn fetch(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(Value::Null));
     }
 
-    let mail = proceed!(account_after_cooldown(vm, this));
+    let mail = proceed!(resolve_account_after_cooldown(vm, this));
 
     let message = MetaMailFetch {
         program: program(vm)?,
@@ -28,7 +26,7 @@ pub fn fetch(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> 
         vm,
         server(vm)?.send_meta_mail_fetch(&message),
         |vm, content| match content {
-            InboxContent::Failure(failure) => failure_value("fetch", &failure),
+            InboxContent::Failure(failure) => create_failure_value("fetch", &failure),
             InboxContent::Emails(emails) => {
                 let heap = vm.heap();
                 let summaries = emails

@@ -31,7 +31,6 @@ async fn main() -> ExitCode {
     }
 }
 
-/// Logs to stdout; `RUST_LOG` overrides the level.
 struct Logger;
 
 impl Logger {
@@ -78,12 +77,12 @@ impl Service {
             Some(url) => {
                 let store = PostgresStore::connect(url, config.max_connections).await?;
 
-                Api::new(store, limiter).router(&config.allowed_origins)
+                Api::new(store, limiter).into_router(&config.allowed_origins)
             }
             None => {
                 tracing::warn!("DATABASE_URL is not set; workspaces are stored in memory");
 
-                Api::new(MemoryStore::default(), limiter).router(&config.allowed_origins)
+                Api::new(MemoryStore::default(), limiter).into_router(&config.allowed_origins)
             }
         };
         let listener = TcpListener::bind(("0.0.0.0", config.port)).await?;

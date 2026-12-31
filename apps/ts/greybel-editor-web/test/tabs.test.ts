@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { EditorPage } from './support/editor-page.js';
-import { FILES, UTIL } from './support/project.js';
+import { FILES, GREET_SCRIPT } from './support/project.js';
 
 describe('the tabs of the files opened', () => {
   it('should open a tab per file, after the selected one', async () => {
@@ -42,7 +42,7 @@ describe('the tabs of the files opened', () => {
     const editor = await EditorPage.open(
       EditorPage.encodeProject('main.src', {
         'main.src': 'import_code("/util.src")\nprint(greet("Ada"))',
-        'util.src': UTIL
+        'util.src': GREET_SCRIPT
       })
     );
     const { page } = editor;

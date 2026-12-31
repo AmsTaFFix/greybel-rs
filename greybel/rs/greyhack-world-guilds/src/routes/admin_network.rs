@@ -1,5 +1,3 @@
-//! Guild Admin Restore operations of the `adminNetwork` object.
-
 use greyhack_world_programs::protocol::{AdminSetAdminRestore, Failure, Outcome};
 use greyhack_world_router::RouteTable;
 

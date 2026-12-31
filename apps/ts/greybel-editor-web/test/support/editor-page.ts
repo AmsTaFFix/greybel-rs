@@ -6,7 +6,6 @@ import { expect, onTestFinished } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
-/** The editor page in Chromium, served from the test build (`vite build --mode test`). */
 export class EditorPage {
   static #server: Promise<PreviewServer> | undefined;
 
@@ -16,12 +15,10 @@ export class EditorPage {
     this.page = page;
   }
 
-  /** Opens the project `text` encodes. `prepare` runs before navigation, e.g. to route requests. */
   static open(text: string, prepare?: (page: Page) => Promise<void>): Promise<EditorPage> {
     return EditorPage.openWithQuery(new URLSearchParams({ c: btoa(encodeURIComponent(text)) }), prepare);
   }
 
-  /** Opens the page with `query`, such as `?id=` of a saved project. */
   static async openWithQuery(query: URLSearchParams, prepare?: (page: Page) => Promise<void>): Promise<EditorPage> {
     EditorPage.#server ??= preview({ root: ROOT, mode: 'test', logLevel: 'warn', preview: { port: 0, open: false } });
 
@@ -47,12 +44,10 @@ export class EditorPage {
     return new EditorPage(page);
   }
 
-  /** The text of a project document, as a share link carries it. */
   static encodeProject(entry: string, files: Readonly<Record<string, string>>): string {
     return JSON.stringify({ greybel: 'project', version: 1, entry, files });
   }
 
-  /** Waits until the debugger shows a stop. */
   async waitForStop(): Promise<void> {
     await this.page.locator('.debug-panel.stopped').waitFor();
   }
@@ -88,7 +83,6 @@ export class EditorPage {
     await this.getFileEntry(path).locator('.file-path').click();
   }
 
-  /** Replaces the code of the file shown. */
   async typeCode(code: string): Promise<void> {
     await this.page.locator('.cm-content').click();
     await this.page.keyboard.press('ControlOrMeta+A');
@@ -140,11 +134,11 @@ export class EditorPage {
     await this.page.locator('select.profile').selectOption(profile);
   }
 
-  /** Runs the selected terminal's script with `profile` until it ends. */
+  /** The terminal's text comes from its worker and can lag behind the run's end: poll it. */
   async runToEnd(profile: string): Promise<void> {
     await this.selectProfile(profile);
     await this.page.locator('button.run').click();
-    await expect.poll(() => this.page.locator('button.run').isEnabled(), { timeout: 10_000 }).toBe(true);
+    await expect.poll(() => this.page.locator('button.run').isEnabled()).toBe(true);
   }
 
   getSplitter(name: string): Locator {
@@ -156,11 +150,11 @@ export class EditorPage {
 
     if (box === null) throw new Error(`the page shows no splitter ${name}`);
 
-    const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const startPoint = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 
-    await this.page.mouse.move(start.x, start.y);
+    await this.page.mouse.move(startPoint.x, startPoint.y);
     await this.page.mouse.down();
-    await this.page.mouse.move(start.x + x, start.y + y, { steps: 4 });
+    await this.page.mouse.move(startPoint.x + x, startPoint.y + y, { steps: 4 });
     await this.page.mouse.up();
   }
 }

@@ -13,11 +13,11 @@ impl fmt::Display for RustSource<'_, FontSet> {
         let set = self.value;
 
         self.open(f, "::text_mesh_font::FontSet")?;
-        self.slice(f, "fonts", &set.fonts)?;
-        self.field(f, "primary", set.primary)?;
-        self.slice(f, "global_fallbacks", &set.global_fallbacks)?;
-        self.field(f, "missing_glyph", Literal::char(set.missing_glyph))?;
-        self.field(f, "sprites", self.descend(&set.sprites))?;
+        self.write_slice(f, "fonts", &set.fonts)?;
+        self.write_field(f, "primary", set.primary)?;
+        self.write_slice(f, "global_fallbacks", &set.global_fallbacks)?;
+        self.write_field(f, "missing_glyph", Literal::from_char(set.missing_glyph))?;
+        self.write_field(f, "sprites", self.descend(&set.sprites))?;
 
         self.close(f)
     }
@@ -28,22 +28,24 @@ impl fmt::Display for RustSource<'_, FontAsset> {
         let font = self.value;
 
         self.open(f, "::text_mesh_font::FontAsset")?;
-        self.field(f, "name", Literal::borrowed_str(&font.name))?;
-        self.field(f, "face", self.descend(&font.face))?;
-        self.field(f, "style", self.descend(&font.style))?;
-        self.slice(f, "glyphs", &font.glyphs)?;
-        self.slice(f, "kerning", &font.kerning)?;
-        self.slice(f, "fallbacks", &font.fallbacks)?;
+        self.write_field(f, "name", Literal::from_borrowed_str(&font.name))?;
+        self.write_field(f, "face", self.descend(&font.face))?;
+        self.write_field(f, "style", self.descend(&font.style))?;
+        self.write_slice(f, "glyphs", &font.glyphs)?;
+        self.write_slice(f, "kerning", &font.kerning)?;
+        self.write_slice(f, "fallbacks", &font.fallbacks)?;
         match &font.material {
             Some(material) => {
-                self.field(f, "material", format!("Some({})", self.descend(material)))?;
+                self.write_field(f, "material", format!("Some({})", self.descend(material)))?;
             }
-            None => self.field(f, "material", "None")?,
+            None => self.write_field(f, "material", "None")?,
         }
 
         match &font.atlas {
-            Some(atlas) => self.field(f, "atlas", format!("Some({})", self.descend(atlas)))?,
-            None => self.field(f, "atlas", "None")?,
+            Some(atlas) => {
+                self.write_field(f, "atlas", format!("Some({})", self.descend(atlas)))?
+            }
+            None => self.write_field(f, "atlas", "None")?,
         }
 
         self.close(f)
@@ -74,7 +76,7 @@ impl fmt::Display for RustSource<'_, FaceInfo> {
             ("strikethrough_thickness", face.strikethrough_thickness),
             ("tab_width", face.tab_width),
         ] {
-            self.field(f, name, Literal::float(value))?;
+            self.write_field(f, name, Literal::from_float(value))?;
         }
 
         self.close(f)
@@ -86,16 +88,16 @@ impl fmt::Display for RustSource<'_, FontStyleSettings> {
         let style = self.value;
 
         self.open(f, "::text_mesh_font::FontStyleSettings")?;
-        self.field(f, "normal_style", Literal::float(style.normal_style))?;
-        self.field(
+        self.write_field(f, "normal_style", Literal::from_float(style.normal_style))?;
+        self.write_field(
             f,
             "normal_spacing_offset",
-            Literal::float(style.normal_spacing_offset),
+            Literal::from_float(style.normal_spacing_offset),
         )?;
-        self.field(f, "bold_style", Literal::float(style.bold_style))?;
-        self.field(f, "bold_spacing", Literal::float(style.bold_spacing))?;
-        self.field(f, "italic_style", style.italic_style)?;
-        self.field(f, "tab_size", style.tab_size)?;
+        self.write_field(f, "bold_style", Literal::from_float(style.bold_style))?;
+        self.write_field(f, "bold_spacing", Literal::from_float(style.bold_spacing))?;
+        self.write_field(f, "italic_style", style.italic_style)?;
+        self.write_field(f, "tab_size", style.tab_size)?;
 
         self.close(f)
     }
@@ -113,8 +115,9 @@ impl fmt::Display for RustSource<'_, SdfMaterial> {
             ("outline_softness", material.outline_softness),
             ("weight_normal", material.weight_normal),
             ("weight_bold", material.weight_bold),
+            ("sharpness", material.sharpness),
         ] {
-            self.field(f, name, Literal::float(value))?;
+            self.write_field(f, name, Literal::from_float(value))?;
         }
 
         self.close(f)
@@ -128,7 +131,7 @@ impl fmt::Display for RustSource<'_, Glyph> {
         write!(
             f,
             "::text_mesh_font::Glyph {{ character: {}, metrics: {}, rect: {} }}",
-            Literal::char(glyph.character),
+            Literal::from_char(glyph.character),
             self.descend(&glyph.metrics),
             self.descend(&glyph.rect)
         )
@@ -142,11 +145,11 @@ impl fmt::Display for RustSource<'_, GlyphMetrics> {
         write!(
             f,
             "::text_mesh_font::GlyphMetrics {{ width: {}, height: {}, bearing_x: {}, bearing_y: {}, advance: {} }}",
-            Literal::float(metrics.width),
-            Literal::float(metrics.height),
-            Literal::float(metrics.bearing_x),
-            Literal::float(metrics.bearing_y),
-            Literal::float(metrics.advance)
+            Literal::from_float(metrics.width),
+            Literal::from_float(metrics.height),
+            Literal::from_float(metrics.bearing_x),
+            Literal::from_float(metrics.bearing_y),
+            Literal::from_float(metrics.advance)
         )
     }
 }
@@ -158,8 +161,8 @@ impl fmt::Display for RustSource<'_, Kerning> {
         write!(
             f,
             "::text_mesh_font::Kerning {{ first: {}, second: {}, pair: {} }}",
-            Literal::char(kerning.first),
-            Literal::char(kerning.second),
+            Literal::from_char(kerning.first),
+            Literal::from_char(kerning.second),
             self.descend(&kerning.pair)
         )
     }
@@ -183,10 +186,10 @@ impl fmt::Display for RustSource<'_, GlyphAdjustment> {
         write!(
             f,
             "::text_mesh_font::GlyphAdjustment {{ x_placement: {}, y_placement: {}, x_advance: {}, y_advance: {} }}",
-            Literal::float(adjustment.x_placement),
-            Literal::float(adjustment.y_placement),
-            Literal::float(adjustment.x_advance),
-            Literal::float(adjustment.y_advance)
+            Literal::from_float(adjustment.x_placement),
+            Literal::from_float(adjustment.y_placement),
+            Literal::from_float(adjustment.x_advance),
+            Literal::from_float(adjustment.y_advance)
         )
     }
 }

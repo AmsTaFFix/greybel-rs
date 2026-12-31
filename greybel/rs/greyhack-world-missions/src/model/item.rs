@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 
 use super::{FileItem, FirewallItem};
 
-/// Runtime tags of an item (`MissionItem.runtimeTags`), lines in its texts.
+/// Grey Hack `MissionItem.runtimeTags`.
 pub type TagMap = BTreeMap<String, String>;
 
-/// What an item is (`MissionConfig.TypeItem` and the class of each).
+/// Grey Hack `MissionConfig.TypeItem`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ItemKind {
     ChatLog {
@@ -36,10 +36,10 @@ pub enum ItemKind {
     Firewall(FirewallItem),
 }
 
-/// `MissionConfig.MissionItem`: what a computer of a mission is given.
+/// Grey Hack `MissionConfig.MissionItem`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MissionItem {
-    /// The text the item shows (`MissionItem.ID`), or for a service the text of its website.
+    /// Grey Hack `MissionItem.ID`: the shown text, or a service's website text.
     pub id: String,
     pub is_evidence: bool,
     pub runtime_tags: TagMap,

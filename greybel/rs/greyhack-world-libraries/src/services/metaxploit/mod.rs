@@ -1,5 +1,3 @@
-//! Metaxploit: scanning libraries, opening sessions, and reverse shells.
-
 pub(crate) mod net_use;
 pub(crate) mod rshell;
 pub(crate) mod scan;
@@ -38,14 +36,13 @@ impl LibraryObjectAccess for Metaxploit {
     }
 }
 
-/// A world service with only its declared dependencies.
 pub struct Metaxploit {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) reverse_shells: std::rc::Rc<crate::storage::ReverseShellRepository>,
     pub(crate) computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
     pub(crate) files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
     pub(crate) networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,
-    pub(crate) generator: greyhack_world_modules::Dep<crate::Generator>,
+    pub(crate) generator: greyhack_world_modules::Dep<crate::LibraryFileService>,
     pub(crate) network_generation:
         greyhack_world_modules::Dep<dyn greyhack_world_core::NetworkGeneration>,
 }
@@ -57,7 +54,7 @@ impl Metaxploit {
         computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
         files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
         networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,
-        generator: greyhack_world_modules::Dep<crate::Generator>,
+        generator: greyhack_world_modules::Dep<crate::LibraryFileService>,
         network_generation: greyhack_world_modules::Dep<dyn greyhack_world_core::NetworkGeneration>,
     ) -> Self {
         Self {
@@ -73,7 +70,6 @@ impl Metaxploit {
 }
 
 impl Metaxploit {
-    /// Returns the service or router computer of `session` if it still exists.
     pub(crate) async fn session_computer(
         &self,
         session: &NetSessionRef,
@@ -83,17 +79,15 @@ impl Metaxploit {
             NetSessionRef::Router(kernel) => kernel.router.computer(),
         };
 
-        Ok(self.networks.topology.computer(id).await?.map(|_| id))
+        Ok(self.networks.topology.find_computer(id).await?.map(|_| id))
     }
 
-    /// Returns the reverse shells registered on `router`.
     pub async fn reverse_shells(&self, router: RouterId) -> Result<Vec<ReverseShell>> {
         self.reverse_shells.reverse_shells(router).await
     }
 }
 
 impl Metaxploit {
-    /// Registers a reverse shell on `router`.
     pub async fn insert_reverse_shell(
         &self,
         router: RouterId,

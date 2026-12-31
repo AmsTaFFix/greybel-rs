@@ -69,7 +69,7 @@ impl Diagnostic {
     pub fn reported_kind(&self) -> ErrorKind {
         match self {
             Self::Lexer(
-                LexerDiagnostic::UnclosedString | LexerDiagnostic::WithoutRelatedKeyword { .. },
+                LexerDiagnostic::UnclosedString | LexerDiagnostic::MissingRelatedKeyword { .. },
             ) => ErrorKind::Lexer,
             _ => ErrorKind::Parser,
         }
@@ -85,7 +85,7 @@ impl Diagnostic {
                 | ExpectationDiagnostic::Parameter { .. },
             )
             | Self::Keyword(
-                KeywordDiagnostic::Unexpected(_) | KeywordDiagnostic::JumpOutsideLoop(_),
+                KeywordDiagnostic::UnexpectedKeyword(_) | KeywordDiagnostic::JumpOutsideLoop(_),
             )
             | Self::Statement(StatementDiagnostic::ForWithoutSequence) => ReportedLine::Token,
             Self::Block(BlockDiagnostic::MissingEnd { .. })

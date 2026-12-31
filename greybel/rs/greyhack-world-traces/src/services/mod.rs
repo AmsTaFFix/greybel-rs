@@ -1,5 +1,3 @@
-//! Active and passive traces and player strikes.
-
 mod active_traces;
 mod events;
 mod passive_traces;

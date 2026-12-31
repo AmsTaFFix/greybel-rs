@@ -1,21 +1,16 @@
-//! Implements `launch` and child programs entered by it and `start_terminal`.
-//! These async natives are hand-written because the native macro supplies no `vm` parameter.
-//! After the server starts a child, the native enters a child context in the same VM and heap and returns when it exits.
-//! Child-retained values, including closures in the custom object, remain usable by the parent; compiled code is cached across launches.
-
 mod cache;
 mod child_end;
 mod child_start;
 
-pub(crate) use cache::{CachedCode, LaunchCache, launch_key};
+pub(crate) use cache::{CachedCode, LaunchCache, create_launch_key};
 pub(super) use child_start::{ChildLocation, ChildStart};
 use greybel_interpreter::{
     ArgContainer, Native, NativeDefault, NativeFuture, NativeOutput, NativeParam, Value, Vm,
 };
 
-use super::shell;
+use super::find_shell;
 use crate::error::IntrinsicError;
-use crate::game::client::failure::invalid_shell;
+use crate::game::client::failure::INVALID_SHELL;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::object;
 use crate::protocol::{Failure, LaunchFailure, LaunchOutcome, ShellLaunch};
@@ -25,17 +20,14 @@ static LAUNCH_PARAMS: &[NativeParam] = &[
     NativeParam::with_default("params", NativeDefault::String("")),
 ];
 
-/// Implements `launch(path, params)`: runs executable `path` in a child context and splits `params` on whitespace.
 pub static LAUNCH: Native = Native::from_async_fn(None, LAUNCH_PARAMS, true, launch);
 
 fn launch(vm: &mut Vm, args: &ArgContainer) -> NativeFuture {
-    // `launch` requires a receiver whose class has the method, a path, and text parameters
-    // (`ShellIntrinsics.launch`).
     let invalid =
         || NativeOutput::ready(Err::<Value, _>(IntrinsicError::InvalidArguments("launch")));
     let path = args.get("path").as_str().filter(|path| !path.is_empty());
     let Some(path) = path.filter(|_| {
-        object::this(vm, args.self_value(), "launch").is_some()
+        object::find_method_object(vm, args.self_value(), "launch").is_some()
             && args.get("params").as_str().is_some()
     }) else {
         return invalid();
@@ -45,8 +37,8 @@ fn launch(vm: &mut Vm, args: &ArgContainer) -> NativeFuture {
         return NativeOutput::ready(Err::<Value, _>(error));
     }
 
-    let Some(access) = shell(vm, args.self_value(), "launch") else {
-        return NativeOutput::ready(invalid_shell());
+    let Some(access) = find_shell(vm, args.self_value(), "launch") else {
+        return NativeOutput::ready(INVALID_SHELL);
     };
 
     let path = path.to_owned();
@@ -79,20 +71,18 @@ fn launch(vm: &mut Vm, args: &ArgContainer) -> NativeFuture {
                 source_map,
             }) => {
                 let paths = ChildLocation {
-                    current: session.home.clone(),
-                    launch: child.game.session.program_path.clone(),
-                    program: session.path.clone(),
+                    current_folder: session.home.clone(),
+                    launch_path: child.game.session.program_path.clone(),
+                    program_path: session.path.clone(),
                 };
 
                 child
                     .enter(session, paths, source, source_map, params)
                     .await
             }
-            // Unlike other launch refusals, the safe-terminal GUI error is the intrinsic's return value.
             Ok(LaunchOutcome::Failure(Failure::Launch(LaunchFailure::GuiUnavailable))) => {
                 NativeOutput::new("Error: Desktop GUI is not running.")
             }
-            // Printed launch refusals arrive before this response.
             Ok(LaunchOutcome::Failure(_) | LaunchOutcome::Refusal) | Err(_) => {
                 NativeOutput::new(false)
             }

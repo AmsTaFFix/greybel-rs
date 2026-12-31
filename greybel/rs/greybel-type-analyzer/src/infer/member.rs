@@ -1,9 +1,25 @@
+use greybel_core::NodeId;
 use greybel_symbols::names::SELF;
+use rustc_hash::FxHashMap;
 
 use super::Inference;
 use super::generic::{BindingTable, Evidence};
 use crate::model::{ApiMethod, Key, KeyRef, MapId};
 use crate::types::{ApiFunction, FunctionRef, Type, TypeId, TypeTable};
+
+#[derive(Default)]
+pub(crate) struct ApiMethodTable(FxHashMap<((usize, usize), TypeId), Option<TypeId>>);
+
+impl ApiMethodTable {
+    fn get(&self, function: ApiFunction, receiver: TypeId) -> Option<&Option<TypeId>> {
+        self.0.get(&(TypeTable::api_key(function), receiver))
+    }
+
+    fn insert(&mut self, function: ApiFunction, receiver: TypeId, method: Option<TypeId>) {
+        self.0
+            .insert((TypeTable::api_key(function), receiver), method);
+    }
+}
 
 impl Inference<'_> {
     pub(crate) fn method_type(&mut self, ty: TypeId, receiver: TypeId) -> TypeId {
@@ -16,15 +32,13 @@ impl Inference<'_> {
     }
 
     fn api_method(&mut self, function: ApiFunction, receiver: TypeId) -> Option<TypeId> {
-        let key = (TypeTable::api_key(function), receiver);
-
-        if let Some(&method) = self.api_methods.get(&key) {
+        if let Some(&method) = self.api_methods.get(function, receiver) {
             return method;
         }
 
         let method = self.specialize_api_function(function, receiver);
 
-        self.api_methods.insert(key, method);
+        self.api_methods.insert(function, receiver, method);
 
         method
     }
@@ -102,29 +116,37 @@ impl Inference<'_> {
         }
     }
 
-    pub(crate) fn assign_dynamic_entry(&mut self, base: TypeId, key: TypeId, value: TypeId) {
+    pub(crate) fn assign_dynamic_entry(
+        &mut self,
+        node: NodeId,
+        base: TypeId,
+        key: TypeId,
+        value: TypeId,
+    ) {
         let maps: Vec<MapId> = self.types.object_maps(base).collect();
+        let site = self.position.site(node);
 
         for map in maps {
             let data = self.model.map(map);
             let (key_slot, value_slot) = (data.dynamic_key, data.dynamic_value);
 
+            self.model.add_dynamic_write(map, site);
             self.widen(key_slot, key);
             self.widen(value_slot, value);
         }
     }
 
     pub(crate) fn entry_values_for_key(&mut self, map: MapId, key: TypeId) -> TypeId {
-        let mut accepts_strings = false;
-        let mut accepts_numbers = false;
+        let mut has_string_keys = false;
+        let mut has_number_keys = false;
 
         for variant in self.types.variants(key) {
             match self.types.get(self.types.without_literal(variant)) {
-                Type::String => accepts_strings = true,
-                Type::Number => accepts_numbers = true,
+                Type::String => has_string_keys = true,
+                Type::Number => has_number_keys = true,
                 _ => {
-                    accepts_strings = true;
-                    accepts_numbers = true;
+                    has_string_keys = true;
+                    has_number_keys = true;
                 }
             }
         }
@@ -134,8 +156,8 @@ impl Inference<'_> {
             .entries
             .iter()
             .filter(|(key, _)| match key {
-                Key::String(_) => accepts_strings,
-                Key::Number(_) => accepts_numbers,
+                Key::String(_) => has_string_keys,
+                Key::Number(_) => has_number_keys,
             })
             .map(|(_, &slot)| self.model.slot_type(slot))
             .collect();

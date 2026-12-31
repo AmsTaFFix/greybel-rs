@@ -1,17 +1,15 @@
-//! Tests semantic tokens from lexical syntax and parser-resolved identifiers.
-
 use greybel_lsp::types as lsp;
 use serde_json::json;
 
-use crate::support::highlight::absolute;
-use crate::support::{Client, uri};
+use crate::support::highlight::to_absolute;
+use crate::support::{Client, create_uri};
 
 #[test]
 fn should_classify_tokens_and_identifiers() {
     let mut client = Client::new(&[]);
-    let initialized = client.initialize();
+    let initialize_result = client.initialize();
     let Some(lsp::SemanticTokensProvider::SemanticTokensOptions(options)) =
-        initialized.capabilities.semantic_tokens_provider
+        initialize_result.capabilities.semantic_tokens_provider
     else {
         panic!("semantic tokens");
     };
@@ -23,30 +21,30 @@ fn should_classify_tokens_and_identifiers() {
 
     let tokens = client
         .request::<lsp::SemanticTokensRequest>(
-            json!({ "textDocument": { "uri": uri("main.src") } }),
+            json!({ "textDocument": { "uri": create_uri("main.src") } }),
         )
         .expect("tokens");
-    let tokens = absolute(&tokens.data, &options.legend.token_types);
-    let at = |line: u32, character: u32| {
+    let tokens = to_absolute(&tokens.data, &options.legend.token_types);
+    let find_token = |line: u32, character: u32| {
         tokens
             .iter()
             .find(|token| token.0 == line && token.1 == character)
             .map(|token| (token.2, token.3.as_str()))
     };
 
-    assert_eq!(at(0, 0), Some((5, "comment")));
-    assert_eq!(at(1, 0), Some((1, "variable")));
-    assert_eq!(at(1, 2), Some((1, "operator")));
-    assert_eq!(at(1, 4), Some((8, "keyword")));
-    assert_eq!(at(1, 12), Some((1, "punctuator")));
-    assert_eq!(at(1, 13), Some((1, "parameter")));
-    assert_eq!(at(1, 20), Some((1, "number")));
-    assert_eq!(at(2, 11), Some((3, "property")));
-    assert_eq!(at(2, 17), Some((3, "string")));
-    assert_eq!(at(4, 0), Some((1, "function")));
-    assert_eq!(at(4, 2), Some((4, "constant")));
-    assert_eq!(at(5, 0), Some((5, "function")));
-    assert_eq!(at(5, 6), Some((4, "constant")));
+    assert_eq!(find_token(0, 0), Some((5, "comment")));
+    assert_eq!(find_token(1, 0), Some((1, "variable")));
+    assert_eq!(find_token(1, 2), Some((1, "operator")));
+    assert_eq!(find_token(1, 4), Some((8, "keyword")));
+    assert_eq!(find_token(1, 12), Some((1, "punctuator")));
+    assert_eq!(find_token(1, 13), Some((1, "parameter")));
+    assert_eq!(find_token(1, 20), Some((1, "number")));
+    assert_eq!(find_token(2, 11), Some((3, "property")));
+    assert_eq!(find_token(2, 17), Some((3, "string")));
+    assert_eq!(find_token(4, 0), Some((1, "function")));
+    assert_eq!(find_token(4, 2), Some((4, "constant")));
+    assert_eq!(find_token(5, 0), Some((5, "function")));
+    assert_eq!(find_token(5, 6), Some((4, "constant")));
 }
 
 #[test]
@@ -58,7 +56,7 @@ fn should_split_a_token_spanning_lines() {
 
     let tokens = client
         .request::<lsp::SemanticTokensRequest>(
-            json!({ "textDocument": { "uri": uri("main.src") } }),
+            json!({ "textDocument": { "uri": create_uri("main.src") } }),
         )
         .expect("tokens");
     let comments: Vec<_> = tokens
@@ -81,9 +79,9 @@ fn should_split_a_token_spanning_lines() {
 #[test]
 fn should_classify_the_code_inside_a_string_template() {
     let mut client = Client::new(&[]);
-    let initialized = client.initialize();
+    let initialize_result = client.initialize();
     let Some(lsp::SemanticTokensProvider::SemanticTokensOptions(options)) =
-        initialized.capabilities.semantic_tokens_provider
+        initialize_result.capabilities.semantic_tokens_provider
     else {
         panic!("semantic tokens");
     };
@@ -92,18 +90,18 @@ fn should_classify_the_code_inside_a_string_template() {
 
     let tokens = client
         .request::<lsp::SemanticTokensRequest>(
-            json!({ "textDocument": { "uri": uri("main.src") } }),
+            json!({ "textDocument": { "uri": create_uri("main.src") } }),
         )
         .expect("tokens");
-    let tokens = absolute(&tokens.data, &options.legend.token_types);
-    let line: Vec<(u32, u32, &str)> = tokens
+    let tokens = to_absolute(&tokens.data, &options.legend.token_types);
+    let line_tokens: Vec<(u32, u32, &str)> = tokens
         .iter()
         .filter(|token| token.0 == 1 && token.1 >= 4)
         .map(|token| (token.1, token.2, token.3.as_str()))
         .collect();
 
     assert_eq!(
-        line,
+        line_tokens,
         [
             (4, 4, "string"),
             (8, 1, "variable"),
@@ -117,9 +115,9 @@ fn should_classify_the_code_inside_a_string_template() {
 #[test]
 fn should_classify_contextual_keywords_and_types() {
     let mut client = Client::new(&[]);
-    let initialized = client.initialize();
+    let initialize_result = client.initialize();
     let Some(lsp::SemanticTokensProvider::SemanticTokensOptions(options)) =
-        initialized.capabilities.semantic_tokens_provider
+        initialize_result.capabilities.semantic_tokens_provider
     else {
         panic!("semantic tokens");
     };
@@ -131,41 +129,41 @@ fn should_classify_contextual_keywords_and_types() {
 
     let tokens = client
         .request::<lsp::SemanticTokensRequest>(
-            json!({ "textDocument": { "uri": uri("main.src") } }),
+            json!({ "textDocument": { "uri": create_uri("main.src") } }),
         )
         .expect("tokens");
-    let tokens = absolute(&tokens.data, &options.legend.token_types);
-    let at = |line: u32, character: u32| {
+    let tokens = to_absolute(&tokens.data, &options.legend.token_types);
+    let find_token = |line: u32, character: u32| {
         tokens
             .iter()
             .find(|token| token.0 == line && token.1 == character)
             .map(|token| token.3.as_str())
     };
 
-    assert_eq!(at(0, 0), Some("keyword"));
-    assert_eq!(at(0, 7), Some("type"));
-    assert_eq!(at(1, 12), Some("keyword"));
-    assert_eq!(at(2, 6), Some("keyword"));
-    assert_eq!(at(2, 9), Some("type"));
-    assert_eq!(at(3, 0), Some("keyword"));
-    assert_eq!(at(3, 5), Some("type"));
-    assert_eq!(at(4, 10), Some("keyword"));
-    assert_eq!(at(4, 18), Some("type"));
-    assert_eq!(at(5, 2), Some("keyword"));
-    assert_eq!(at(5, 11), Some("property"));
-    assert_eq!(at(5, 15), Some("type"));
-    assert_eq!(at(6, 2), Some("function"));
-    assert_eq!(at(6, 7), Some("parameter"));
-    assert_eq!(at(6, 12), Some("type"));
-    assert_eq!(at(8, 0), Some("variable"));
+    assert_eq!(find_token(0, 0), Some("keyword"));
+    assert_eq!(find_token(0, 7), Some("type"));
+    assert_eq!(find_token(1, 12), Some("keyword"));
+    assert_eq!(find_token(2, 6), Some("keyword"));
+    assert_eq!(find_token(2, 9), Some("type"));
+    assert_eq!(find_token(3, 0), Some("keyword"));
+    assert_eq!(find_token(3, 5), Some("type"));
+    assert_eq!(find_token(4, 10), Some("keyword"));
+    assert_eq!(find_token(4, 18), Some("type"));
+    assert_eq!(find_token(5, 2), Some("keyword"));
+    assert_eq!(find_token(5, 11), Some("property"));
+    assert_eq!(find_token(5, 15), Some("type"));
+    assert_eq!(find_token(6, 2), Some("function"));
+    assert_eq!(find_token(6, 7), Some("parameter"));
+    assert_eq!(find_token(6, 12), Some("type"));
+    assert_eq!(find_token(8, 0), Some("variable"));
 }
 
 #[test]
 fn should_mark_api_function_names_as_default_library() {
     let mut client = Client::new(&[]);
-    let initialized = client.initialize();
+    let initialize_result = client.initialize();
     let Some(lsp::SemanticTokensProvider::SemanticTokensOptions(options)) =
-        initialized.capabilities.semantic_tokens_provider
+        initialize_result.capabilities.semantic_tokens_provider
     else {
         panic!("semantic tokens");
     };
@@ -179,11 +177,11 @@ fn should_mark_api_function_names_as_default_library() {
 
     let tokens = client
         .request::<lsp::SemanticTokensRequest>(
-            json!({ "textDocument": { "uri": uri("main.src") } }),
+            json!({ "textDocument": { "uri": create_uri("main.src") } }),
         )
         .expect("tokens");
     let (mut line, mut character) = (0, 0);
-    let mut library = Vec::new();
+    let mut library_positions = Vec::new();
 
     for token in &tokens.data {
         line += token.delta_line;
@@ -194,9 +192,9 @@ fn should_mark_api_function_names_as_default_library() {
         };
 
         if token.token_modifiers_bitset == 1 {
-            library.push((line, character));
+            library_positions.push((line, character));
         }
     }
 
-    assert_eq!(library, [(3, 0), (4, 8), (5, 6)]);
+    assert_eq!(library_positions, [(3, 0), (4, 8), (5, 6)]);
 }

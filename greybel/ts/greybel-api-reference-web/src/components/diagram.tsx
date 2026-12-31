@@ -1,6 +1,10 @@
+import { NPM_CDN } from 'greybel-endpoints';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-/** Renders Mermaid `source` as a zoomable, draggable SVG. Shows the source until rendering succeeds, or if it fails. */
+/**
+ * Shows the `source` until rendering succeeds, or if it fails. Renders only once the diagram is on screen, so a page
+ * whose diagrams sit in hidden or unscrolled sections neither loads Mermaid nor blocks on its layout.
+ */
 export function Diagram({ source }: { source: string }) {
   const viewport = useRef<HTMLDivElement>(null);
   const view = useRef<DiagramView | undefined>(undefined);
@@ -8,14 +12,24 @@ export function Diagram({ source }: { source: string }) {
 
   useEffect(() => {
     let isCurrent = true;
+    const element = viewport.current;
 
-    void new DiagramRenderer().render(source).then((svg) => {
-      if (!isCurrent || svg === undefined || viewport.current === null) return;
-      view.current = new DiagramView(viewport.current, svg, setZoom);
+    if (element === null) return;
+
+    const visibility = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      visibility.disconnect();
+      void new DiagramRenderer().render(source).then((svg) => {
+        if (!isCurrent || svg === undefined || viewport.current === null) return;
+        view.current = new DiagramView(viewport.current, svg, setZoom);
+      });
     });
+
+    visibility.observe(element);
 
     return () => {
       isCurrent = false;
+      visibility.disconnect();
       view.current?.dispose();
       view.current = undefined;
     };
@@ -59,10 +73,7 @@ const ZOOM_STEP = 1.25;
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 4;
 
-/**
- * Shows a diagram's SVG at a zoom: buttons, Ctrl or Cmd with the mouse wheel around the pointer, and dragging to
- * move it. Starts fitted to the width, at most at 100%.
- */
+/** Starts fitted to the width, at most at 100%. */
 class DiagramView {
   readonly #viewport: HTMLElement;
   readonly #svg: SVGSVGElement;
@@ -190,10 +201,10 @@ class DiagramView {
 
 type Mermaid = typeof import('mermaid').default;
 
-/** Mermaid ES build matching the `mermaid` dev dependency; loaded on pages with diagrams. */
-export const MERMAID_URL = 'https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs';
+/** Matches the `mermaid` dev dependency. */
+export const MERMAID_URL = `${NPM_CDN}/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs`;
 
-/** Loads Mermaid once from `MERMAID_URL` and renders diagrams with ids unique on the page. */
+/** Loads Mermaid once; diagram ids are unique on the page. */
 class DiagramRenderer {
   static #mermaid: Promise<Mermaid> | undefined;
   static #count = 0;

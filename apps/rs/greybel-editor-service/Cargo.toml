@@ -1,7 +1,7 @@
 [package]
 name = "greybel-editor-service"
 description = "HTTP service that stores the projects the web editor and greybel-vs share, in Postgres"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.93"
@@ -9,25 +9,26 @@ repository = "https://github.com/ayecue/greybel-rs"
 publish = false
 autotests = false
 
-# Built and deployed on its own: not a member of the apps/rs workspace.
 [workspace]
 members = ["."]
 
 [dependencies]
 axum = "0.8"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 sha2 = "0.10"
+typecast-core = "1.0.1"
+typecast-json = "1.0.1"
+typedef-core = "1.0.1"
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "uuid", "chrono", "migrate", "macros"] }
-chrono = { version = "0.4", default-features = false, features = ["serde", "clock"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tower-http = { version = "0.6", features = ["cors", "limit", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
-uuid = { version = "1", features = ["v4", "serde"] }
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+serde_json = "1"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 

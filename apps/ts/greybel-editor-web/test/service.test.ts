@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 
 import { EditorPage } from './support/editor-page.js';
 
-/** The `EDITOR_SERVICE_URL` of `.env.test`. */
 const SERVICE_URL = 'http://editor-service.test';
 const FILES = { 'main.src': 'import_code("lib/util.src")\nprint(x)', 'lib/util.src': 'x = 1' };
 

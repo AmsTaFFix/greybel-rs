@@ -1,18 +1,16 @@
-//! Snapshot tests for `tests/fixtures/greyscript/`. Update with `INSTA_UPDATE=always cargo test`.
-
 use greybel_documents_fs_provider::FsProvider;
 use greybel_transpiler::Transpiler;
 
-use crate::support::greyscript::{fixtures, modes};
-use crate::support::unobfuscated;
+use crate::support::greyscript::{build_modes, create_fixtures};
+use crate::support::without_obfuscation;
 
 #[test]
 fn should_transpile_every_script_in_every_mode() {
     insta::glob!("fixtures/greyscript/scripts/*.src", |path| {
         let source = std::fs::read_to_string(path).expect("script");
-        let modes = modes();
+        let modes = build_modes();
 
-        let out = fixtures().sections(modes, |options| {
+        let out = create_fixtures().render_sections(modes, |options| {
             Transpiler::new(&options).transpile(&source)
         });
 
@@ -20,20 +18,19 @@ fn should_transpile_every_script_in_every_mode() {
     });
 }
 
-/// Bundles each script with its dependencies; `import_code` files become separate outputs.
 #[test]
 fn should_bundle_every_script_in_every_mode() {
     insta::glob!("fixtures/greyscript/{scripts,special}/*.src", |path| {
-        let entry = FsProvider::uri(path);
-        let modes = modes()
+        let entry = FsProvider::create_uri(path);
+        let modes = build_modes()
             .into_iter()
             .take(3)
-            .map(|(title, options)| (title, unobfuscated(options)));
+            .map(|(title, options)| (title, without_obfuscation(options)));
 
-        let out = fixtures().sections(modes, |options| {
+        let out = create_fixtures().render_sections(modes, |options| {
             Transpiler::new(&options)
                 .transpile_project(&entry, &FsProvider::default())
-                .map(|outputs| fixtures().outputs(&outputs))
+                .map(|outputs| create_fixtures().format_outputs(&outputs))
         });
 
         insta::assert_snapshot!(out);

@@ -1,13 +1,12 @@
-//! Runtime connection state, operation routing, and script-object storage.
-
 mod lifecycle;
 
 use std::rc::{Rc, Weak};
 
-use duplex_core::{
-    Channel, Dispatch, Driver, NextMessage, NextNotification, NotificationMessage, Responder,
-    ValidatedDecode, ValidatedEncode,
-};
+use duplex_channel::{Dispatch, Exchange, NextMessage, NextNotification};
+use duplex_core::{Message, NotificationMessage};
+use duplex_provider::Provider;
+use duplex_scheduler::{LocalTask, Scheduler};
+use duplex_transport::{Driver, Transport};
 use greyhack_world::World;
 use greyhack_world_core::WorldError;
 use greyhack_world_programs::protocol::{
@@ -17,96 +16,87 @@ use greyhack_world_router::{
     Call, CycleAccess, Operation, OperationResponse, ResponderOf, RouteCall, RouteContext,
     RouteKind,
 };
-use scheduler::{LocalTask, Scheduler};
+use typecast_binary::Binary;
 
 use crate::server::ServerState;
 use crate::{OperationError, Result};
 
-/// Runtime connection with its program trees.
 pub(crate) struct Connection {
     state: Weak<ServerState>,
     pub(crate) id: u32,
-    /// Task spawner bound to the connection transport's scheduler.
-    spawn: Spawn,
-    /// Sends throttling notices through the connection's channel.
-    throttle: Rc<dyn Fn(ProgramThrottle)>,
+    spawn: Spawner,
 }
 
-/// Task-spawning callback for a transport scheduler.
-pub(crate) type Spawn = Rc<dyn Fn(LocalTask)>;
+pub(crate) type Spawner = Rc<dyn Fn(LocalTask)>;
 
-/// Creates a task spawner from `channel`'s transport scheduler.
-pub(crate) fn spawner<D: Driver>(channel: &Channel<GameServer, D>) -> Spawn {
-    let scheduler = channel.driver().scheduler().clone();
+pub(crate) fn create_spawner<D: Driver>(transport: &Transport<D>) -> Spawner {
+    let scheduler = transport.driver().scheduler().clone();
 
     Rc::new(move |task| scheduler.spawn(task))
 }
 
-/// Registers operation and object-release handlers for connection `id` on `channel`.
 pub(crate) fn attach<D: Driver>(
     state: &Rc<ServerState>,
     id: u32,
-    channel: &Channel<GameServer, D>,
+    provider: &mut Provider<GameServer, D>,
+    spawn: &Spawner,
 ) {
-    let throttle = {
-        let channel = channel.clone();
-
-        move |notice| {
-            let _ = channel.send(&notice);
-        }
-    };
     let connection = Rc::new(Connection {
         state: Rc::downgrade(state),
         id,
-        spawn: spawner(channel),
-        throttle: Rc::new(throttle),
+        spawn: Rc::clone(spawn),
     });
-    let releases = Rc::clone(&connection);
+    let release_connection = Rc::clone(&connection);
 
-    channel.on::<ReleaseObjects>(move |message, _next| {
-        let (connection, objects) = (Rc::clone(&releases), message.objects.to_vec());
+    provider.subscribe::<ReleaseObjects<'static>>(move |message, _next| {
+        let (connection, objects) = (Rc::clone(&release_connection), message.objects.to_vec());
 
-        (releases.spawn)(Box::pin(async move {
+        (release_connection.spawn)(Box::pin(async move {
             if let Some(state) = connection.state() {
                 state.release(connection.id, &objects);
             }
         }));
     });
-    lifecycle::attach(&connection, channel);
-    greyhack_world_programs::protocol::attach_dispatch(channel, connection.clone());
+    lifecycle::attach(&connection, provider);
+    GameServer::attach_dispatch(provider, &connection);
 }
 
-/// Handlers resolve object IDs in their program tree and register returned objects. Messages with unknown
-/// objects are dropped. Database failures also drop the message after recording the error for
-/// [`WorldServer::save`](crate::WorldServer::save).
 impl Connection {
-    /// Upgrades the server reference, returning `None` after the server is dropped.
     pub(crate) fn state(&self) -> Option<Rc<ServerState>> {
         self.state.upgrade()
     }
 
-    /// Runs a lifecycle message in its own task and returns its typed response.
+    fn send_throttle(&self, state: &ServerState, program: Option<ProgramId>) {
+        if let Some(program) = program
+            && let Some(milliseconds) = state.take_throttle(self.id, program)
+            && let Some(channel) = state.index.borrow().connection_channel(self.id)
+        {
+            let _ = channel.send_program_throttle(&ProgramThrottle {
+                program,
+                milliseconds,
+            });
+        }
+    }
+
     pub(crate) fn operate<D, M, R>(
         self: &Rc<Self>,
-        channel: &Channel<GameServer, D>,
+        provider: &Provider<GameServer, D>,
         run: impl AsyncFn(&Rc<ServerState>, &Self, M) -> Result<R> + 'static,
     ) where
         D: Driver,
-        M: duplex_core::Message<
+        M: Message<
                 Sender = <GameServer as duplex_core::Peer>::Remote,
                 Exchange = OperationResponse<R>,
             > + Operation
-            + ValidatedDecode
+            + duplex_channel::InboundMessage<Binary>
             + 'static,
-        R: ValidatedEncode + ValidatedDecode + 'static,
+        R: 'static,
     {
         let connection = Rc::clone(self);
         let run = Rc::new(run);
-        let output = channel.clone();
 
-        channel.handle(move |message: M, responder: ResponderOf<M>, _next| {
-            let (connection, run, output) =
-                (Rc::clone(&connection), Rc::clone(&run), output.clone());
+        provider.handle(move |message: M, responder: ResponderOf<M>, _next| {
+            let (connection, run) = (Rc::clone(&connection), Rc::clone(&run));
             let spawn = Rc::clone(&connection.spawn);
 
             spawn(Box::pin(async move {
@@ -140,12 +130,11 @@ impl Connection {
                         .await;
                 }
 
-                respond_lifecycle(&state, &output, (connection.id, program), responder, result);
+                respond_lifecycle::<M, R>(&state, &connection, program, responder, result);
             }));
         });
     }
 
-    /// Runs a one-cycle typed route package and responds after its effects settle.
     fn cycle_route(self: &Rc<Self>, route: Box<dyn RouteCall<World, WorldError>>, commit: bool) {
         let connection = Rc::clone(self);
         let spawn = Rc::clone(&connection.spawn);
@@ -155,7 +144,7 @@ impl Connection {
                 return;
             };
             let program = route.program();
-            let key = program.and_then(|program| state.trees.of_program(program));
+            let key = program.and_then(|program| state.trees.tree_by_program(program));
 
             state
                 .respond(
@@ -170,7 +159,7 @@ impl Connection {
 
                             if world_state
                                 .tree(key)
-                                .is_none_or(|tree| tree.active(program).is_none())
+                                .is_none_or(|tree| tree.active_program(program).is_none())
                             {
                                 return Err(OperationError::Script(ScriptFailure::ProgramEnded));
                             }
@@ -199,7 +188,7 @@ impl Connection {
                                 .tree_mut(key)
                                 .expect("the indexed tree exists")
                                 .take_effects()
-                                .terminal_rebooted;
+                                .has_terminal_reboot;
 
                             state
                                 .close_lost_terminal(
@@ -222,7 +211,6 @@ impl Connection {
         }));
     }
 
-    /// Runs a wait route in tasks and cycles managed by its handlers.
     fn operate_route(self: &Rc<Self>, route: Box<dyn RouteCall<World, WorldError>>) {
         let connection = Rc::clone(self);
         let spawn = Rc::clone(&connection.spawn);
@@ -236,7 +224,7 @@ impl Connection {
                 let program = program.ok_or(OperationError::Script(ScriptFailure::ProgramEnded))?;
                 let tree = state
                     .trees
-                    .of_program(program)
+                    .tree_by_program(program)
                     .ok_or(OperationError::Script(ScriptFailure::ProgramEnded))?;
                 let (modules, trees) = {
                     let world = state.world.lock().await;
@@ -285,7 +273,7 @@ impl Connection {
 }
 
 impl Dispatch for Connection {
-    fn message<M: duplex_core::Message + ValidatedDecode + 'static>(
+    fn dispatch_message<M: Message<Exchange: Exchange> + 'static>(
         self: Rc<Self>,
         message: M,
         responder: ResponderOf<M>,
@@ -314,7 +302,7 @@ impl Dispatch for Connection {
         }
     }
 
-    fn notification<N: NotificationMessage + 'static>(
+    fn dispatch_notification<N: NotificationMessage + 'static>(
         &self,
         message: N::Ref<'_>,
         next: NextNotification<N>,
@@ -323,14 +311,16 @@ impl Dispatch for Connection {
     }
 }
 
-/// Responds to a lifecycle message and applies the tree's throttle.
-fn respond_lifecycle<D: Driver, R: ValidatedEncode>(
+fn respond_lifecycle<M, R>(
     state: &ServerState,
-    channel: &Channel<GameServer, D>,
-    (connection, program): (u32, Option<ProgramId>),
-    responder: Responder<R, ScriptFailure>,
+    connection: &Connection,
+    program: Option<ProgramId>,
+    responder: ResponderOf<M>,
     result: Result<R>,
-) {
+) where
+    M: Message<Exchange = OperationResponse<R>>,
+    R: 'static,
+{
     match result {
         Ok(value) => responder.respond(value),
         Err(OperationError::Script(failure)) => responder.fail(failure),
@@ -341,18 +331,9 @@ fn respond_lifecycle<D: Driver, R: ValidatedEncode>(
         Err(OperationError::UnknownObject) => {}
     }
 
-    if let Some(program) = program
-        && let Some(milliseconds) = state.take_throttle(connection, program)
-    {
-        let _ = channel.send(&ProgramThrottle {
-            program,
-            milliseconds,
-        });
-    }
+    connection.send_throttle(state, program);
 }
 
-/// Returns `result` or its script failure. Database errors are recorded and drop the response. Programs whose
-/// trees waited for budget receive a throttle afterward.
 fn respond(
     state: &ServerState,
     connection: &Connection,
@@ -370,12 +351,5 @@ fn respond(
         Err(OperationError::UnknownObject) => {}
     }
 
-    if let Some(program) = program
-        && let Some(milliseconds) = state.take_throttle(connection.id, program)
-    {
-        (connection.throttle)(ProgramThrottle {
-            program,
-            milliseconds,
-        });
-    }
+    connection.send_throttle(state, program);
 }

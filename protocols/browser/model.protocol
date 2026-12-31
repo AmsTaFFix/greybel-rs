@@ -1,0 +1,191 @@
+use core 2.0;
+
+/// The browser plugin's renderer: Ultralight in a sandboxed process that the bridge in the game starts, on the
+/// process's standard input and output.
+protocol Browser = "greyhack-browser" {
+    // A frame of a view travels in a single message.
+    limit 64MiB;
+
+    flavour stdio { max_message = 64MiB; }
+
+    /// The renderer process.
+    provider Renderer {
+        /// Each load of the view runs `bootstrap` before the page's scripts: a function expression the renderer calls
+        /// with the function that sends a `Command`, `send(name, argument)`. Page scripts get no reference to it.
+        message CreateView {
+            view: u32,
+            width: u32,
+            height: u32,
+            bootstrap: string,
+        }
+        message DestroyView {
+            view: u32,
+        }
+        /// Loads `html` behind a Content-Security-Policy that blocks every network request.
+        message LoadHtml {
+            view: u32,
+            html: string,
+        }
+        /// Runs once the page's DOM is ready.
+        message EvaluateScript {
+            view: u32,
+            script: string,
+        }
+        message Resize {
+            view: u32,
+            width: u32,
+            height: u32,
+        }
+        /// Positions are pixels from the view's top left.
+        message Mouse {
+            view: u32,
+            action: MouseAction,
+            x: i32,
+            y: i32,
+            button: MouseButton,
+        }
+        /// `x` and `y` are the pointer's position.
+        message Scroll {
+            view: u32,
+            unit: ScrollUnit,
+            delta_x: i32,
+            delta_y: i32,
+            x: i32,
+            y: i32,
+        }
+        /// `modifiers` combines `KeyModifier` bits.
+        message Key {
+            view: u32,
+            action: KeyAction,
+            virtual_key_code: i32,
+            modifiers: u32,
+            /// The text a paste during this event reads; pages read no clipboard otherwise.
+            clipboard?: string,
+            /// A one-time Copy or Cut operation. The page may write the clipboard once during this event.
+            write_operation?: u64,
+        }
+        message Focus {
+            view: u32,
+            focus: bool,
+        }
+        /// Makes `<img src="id.imgsrc">` show an image: premultiplied BGRA rows from the top down, `width * 4` bytes
+        /// each.
+        message RegisterImage {
+            id: string,
+            width: u32,
+            height: u32,
+            pixels: bytes,
+        }
+    }
+
+    /// The bridge in the game.
+    client Bridge {
+        /// The renderer loaded Ultralight, created its renderer and entered its sandbox. Before it, the renderer
+        /// handles no message.
+        message Ready {}
+        /// A view's bootstrap called `send`. `is_trusted` is set when the call happened while the renderer
+        /// dispatched mouse or keyboard input from the bridge.
+        message Command {
+            view: u32,
+            name: string,
+            argument: string,
+            is_trusted: bool,
+        }
+        message Console {
+            view: u32,
+            level: MessageLevel,
+            message: string,
+            source: string,
+            line: u32,
+            column: u32,
+        }
+        /// The page requested another cursor, Ultralight's `ULCursor`.
+        message Cursor {
+            view: u32,
+            cursor: i32,
+        }
+        /// A stage of the main frame's load.
+        message Load {
+            view: u32,
+            stage: LoadStage,
+            url: string,
+            failure?: LoadFailure,
+        }
+        message Log {
+            level: LogLevel,
+            message: string,
+        }
+        /// A page wrote `text` during the bridge's Copy or Cut `operation` on `view`.
+        message Clipboard {
+            view: u32,
+            operation: u64,
+            text: string,
+        }
+        /// A view's new image: BGRA rows from the bottom up, `width * 4` bytes each, as Unity's textures store them.
+        message Frame {
+            view: u32,
+            width: u32,
+            height: u32,
+            pixels: bytes,
+        }
+    }
+}
+
+enum MouseAction {
+    Move,
+    Press,
+    Release,
+}
+
+enum MouseButton {
+    None,
+    Left,
+    Middle,
+    Right,
+}
+
+enum ScrollUnit {
+    Pixel,
+    Page,
+}
+
+union KeyAction {
+    Down,
+    Up,
+    /// A physical key press, which Ultralight recommends over `Down`.
+    RawDown,
+    /// Text input of one character.
+    Character(char),
+}
+
+/// Ultralight's `ULMessageLevel`.
+enum MessageLevel {
+    Log,
+    Warning,
+    Error,
+    Debug,
+    Information,
+}
+
+enum LoadStage {
+    Begin,
+    Finish,
+    Failure,
+    DomReady,
+    WindowObjectReady,
+}
+
+struct LoadFailure {
+    code: i32,
+    description: string,
+    domain: string,
+}
+
+/// Ultralight's `ULLogLevel`.
+enum LogLevel {
+    Fatal,
+    Error,
+    Warning,
+    Information,
+    Debug,
+}

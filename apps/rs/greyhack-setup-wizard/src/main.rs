@@ -1,5 +1,3 @@
-//! greyhack-setup: sets up Grey Hack for the message hook. Without arguments it opens a window; with a command it
-//! runs on the command line.
 #![cfg_attr(all(windows, feature = "window"), windows_subsystem = "windows")]
 
 use std::process::ExitCode;

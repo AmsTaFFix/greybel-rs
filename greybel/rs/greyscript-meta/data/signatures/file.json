@@ -1,6 +1,7 @@
 {
   "type": "file",
   "extends": "map",
+  "classID": "file",
   "definitions": {
     "chmod": {
       "id": "chmod",

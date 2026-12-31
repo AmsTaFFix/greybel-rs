@@ -3,14 +3,14 @@ use std::borrow::Cow;
 use greybel_symbols::literals::NULL;
 
 use super::{BooleanLiteral, NilLiteral, PendingToken, Token, TokenKind};
-use crate::ast::atom_hash;
-use crate::lexer::{LexResult, Lexer, TokenStream, identifier_end};
+use crate::ast::AtomTable;
+use crate::lexer::{LexResult, Lexer, TokenStream};
 use crate::position::Span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Identifier {
     pub(super) span: Span,
-    pub(super) after_space: bool,
+    pub(super) has_whitespace_before: bool,
     pub(super) hash: u32,
 }
 
@@ -36,7 +36,7 @@ impl Token for Identifier {
     }
 
     fn has_whitespace_before(&self) -> bool {
-        self.after_space
+        self.has_whitespace_before
     }
 
     fn value<'s>(&self, source: &'s str) -> Cow<'s, str> {
@@ -62,7 +62,7 @@ impl<'src> Lexer<'src> {
 
         stream
             .cursor
-            .set(identifier_end(self.source.as_bytes(), from));
+            .set(Lexer::identifier_end(self.source.as_bytes(), from));
 
         let word = token_start.text(self, stream);
 
@@ -75,18 +75,21 @@ impl<'src> Lexer<'src> {
         }
 
         let token = if let Some(value) = BooleanLiteral::parse(word) {
-            token_start.finish(stream, |span, after_space| BooleanLiteral {
+            token_start.finish(stream, |span, has_whitespace_before| BooleanLiteral {
                 span,
-                after_space,
+                has_whitespace_before,
                 value,
             })
         } else if word == NULL {
-            token_start.finish(stream, |span, after_space| NilLiteral { span, after_space })
-        } else {
-            token_start.finish(stream, |span, after_space| Identifier {
+            token_start.finish(stream, |span, has_whitespace_before| NilLiteral {
                 span,
-                after_space,
-                hash: atom_hash(word),
+                has_whitespace_before,
+            })
+        } else {
+            token_start.finish(stream, |span, has_whitespace_before| Identifier {
+                span,
+                has_whitespace_before,
+                hash: AtomTable::hash(word),
             })
         };
 

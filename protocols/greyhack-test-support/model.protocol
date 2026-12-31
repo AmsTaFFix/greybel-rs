@@ -1,0 +1,1421 @@
+use core 2.0;
+
+protocol TestSupport = "greyhack_test_support" {
+    limit 16MiB;
+
+    provider TestSupportPlugin {
+        /// Gets the fixture created by the game's initial player-creation RPC.
+        message SetupPlayerRpc {
+            request: u32,
+        }
+        /// Connects the fixture computer to the router by Wi-Fi.
+        message ConnectNetworkRpc {
+            request: u32,
+            public_ip: string,
+        }
+        message WriteFileRpc {
+            request: u32,
+            path: string,
+            content: string,
+        }
+        message CreateNetworkRpc {
+            request: u32,
+            public_ip: string,
+        }
+        /// Creates a fresh mission-free network with the requested service targets.
+        message CreateFixtureNetworkRpc {
+            request: u32,
+            /// ServerMap.TipoRed name.
+            kind: string,
+            /// "flat", "router", or "router_switch". Child routers always have Wi-Fi.
+            layout: string,
+            /// Install the first generated kernel_router.so on the main router, not the latest.
+            oldest_kernel: bool,
+            targets: list<FixtureTarget>,
+        }
+        /// Creates debug credentials and a metaxploit debug challenge; later scripts run as root.
+        message SetupDebugRpc {
+            request: u32,
+        }
+        /// After the bank and mail fixtures; creates and accepts a CTF event on a fresh rental network.
+        message SetupCtfRpc {
+            request: u32,
+            event_name: string,
+        }
+        message ExecuteRpc {
+            request: u32,
+            source: string,
+            filepath: string,
+            basepath: string,
+            program_name: string,
+        }
+        /// Feeds queued inputs when the game requests line/key input or polling, then returns the execution result.
+        message ExecuteInteractiveRpc {
+            request: u32,
+            source: string,
+            filepath: string,
+            basepath: string,
+            program_name: string,
+            inputs: list<string>,
+        }
+        /// Runs until `Reply.InputRequest` or `Reply.ExecutionResult`; other requests may change the world while it
+        /// waits, and `TypeInputRpc` resumes it.
+        message ExecuteUntilInputRpc {
+            request: u32,
+            source: string,
+            filepath: string,
+            basepath: string,
+            program_name: string,
+        }
+        /// Resumes the `ExecuteUntilInputRpc` script; replies at its next `input` request or exit.
+        message TypeInputRpc {
+            request: u32,
+            input: string,
+        }
+        /// Runs two scripts in independent game contexts; results in input order.
+        message ExecutePairRpc {
+            request: u32,
+            first_source: string,
+            second_source: string,
+            filepath: string,
+            basepath: string,
+            program_name: string,
+        }
+        message QueryPlayerRpc {
+            request: u32,
+        }
+        message QueryFileRpc {
+            request: u32,
+            path: string,
+        }
+        /// Replies `Reply.KernelReplacement` with the original; the next `SetupPlayerRpc` restores it, even after a game
+        /// restart.
+        message SetRouterKernelRequirementRpc {
+            request: u32,
+            local_ip: string,
+            requirement: u8,
+        }
+        message WriteRouterKernelRpc {
+            request: u32,
+            local_ip: string,
+            content: string,
+        }
+        /// Also generates any network devices not yet generated.
+        message QueryNetworkRpc {
+            request: u32,
+        }
+        /// Installs into `/lib`; empty `local_ip` selects the player computer. Each reward gets a requirement-free
+        /// weakness.
+        message InstallLibraryRpc {
+            request: u32,
+            local_ip: string,
+            name: string,
+            rewards: list<u8>,
+        }
+        message InstallFixtureLibraryRpc {
+            request: u32,
+            /// Empty selects the player computer; otherwise a LAN address in the player network.
+            local_ip: string,
+            name: string,
+            weaknesses: list<FixtureWeakness>,
+            /// Also generates the game exploit shelf.
+            register_exploits: bool,
+        }
+        /// Creates the player bank account, a custom coin, and a funded counterparty with standing offers; the coin's
+        /// first mining round is due.
+        message SetupBlockchainRpc {
+            request: u32,
+            coin_name: string,
+            wallet_user: string,
+        }
+        /// Registers the player mail account on the current network's SMTP server.
+        message SetupMailRpc {
+            request: u32,
+            user: string,
+            password: string,
+        }
+        /// Creates a player-owned wallet whose first password reset is already available.
+        message SetupWalletRpc {
+            request: u32,
+            user: string,
+            password: string,
+        }
+        /// `long_body` adds a long incoming message; other cases set recipient filters or delete an account while a
+        /// script is paused.
+        message ConfigureMailRpc {
+            request: u32,
+            /// `long_body`, `blacklist`, `block_players`, `block_npcs`, `npc_sender`, or `delete_account`.
+            fixture: string,
+            address: string,
+            sender: string,
+        }
+        message DeleteCtfRpc {
+            request: u32,
+            event_name: string,
+        }
+        /// Applies a fault, or puts the next accident within five minutes of the current clock.
+        message ConfigureApplianceRpc {
+            request: u32,
+            local_ip: string,
+            /// `broken` or `timed_accident`.
+            fixture: string,
+        }
+        /// Sets up a coin owned by a fixture counterparty, with creator credentials a script can use but not reset.
+        message SetupForeignCoinRpc {
+            request: u32,
+            coin_name: string,
+            user: string,
+            password: string,
+        }
+        /// `wallet` and `subwallet` identify the account where the fixture needs one.
+        message ConfigureEconomyRpc {
+            request: u32,
+            /// `delete_wallet`, `delete_coin`, `delete_subwallet`, `unbanked_wallet`, `fully_mined`, or `damaged_gpu`.
+            fixture: string,
+            coin: string,
+            wallet: string,
+            subwallet: string,
+        }
+        message ForwardServiceRpc {
+            request: u32,
+            local_ip: string,
+            public_port: u16,
+            internal_port: u16,
+            /// `ServicioID` name; the SMTP fixture uses `smtp`.
+            service: string,
+        }
+        message LockApplianceRpc {
+            request: u32,
+            local_ip: string,
+        }
+        /// Sets distinct fixture origins so exactly one flood remains before the reboot threshold.
+        message PrimeFloodRpc {
+            request: u32,
+            local_ip: string,
+        }
+        /// Stops the clock at its current minute; the next player setup restores the normal rate.
+        message FreezeClockRpc {
+            request: u32,
+        }
+        message DisableNetworkRpc {
+            request: u32,
+            public_ip: string,
+            is_disabled: bool,
+        }
+        /// Promotes to super administrator with the best intelligence, computer experience, and work performance.
+        message PromoteAdminRpc {
+            request: u32,
+            public_ip: string,
+        }
+        message FireNpcRpc {
+            request: u32,
+            public_ip: string,
+            user: string,
+        }
+        /// Refreshes and saves the NPC's account as the game does when a player next connects to the workstation.
+        message RefreshNpcAccountRpc {
+            request: u32,
+            public_ip: string,
+            user: string,
+        }
+        /// Gives the NPCs a company stance and a zero-day contact, as when the game spawns the zero-day rumor network.
+        message ConfigZeroDayInfoRpc {
+            request: u32,
+            public_ip: string,
+        }
+        message SetPhoneAlarmRpc {
+            request: u32,
+            public_ip: string,
+            user: string,
+            hour: i64,
+            minute: i64,
+            delete_alarm: bool,
+        }
+        /// Stops the police network clock during the plate owner's commute and unlocks its traffic override.
+        message SetupTrafficRpc {
+            request: u32,
+        }
+        /// The synthetic context does not deliver the intrinsic's static process message to the launcher.
+        message TrafficAccidentRpc {
+            request: u32,
+            user: string,
+            public_ip: string,
+            police_ip: string,
+        }
+        /// Expires the cooldown and advances the clock two days, retaining the used override and dead driver.
+        message ResetTrafficCooldownRpc {
+            request: u32,
+        }
+        message AllowFirewallRpc {
+            request: u32,
+            local_ip: string,
+        }
+        /// Creates a network as the game does when no address has been generated, e.g. for a rented server.
+        message SpawnNetworkRpc {
+            request: u32,
+            kind: string,
+        }
+        /// Hires an administrator without charging its payment.
+        message HireRentalAdminRpc {
+            request: u32,
+            public_ip: string,
+        }
+        /// Signs in the administrator for one hour.
+        message ForceAdminLoginRpc {
+            request: u32,
+            public_ip: string,
+        }
+        /// A frozen clock stays frozen.
+        message AdvanceClockRpc {
+            request: u32,
+            seconds: u64,
+        }
+        /// In the order the hack shop lists them; replies `Reply.Exploits`.
+        message QueryExploitsRpc {
+            request: u32,
+            library: string,
+            version: string,
+        }
+        /// The file is `<exploit>.src` as source text, or `<exploit>` as a program when `compile` is set; replies
+        /// `Reply.ExploitPurchase`.
+        message BuyExploitRpc {
+            request: u32,
+            library: string,
+            version: string,
+            exploit: string,
+            folder: string,
+            compile: bool,
+        }
+        /// Replies `Reply.Application` once the desktop has loaded, or with `safe_mode` once the safe-mode terminal has
+        /// started.
+        message RebootPlayerRpc {
+            request: u32,
+            safe_mode: bool,
+        }
+        /// Returns the player to the BIOS as the game's `PlayerClient.Disconnect` does when the player exits a
+        /// session; replies `Reply.Application`.
+        message DisconnectPlayerRpc {
+            request: u32,
+        }
+        /// Reports the newest `library` file as the network's update; replies `Reply.LibraryReport`.
+        message ReportLibraryUpdateRpc {
+            request: u32,
+            public_ip: string,
+            library: string,
+        }
+        /// The player owns the network and its rental charge adds `amount`; with `home` it is the player's home network
+        /// for Ethernet. The player needs a bank account.
+        message RentNetworkRpc {
+            request: u32,
+            public_ip: string,
+            amount: i64,
+            home: bool,
+        }
+        /// Hiring pays the first month and registers the monthly charge; removing takes the charge off.
+        message RentalAdminServiceRpc {
+            request: u32,
+            public_ip: string,
+            hire: bool,
+        }
+        /// Runs all monthly payments now: bank fees first, then rentals, then admins.
+        message RunPaymentsRpc {
+            request: u32,
+        }
+        message SetPlayerMoneyRpc {
+            request: u32,
+            money: f64,
+        }
+        /// A zero-day mission is only generated while the rumor is open; otherwise the clock moves to the next one.
+        /// Replies `Reply.Mission`.
+        message MissionRpc {
+            request: u32,
+            kind: string,
+            index: u32,
+        }
+        /// Creates a debug-tools offer, buys it twice, and checks its two-month expiry.
+        message ZeroDayRumorRpc { request: u32 }
+        /// Builds the zero-day mission chain and installs its weak aptclient service.
+        message CreateZeroDayChainRpc { request: u32 }
+        message CreateProceduralMissionRpc { request: u32 }
+        message UnlockDebugLibraryRpc {
+            request: u32,
+            public_ip: string,
+            lan_ip: string,
+            path: string,
+        }
+        /// `bank_account` must be a game bank account; `crown` is as after fifteen days leading the ranking; the
+        /// shielded network does not restart.
+        message SetupGuildRpc {
+            request: u32,
+            name: string,
+            bank_account: string,
+            total_exp: u32,
+            investment_perks: u32,
+            join: bool,
+            company_ip: string,
+            crown: bool,
+            shield_ip: string,
+            admin_restore_perks: u32,
+            admin_restore_off: bool,
+        }
+        message QueryGuildsRpc {
+            request: u32,
+            company_ips: list<string>,
+        }
+        message QueryTracesRpc {
+            request: u32,
+        }
+        /// Their order decides every seeded draw from them.
+        message QueryWordListsRpc {
+            request: u32,
+        }
+        /// `safe_terminal` requires a running safe-mode terminal; otherwise an unprotected terminal is added and ended
+        /// with the script. `ExecuteRpc` uses the safe-mode terminal while one runs.
+        message ExecuteInTerminalRpc {
+            request: u32,
+            source: string,
+            filepath: string,
+            basepath: string,
+            program_name: string,
+            safe_terminal: bool,
+        }
+        /// Sets `strikes - 1` first, then runs the strike for `company_ip`; the third strike ends the game. Replies
+        /// `Reply.GameEnd`.
+        message EndGameRpc {
+            request: u32,
+            strikes: u32,
+            company_ip: string,
+        }
+        /// `kind` is `BANK`, `RENTED` or `ADMIN`; the player's other payments wait for theirs.
+        message RunPaymentRpc {
+            request: u32,
+            kind: string,
+        }
+        /// Every visible weakness of the newest version counts as used up; replies `Reply.LibraryRelease`.
+        message ReleaseLibraryVersionRpc {
+            request: u32,
+            library: string,
+        }
+        message RateCtfRpc {
+            request: u32,
+            event_name: string,
+            quality: i64,
+            difficulty: i64,
+        }
+        /// Creates a rental layout marked CTF before the player joins; replies `Reply.NetworkCreation`.
+        message SpawnCtfNetworkRpc {
+            request: u32,
+        }
+        /// Empty `local_ip` selects the player computer. Fixtures: `permissions`, `users`, `full_folder`,
+        /// `full_filesystem`, `full_disk`, `disabled_wifi`, `ethernet_home`, `missing_isp`, `deep_tree`, `low_ram`,
+        /// `terminal_limit`, `rebooting`, `closed_public_service`, `missing_machine`, `missing_ssh_service`,
+        /// `unreachable`, `firewall_deny`, `chat_program`, `gui_program`, `root_only`, `startup_error`,
+        /// `malformed_metaxploit`, `ssh_service`, `missing_kernel`, `invalid_kernel`, `symlink_kernel`, `closed_ports`,
+        /// `home_readonly`, `crypto_files`, `distant_router`, `unsupported_monitor`, `invalid_smtp_target`,
+        /// `missing_smtp_service`.
+        message ConfigureComputerRpc {
+            request: u32,
+            local_ip: string,
+            fixture: string,
+        }
+        /// Drives the selected zero-day operations, then mirrors the persisted system and first-rumor chats.
+        message ZeroDayStateRpc {
+            request: u32,
+            player_id: string,
+            open: bool,
+            fresh: bool,
+            first_rumor: bool,
+            bind_user: string,
+            bind_to: string,
+        }
+        /// Runs the source windowlessly and captures its output through the off-screen terminal mirror.
+        message CaptureMirrorRpc {
+            request: u32,
+            source: string,
+            width: u32,
+            height: u32,
+            captures: u32,
+        }
+        /// Opens a Terminal window as the start menu's Terminal entry does, builds `source` into `program_name` in
+        /// the window's home folder with the code editor's build, and types the program's path into the window's input
+        /// line with Enter. Replies `Reply.PlayerTerminal` once the line is submitted.
+        message RunInPlayerTerminalRpc {
+            request: u32,
+            source: string,
+            program_name: string,
+        }
+        /// Waits until the window's title starts with `title`, then renders the game's UI and replies
+        /// `Reply.WindowImage` with the window's pixels.
+        message CapturePlayerTerminalRpc {
+            request: u32,
+            pid: i32,
+            title: string,
+        }
+        /// Waits until the program of the Terminal window `pid` shows its script window (`create_window` and `show`)
+        /// with a title starting with `title`, selects the widget `focus` as a click or Tab does (none when empty), lets
+        /// the layout settle, then renders the game's UI and replies `Reply.ScriptWindowImage`.
+        message CaptureScriptWindowRpc {
+            request: u32,
+            pid: i32,
+            title: string,
+            focus: string,
+        }
+        /// Presses and releases a key in the window while its program reads `poll_input`; replies `Reply.Application`.
+        message PressPlayerTerminalKeyRpc {
+            request: u32,
+            pid: i32,
+            key: string,
+        }
+        /// Toggles the player window's region; replies `Reply.Application`.
+        message TogglePlayerTerminalRegionRpc {
+            request: u32,
+            pid: i32,
+        }
+        /// Closes the window as its close button does; replies `Reply.Application`.
+        message ClosePlayerTerminalRpc {
+            request: u32,
+            pid: i32,
+        }
+        /// Blocks Unity's main thread for `frame_milliseconds` in every frame, as macOS does while the game's window
+        /// is hidden behind other windows, until 0 or the end of the connection restores the normal frame rate.
+        /// Replies `Reply.Application`.
+        message PaceFramesRpc {
+            request: u32,
+            frame_milliseconds: u32,
+        }
+        /// Makes the message hook report the game's window covered (`is_covered`), as macOS does while other windows
+        /// hide it, or follow macOS's report again; the end of the connection also restores macOS's report. Replies
+        /// `Reply.Application`.
+        message CoverWindowRpc {
+            request: u32,
+            is_covered: bool,
+        }
+        /// Replies `Reply.HookState` with what Greybel's tray icon and windows show.
+        message QueryHookRpc {
+            request: u32,
+        }
+        /// Opens the panel of Greybel's tray icon as a click on the icon does; replies `Reply.HookState`.
+        message OpenHookPanelRpc {
+            request: u32,
+        }
+        /// Presses the job of the open tray panel whose line starts with `label`; replies `Reply.HookState`.
+        message PressHookPanelEntryRpc {
+            request: u32,
+            label: string,
+        }
+        /// Presses the button labelled `label` of the Greybel window `window`, such as `installer:<session id>` or
+        /// `run:<context id>`; `Close` is also the title bar's close button. Replies `Reply.HookState`.
+        message PressHookButtonRpc {
+            request: u32,
+            window: string,
+            label: string,
+        }
+        /// Renders the game's UI `delay` milliseconds after `area` shows and replies `Reply.WindowImage` with the
+        /// screen when `area` is empty, the tray icon and its open panel for `tray`, or else the Greybel window of that
+        /// id, a closing one included.
+        message CaptureDesktopRpc {
+            request: u32,
+            area: string,
+            delay: u32,
+        }
+        /// Applies the game's built-in color scheme `name` (a theme of the Appearance settings, such as `Workbench`) to
+        /// the desktop and every window as the settings' Apply does, without saving it; replies `Reply.Application`.
+        message ApplyThemeRpc {
+            request: u32,
+            name: string,
+        }
+        /// Replies `Reply.Memory` with the game's memory after a full garbage collection.
+        message QueryMemoryRpc {
+            request: u32,
+        }
+    }
+
+    client TestClient {
+        /// Exactly one reply per `request` on its originating connection, except `ExecuteUntilInputRpc` and
+        /// `TypeInputRpc`, which reply at each input wait or exit.
+        message ReplyRpc {
+            request: u32,
+            reply: Reply,
+        }
+    }
+}
+
+union Reply {
+    NetworkConnection(NetworkConnectionReply),
+    PlayerReady(PlayerReadyReply),
+    DebugReady(DebugReadyReply),
+    FileWrite(FileWriteReply),
+    NetworkCreation(NetworkCreationReply),
+    ExecutionResult(ExecutionResultReply),
+    /// The `ExecuteUntilInputRpc` script is waiting for input.
+    InputRequest,
+    PairExecutionResult(PairExecutionResultReply),
+    PlayerState(PlayerStateReply),
+    FileState(FileStateReply),
+    TestFailure(TestFailureReply),
+    NetworkState(NetworkStateReply),
+    BlockchainReady(BlockchainReadyReply),
+    /// Fixture without result data completed its setup.
+    Application,
+    TrafficReady(TrafficReadyReply),
+    KernelReplacement(KernelReplacementReply),
+    Exploits(ExploitsReply),
+    ExploitPurchase(ExploitPurchaseReply),
+    LibraryReport(LibraryReportReply),
+    LibraryRelease(LibraryReleaseReply),
+    Mission(MissionReply),
+    Guilds(GuildsReply),
+    Traces(TracesReply),
+    WordLists(WordListsReply),
+    GameEnd(GameEndReply),
+    CtfRating(CtfRatingReply),
+    FixtureNetwork(FixtureNetworkReply),
+    FixtureLibrary(FixtureLibraryReply),
+    ZeroDayRumor(ZeroDayRumorReply),
+    ZeroDayUnlock(bool),
+    ZeroDayState(ZeroDayStateReply),
+    PlayerTerminal(PlayerTerminalReply),
+    WindowImage(WindowImageReply),
+    ScriptWindowImage(ScriptWindowImageReply),
+    HookState(HookStateReply),
+    Memory(MemoryReply),
+}
+
+struct PlayerTerminalReply {
+    pid: i32,
+}
+
+/// The game's memory in bytes; Unity reports 0 for a metric its player build doesn't track.
+struct MemoryReply {
+    /// Unity's native allocations, textures and render textures included.
+    allocated: u64,
+    /// What Unity reserved from the system for its allocations.
+    reserved: u64,
+    /// The managed heap's live objects.
+    managed: u64,
+    /// The game process's resident memory.
+    resident: u64,
+}
+
+/// Greybel's tray icon, its panel and its windows as the player sees them.
+struct HookStateReply {
+    has_tray: bool,
+    /// The count on the tray icon's badge; empty while the badge is hidden.
+    badge: string,
+    /// The lines of the open tray panel above its jobs; empty while it is closed.
+    panel: list<string>,
+    /// The jobs of the open tray panel, a line each.
+    jobs: list<string>,
+    windows: list<HookWindowState>,
+    /// The titles of the game's taskbar buttons.
+    taskbar: list<string>,
+    /// Unity renders one frame of every `render_frame_interval` (`OnDemandRendering.renderFrameInterval`).
+    render_frame_interval: u32,
+}
+
+struct HookWindowState {
+    id: string,
+    title: string,
+    /// The window's text lines in layout order.
+    lines: list<string>,
+    buttons: list<string>,
+    is_collapsed: bool,
+    /// The window's scale and opacity, which its opening and closing animate from and to 0.
+    scale: f32,
+    alpha: f32,
+    /// The window closes: its animation runs and its buttons no longer respond.
+    is_closing: bool,
+    /// The game animation the window started last: its show animation as it opens, its close animation as it closes;
+    /// empty when the game has no window animations.
+    animation: string,
+}
+
+/// A window as the game's UI renders it, cropped to the window, one image pixel per UI pixel.
+struct WindowImageReply {
+    png: bytes,
+    title: string,
+    /// The terminal's text area and region together.
+    content: ImageArea,
+}
+
+/// A script window as the game's UI renders it, one image pixel per UI pixel. The image is the dialog with its outline
+/// glow; areas are image pixels.
+struct ScriptWindowImageReply {
+    png: bytes,
+    title: string,
+    /// The image on the screen, in UI pixels from the screen's top left.
+    screen: ImageArea,
+    /// The dialog: the `create_window` width and height, title bar included.
+    dialog: ImageArea,
+    /// The scroll view that contains the widgets.
+    content: ImageArea,
+    /// Depth-first, in the window's order.
+    widgets: list<ScriptWidgetArea>,
+}
+
+struct ScriptWidgetArea {
+    id: string,
+    /// `GuiWidgetType` name: `Label`, `Button`, `Input`, `Password`, `Checkbox`, `Dropdown`, `List`, `Progress`, `Row`,
+    /// `Column` or `TextArea`.
+    kind: string,
+    /// The id of the row or column that contains it; empty for the window.
+    parent: string,
+    /// The most recent layout area; a hidden widget retains it.
+    area: ImageArea,
+    is_visible: bool,
+    is_enabled: bool,
+    is_focused: bool,
+}
+
+/// Image pixels from the top left.
+struct ImageArea {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+struct NetworkConnectionReply {
+    is_connected: bool,
+    public_ip: string,
+    local_ip: string,
+    error: string,
+}
+
+struct PlayerReadyReply {
+    id: string,
+    user: string,
+    machine: string,
+}
+
+struct DebugReadyReply {
+    user: string,
+    password: string,
+}
+
+struct FileWriteReply {
+    path: string,
+}
+
+struct NetworkCreationReply {
+    public_ip: string,
+    local_ip: string,
+}
+
+struct ExecutionResultReply {
+    output: string,
+    is_failed: bool,
+    /// PNG screen or terminal-content data returned by a capture RPC; absent for script-only execution.
+    png?: bytes,
+    /// Render, readback and PNG encode cost for each mirror capture.
+    capture_microseconds?: list<u64>,
+}
+
+/// In input order.
+struct PairExecutionResultReply {
+    first_output: string,
+    is_first_failed: bool,
+    second_output: string,
+    is_second_failed: bool,
+}
+
+struct PlayerStateReply {
+    id: string,
+    public_ip: string,
+    local_ip: string,
+    users: list<string>,
+    ram: u32,
+    processes: u32,
+}
+
+struct TrafficReadyReply {
+    plate: string,
+}
+
+/// The original kernel; `WriteRouterKernelRpc` restores it.
+struct KernelReplacementReply {
+    original: string,
+}
+
+struct ExploitsReply {
+    exploits: list<ExploitSnapshot>,
+}
+
+struct ExploitSnapshot {
+    name: string,
+    /// Made from a hidden memory zone of a replaced version.
+    is_hidden: bool,
+    /// Patched in the next version; the description is rewritten to target the version only (` = v`).
+    is_patched: bool,
+    zone_address: string,
+    unsec_value: string,
+    /// Lowercase SliceExp name of the part the script is made from.
+    part: string,
+    description: string,
+    price: i32,
+    source: string,
+}
+
+/// `error` is the text the game closed the shop window with, empty when the file was made.
+struct ExploitPurchaseReply {
+    error: string,
+    coupons: u32,
+}
+
+/// The reported library's game JSON content; empty when the administrator skipped the update because the company's
+/// guild turned Admin Restore off.
+struct LibraryReportReply {
+    content: string,
+}
+
+struct LibraryReleaseReply {
+    before: string,
+    after: string,
+    /// Every release gives metaxploit a version too.
+    metaxploit_before: string,
+    metaxploit_after: string,
+}
+
+struct TracesReply {
+    active: list<TraceComputer>,
+    /// In the order the passive trace goes through them.
+    passive: list<TraceComputer>,
+    strikes: u32,
+}
+
+struct GameEndReply {
+    /// The game deletes the computer on game over.
+    computer_exists: bool,
+    subscriptions: list<SubscriptionSnapshot>,
+    is_network_disabled: bool,
+    network_home: bool,
+    rentals: list<RentalStateSnapshot>,
+}
+
+struct RentalStateSnapshot {
+    public_ip: string,
+    home: bool,
+}
+
+struct TraceComputer {
+    public_ip: string,
+    local_ip: string,
+}
+
+struct GuildsReply {
+    guilds: list<GuildSnapshot>,
+    companies: list<CompanySnapshot>,
+    shields: list<ShieldSnapshot>,
+}
+
+struct GuildSnapshot {
+    name: string,
+    bank_account: string,
+    total_exp: u32,
+    investment_perks: u32,
+    has_crown: bool,
+    crown_shield_public_ip: string,
+    player_member: bool,
+    player_owner: bool,
+    admin_restore_perks: u32,
+    admin_restore_exclusions: list<string>,
+}
+
+/// Shareholders in the order they first bought.
+struct CompanySnapshot {
+    public_ip: string,
+    seed: i32,
+    holders: list<HolderSnapshot>,
+    ddos_penalty: bool,
+}
+
+struct HolderSnapshot {
+    bank_account: string,
+    shares: u32,
+}
+
+struct ShieldSnapshot {
+    public_ip: string,
+    guild_name: string,
+}
+
+struct FileStateReply {
+    path: string,
+    exists: bool,
+    content: string,
+    binary: bool,
+}
+
+struct TestFailureReply {
+    message: string,
+}
+
+struct NetworkStateReply {
+    network: NetworkSnapshot,
+}
+
+struct BlockchainReadyReply {
+    bank_number: string,
+}
+
+struct DebugSnapshot {
+    user: string,
+    password: string,
+    path: string,
+    seed: i64,
+    auto_patch_at: string?,
+    description: string,
+    additional_descriptions: string,
+    code: string,
+    correct_code: string,
+    error_lines: list<i64>,
+    is_patched: bool,
+    /// The zero-day vulnerability's memory address, drawn from `seed`.
+    memory_zone: string,
+}
+
+struct CtfSnapshot {
+    name: string,
+    user: string,
+    password: string,
+    description: string,
+    public_address: string,
+    creator_name: string,
+    mail_content: string,
+    is_completed: bool,
+}
+
+struct AdminSnapshot {
+    intelligence: u8,
+    pc_experience: u8,
+    /// `NpcInfo.WorkStatus` number.
+    work_performance: u8,
+    is_dead_or_fired: bool,
+    /// Whether `Router.admin` exists; ValidateUserPass checks this Persona, not `adminInfo` alone.
+    persona_exists: bool,
+    /// The NPC's account name (its surname).
+    user: string,
+}
+
+struct NpcSnapshot {
+    local_ip: string,
+    /// The NPC's account name (its surname).
+    user: string,
+    name: string,
+    /// `JobRole` number.
+    job_role: u8,
+    /// Empty if they have no car.
+    license_plate: string,
+    day_shift: bool,
+    /// Seconds from midnight.
+    schedule_work1_start: u64,
+    /// Seconds from midnight; GetActivityTimeStart(ViajeCasa) - 4h.
+    schedule_work2_start: u64,
+    /// Seconds from midnight.
+    walk_to_appliance: u64,
+    is_commuting: bool,
+    dead: bool,
+    /// Logged in at work, or forced to log in.
+    is_logged: bool,
+    /// Seconds; none when not forced to log in.
+    force_login_seconds: u64?,
+    alarm_hour: u8,
+    alarm_minute: u8,
+    is_alarm_modified: bool,
+    is_alarm_deleted: bool,
+    /// When the NPC stops being late, in `current_date` format; they're late from their commute that day on.
+    late_until: string?,
+    late_strikes: u8,
+    is_fired: bool,
+    /// `NpcInfo.WorkStatus` number.
+    work_performance: u8,
+    /// `NpcInfo.CompanyAlign` number: 0 for none, 1 good, 2 bad.
+    company_align: u8,
+    /// Empty if none.
+    day_zero_contact: string,
+    /// Read without generating its mails.
+    mail: MailAccountSnapshot?,
+}
+
+struct TrafficSnapshot {
+    credentials_user: string,
+    is_override_enabled: bool,
+    is_override_used: bool,
+    /// Frozen game date when the accident ran.
+    accident_at: string?,
+    accident_driver: string?,
+}
+
+struct ContactSnapshot {
+    name: string,
+    mail: string,
+    phone: string,
+}
+
+struct NetworkSnapshot {
+    public_ip: string,
+    /// `ServerMap.TipoRed` name.
+    kind: string,
+    domain: string,
+    /// Game search order: main router first, each device followed by its computers, then hubs, switches, and routers
+    /// with their descendants.
+    nodes: list<LanNodeSnapshot>,
+    admin?: AdminSnapshot,
+    contact: ContactSnapshot?,
+    rental_contact: ContactSnapshot?,
+    npcs: list<NpcSnapshot>,
+    /// Present only for a police network.
+    traffic: TrafficSnapshot?,
+    player_bank: string?,
+    player_mail: MailAccountSnapshot?,
+    recipient_mail: MailAccountSnapshot?,
+    /// In `current_date` format.
+    current_date: string,
+    debug: DebugSnapshot?,
+    ctf: CtfSnapshot?,
+    banks: list<BankSnapshot>,
+    /// Ordered by creation time.
+    coins: list<CoinSnapshot>,
+    wallets: list<WalletSnapshot>,
+    /// Creation order, buys before sells for each coin.
+    offers: list<OfferSnapshot>,
+    /// Disabled for non-payment.
+    is_disabled: bool,
+    home: bool,
+    /// The hired rental administrator is alive and not fired.
+    rental_admin: bool,
+    net_speed: u8,
+    /// Main router map position as `[x, y]`.
+    position: list<f32>,
+    /// Every derived value is generated from it.
+    world_secret: bytes,
+    /// Bank fees first, then rentals, then admins.
+    subscriptions: list<SubscriptionSnapshot>,
+    /// Library JSON; scan reads hidden zones of a library that isn't the newest of its kind.
+    latest_libraries: list<string>,
+    /// Oldest first.
+    library_history: list<LibraryHistorySnapshot>,
+    library_choices: list<LibraryChoiceSnapshot>,
+}
+
+struct LibraryHistorySnapshot {
+    kind: string,
+    contents: list<string>,
+}
+
+struct LibraryChoiceSnapshot {
+    kind: string,
+    version: string,
+}
+
+struct SubscriptionSnapshot {
+    /// `BankSubs.PaymentID` name: `BANK`, `RENTED` or `ADMIN`.
+    kind: string,
+    bank: string,
+    amount: i64,
+    /// In `current_date` format.
+    next_date: string,
+    public_ips: list<string>,
+}
+
+struct MailAccountSnapshot {
+    address: string,
+    password: string,
+    /// Newest first.
+    emails: list<MailSnapshot>,
+    is_generated: bool,
+    /// Empty for an NPC account.
+    player_pc_id: string,
+    /// Spam filter mode: 0 blocks all players, 1 blocks NPC senders, 2 allows them.
+    spam_filter: u8,
+    blacklist: list<string>,
+}
+
+struct MailSnapshot {
+    id: string,
+    from: string,
+    subject: string,
+    body: string,
+    replies: list<string>,
+}
+
+struct BankSnapshot {
+    number: string,
+    password: string,
+    money: f64,
+}
+
+struct CoinSnapshot {
+    name: string,
+    creator_user: string,
+    creator_password: string,
+    address: string,
+    mine_cycle: f64,
+    reward: f64,
+    coin_yield: f64,
+    max_supply: f64,
+    price: f64,
+    prices: list<CoinPriceSnapshot>,
+}
+
+struct CoinPriceSnapshot {
+    price: f64,
+    date: string,
+}
+
+struct WalletSnapshot {
+    user: string,
+    password: string,
+    pin: string,
+    bank: string,
+    subwallets: list<SubWalletSnapshot>,
+}
+
+struct SubWalletSnapshot {
+    coin: string,
+    user: string,
+    password: string,
+    balance: f64,
+    info: string,
+}
+
+struct OfferSnapshot {
+    coin: string,
+    wallet_user: string,
+    side: string,
+    price: f64,
+    amount: f64,
+    subwallet: string,
+}
+
+struct LanNodeSnapshot {
+    /// Index into network nodes; null for the main router.
+    parent: u32?,
+    /// Empty string for a hub without an address.
+    local_ip: string,
+    /// Empty for a device.
+    gateway: string,
+    is_hidden: bool,
+    node: LanNodeKind,
+}
+
+union LanNodeKind {
+    /// Router or switch.
+    Router(RouterSnapshot),
+    /// Serves only as a LAN branch.
+    Hub,
+    Computer(ComputerSnapshot),
+}
+
+struct RouterSnapshot {
+    /// Game `NetworkLan.TypeDevice` value: `ROUTER` or `SWITCH`.
+    kind: string,
+    /// Null if Wi-Fi is unavailable.
+    bssid: string?,
+    essid: string?,
+    wifi_password: string,
+    kernel_version: string,
+    /// Game JSON content of `kernel_router.so`.
+    kernel_content: string,
+    /// In router order.
+    firewall_rules: list<FirewallRuleSnapshot>,
+    /// In router order: local ports and forwards.
+    ports: list<TablePortSnapshot>,
+    users: list<UserSnapshot>,
+    /// Every file and folder except root, each after its parent folder.
+    files: list<FileSnapshot>,
+}
+
+/// Firewall rule, each field `Any` or its value (`HwFirewallRule`).
+struct FirewallRuleSnapshot {
+    action: string,
+    port: string,
+    source: string,
+    destination: string,
+}
+
+struct TablePortSnapshot {
+    number: u16,
+    local_ip: string,
+    port: u16,
+    service: string,
+    version: string,
+    is_closed: bool,
+    visible: bool,
+}
+
+struct ComputerSnapshot {
+    /// Game `NetworkLan.TypeDevice` value: `COMPUTER`, `CAMERA`, `SMARTPHONE`, `FRIDGE` or `MICROWAVE`.
+    kind: string,
+    name: string,
+    player: bool,
+    users: list<UserSnapshot>,
+    /// In game order.
+    processes: list<ProcessSnapshot>,
+    /// The network administrator counts on every computer in the network and appears in `NetworkSnapshot.npcs`.
+    active_users: list<string>,
+    ports: list<PortSnapshot>,
+    /// Every file and folder except root, each after its parent folder.
+    files: list<FileSnapshot>,
+    net_cards: list<NetCardSnapshot>,
+    /// Active card kind (`ConfigOS.ActiveNetCard`): `NONE`, `ETHERNET` or `WIFI`.
+    active_net_card: string,
+    /// Most recent last.
+    network_saves: list<NetworkSaveSnapshot>,
+    /// `ServerMap.TipoRed` name of the network it was made for; stays when it joins another network.
+    network_kind: string,
+    /// Present for a fridge or microwave.
+    smart?: SmartApplianceSnapshot,
+    disk_mb: f32,
+    /// Empty on other computers.
+    rental_home_ip: string,
+    is_rebooting: bool,
+    ram_mb: u32,
+    /// 0 without a GPU.
+    gpu_health: f32,
+    /// 0 without a GPU.
+    gpu_hashrate: f32,
+}
+
+struct SmartApplianceSnapshot {
+    model: string,
+    power_requirement: i32,
+    temperature_requirement: i32,
+    power: i32,
+    temperature: i32,
+    alarm: bool,
+    is_override_enabled: bool,
+    /// In `current_date` format while broken.
+    repair_date: string?,
+}
+
+struct NetworkSaveSnapshot {
+    bssid: string,
+    essid: string,
+    password: string,
+    public_ip: string,
+}
+
+struct NetCardSnapshot {
+    name: string,
+    wifi: bool,
+    monitor_support: bool,
+    is_monitor_enabled: bool,
+}
+
+struct ProcessSnapshot {
+    name: string,
+    user: string,
+    /// Counted by the 15-terminal launch guard.
+    terminal: bool,
+    /// Included in subsequent launch RAM checks.
+    ram_mb: f32,
+}
+
+struct UserSnapshot {
+    name: string,
+    password: string,
+    groups: list<string>,
+    deletable: bool,
+}
+
+struct PortSnapshot {
+    number: u16,
+    /// `ServicioID` name.
+    service: string,
+    version: string,
+    is_closed: bool,
+    visible: bool,
+}
+
+struct FileSnapshot {
+    path: string,
+    folder: bool,
+    owner: string,
+    group: string,
+    permissions: string,
+    /// Game's `Fichero.TypeFile` number.
+    type_file: u8,
+    binary: bool,
+    content: string,
+    size: u64,
+    command: string,
+    symlink: string,
+    /// Seconds since 1970-01-01; for the active system log, that of its last entry.
+    timestamp: u64,
+    is_protected: bool,
+    /// Empty for an unencrypted file.
+    encrypt_password: string,
+}
+
+struct ZeroDayNpcCredentialSnapshot {
+    user: string,
+    password: string,
+    player_id: string?,
+}
+
+struct ZeroDayCredentialRequestSnapshot {
+    player_id: string,
+    user: string,
+    password: string,
+}
+
+struct ZeroDayOfferSnapshot {
+    seller: string,
+    bank: string,
+    price: i64,
+    user: string,
+    password: string,
+    is_purchased: bool,
+}
+
+/// A network on which debug credentials were first used.
+struct ZeroDayNetworkBindingSnapshot {
+    user: string,
+    password: string,
+    public_ip: string,
+}
+
+struct ZeroDayPlayerSnapshot {
+    player_id: string,
+    request_time: u64?,
+    login_attempts: u32,
+    solo_attempts: u32,
+    is_solo_mail_received: bool,
+    is_unit_test_failed: bool,
+    network_bindings: list<ZeroDayNetworkBindingSnapshot>,
+}
+
+struct ZeroDayChatSnapshot {
+    computer_ip: string,
+    user: string,
+    path: string,
+    content: string,
+}
+
+struct ZeroDayStateReply {
+    npc_passwords: list<ZeroDayNpcCredentialSnapshot>,
+    credential_requests: list<ZeroDayCredentialRequestSnapshot>,
+    offers: list<ZeroDayOfferSnapshot>,
+    players: list<ZeroDayPlayerSnapshot>,
+    ip_address: string,
+    first_public_ip: string,
+    first_lan_ip: string,
+    chats: list<ZeroDayChatSnapshot>,
+}
+
+struct ZeroDayRumorReply {
+    best_offer: string,
+    first_purchase: string,
+    second_purchase: string,
+    is_expired: bool,
+}
+
+struct MissionReply {
+    group: list<string>,
+    mission: string,
+    networks: list<MissionNetworkSnapshot>,
+    /// After opening the zero-day rumor when necessary.
+    current_date: string,
+}
+
+struct MissionNetworkSnapshot {
+    public_ip: string,
+    computers: list<MissionComputerSnapshot>,
+    /// In router order.
+    firewall_rules: list<FirewallRuleSnapshot>,
+    /// In router order.
+    ports: list<TablePortSnapshot>,
+}
+
+struct MissionComputerSnapshot {
+    local_ip: string,
+    files: list<FileSnapshot>,
+}
+
+struct WordListsReply {
+    lists: list<WordListSnapshot>,
+}
+
+struct WordListSnapshot {
+    name: string,
+    text: string,
+}
+
+struct CtfRatingReply {
+    output: string,
+}
+
+struct FixtureTarget {
+    /// Returned unchanged.
+    name: string,
+    /// NetworkLan.TypeDevice name; normally COMPUTER, or FRIDGE.
+    device: string,
+    /// "main" or "lan_router".
+    location: string,
+    /// Empty uses the generated root password.
+    root_password: string,
+    /// Empty for a valid SSH library, or missing/invalid/unexpected/malformed for the initial libssh state.
+    library_state: string,
+    services: list<FixtureService>,
+}
+
+struct FixtureService {
+    /// ServicioID name, case-insensitive.
+    service: string,
+    internal_port: u16,
+    /// Present means add a main-router forward; absent means LAN-only.
+    public_port: u16?,
+    /// The first generated version, predating the latest.
+    oldest_library: bool,
+}
+
+struct FixtureNetworkReply {
+    public_ip: string,
+    main_local_ip: string,
+    /// Actual router kind; preserveTipoRed makes this equal to the request.
+    kind: string,
+    targets: list<FixtureTargetReply>,
+}
+
+struct FixtureTargetReply {
+    name: string,
+    local_ip: string,
+    root_password: string,
+    /// First non-root account, empty for a device with none.
+    user: string,
+    password: string,
+    services: list<FixtureServiceReply>,
+}
+
+struct FixtureServiceReply {
+    service: string,
+    internal_port: u16,
+    public_port: u16?,
+}
+
+struct FixtureWeakness {
+    /// Library.Vulnerabilidad.HackResult numeric value.
+    reward: u8,
+    /// Library.Vulnerabilidad.Required numeric values; empty means requirement-free.
+    requirements: list<u8>,
+    /// "", "guest", "root" or "normal_user"; empty uses the generated user.
+    user: string,
+    /// Empty uses the generated path; "/Public" is a valid deterministic PathExist choice.
+    path_exist: string,
+}
+
+struct FixtureLibraryReply {
+    name: string,
+    version: string,
+    content: string,
+    weaknesses: list<FixtureWeaknessReply>,
+}
+
+struct FixtureWeaknessReply {
+    zone_address: string,
+    unsec_value: string,
+    reward: u8,
+    requirements: list<u8>,
+    user: string,
+}

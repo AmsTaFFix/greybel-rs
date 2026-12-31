@@ -1,2 +1,6 @@
 [project]
 kind = "library"
+
+[tasks.image]
+suite = "integration"
+run = "cargo nextest run -p greyhack-terminal-text --features image -E 'test(/^image::/)'"

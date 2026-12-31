@@ -1,0 +1,10 @@
+# 1.0
+
++ core core
++ protocol protocol
++ protocol settings protocol
++ peer provider
++ peer client
++ import world_list
++ union StoreFailure
++ union DeletionFailure

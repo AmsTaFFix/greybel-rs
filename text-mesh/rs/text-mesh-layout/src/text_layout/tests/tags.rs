@@ -10,18 +10,18 @@ fn should_return_the_previous_item_when_removing_from_a_processing_stack() {
     stack.add(Alignment::Center);
     stack.add(Alignment::Right);
 
-    let removed = [stack.remove(), stack.remove(), stack.remove()];
+    let values = [stack.remove(), stack.remove(), stack.remove()];
 
     assert_eq!(
-        removed,
+        values,
         [Alignment::Center, Alignment::Left, Alignment::Left]
     );
 }
 
 #[test]
 fn should_resolve_a_margin_percentage_against_the_width_left_by_a_width_tag() {
-    let fonts = support::font_set();
-    let context = support::tag_context(&fonts, 1000.0, None);
+    let fonts = support::create_font_set();
+    let context = support::create_tag_context(&fonts, 1000.0, None);
     let mut tags = TagState::new(Alignment::Left);
 
     tags.apply(&LayoutChange::Width(Length::Pixels(600.0)), &context);
@@ -39,8 +39,8 @@ fn should_resolve_a_margin_percentage_against_the_width_left_by_a_width_tag() {
 
 #[test]
 fn should_move_the_pen_to_an_indent() {
-    let fonts = support::font_set();
-    let context = support::tag_context(&fonts, 980.0, None);
+    let fonts = support::create_font_set();
+    let context = support::create_tag_context(&fonts, 980.0, None);
     let mut tags = TagState::new(Alignment::Left);
 
     tags.x_advance = 120.0;
@@ -52,8 +52,8 @@ fn should_move_the_pen_to_an_indent() {
 
 #[test]
 fn should_scale_a_line_height_percentage_by_the_primary_line_height() {
-    let fonts = support::font_set();
-    let context = support::tag_context(&fonts, 980.0, Some(1));
+    let fonts = support::create_font_set();
+    let context = support::create_tag_context(&fonts, 980.0, Some(1));
     let mut tags = TagState::new(Alignment::Left);
 
     tags.apply(

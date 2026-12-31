@@ -1,11 +1,11 @@
 use greyhack_world_core::Login;
 use greyhack_world_npcs::{Email, SendMailFailure};
 
-use crate::support::npc_mail::{PASSWORD, inbox, inboxes, network};
+use crate::support::npc_mail::{PASSWORD, create_network_world, inbox, inboxes};
 
 #[tokio::test]
 async fn should_reject_sending_after_the_account_is_deleted() {
-    let (world, _, members) = network().await;
+    let (world, _, members) = create_network_world().await;
     let address = "stale@example.com";
 
     world
@@ -36,7 +36,7 @@ async fn should_reject_sending_after_the_account_is_deleted() {
 
 #[tokio::test]
 async fn should_generate_the_mails_of_an_npc_account_on_its_first_login_only() {
-    let (world, _, members) = network().await;
+    let (world, _, members) = create_network_world().await;
 
     for member in &members {
         assert!(inbox(&world, &member.address).await.is_empty());
@@ -48,33 +48,37 @@ async fn should_generate_the_mails_of_an_npc_account_on_its_first_login_only() {
                 .modules
                 .npcs
                 .mail
-                .mail_login(&member.address, PASSWORD)
+                .authenticate_mail_account(&member.address, PASSWORD)
                 .await
                 .unwrap(),
             Login::Valid
         );
     }
 
-    let first = inboxes(&world, &members).await;
+    let inboxes_after_first_login = inboxes(&world, &members).await;
 
-    assert!(first.iter().any(|inbox| !inbox.is_empty()));
+    assert!(
+        inboxes_after_first_login
+            .iter()
+            .any(|inbox| !inbox.is_empty())
+    );
 
     for member in &members {
         world
             .modules
             .npcs
             .mail
-            .mail_login(&member.address, PASSWORD)
+            .authenticate_mail_account(&member.address, PASSWORD)
             .await
             .unwrap();
     }
 
-    assert_eq!(inboxes(&world, &members).await, first);
+    assert_eq!(inboxes(&world, &members).await, inboxes_after_first_login);
 }
 
 #[tokio::test]
 async fn should_mail_the_colleagues_the_npc_writes_to() {
-    let (world, _, members) = network().await;
+    let (world, _, members) = create_network_world().await;
     let addresses: Vec<&str> = members
         .iter()
         .map(|member| member.address.as_str())
@@ -85,7 +89,7 @@ async fn should_mail_the_colleagues_the_npc_writes_to() {
             .modules
             .npcs
             .mail
-            .mail_login(&member.address, PASSWORD)
+            .authenticate_mail_account(&member.address, PASSWORD)
             .await
             .unwrap();
     }
@@ -96,19 +100,25 @@ async fn should_mail_the_colleagues_the_npc_writes_to() {
                 continue;
             }
 
-            let other = &email.from;
-
-            assert!(addresses.contains(&other.as_str()), "{other}");
-
-            let counterpart = self::inbox(&world, other).await;
-            let sent = email.body.starts_with("> ");
+            let sender_address = &email.from;
 
             assert!(
-                counterpart.iter().any(|mail| mail.from == member.address
-                    && mail.subject == email.subject
-                    && mail.body.trim_start_matches("> ") == email.body.trim_start_matches("> ")
-                    && mail.body.starts_with("> ") != sent),
-                "{other} has no counterpart of {email:?}"
+                addresses.contains(&sender_address.as_str()),
+                "{sender_address}"
+            );
+
+            let counterpart_inbox = self::inbox(&world, sender_address).await;
+            let is_reply = email.body.starts_with("> ");
+
+            assert!(
+                counterpart_inbox
+                    .iter()
+                    .any(|mail| mail.from == member.address
+                        && mail.subject == email.subject
+                        && mail.body.trim_start_matches("> ")
+                            == email.body.trim_start_matches("> ")
+                        && mail.body.starts_with("> ") != is_reply),
+                "{sender_address} has no counterpart of {email:?}"
             );
         }
     }
@@ -116,7 +126,7 @@ async fn should_mail_the_colleagues_the_npc_writes_to() {
 
 #[tokio::test]
 async fn should_refuse_wrong_passwords_without_generating() {
-    let (world, _, members) = network().await;
+    let (world, _, members) = create_network_world().await;
 
     for member in &members {
         assert_eq!(
@@ -124,7 +134,7 @@ async fn should_refuse_wrong_passwords_without_generating() {
                 .modules
                 .npcs
                 .mail
-                .mail_login(&member.address, "wrong")
+                .authenticate_mail_account(&member.address, "wrong")
                 .await
                 .unwrap(),
             Login::InvalidCredentials
@@ -138,13 +148,13 @@ async fn should_refuse_wrong_passwords_without_generating() {
 
 #[tokio::test]
 async fn should_not_generate_for_a_fired_npc_account() {
-    let (world, public_ip, members) = network().await;
-    let fired = &members[0];
+    let (world, public_ip, members) = create_network_world().await;
+    let fired_member = &members[0];
     let user = world
         .modules
         .npcs
         .npcs
-        .npc(fired.person)
+        .npc(fired_member.person)
         .await
         .unwrap()
         .map(|npc| npc.user)
@@ -163,18 +173,18 @@ async fn should_not_generate_for_a_fired_npc_account() {
             .modules
             .npcs
             .mail
-            .mail_login(&fired.address, PASSWORD)
+            .authenticate_mail_account(&fired_member.address, PASSWORD)
             .await
             .unwrap(),
         Login::AccountInactive
     );
-    assert!(inbox(&world, &fired.address).await.is_empty());
+    assert!(inbox(&world, &fired_member.address).await.is_empty());
 }
 
 #[tokio::test]
 async fn should_generate_an_npc_account_before_a_mail_is_delivered_to_it() {
-    let (world, _, members) = network().await;
-    let mut generated = false;
+    let (world, _, members) = create_network_world().await;
+    let mut has_generated_account = false;
 
     for member in &members {
         world
@@ -196,29 +206,29 @@ async fn should_generate_an_npc_account_before_a_mail_is_delivered_to_it() {
 
         assert_eq!(inbox[0].subject, "Hello");
         assert_eq!(inbox[0].from, "player@home.com");
-        generated |= inbox.len() > 1;
+        has_generated_account |= inbox.len() > 1;
     }
 
-    assert!(generated);
+    assert!(has_generated_account);
 
-    let delivered = inboxes(&world, &members).await;
+    let delivered_inboxes = inboxes(&world, &members).await;
 
     for member in &members {
         world
             .modules
             .npcs
             .mail
-            .mail_login(&member.address, PASSWORD)
+            .authenticate_mail_account(&member.address, PASSWORD)
             .await
             .unwrap();
     }
 
-    assert_eq!(inboxes(&world, &members).await, delivered);
+    assert_eq!(inboxes(&world, &members).await, delivered_inboxes);
 }
 
 #[tokio::test]
 async fn should_not_generate_for_accounts_without_an_npc() {
-    let (world, _, _) = network().await;
+    let (world, _, _) = create_network_world().await;
 
     world
         .modules
@@ -233,7 +243,7 @@ async fn should_not_generate_for_accounts_without_an_npc() {
             .modules
             .npcs
             .mail
-            .mail_login("player@home.com", PASSWORD)
+            .authenticate_mail_account("player@home.com", PASSWORD)
             .await
             .unwrap(),
         Login::Valid
@@ -243,7 +253,7 @@ async fn should_not_generate_for_accounts_without_an_npc() {
 
 #[tokio::test]
 async fn should_list_the_newest_mail_first() {
-    let (world, _, _) = network().await;
+    let (world, _, _) = create_network_world().await;
 
     world
         .modules
@@ -274,7 +284,7 @@ async fn should_list_the_newest_mail_first() {
 
 #[tokio::test]
 async fn should_keep_the_generation_state_of_a_restored_account() {
-    let (world, _, members) = network().await;
+    let (world, _, members) = create_network_world().await;
     let address = &members[1].address;
     let mail = Email {
         id: String::new(),
@@ -295,13 +305,13 @@ async fn should_keep_the_generation_state_of_a_restored_account() {
         .modules
         .npcs
         .mail
-        .mail_login(address, PASSWORD)
+        .authenticate_mail_account(address, PASSWORD)
         .await
         .unwrap();
 
-    let stored = inbox(&world, address).await;
+    let stored_inbox = inbox(&world, address).await;
 
-    assert_eq!(stored.len(), 1);
-    assert_eq!(stored[0].replies, mail.replies);
-    assert_eq!(stored[0].body, mail.body);
+    assert_eq!(stored_inbox.len(), 1);
+    assert_eq!(stored_inbox[0].replies, mail.replies);
+    assert_eq!(stored_inbox[0].body, mail.body);
 }

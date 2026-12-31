@@ -1,0 +1,251 @@
+// The player's weapons. A weapon is drawn in the player's view: it rises
+// when selected, bobs while ready, plays its firing sequence while the fire
+// key is held and lowers when the player switches. Each kind is a class with
+// its sprites, ammunition, sequences and what a shot does.
+
+#include_once "lib/math.src"
+#include type "interfaces.src"
+#import {Animated, Rocket, PlasmaBall, parse_sequences} from "actors.src"
+
+// Positions of the weapon in Doom's 320 x 200 view: its offset pixel is at
+// x, y - 16.5, with y from TOP (raised) to BOTTOM (lowered).
+export const TOP = 32
+export const BOTTOM = 128
+const RAISE_SPEED = 6
+
+// Ammunition types.
+export const BULLETS = 0
+export const SHELLS = 1
+export const ROCKETS = 2
+export const CELLS = 3
+
+// The sequences every weapon has, around its firing sequence: "ready",
+// "lower" and "raise" show `ready_frame` and run their action every tic.
+weapon_sequences = function(ready_frame: string, fire: string, flash: string): map
+	return parse_sequences({
+		"ready": ready_frame + "1:ready >ready",
+		"lower": ready_frame + "1:lower >lower",
+		"raise": ready_frame + "1:raise >raise",
+		"fire": fire,
+		"flash": flash})
+end function
+
+// The muzzle flash, which plays its weapon's "flash" sequence over it.
+class Flash extends Animated
+	constructor(weapon: Weapon)
+		self.sprite = weapon.flash_sprite
+		self.sequences = weapon.sequences
+		self.is_removed = 1
+		self.frame = "A"
+		self.bright = 1
+		self.tics = -1
+		return self
+	end function
+
+	start()
+		self.is_removed = 0
+		self.set_sequence("flash")
+	end function
+end class
+
+export class Weapon extends Animated
+	static name = ""
+	// The number key that selects it, as in Doom: 1 fist and chainsaw, 2
+	// pistol, 3 shotgun, 4 chaingun, 5 rocket launcher, 6 plasma rifle.
+	static slot = 1
+	static sprite = ""
+	static flash_sprite = ""
+	static ammo_type = -1
+	static ammo_use = 1
+
+	constructor(player: PlayerState)
+		self.player = player
+		self.is_removed = 0
+		self.x = 1
+		self.y = BOTTOM
+		self.flash = Flash.create(self)
+		return self
+	end function
+
+	act(action: string)
+		player = self.player
+		if action == "ready" then
+			self.ready
+		else if action == "shoot" then
+			if self.ammo_type >= 0 then player.ammo[self.ammo_type] -= self.ammo_use
+			player.game.noise = 1
+			self.shoot
+		else if action == "refire" then
+			if player.is_fire_active and player.next_weapon == null and player.health > 0 and self.has_ammo then
+				player.refire += 1
+				self.set_sequence("fire")
+			else
+				player.refire = 0
+			end if
+		else if action == "lower" then
+			self.y += RAISE_SPEED
+			if self.y >= BOTTOM then
+				self.y = BOTTOM
+				// a dead player's weapon stays down
+				if player.health > 0 then player.raise_next_weapon
+			end if
+		else if action == "raise" then
+			self.y -= RAISE_SPEED
+			if self.y <= TOP then
+				self.y = TOP
+				self.set_sequence("ready")
+			end if
+		end if
+	end function
+
+	// While ready: lower for a pending switch, fire while the key is held,
+	// and bob with the player's walk.
+	ready()
+		player = self.player
+		if player.next_weapon != null or player.health <= 0 then
+			self.set_sequence("lower")
+			return
+		end if
+		if player.is_fire_active then
+			if self.has_ammo then
+				self.x = 1
+				self.y = TOP
+				self.set_sequence("fire")
+				return
+			end if
+			player.switch_from_empty_weapon
+		end if
+		angle = 2 * pi * (player.game.leveltime % 64) / 64
+		self.x = 1 + player.bob * cos(angle)
+		self.y = TOP + player.bob * abs(sin(angle))
+	end function
+
+	has_ammo(): number
+		return self.ammo_type < 0 or self.player.ammo[self.ammo_type] >= self.ammo_use
+	end function
+
+	tic()
+		self.animate
+		if not self.flash.is_removed then self.flash.animate
+	end function
+
+	// What a shot does: subclasses fire bullets or missiles.
+	shoot()
+	end function
+
+	// One bullet along the player's aim with a damage of 5, 10 or 15; one
+	// that isn't accurate spreads by up to 5.6 degrees.
+	fire_bullet(is_accurate: number)
+		spread = 0
+		if not is_accurate then spread = (random_byte - random_byte) * 5.6 / 255
+		self.player.game.line_attack(self.player, self.player.angle + spread, 2048, 5 * (random_byte % 3 + 1))
+	end function
+
+	fire_missile(kind: Missile)
+		player = self.player
+		missile = kind.create(player.game, player.x, player.y, player.z + 32, player.angle)
+		missile.launch(player, player.angle, 0)
+	end function
+end class
+
+export class Fist extends Weapon
+	static name = "fist"
+	static sprite = "PUNG"
+	static sequences = weapon_sequences("A", "B4 C4:shoot D5 C4 B5:refire >ready", "A0 >remove")
+
+	shoot()
+		player = self.player
+		damage = (random_byte % 10 + 1) * 2
+		if player.berserk then damage *= 10
+		player.game.melee_attack(player, damage)
+	end function
+end class
+
+export class Chainsaw extends Weapon
+	static name = "chainsaw"
+	static sprite = "SAWG"
+	static sequences = weapon_sequences("C", "A4:shoot B4:shoot B0:refire >ready", "A0 >remove")
+
+	shoot()
+		self.player.game.melee_attack(self.player, (random_byte % 10 + 1) * 2)
+	end function
+end class
+
+export class Pistol extends Weapon
+	static name = "pistol"
+	static slot = 2
+	static sprite = "PISG"
+	static flash_sprite = "PISF"
+	static ammo_type = BULLETS
+	static sequences = weapon_sequences("A", "A4 B6:shoot C4 B5:refire >ready", "A7* >remove")
+
+	shoot()
+		self.flash.start
+		self.fire_bullet(self.player.refire == 0)
+	end function
+end class
+
+export class Shotgun extends Weapon
+	static name = "shotgun"
+	static slot = 3
+	static sprite = "SHTG"
+	static flash_sprite = "SHTF"
+	static ammo_type = SHELLS
+	static sequences = weapon_sequences("A", "A3 A7:shoot B5 C5 D4 C5 B5 A3 A7:refire >ready", "A4* B3* >remove")
+
+	shoot()
+		self.flash.start
+		for pellet in range(1, 7)
+			self.fire_bullet(false)
+		end for
+	end function
+end class
+
+export class Chaingun extends Weapon
+	static name = "chaingun"
+	static slot = 4
+	static sprite = "CHGG"
+	static flash_sprite = "CHGF"
+	static ammo_type = BULLETS
+	static sequences = weapon_sequences("A", "A4:shoot B4:shoot B0:refire >ready", "A5* >remove")
+
+	shoot()
+		if not self.has_ammo then return
+		self.flash.start
+		// the flash follows the barrel that fires
+		if self.frame == "B" then self.flash.frame = "B"
+		self.fire_bullet(self.player.refire == 0)
+	end function
+end class
+
+export class RocketLauncher extends Weapon
+	static name = "rocket launcher"
+	static slot = 5
+	static sprite = "MISG"
+	static flash_sprite = "MISF"
+	static ammo_type = ROCKETS
+	static sequences = weapon_sequences("A", "B8 B12:shoot B0:refire >ready", "A3* B4* C4* D4* >remove")
+
+	shoot()
+		self.flash.start
+		self.fire_missile(Rocket)
+	end function
+end class
+
+export class PlasmaRifle extends Weapon
+	static name = "plasma rifle"
+	static slot = 6
+	static sprite = "PLSG"
+	static flash_sprite = "PLSF"
+	static ammo_type = CELLS
+	static sequences = weapon_sequences("A", "A3:shoot B20:refire >ready", "A4* >remove")
+
+	shoot()
+		self.flash.start
+		if random_byte % 2 then self.flash.frame = "B"
+		self.fire_missile(PlasmaBall)
+	end function
+end class
+
+// The weapons by name, as pickups and the player refer to them.
+export WEAPONS = {"fist": Fist, "chainsaw": Chainsaw, "pistol": Pistol, "shotgun": Shotgun, "chaingun": Chaingun, "rocket launcher": RocketLauncher, "plasma rifle": PlasmaRifle}

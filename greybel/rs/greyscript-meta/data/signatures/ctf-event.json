@@ -1,6 +1,7 @@
 {
   "type": "ctfEvent",
   "extends": "map",
+  "classID": "ctfEvent",
   "definitions": {
     "get_description": {
       "id": "get_description",

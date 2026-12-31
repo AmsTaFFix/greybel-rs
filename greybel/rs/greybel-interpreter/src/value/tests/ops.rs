@@ -39,17 +39,18 @@ fn should_match_scalar_binary_for_numbers() {
             for &y in &values {
                 let fast =
                     Value::apply_numbers(operator, Number::new(x), Number::new(y)).to_number();
-                let general = Value::scalar_binary(operator, &Value::from(x), &Value::from(y))
-                    .expect("numbers need no heap")
-                    .to_number();
+                let general =
+                    Value::apply_scalar_binary(operator, &Value::from(x), &Value::from(y))
+                        .expect("numbers need no heap")
+                        .to_number();
 
                 outcomes.push((operator, x, y, fast, general));
-                if let Some(holds) =
+                if let Some(comparison) =
                     Value::compare_numbers(operator, Number::new(x), Number::new(y))
                 {
-                    let compared = if holds { 1.0 } else { 0.0 };
+                    let comparison_value = if comparison { 1.0 } else { 0.0 };
 
-                    outcomes.push((operator, x, y, compared, general));
+                    outcomes.push((operator, x, y, comparison_value, general));
                 }
             }
         }
@@ -87,11 +88,11 @@ fn should_concatenate_numbers_as_they_display() {
         let (Value::String(after), Value::String(before)) = (after, before) else {
             panic!("concatenation makes a string");
         };
-        let shown = Number::new(number).to_string();
+        let display_text = Number::new(number).to_string();
 
-        assert_eq!(&*after, format!("é{shown}"));
+        assert_eq!(&*after, format!("é{display_text}"));
         assert!(!after.is_ascii());
-        assert_eq!(&*before, shown);
-        assert_eq!(before.is_ascii(), shown.is_ascii());
+        assert_eq!(&*before, display_text);
+        assert_eq!(before.is_ascii(), display_text.is_ascii());
     }
 }

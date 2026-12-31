@@ -8,9 +8,9 @@ use std::rc::Rc;
 
 use super::implementation::{GreyHack, MiniScript};
 use super::native::Completion;
-use super::scheduler::Scheduler;
+use super::scheduler::{AWAIT_OPS, Scheduler};
 use super::{ContextExit, RunResult, State, Vm};
-use crate::bytecode::Op;
+use crate::bytecode::{CodeId, Op, Program};
 use crate::error::RuntimeError;
 
 impl Vm {
@@ -21,6 +21,7 @@ impl Vm {
         let outcome = self.execute(scheduler).await;
 
         self.host.stdout.flush();
+        self.mark_profile_output();
 
         outcome
     }
@@ -35,6 +36,10 @@ impl Vm {
                 self.exit_or_fail(error)?;
 
                 continue;
+            }
+
+            if self.check_debug_pause() {
+                self.state = State::Pause;
             }
 
             match self.state {
@@ -54,10 +59,10 @@ impl Vm {
                 State::Pause => {
                     return Ok(RunResult::Breakpoint(self.frame_location(self.frame())));
                 }
-                State::Active | State::Pending { .. } | State::Yield => {}
+                State::Active | State::Await { .. } | State::Yield => {}
             }
 
-            if scheduler.should_collect() {
+            if scheduler.check_collection() {
                 self.collect_garbage();
             }
 
@@ -70,10 +75,18 @@ impl Vm {
                 }
             };
 
-            if self.state == State::Yield {
-                self.state = State::Active;
-                self.yield_to(scheduler).await;
-            } else if self.state == State::Active && scheduler.should_yield(op_count) {
+            let is_due = match self.state {
+                State::Yield => {
+                    self.state = State::Active;
+
+                    true
+                }
+                State::Active => scheduler.check_yield(op_count),
+                State::Await { .. } => scheduler.check_yield(op_count + AWAIT_OPS),
+                _ => false,
+            };
+
+            if is_due {
                 self.yield_to(scheduler).await;
             }
         }
@@ -81,14 +94,23 @@ impl Vm {
 
     pub(super) async fn yield_to(&self, scheduler: &mut impl Scheduler) {
         self.host.stdout.flush_if_due();
+
+        if let Some(pause) = self.host.stdout.pause() {
+            self.host.clock.sleep(pause).await;
+            self.host.stdout.flush_if_due();
+        }
+
+        self.host.stdout.start_wait();
         scheduler.yield_now().await;
+        self.host.stdout.finish_wait();
     }
 
     pub(super) async fn await_pending_native(&mut self) -> Result<(), RuntimeError> {
-        let State::Pending { discard } = self.state else {
+        let State::Await { discard } = self.state else {
             return Ok(());
         };
 
+        self.host.stdout.start_wait();
         self.host.stdout.flush();
 
         let future = self
@@ -97,9 +119,22 @@ impl Vm {
             .expect("a waiting call has a future");
         let output = future.await;
 
+        self.host.stdout.finish_wait();
         self.pending_call = None;
+        self.finish_profile_wait();
+        self.mark_profile_output();
 
+        let has_native_profile = std::mem::take(&mut self.is_native_profile_active);
         let result = output.finish(self);
+
+        if let Some(pause) = self.host.stdout.pause() {
+            self.host.clock.sleep(pause).await;
+            self.host.stdout.flush_if_due();
+        }
+
+        if has_native_profile {
+            self.pop_native_profile();
+        }
 
         match result {
             Ok(Completion::Value(_)) if self.state == State::Complete => Ok(()),
@@ -136,6 +171,7 @@ impl Vm {
         }
 
         let program = Rc::clone(&self.program);
+        let has_line_profile = self.line_profiler.is_some();
 
         for op_count in 0..budget {
             if !matches!(self.state, State::Active) {
@@ -154,10 +190,16 @@ impl Vm {
 
                 continue;
             };
+            let code_id = frame.code;
             let frame = self.frame_mut();
 
             frame.ip = ip + 1;
             frame.current = ip;
+
+            if has_line_profile {
+                self.step_line_profile(&program, code_id, ip);
+            }
+
             if let Err(mut error) = self.step(op) {
                 error.stack = self.stack_trace();
                 self.state = State::Complete;
@@ -167,6 +209,14 @@ impl Vm {
         }
 
         Ok(budget)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn step_line_profile(&mut self, program: &Program, code: CodeId, ip: usize) {
+        if let Some(profiler) = &mut self.line_profiler {
+            profiler.step(program, code, ip);
+        }
     }
 
     #[cold]
@@ -202,7 +252,7 @@ impl Vm {
     #[inline(always)]
     #[expect(
         clippy::too_many_lines,
-        reason = "The hot dispatch match stays in one forced-inline function; extracting arm groups adds call boundaries"
+        reason = "The hot dispatch match stays in one forced-inline function; extracting groups of cases adds call boundaries"
     )]
     fn step(&mut self, op: &Op) -> Result<(), RuntimeError> {
         match op {
@@ -245,21 +295,21 @@ impl Vm {
             Op::Assign => self.assign()?,
             Op::AssignLocal { key, cache } => self.assign_local(key, cache),
             Op::AssignMember(key) => self.assign_member(key)?,
-            Op::Unary { operator, discard } => self.unary(*operator, *discard),
-            Op::Slice => self.slice(),
-            Op::Binary { operator, right } => self.binary(*operator, right.as_ref()),
+            Op::Unary { operator, discard } => self.execute_unary(*operator, *discard),
+            Op::Slice => self.execute_slice(),
+            Op::Binary { operator, right } => self.execute_binary(*operator, right.as_ref()),
             Op::SlotBinary {
                 operator,
                 left,
                 right,
                 to,
-            } => self.slot_binary(*operator, left, right, *to),
+            } => self.execute_slot_binary(*operator, left, right, *to),
             Op::VariableBinary {
                 operator,
                 left,
                 right,
                 to,
-            } => self.variable_binary(*operator, left, right, to),
+            } => self.execute_variable_binary(*operator, left, right, to),
             Op::GetSlot {
                 slot,
                 key,
@@ -327,7 +377,7 @@ impl Vm {
             Op::Import { slot, code } => self.import(*slot, *code),
             Op::Export(slot) => self.export(*slot),
             Op::Breakpoint => {
-                if self.breakpoints || self.debug_stop() {
+                if self.breakpoints || self.check_debug_stop() {
                     self.state = State::Pause;
                 }
             }

@@ -3,13 +3,10 @@ using System.Net.Sockets;
 
 namespace GreyHackTestSupport.Platform;
 
-/// <summary>Provides loopback TCP port operations.</summary>
 internal static class LocalPort
 {
-    /// <summary>Returns <paramref name="port"/>, selecting an available port when it is 0.</summary>
     public static int Resolve(int port) => port == 0 ? GetAvailable() : port;
 
-    /// <summary>True when <paramref name="port"/> accepts TCP connections.</summary>
     public static bool Listens(int port)
     {
         try

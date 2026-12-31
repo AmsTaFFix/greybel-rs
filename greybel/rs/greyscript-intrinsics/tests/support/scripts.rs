@@ -1,13 +1,14 @@
 use std::fmt::Write as _;
 use std::rc::Rc;
 
-use duplex_test_support::local::run_local;
 use greybel_interpreter::{Clock, Interpreter, InterpreterOptions, Stdin};
 use greybel_test_support::greyhack;
 use greybel_test_support::interpreter::{
-    constant_clock, constant_clock_options, inline, run_to_end, runtime_error_of, snapshot_options,
+    create_constant_clock, create_constant_clock_options, create_inline_provider,
+    create_snapshot_options, extract_runtime_error_from_result, run_to_end,
 };
-use greyhack_world::{DatabaseOpen, PlayerOptions, World, WorldOptions};
+use greybel_test_support::local::run_local;
+use greyhack_world::{PlayerOptions, World, WorldDatabase, WorldOptions};
 use greyhack_world_core::Database;
 use greyhack_world_operations::WorldServer;
 use greyscript_intrinsics::API;
@@ -17,7 +18,6 @@ pub fn run_code(code: &str) -> (String, Option<String>) {
     run_code_in(code, false)
 }
 
-/// Runs `code`, with the game intrinsics and the player's world when `game`.
 pub fn run_code_in(code: &str, game: bool) -> (String, Option<String>) {
     if game {
         let world = greybel_test_support::future::block_on(World::new(&PlayerOptions::default()))
@@ -27,38 +27,39 @@ pub fn run_code_in(code: &str, game: bool) -> (String, Option<String>) {
         return (output, error);
     }
 
-    let (lines, options) = snapshot_options();
-    let mut interpreter = Interpreter::new(options, inline(code))
+    let (lines, options) = create_snapshot_options();
+    let mut interpreter = Interpreter::new(options, create_inline_provider(code))
         .with_host_data(Random::new(0))
         .with_api(API);
-    let error = runtime_error_of(run_to_end(&mut interpreter));
+    let error = extract_runtime_error_from_result(run_to_end(&mut interpreter));
 
     (lines.text(), error.map(|error| error.to_string()))
 }
 
-/// Runs GreyScript in a real host as the default player and returns its output, error, and resulting world.
 pub fn run_on_host(code: &str, world: World, admin: bool) -> (String, Option<String>, World) {
     let user = PlayerOptions::default().user;
-    let run = greyhack::run_on_host(code, world, &user, admin, constant_clock_options());
+    let run = greyhack::run_on_host(code, world, &user, admin, create_constant_clock_options());
 
     (run.output, run.error, run.world)
 }
 
-/// Runs GreyScript as the default player typed into the safe-mode terminal the world runs, and returns its output,
-/// error, and resulting world.
 pub fn run_in_safe_terminal(
     code: &str,
     world: World,
     admin: bool,
 ) -> (String, Option<String>, World) {
     let user = PlayerOptions::default().user;
-    let run =
-        greyhack::run_on_host_in_safe_terminal(code, world, &user, admin, constant_clock_options());
+    let run = greyhack::run_on_host_in_safe_terminal(
+        code,
+        world,
+        &user,
+        admin,
+        create_constant_clock_options(),
+    );
 
     (run.output, run.error, run.world)
 }
 
-/// Runs GreyScript with a controlled input source and clock.
 pub fn run_game_with_io(
     code: &str,
     world: World,
@@ -69,7 +70,7 @@ pub fn run_game_with_io(
     let options = InterpreterOptions {
         stdin,
         clock,
-        ..InterpreterOptions::new(constant_clock())
+        ..InterpreterOptions::new(create_constant_clock())
     };
     let user = PlayerOptions::default().user;
     let run = greyhack::run_on_host(code, world, &user, admin, options);
@@ -77,8 +78,7 @@ pub fn run_game_with_io(
     (run.output, run.error, run.world)
 }
 
-/// What `code` prints, followed by the runtime error that ends it, if any.
-pub fn printed(code: &str, game: bool) -> String {
+pub fn capture_output(code: &str, game: bool) -> String {
     let (mut output, error) = run_code_in(code, game);
 
     if let Some(error) = error {
@@ -88,9 +88,7 @@ pub fn printed(code: &str, game: bool) -> String {
     output
 }
 
-/// Each program and its error: `raises` and the message, or `returns` and what printing it shows, for a program that is
-/// an expression whose value is the error.
-pub fn reported_errors(programs: &[&str], game: bool) -> String {
+pub fn report_errors(programs: &[&str], game: bool) -> String {
     let mut snapshot = String::new();
 
     for code in programs {
@@ -108,7 +106,6 @@ pub fn reported_errors(programs: &[&str], game: bool) -> String {
     snapshot
 }
 
-/// Each line is a program ending in an error, raised or returned; the snapshot pairs them.
 pub const ERRORS: &[&str] = &[
     "char(65536)",
     "char(55296)",
@@ -140,7 +137,6 @@ pub const ERRORS: &[&str] = &[
     "stackTrace",
 ];
 
-/// Errors the game intrinsics raise, and assignments into game objects.
 pub const GAME_ERRORS: &[&str] = &[
     "command_info(\"\")",
     "command_info(1)",
@@ -168,14 +164,14 @@ pub const GAME_ERRORS: &[&str] = &[
     "parent_path(\"\")",
     "clear_screen; clear_screen",
     "include_lib(\"\")",
-    "get_greybel_util().create_network(1)",
-    "get_greybel_util().create_network({\"essid\": 1})",
-    "get_greybel_util().network(1)",
-    "get_greybel_util().network(get_router.public_ip).add_computer(1)",
-    "get_greybel_util().network(get_router.public_ip).add_computer({\"users\": [1]})",
-    "get_greybel_util().network(get_router.public_ip).computer(1)",
-    "get_greybel_util().network(get_router.public_ip).computer(get_shell.host_computer.local_ip).shell(1)",
-    "get_greybel_util().set_date(1)",
+    "__get_internal_greybel().create_network(1)",
+    "__get_internal_greybel().create_network({\"essid\": 1})",
+    "__get_internal_greybel().network(1)",
+    "__get_internal_greybel().network(get_router.public_ip).add_computer(1)",
+    "__get_internal_greybel().network(get_router.public_ip).add_computer({\"users\": [1]})",
+    "__get_internal_greybel().network(get_router.public_ip).computer(1)",
+    "__get_internal_greybel().network(get_router.public_ip).computer(get_shell.host_computer.local_ip).shell(1)",
+    "__get_internal_greybel().set_date(1)",
     "get_router.device_ports(\"\")",
     "nslookup(\"\")",
     "whois(1)",
@@ -185,27 +181,23 @@ pub const GAME_ERRORS: &[&str] = &[
     "get_shell.scp(\"\", \"/\")",
 ];
 
-/// Changes the world: a file in the home folder and a network with one
-/// computer.
 pub const CHANGES: &str = r#"
             get_shell.host_computer.touch(home_dir, "kept.txt")
-            get_greybel_util().create_network({"public_ip": "5.5.5.5", "computers": 1})
+            __get_internal_greybel().create_network({"public_ip": "5.5.5.5", "computers": 1})
         "#;
 
-/// Prints whether the world has the `CHANGES`.
 pub const CHECKS: &str = r#"
             print get_shell.host_computer.File(home_dir + "/kept.txt") != null
             print get_router("5.5.5.5") != null and get_router("5.5.5.5").devices_lan_ip.len >= 1
-            print get_greybel_util().networks.len
+            print __get_internal_greybel().networks.len
         "#;
 
-/// Runs `code` on the world `options` generates, written to `database` at the end; responds with what it printed.
-pub fn run_generated(options: &WorldOptions, database: &Database, code: &str) -> String {
+pub fn run_in_new_world(options: &WorldOptions, database: &Database, code: &str) -> String {
     run_local(async {
         let server = WorldServer::with_database(
             World::generate(options).await.expect("a generated world"),
             database.clone(),
-            constant_clock(),
+            create_constant_clock(),
         )
         .await
         .expect("the world is written to the database");
@@ -214,10 +206,9 @@ pub fn run_generated(options: &WorldOptions, database: &Database, code: &str) ->
     })
 }
 
-/// Runs `code` on the world opened from `database`, written back at the end; responds with what it printed.
-pub fn run_opened(database: &Database, code: &str) -> String {
+pub fn run_from_database(database: &Database, code: &str) -> String {
     run_local(async {
-        let server = WorldServer::open(database.clone(), constant_clock())
+        let server = WorldServer::open(database.clone(), create_constant_clock())
             .await
             .expect("open");
 
@@ -225,12 +216,11 @@ pub fn run_opened(database: &Database, code: &str) -> String {
     })
 }
 
-/// Runs `code` as the player, an admin, then writes the world; responds with what it printed.
 async fn run_and_save(server: &WorldServer, code: &str) -> String {
-    let (lines, options) = snapshot_options();
+    let (lines, options) = create_snapshot_options();
     let user = PlayerOptions::default().user;
 
-    if let Some(error) = greyhack::run_in(server, code, &user, true, options).await {
+    if let Some(error) = greyhack::run_in_server(server, code, &user, true, options).await {
         panic!("{error}");
     }
 
@@ -239,24 +229,24 @@ async fn run_and_save(server: &WorldServer, code: &str) -> String {
     lines.text()
 }
 
-/// Runs the programs `first` and `second` at once as the player on one world, returning what each printed and the
-/// world after both ended.
 pub fn run_both_on_host(first: &str, second: &str, world: World) -> (String, String, World) {
     let user = PlayerOptions::default().user;
 
     run_local(async {
         let server = WorldServer::with_database(
             world,
-            Database::in_memory().await.expect("an in-memory database"),
-            constant_clock(),
+            Database::open_in_memory()
+                .await
+                .expect("an in-memory database"),
+            create_constant_clock(),
         )
         .await
         .expect("the world is written to the database");
-        let (first_lines, first_options) = snapshot_options();
-        let (second_lines, second_options) = snapshot_options();
+        let (first_lines, first_options) = create_snapshot_options();
+        let (second_lines, second_options) = create_snapshot_options();
         let (first_error, second_error) = futures_util::future::join(
-            greyhack::run_in(&server, first, &user, true, first_options),
-            greyhack::run_in(&server, second, &user, true, second_options),
+            greyhack::run_in_server(&server, first, &user, true, first_options),
+            greyhack::run_in_server(&server, second, &user, true, second_options),
         )
         .await;
 

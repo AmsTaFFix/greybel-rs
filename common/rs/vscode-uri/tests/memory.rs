@@ -1,5 +1,3 @@
-//! Rust-only tests for `memory` URIs. Like `file` URIs, they use absolute paths and an empty serialized authority.
-
 use vscode_uri::Uri;
 
 #[test]
@@ -16,10 +14,10 @@ fn should_build_a_memory_uri_like_a_file_uri() {
 #[test]
 fn should_round_trip_a_memory_uri_through_its_string() {
     let uri = Uri::memory("/project/My File#1.src");
-    let printed = uri.to_string();
-    let parsed = Uri::parse(&printed).expect("parses");
+    let uri_string = uri.to_string();
+    let parsed_uri = Uri::parse(&uri_string).expect("parses");
 
-    assert_eq!(parsed, uri);
+    assert_eq!(parsed_uri, uri);
 }
 
 #[test]
@@ -57,9 +55,9 @@ fn should_take_the_dirname_of_a_memory_uri() {
 #[test]
 fn should_join_paths_onto_a_memory_folder() {
     let folder = Uri::memory("/project/main.src").dirname().expect("valid");
-    let joined = folder.join_path(&["../lib", "a.src"]).expect("valid");
+    let joined_uri = folder.join_path(&["../lib", "a.src"]).expect("valid");
 
-    assert_eq!(joined, Uri::memory("/lib/a.src"));
+    assert_eq!(joined_uri, Uri::memory("/lib/a.src"));
 }
 
 #[test]

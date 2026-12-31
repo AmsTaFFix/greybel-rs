@@ -1,5 +1,3 @@
-//! Conversions of LAN, connection, service, login, and firewall values.
-
 use greyhack_world_programs::protocol::{
     ConnectionFailure, FirewallEntry, LanFailure, LoginFailure, ServiceFailure,
 };

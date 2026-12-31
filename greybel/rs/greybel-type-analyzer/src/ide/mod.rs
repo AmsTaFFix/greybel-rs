@@ -2,6 +2,7 @@ mod call_hierarchy;
 mod code_actions;
 mod compare;
 mod completion;
+mod environment;
 mod hover;
 mod imports;
 mod navigation;
@@ -15,10 +16,10 @@ pub use call_hierarchy::{CallHierarchyCall, CallHierarchyItem};
 pub use code_actions::CodeAction;
 pub(crate) use compare::NameComparison;
 pub use completion::{CompletionItem, CompletionItemKind};
-use greybel_core::{Ast, NodeId, NodeKind, Span};
+use greybel_core::{Ast, NodeId, NodeKind, Span, UnaryOp};
 pub use hover::{Hover, HoverKind};
 pub(crate) use imports::{ImportTarget, RelativePath};
-pub use navigation::Location;
+pub use navigation::{BuiltinUse, GroupMember, Location, MemberLink};
 pub use ranges::{ColorInformation, Fold, FoldKind, InlayHint, InlayHintKind, InlayHintOptions};
 pub use rename::{TextEdit, WorkspaceEdit};
 pub use signature::{ParameterInformation, SignatureHelp};
@@ -97,9 +98,9 @@ impl<'a> Context<'a> {
             .into_iter()
             .rev()
             .find_map(|node| {
-                let ends_here = self.ast.span(node).end == end && accept(node);
+                let is_at_end = self.ast.span(node).end == end && accept(node);
 
-                ends_here.then(|| Some((node, self.analysis.node_type(self.document, node)?)))?
+                is_at_end.then(|| Some((node, self.analysis.node_type(self.document, node)?)))?
             })
     }
 
@@ -150,6 +151,104 @@ impl<'a> Context<'a> {
 
                 (!slots.is_empty()).then_some((node, slots))
             })
+    }
+
+    pub(crate) fn add_export_member_slots(
+        ast: &Ast,
+        analysis: &Analysis,
+        variable: Site,
+        slots: &mut Vec<SlotId>,
+    ) {
+        let member = ast.body().iter().find_map(|&statement| {
+            let (name, statements) = match ast.kind(statement) {
+                NodeKind::Export(export) => {
+                    let NodeKind::Assignment(assignment) = ast.kind(export.assignment) else {
+                        return None;
+                    };
+
+                    (assignment.variable, export.statements)
+                }
+                NodeKind::Class(class) if class.has_export => (class.name, class.statements),
+                _ => return None,
+            };
+
+            if name != variable.node {
+                return None;
+            }
+
+            let &exports_assignment = ast.list(statements).last()?;
+            let NodeKind::Assignment(exports_assignment) = ast.kind(exports_assignment) else {
+                return None;
+            };
+            let NodeKind::Member(member) = ast.kind(exports_assignment.variable) else {
+                return None;
+            };
+
+            Some([exports_assignment.variable, member.identifier])
+        });
+        let references = analysis.references();
+        let entries = Self::find_export_map_entries(ast, analysis, variable.document, slots);
+
+        for node in member.into_iter().flatten().chain(entries) {
+            for &slot in references.slots(Site {
+                document: variable.document,
+                node,
+            }) {
+                if !slots.contains(&slot) {
+                    slots.push(slot);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn find_export_map_entries(
+        ast: &Ast,
+        analysis: &Analysis,
+        document: DocumentIndex,
+        slots: &[SlotId],
+    ) -> Vec<NodeId> {
+        let references = analysis.references();
+        let has_slot_reference = |node: NodeId| {
+            references
+                .slots(Site { document, node })
+                .iter()
+                .any(|slot| slots.contains(slot))
+        };
+
+        ast.body()
+            .iter()
+            .filter_map(|&statement| {
+                let NodeKind::Assignment(assignment) = ast.kind(statement) else {
+                    return None;
+                };
+                let NodeKind::Member(member) = ast.kind(assignment.variable) else {
+                    return None;
+                };
+                let is_module_exports = ast.name(member.base) == Some("module")
+                    && ast.name(member.identifier) == Some("exports");
+                let NodeKind::Map(map) = ast.kind(assignment.init) else {
+                    return None;
+                };
+
+                is_module_exports.then_some(map.fields)
+            })
+            .flat_map(|fields| ast.list(fields).iter().copied())
+            .filter_map(|field| {
+                let NodeKind::MapEntry(entry) = ast.kind(field) else {
+                    return None;
+                };
+                let value = match ast.kind(entry.value) {
+                    NodeKind::Unary(unary) if unary.operator == UnaryOp::AddressOf => {
+                        unary.argument
+                    }
+                    _ => entry.value,
+                };
+
+                (has_slot_reference(entry.key) || has_slot_reference(value))
+                    .then_some([entry.key, value])
+            })
+            .flatten()
+            .collect()
     }
 
     pub(crate) fn singleton_entry_slots(&self) -> Vec<SlotId> {

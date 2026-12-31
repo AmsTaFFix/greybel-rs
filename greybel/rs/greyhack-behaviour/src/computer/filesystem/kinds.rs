@@ -1,12 +1,8 @@
-//! File types and the commands files launch.
-
-enum_def! {
-    /// File type (`Fichero.TypeFile`), with `Generic` split into text and binary by
-    /// `Archivo.isBinario`. Code 0 denotes a folder.
+define_enum! {
+    /// Code 0 denotes a folder.
     pub enum FileKind {
         Text = 1,
         Binary = 2,
-        /// Compiled program with retained source, launched by the interpreter (`TypeFile.Script`).
         Program = 3,
         SystemLog = 4,
         Library = 5,
@@ -18,9 +14,8 @@ enum_def! {
 }
 
 impl FileKind {
-    /// Maps `Fichero.TypeFile` number `file_type` and `Archivo.isBinario` flag `binary` to a file kind.
     #[must_use]
-    pub const fn of_layout(file_type: u8, binary: bool) -> Self {
+    pub const fn from_layout(file_type: u8, binary: bool) -> Self {
         match file_type {
             1 => Self::Program,
             2 => Self::SystemLog,
@@ -34,15 +29,13 @@ impl FileKind {
         }
     }
 
-    /// Checks whether this file kind is binary and cannot be read as text.
     #[must_use]
     pub const fn is_binary(self) -> bool {
         !matches!(self, Self::Text | Self::ChatLog | Self::BankLog)
     }
 }
 
-enum_def! {
-    /// Application launched by a binary (`Archivo.comando`).
+define_enum! {
     pub enum Command {
         FileExplorer = 0,
         Terminal = 1,
@@ -63,7 +56,6 @@ enum_def! {
 }
 
 impl Command {
-    /// Returns the executable and process name for this command.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -85,9 +77,8 @@ impl Command {
         }
     }
 
-    /// Looks up the command with executable name `name`.
     #[must_use]
-    pub fn of_name(name: &str) -> Option<Self> {
+    pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL
             .iter()
             .copied()

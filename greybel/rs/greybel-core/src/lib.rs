@@ -16,7 +16,7 @@ pub use ast::{
     Ast, AstNode, Atom, AtomTable, BinaryOp, BitwiseOp, Comment, DescendantIter, DumpContext,
     IdentifierKind, IfClauseKind, LiteralValue, LogicalOp, Node, NodeCommentContainer,
     NodeFieldContainer, NodeId, NodeKind, NodeStore, OperatorChain, ScopeData, TextSpan, UnaryOp,
-    Visitor, span_location,
+    Visitor,
 };
 pub use dialect::{Dialect, Grammar, SyntaxFeatures, Version};
 pub use error::{ErrorCode, ErrorKind, ParseError, ParseResult};
@@ -26,12 +26,3 @@ pub use parser::{
     ParserOptions, PendingBlock, PrefixRule,
 };
 pub use position::{ColumnSettings, LineIndex, Position, PositionEncoding, Range, Span};
-
-pub fn parse(source: &str, options: ParserOptions) -> Result<Ast, ParseError> {
-    Parser::new(source, options).parse()
-}
-
-#[must_use]
-pub fn parse_unsafe(source: &str, options: ParserOptions) -> ParseOutput {
-    Parser::new(source, options).parse_unsafe()
-}

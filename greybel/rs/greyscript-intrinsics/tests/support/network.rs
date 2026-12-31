@@ -5,10 +5,9 @@ use greyhack_world_core::{ComputerId, LoginFailure, RouterId};
 
 use super::read_routers;
 
-/// The seed of a generated world whose one network forwards SSH and FTP from outside.
 pub const SERVICE_SEED: u64 = 9;
 
-pub fn literal(text: &str) -> String {
+pub fn format_literal(text: &str) -> String {
     format!("\"{}\"", text.replace('"', "\"\""))
 }
 
@@ -22,12 +21,20 @@ pub struct ServiceTarget {
     pub password: String,
 }
 
-pub fn first_remote_service(world: &World) -> ServiceTarget {
-    // Typed networks give computers different services, so find an SSH or FTP service a router forwards.
+pub fn find_first_remote_service(world: &World) -> ServiceTarget {
+    list_remote_services(world)
+        .into_iter()
+        .next()
+        .expect("an SSH or FTP service")
+}
+
+/// The SSH and FTP services outside the player's network.
+pub fn list_remote_services(world: &World) -> Vec<ServiceTarget> {
     let player = world.handle.player();
+    let mut services = Vec::new();
 
     for router in read_routers(world) {
-        let devices = block_on(world.modules.core.networks.topology.devices(router.id))
+        let devices = block_on(world.modules.core.networks.topology.list_devices(router.id))
             .expect("the world reads");
 
         if devices.contains(&player) {
@@ -40,7 +47,7 @@ pub fn first_remote_service(world: &World) -> ServiceTarget {
                 .core
                 .networks
                 .router_config
-                .port_forwards(router.id),
+                .list_port_forwards(router.id),
         )
         .expect("the world reads")
         {
@@ -48,11 +55,18 @@ pub fn first_remote_service(world: &World) -> ServiceTarget {
                 continue;
             }
 
-            let user = block_on(world.modules.core.computers.users.users(forward.computer))
-                .expect("the world reads")[0]
+            let user = block_on(
+                world
+                    .modules
+                    .core
+                    .computers
+                    .users
+                    .list_users(forward.computer),
+            )
+            .expect("the world reads")[0]
                 .clone();
 
-            return ServiceTarget {
+            services.push(ServiceTarget {
                 router: router.id,
                 computer: forward.computer,
                 address: router.public_ip.clone(),
@@ -60,21 +74,20 @@ pub fn first_remote_service(world: &World) -> ServiceTarget {
                 service: forward.port.service.name().to_owned(),
                 user: user.name,
                 password: user.password,
-            };
+            });
         }
     }
 
-    panic!("an SSH or FTP service");
+    services
 }
 
-/// A world with one network whose first computer's service is [`first_remote_service`], rebooting.
-pub fn rebooted_service() -> (World, ServiceTarget) {
-    let world = block_on(World::generate(&crate::support::world_options(
+pub fn create_rebooted_service() -> (World, ServiceTarget) {
+    let world = block_on(World::generate(&crate::support::create_world_options(
         SERVICE_SEED,
         1,
     )))
     .expect("a generated world");
-    let target = first_remote_service(&world);
+    let target = find_first_remote_service(&world);
 
     block_on(
         world
@@ -89,7 +102,6 @@ pub fn rebooted_service() -> (World, ServiceTarget) {
     (world, target)
 }
 
-/// Connects the player's computer to `target`'s service, giving the computer or why not.
 pub fn connect_to(world: &mut World, target: &ServiceTarget) -> Result<ComputerId, LoginFailure> {
     let player = world.handle.player();
 

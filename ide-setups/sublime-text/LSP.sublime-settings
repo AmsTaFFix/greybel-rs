@@ -1,0 +1,21 @@
+// greybel-lsp for Sublime Text 4 with the LSP package. Merge into Preferences > Package Settings > LSP > Settings.
+{
+  // Colors names by what the server reports, such as API functions and parameters. A global setting of LSP.
+  "semantic_highlighting": true,
+  "clients": {
+    "greybel": {
+      "enabled": true,
+      "command": ["greybel-lsp", "--stdio"],
+      // The scope of GreyScript.tmLanguage, which make-grammars.ts writes.
+      "selector": "source.src",
+      "initializationOptions": { "dialect": "greyscript" },
+      // The `greybel` settings section, for example { "greybel": { "features": { "formatting": false } } }.
+      "settings": { "greybel": {} },
+      // Scopes of the server's token types that LSP doesn't know.
+      "semantic_tokens": {
+        "constant": "constant.language.greyscript",
+        "punctuator": "punctuation.separator.greyscript",
+      },
+    },
+  },
+}

@@ -8,24 +8,19 @@ use greybel_symbols::names::ISA;
 
 use super::{GameObject, Kind, ObjectKey};
 
-/// Per-VM type maps, GC-pinned to outlive their objects, and initial object fields.
 struct TypeTable {
     maps: [Map; Kind::ALL.len()],
     fields: Rc<FieldKeyset>,
     _pins: Vec<Pin>,
 }
 
-/// Per-VM `__isa` and `classID` keys, class IDs, and allocated object maps.
 struct FieldKeyset {
     isa: Key,
     class_id: Key,
     class_ids: [Value; Kind::ALL.len()],
-    /// Most recently allocated map for each kind and object.
     objects: RefCell<HashMap<(Kind, ObjectKey), Map>>,
 }
 
-/// Kind type map and shared [`FieldKeyset`].
-/// Construction requires only the heap, allowing use in async-native finish steps.
 pub(in crate::game) struct Prototype {
     kind: Kind,
     map: Map,
@@ -33,8 +28,6 @@ pub(in crate::game) struct Prototype {
 }
 
 impl Prototype {
-    /// Returns the object map for `object`, reusing a live map for an equal server object.
-    /// Grey Hack reissues equal objects (`HelperScript.AddShell` and similar APIs), and script objects use identity equality, so `get_shell == get_shell`.
     pub(in crate::game) fn instantiate(&self, heap: &mut Heap, object: GameObject) -> Value {
         let fields = &self.fields;
         let key = (self.kind, object.key());
@@ -60,7 +53,6 @@ impl Prototype {
         Value::Map(map)
     }
 
-    /// Tests whether `map` remains this kind's live object for `key`, rather than a GC-freed map.
     fn is_instance(&self, heap: &Heap, map: Map, key: &ObjectKey) -> bool {
         map.is_live(heap)
             && matches!(map.get_key(heap, &self.fields.isa), Some(Value::Map(isa)) if *isa == self.map)
@@ -70,13 +62,11 @@ impl Prototype {
     }
 }
 
-/// Tests whether `map` is a class type map allocated by this VM.
 pub(super) fn is_type_map(vm: &Vm, map: Map) -> bool {
     vm.host_data::<TypeTable>()
         .is_some_and(|types| types.maps.contains(&map))
 }
 
-/// Returns this VM's prototype for `kind`, constructing type maps on first use.
 pub(in crate::game) fn prototype(vm: &mut Vm, kind: Kind) -> Prototype {
     if let Some(types) = vm.host_data::<TypeTable>() {
         return Prototype {
@@ -91,7 +81,12 @@ pub(in crate::game) fn prototype(vm: &mut Vm, kind: Kind) -> Prototype {
         let entries: Vec<(Value, Value)> = kind
             .methods()
             .iter()
-            .map(|&(name, native)| (Value::from(name), vm.native_function(native)))
+            .map(|&(name, native)| {
+                (
+                    Value::from(name),
+                    vm.resolve_native_function_with_name(native, name),
+                )
+            })
             .collect();
         let map = vm.heap_mut().add_sealed_map(entries);
 

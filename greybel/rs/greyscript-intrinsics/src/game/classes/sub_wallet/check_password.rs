@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::sub_wallet;
+use super::find_sub_wallet;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::SubWalletCheckPassword;
@@ -11,7 +11,7 @@ pub fn check_password(
     this: &Value,
     password: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let (Some(password), Some(sub_wallet)) = (password.as_str(), sub_wallet(vm, this)) else {
+    let (Some(password), Some(sub_wallet)) = (password.as_str(), find_sub_wallet(vm, this)) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = SubWalletCheckPassword {

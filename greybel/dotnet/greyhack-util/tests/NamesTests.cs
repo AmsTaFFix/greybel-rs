@@ -16,12 +16,12 @@ public class NamesTests
     [InlineData("propActiveUser", "prop_active_user")]
     [InlineData("ip2", "ip_2")]
     [InlineData("x", "x")]
-    public void ShouldSnakeCaseNames(string name, string expected)
+    public void ShouldSnakeCaseNames(string name, string expectedName)
     {
         string input = name;
 
         string snake = ProtocolNameTable.ToSnakeCase(input);
 
-        Assert.Equal(expected, snake);
+        Assert.Equal(expectedName, snake);
     }
 }

@@ -8,15 +8,15 @@ const UPPER_ASCII: &[u8; 128] = b"-------------------------------- !-#$%&-()*+,-
 pub(crate) struct NameHash(pub(crate) i32);
 
 impl NameHash {
-    pub(crate) const fn of(text: &str) -> i32 {
-        Self::of_bytes(text.as_bytes(), false)
+    pub(crate) const fn compute(text: &str) -> i32 {
+        Self::compute_bytes(text.as_bytes(), false)
     }
 
-    pub(crate) const fn of_upper(text: &str) -> i32 {
-        Self::of_bytes(text.as_bytes(), true)
+    pub(crate) const fn compute_uppercase(text: &str) -> i32 {
+        Self::compute_bytes(text.as_bytes(), true)
     }
 
-    const fn of_bytes(bytes: &[u8], upper: bool) -> i32 {
+    const fn compute_bytes(bytes: &[u8], upper: bool) -> i32 {
         let mut hash = Self(0);
         let mut index = 0;
 
@@ -49,7 +49,7 @@ impl NameHash {
 pub(crate) struct ValueHash(pub(crate) i32);
 
 impl ValueHash {
-    pub(crate) const fn of(text: &str) -> i32 {
+    pub(crate) const fn compute(text: &str) -> i32 {
         let bytes = text.as_bytes();
         let mut hash = Self(0);
         let mut index = 0;
@@ -74,7 +74,7 @@ pub(crate) struct TagHash(pub(crate) i32);
 impl TagHash {
     const MAX_LENGTH: usize = 16;
 
-    pub(crate) const fn of(text: &str) -> i32 {
+    pub(crate) const fn compute(text: &str) -> i32 {
         let bytes = text.as_bytes();
         let mut hash = Self(0);
         let mut index = 0;

@@ -1,12 +1,11 @@
 use greybel_interpreter::{NativeFuture, Value, Vm, native};
 
-use super::{Order, order};
+use super::{Order, parse_order};
 use crate::error::IntrinsicError;
 use crate::game::client::check::proceed;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::WalletSellCoin;
 
-/// Places a sell order for `coinAmount` units of `coinName` at `coinPrice` per unit.
 #[native(method)]
 pub fn sell_coin(
     vm: &mut Vm,
@@ -22,7 +21,15 @@ pub fn sell_coin(
         amount,
         price,
         subwallet,
-    } = proceed!(order(vm, this, "sell_coin", coin, amount, price, subwallet));
+    } = proceed!(parse_order(
+        vm,
+        this,
+        "sell_coin",
+        coin,
+        amount,
+        price,
+        subwallet
+    ));
 
     let message = WalletSellCoin {
         program: program(vm)?,
@@ -36,6 +43,6 @@ pub fn sell_coin(
     Ok(respond(
         vm,
         server(vm)?.send_wallet_sell_coin(&message),
-        |_, outcome| outcome.response("sell_coin"),
+        |_, outcome| outcome.into_value("sell_coin"),
     ))
 }

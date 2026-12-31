@@ -2,6 +2,7 @@
 source: greyscript-meta/tests/dump.rs
 expression: part
 ---
+classID: file
 definitionOrder:
   - chmod
   - copy
@@ -34,7 +35,7 @@ definitions:
     id: allow_import
     json:
       arguments: []
-      description: "Returns a `number`. If the file is binary and can be imported by other scripts, the value will be one; otherwise, the value will be zero. In case the file gets deleted, this method will cause a crash."
+      description: "Returns a `number`. If the file is binary and can be imported by other scripts, the value will be one; otherwise, the value will be zero. Returns 0 when the file has been deleted or is a folder."
       example:
         - hostComputer = get_shell.host_computer
         - "lsBinary = hostComputer.File(\"/bin/ls\")"
@@ -200,7 +201,7 @@ definitions:
     id: delete
     json:
       arguments: []
-      description: "Deletes a file or folder and returns an empty `string` on complete success. Partial deletion returns `\"Warning: one or more files or folders cannot be deleted.\"`; denied access cancels the whole operation with `\"Deletion cancelled: permission denied: <path>. No files or folders were deleted.\"`. Execute permission is required on every parent folder."
+      description: "Deletes a file or folder and returns an empty `string` on complete success. Partial deletion returns `\"Warning: one or more files or folders cannot be deleted.\"`; denied access cancels the entire operation with `\"Deletion cancelled: permission denied: <path>. No files or folders were deleted.\"`. Execute permission is required on every parent folder."
       example:
         - hostComputer = get_shell.host_computer
         - "lsBinary = hostComputer.File(\"/bin/ls\")"
@@ -334,7 +335,7 @@ definitions:
     id: group
     json:
       arguments: []
-      description: "Returns a `string` with the name of the group to which this file belongs. Group permissions get applied to whoever is the owner of a file. In case the current file gets deleted, this method will return `null`."
+      description: "Returns a `string` with the name of the group to which this file belongs. Group permissions apply to users who belong to the file's group. In case the current file gets deleted, this method will return `null`."
       example:
         - hostComputer = get_shell.host_computer
         - "lsBinary = hostComputer.File(\"/bin/ls\")"
@@ -501,7 +502,7 @@ definitions:
           opt: false
           types:
             - string
-      description: "Moves a file or folder and returns one on success. Invalid arguments, long names, and oversized paths return error strings instead of raising. The operation requires execute permission on every parent folder; SSH encryption still raises."
+      description: "Moves a file or folder and returns one on success. Invalid arguments, long names, and oversized paths return error strings. The operation requires execute permission on every parent folder; SSH encryption raises a runtime error."
       example:
         - "hostComputer = get_shell(\"root\", \"test\").host_computer"
         - "passwdFile = hostComputer.File(\"/etc/passwd\")"
@@ -665,7 +666,7 @@ definitions:
     id: permissions
     json:
       arguments: []
-      description: "Returns a `string` with the current file permissions. In case the current file gets deleted, this method will return `null`. The format for this permissions `string` is as follows: `\"[fileType][wrx](u)[wrx](g)[wrx](o)\"`. The file type is either `\"d\"` in case it's a directory or `\"-\"`. The user type gets defined through three possible types: user `\"u\"`, group `\"g\"`, and other `\"o\"`. There are three different permission types: read `\"r\"`, write `\"w\"`, and execute `\"x\"`. An example of a `string` returned by this method would be `\"-rwxr-xr-x\"`. Taking the latter as an example, the following things become clear:\n* The provided file is not a directory.\n* The user has full access.\n* The group and others have almost all permissions besides writing.\n"
+      description: "Returns a `string` with the current file permissions. In case the current file gets deleted, this method will return `null`. The format for this permissions `string` is as follows: `\"[fileType][wrx](u)[wrx](g)[wrx](o)\"`. The file type is either `\"d\"` in case it's a directory or `\"-\"`. The user type gets defined through three possible types: user `\"u\"`, group `\"g\"`, and other `\"o\"`. There are three different permission types: read `\"r\"`, write `\"w\"`, and execute `\"x\"`. An example of a `string` returned by this method would be `\"-rwxr-xr-x\"`. For this example:\n* The provided file is not a directory.\n* The user has full access.\n* The group and others have almost all permissions besides writing.\n"
       example:
         - hostComputer = get_shell.host_computer
         - "binFolder = hostComputer.File(\"/bin\")"
@@ -708,7 +709,7 @@ definitions:
           opt: false
           types:
             - string
-      description: "Rename the file with the name provided. Files can only be renamed if the user has write permissions or is root. The new filename has to be below 128 characters and alphanumeric. On failure, this method will return a `string` with details. Otherwise, this method will return an empty string. If this method is used within an SSH encryption process, an error will be thrown, causing the script execution to be interrupted. In case the provided name is `null`, this method will return a `number` with the value zero."
+      description: "Renames the file. Requires write permission or root. The new name can contain ASCII letters, digits, `_`, `.` and `-`, and can be at most 128 characters. Returns an empty `string` on success, an error `string` on failure, or `0` when the name is `null`. Using it in an SSH encryption process raises an error."
       example:
         - "hostComputer = get_shell(\"root\", \"test\").host_computer"
         - "passwdFile = hostComputer.File(\"/etc/passwd\")"
@@ -757,7 +758,7 @@ definitions:
           opt: false
           types:
             - string
-      description: "Saves text into a `file`. The content will not get appended to the `file`; therefore, existing content will be overridden. To set new content, the user requires write permissions or being root. Keep in mind that text files cannot exceed the character limit of 160,000. In case setting the content was successful, a `number` with the value one will be returned. Otherwise, a `string` with details will be returned. If this method is used within an SSH encryption process, an error will be thrown, preventing any further script execution. If the provided content is `null` or permissions are lacking, this method will return a `number` with the value zero. In case the file gets deleted this method will return `null`."
+      description: "Overwrites the `file` content (no append). Requires write permission or root. Text files cannot exceed 160,000 characters. Returns `1` on success, an error `string` on failure, `0` for `null` content or lacking permissions, or `null` if the file was deleted. Using it in an SSH encryption process raises an error."
       example:
         - "hostComputer = get_shell(\"root\", \"test\").host_computer"
         - "passwdFile = hostComputer.File(\"/etc/passwd\")"
@@ -902,7 +903,7 @@ definitions:
     id: size
     json:
       arguments: []
-      description: "Returns a `string` with the size of the file in bytes. There is no correlation between file size and actual file content. Instead, the file size is depending on the name of the file. In case the current file gets deleted, this method will return `null`."
+      description: "Returns the file size as a string. Text-file size is the content's UTF-16 length; binary files store a size, and generated binaries derive it from their names. Returns `null` when the file no longer exists."
       example:
         - hostComputer = get_shell.host_computer
         - "lsBinary = hostComputer.File(\"/bin/ls\")"
@@ -1030,10 +1031,10 @@ descriptionOrder:
   - date
 descriptions:
   $meta:
-    description: "A `file` object can be acquired by either using [File](#COMPUTER_FILE) or [overflow](#METALIB_OVERFLOW). The `classID` used for this object is `\"file\"`. Game objects compare and hash by identity, and repeated retrieval of the same underlying file returns the same object. Path operations require execute permission on each parent folder."
+    description: "A `file` object can be acquired by either using [File](#COMPUTER_FILE) or [overflow](#METALIB_OVERFLOW). Game objects compare and hash by identity, and repeated retrieval of the same underlying file returns the same object. Path operations require execute permission on each parent folder."
     example: ~
   allow_import:
-    description: "Returns a `number`. If the file is binary and can be imported by other scripts, the value will be one; otherwise, the value will be zero. In case the file gets deleted, this method will cause a crash."
+    description: "Returns a `number`. If the file is binary and can be imported by other scripts, the value will be one; otherwise, the value will be zero. Returns 0 when the file has been deleted or is a folder."
     example:
       - hostComputer = get_shell.host_computer
       - "lsBinary = hostComputer.File(\"/bin/ls\")"
@@ -1063,7 +1064,7 @@ descriptions:
     description: "Returns the file timestamp as `\"dd/MMM/yyyy HH:mm\"` using invariant English month abbreviations, for example `\"05/Mar/2026 14:07\"`. Returns `null` if the file no longer exists. Symlinks are not followed and no permission check is performed."
     example: ~
   delete:
-    description: "Deletes a file or folder and returns an empty `string` on complete success. Partial deletion returns `\"Warning: one or more files or folders cannot be deleted.\"`; denied access cancels the whole operation with `\"Deletion cancelled: permission denied: <path>. No files or folders were deleted.\"`. Execute permission is required on every parent folder."
+    description: "Deletes a file or folder and returns an empty `string` on complete success. Partial deletion returns `\"Warning: one or more files or folders cannot be deleted.\"`; denied access cancels the entire operation with `\"Deletion cancelled: permission denied: <path>. No files or folders were deleted.\"`. Execute permission is required on every parent folder."
     example:
       - hostComputer = get_shell.host_computer
       - "lsBinary = hostComputer.File(\"/bin/ls\")"
@@ -1098,7 +1099,7 @@ descriptions:
       - "   print(folder.path)"
       - end for
   group:
-    description: "Returns a `string` with the name of the group to which this file belongs. Group permissions get applied to whoever is the owner of a file. In case the current file gets deleted, this method will return `null`."
+    description: "Returns a `string` with the name of the group to which this file belongs. Group permissions apply to users who belong to the file's group. In case the current file gets deleted, this method will return `null`."
     example:
       - hostComputer = get_shell.host_computer
       - "lsBinary = hostComputer.File(\"/bin/ls\")"
@@ -1128,7 +1129,7 @@ descriptions:
       - "lsBinary = hostComputer.File(\"/bin/ls\")"
       - "print(\"File is a symlink: \" + lsBinary.is_symlink)"
   move:
-    description: "Moves a file or folder and returns one on success. Invalid arguments, long names, and oversized paths return error strings instead of raising. The operation requires execute permission on every parent folder; SSH encryption still raises."
+    description: "Moves a file or folder and returns one on success. Invalid arguments, long names, and oversized paths return error strings. The operation requires execute permission on every parent folder; SSH encryption raises a runtime error."
     example:
       - "hostComputer = get_shell(\"root\", \"test\").host_computer"
       - "passwdFile = hostComputer.File(\"/etc/passwd\")"
@@ -1163,7 +1164,7 @@ descriptions:
       - "passwdFile = hostComputer.File(\"/etc/passwd\")"
       - "print(\"File location: \" + passwdFile.path)"
   permissions:
-    description: "Returns a `string` with the current file permissions. In case the current file gets deleted, this method will return `null`. The format for this permissions `string` is as follows: `\"[fileType][wrx](u)[wrx](g)[wrx](o)\"`. The file type is either `\"d\"` in case it's a directory or `\"-\"`. The user type gets defined through three possible types: user `\"u\"`, group `\"g\"`, and other `\"o\"`. There are three different permission types: read `\"r\"`, write `\"w\"`, and execute `\"x\"`. An example of a `string` returned by this method would be `\"-rwxr-xr-x\"`. Taking the latter as an example, the following things become clear:\n* The provided file is not a directory.\n* The user has full access.\n* The group and others have almost all permissions besides writing.\n"
+    description: "Returns a `string` with the current file permissions. In case the current file gets deleted, this method will return `null`. The format for this permissions `string` is as follows: `\"[fileType][wrx](u)[wrx](g)[wrx](o)\"`. The file type is either `\"d\"` in case it's a directory or `\"-\"`. The user type gets defined through three possible types: user `\"u\"`, group `\"g\"`, and other `\"o\"`. There are three different permission types: read `\"r\"`, write `\"w\"`, and execute `\"x\"`. An example of a `string` returned by this method would be `\"-rwxr-xr-x\"`. For this example:\n* The provided file is not a directory.\n* The user has full access.\n* The group and others have almost all permissions besides writing.\n"
     example:
       - hostComputer = get_shell.host_computer
       - "binFolder = hostComputer.File(\"/bin\")"
@@ -1177,7 +1178,7 @@ descriptions:
       - "print(\"Group permissions: \" + permissionsForGroup)"
       - "print(\"Other permissions: \" + permissionsForOther)"
   rename:
-    description: "Rename the file with the name provided. Files can only be renamed if the user has write permissions or is root. The new filename has to be below 128 characters and alphanumeric. On failure, this method will return a `string` with details. Otherwise, this method will return an empty string. If this method is used within an SSH encryption process, an error will be thrown, causing the script execution to be interrupted. In case the provided name is `null`, this method will return a `number` with the value zero."
+    description: "Renames the file. Requires write permission or root. The new name can contain ASCII letters, digits, `_`, `.` and `-`, and can be at most 128 characters. Returns an empty `string` on success, an error `string` on failure, or `0` when the name is `null`. Using it in an SSH encryption process raises an error."
     example:
       - "hostComputer = get_shell(\"root\", \"test\").host_computer"
       - "passwdFile = hostComputer.File(\"/etc/passwd\")"
@@ -1188,7 +1189,7 @@ descriptions:
       - "   print(\"File got renamed successfully.\")"
       - end if
   set_content:
-    description: "Saves text into a `file`. The content will not get appended to the `file`; therefore, existing content will be overridden. To set new content, the user requires write permissions or being root. Keep in mind that text files cannot exceed the character limit of 160,000. In case setting the content was successful, a `number` with the value one will be returned. Otherwise, a `string` with details will be returned. If this method is used within an SSH encryption process, an error will be thrown, preventing any further script execution. If the provided content is `null` or permissions are lacking, this method will return a `number` with the value zero. In case the file gets deleted this method will return `null`."
+    description: "Overwrites the `file` content (no append). Requires write permission or root. Text files cannot exceed 160,000 characters. Returns `1` on success, an error `string` on failure, `0` for `null` content or lacking permissions, or `null` if the file was deleted. Using it in an SSH encryption process raises an error."
     example:
       - "hostComputer = get_shell(\"root\", \"test\").host_computer"
       - "passwdFile = hostComputer.File(\"/etc/passwd\")"
@@ -1223,7 +1224,7 @@ descriptions:
       - "   print(\"File owner changed successfully.\")"
       - end if
   size:
-    description: "Returns a `string` with the size of the file in bytes. There is no correlation between file size and actual file content. Instead, the file size is depending on the name of the file. In case the current file gets deleted, this method will return `null`."
+    description: "Returns the file size as a string. Text-file size is the content's UTF-16 length; binary files store a size, and generated binaries derive it from their names. Returns `null` when the file no longer exists."
     example:
       - hostComputer = get_shell.host_computer
       - "lsBinary = hostComputer.File(\"/bin/ls\")"

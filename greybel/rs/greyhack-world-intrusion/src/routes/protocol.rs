@@ -1,5 +1,3 @@
-//! Conversions of crypto failures.
-
 pub(crate) use greyhack_world_core::routes::conversions::IntoProtocol;
 pub(crate) use greyhack_world_programs::protocol::*;
 
@@ -23,7 +21,7 @@ impl IntoProtocol for crate::CryptoFailure {
             crate::CryptoFailure::InvalidCapture => CryptoFailure::InvalidCapture,
             crate::CryptoFailure::EncryptedCapture => CryptoFailure::EncryptedCapture,
             crate::CryptoFailure::CorruptedCapture => CryptoFailure::CorruptedCapture,
-            crate::CryptoFailure::MoreAcks => CryptoFailure::MoreAcksNeeded,
+            crate::CryptoFailure::InsufficientAcks => CryptoFailure::MoreAcksNeeded,
             crate::CryptoFailure::File(failure) => return Failure::File(failure.into_protocol()),
             crate::CryptoFailure::Refusal(refusal) => {
                 return Failure::Refusal(refusal.into_protocol());

@@ -1,0 +1,66 @@
+use core 2.0;
+
+protocol TerminalText = "greybel-terminal-text" {
+    provider Renderer {
+        /// Blends non-text colors over the game terminal background.
+        message Render {
+            texts: list<RichText>,
+        } -> AnsiOutput limit 16MiB
+        /// Applies a program's output to this connection's terminal screen, which executes Greybel's terminal
+        /// extension commands like the game: command lines are not shown and a failing command shows its error as a
+        /// line.
+        message ShowOutput {
+            entries: list<ScreenOutput>,
+        } -> ScreenUpdate limit 16MiB
+        /// The shortest output that recreates this connection's terminal screen after the `ShowOutput` messages before
+        /// it: terminal-extension command lines for its state, then its lines.
+        message ReadScreen {} -> ScreenState
+    }
+
+    client Terminal {}
+}
+
+/// `columns` 0 disables wrapping.
+struct RichText {
+    text: string,
+    columns: u16,
+    /// Absent splits lines as the game does.
+    line_limits?: LineLimits,
+}
+
+/// Output of a program, or what a terminal shows of it.
+union ScreenOutput {
+    Print {
+        text: string,
+        new_line: bool,
+        replace: bool,
+    },
+    Clear,
+}
+
+union ScreenUpdate {
+    /// Shows these after what is shown.
+    Append {
+        changes: list<ScreenOutput>,
+    },
+    /// A command removed or replaced shown lines: everything shown becomes `text`.
+    Redraw {
+        text: string,
+    },
+}
+
+struct ScreenState {
+    entries: list<ScreenOutput>,
+}
+
+/// `\n` between lines.
+struct AnsiOutput {
+    texts: list<string>,
+}
+
+/// Limits count UTF-16 units; overlong lines split into pieces of `text_per_line` units.
+struct LineLimits {
+    /// At least 1.
+    text_per_line: u32,
+    tags_per_line?: u32,
+}

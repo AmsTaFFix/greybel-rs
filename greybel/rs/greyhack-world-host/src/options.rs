@@ -1,10 +1,10 @@
-//! Command-line options of a world server.
-
 use std::path::PathBuf;
+#[cfg(feature = "program")]
 use std::time::Duration;
 
-/// Port, seed, storage and lifetime of a world server.
-#[derive(clap::Args, Clone, Debug)]
+use clap::{Args, FromArgMatches};
+
+#[derive(Args, Clone, Debug)]
 pub struct ServeOptions {
     /// Listen on this TCP port; 0 selects any free port.
     #[arg(long, default_value_t = 0)]
@@ -17,7 +17,7 @@ pub struct ServeOptions {
     pub database: Option<PathBuf>,
     /// Folder of saved worlds, one per seed, indexed by `worlds.json` [default: `greybel/worlds` in the user's data
     /// folder].
-    #[arg(long, value_name = "FOLDER", env = "GREYBEL_WORLDS")]
+    #[arg(long, value_name = "FOLDER", env = "GREYBEL_WORLDS", global = true)]
     pub worlds: Option<PathBuf>,
     /// Store the world in memory only, so its changes are lost when the server stops.
     #[arg(long)]
@@ -28,15 +28,25 @@ pub struct ServeOptions {
     pub idle_timeout: Option<u64>,
 }
 
-/// When a server stops.
+impl ServeOptions {
+    pub fn try_parse(arguments: &[String]) -> Result<Self, clap::Error> {
+        let command = Self::augment_args(clap::Command::new("greyhack-world-server"));
+        let matches = command.try_get_matches_from(
+            std::iter::once("greyhack-world-server").chain(arguments.iter().map(String::as_str)),
+        )?;
+
+        Self::from_arg_matches(&matches)
+    }
+}
+
+#[cfg(feature = "program")]
 pub(crate) enum Lifetime {
-    /// When its standard input closes.
     Input,
-    /// After this time without connections.
     Idle(Duration),
     Endless,
 }
 
+#[cfg(feature = "program")]
 impl ServeOptions {
     pub(crate) fn lifetime(&self) -> Lifetime {
         match self.idle_timeout {

@@ -1,9 +1,7 @@
-use std::io::{self, BufRead, Write};
-
-use greybel_runtime::Controller;
 use greybel_runtime::protocol::{StepMode, StopNotice, StopReason};
+use greybel_runtime_client::RuntimeClient;
 
-use super::TerminalHost;
+use super::TerminalLine;
 use crate::report;
 
 const HELP: &str = "\
@@ -17,32 +15,34 @@ terminate, q        end the program
 help, h             show this help
 anything else       run as code in the current frame, showing an expression's value";
 
-/// Interactive stopped-program debugger with inspection, evaluation, resume, step, and terminate commands.
 pub struct Debugger<'c> {
-    controller: &'c Controller<TerminalHost>,
+    controller: &'c RuntimeClient,
 }
 
 impl<'c> Debugger<'c> {
-    pub fn new(controller: &'c Controller<TerminalHost>) -> Self {
+    pub fn new(controller: &'c RuntimeClient) -> Self {
         Self { controller }
     }
 
-    /// Processes commands for the `notice` stop until continuing, stepping, or terminating the program.
     pub async fn serve(&self, notice: &StopNotice) {
         let place = notice
             .location
             .as_ref()
             .map_or_else(String::new, |location| {
-                report::place(&location.uri, location.line, location.character)
+                report::SourcePlace::new(&location.uri, location.line, location.character)
+                    .to_string()
             });
 
         println!(
             "Stopped ({}) at {place}. Enter `help` for the commands.",
-            reason(notice.reason)
+            StopReasonText(notice.reason)
         );
 
         loop {
-            let Some(line) = read_command(&place) else {
+            let Some(line) = TerminalLine::new(format!("[{place}] > "))
+                .read_command()
+                .await
+            else {
                 self.controller.terminate();
 
                 return;
@@ -71,7 +71,12 @@ impl<'c> Debugger<'c> {
                         .location
                         .as_ref()
                         .map_or_else(String::new, |location| {
-                            report::place(&location.uri, location.line, location.character)
+                            report::SourcePlace::new(
+                                &location.uri,
+                                location.line,
+                                location.character,
+                            )
+                            .to_string()
                         });
 
                     println!("  {} {place}", frame.name);
@@ -117,25 +122,16 @@ impl<'c> Debugger<'c> {
     }
 }
 
-/// Prompts at `place` and reads a debugger command; returns `None` on EOF or input failure.
-fn read_command(place: &str) -> Option<String> {
-    print!("[{place}] > ");
+struct StopReasonText(StopReason);
 
-    let _ = io::stdout().flush();
-    let mut line = String::new();
-
-    match io::stdin().lock().read_line(&mut line) {
-        Ok(0) | Err(_) => None,
-        Ok(_) => Some(line.trim().to_owned()),
-    }
-}
-
-fn reason(reason: StopReason) -> &'static str {
-    match reason {
-        StopReason::Entry => "entry",
-        StopReason::Breakpoint => "breakpoint",
-        StopReason::Debugger => "debugger statement",
-        StopReason::Step => "step",
-        StopReason::Pause => "pause",
+impl std::fmt::Display for StopReasonText {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self.0 {
+            StopReason::Entry => "entry",
+            StopReason::Breakpoint => "breakpoint",
+            StopReason::Debugger => "debugger statement",
+            StopReason::Step => "step",
+            StopReason::Pause => "pause",
+        })
     }
 }

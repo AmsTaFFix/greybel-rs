@@ -3,30 +3,30 @@ use greyhack_world::PlayerOptions;
 use greyhack_world_assets::{FileSystemLayout, Script};
 
 use crate::support::factory_filesystem::{
-    data, names, npc, npc_without_record_viewer, player, world,
+    data, generate_world, names, npc, npc_without_record_viewer, player,
 };
 
 #[tokio::test]
 async fn should_lay_out_a_computer_as_the_games_base_file_system() {
-    let world = world().await;
+    let world = generate_world().await;
     let npc = npc(&world).await;
     let bin = FileSystemLayout::base()
         .folder("bin")
         .expect("the layout has /bin");
 
-    let mut found = names(&world, npc.id, "/bin").await;
+    let mut found_names = names(&world, npc.id, "/bin").await;
 
-    found.sort();
+    found_names.sort();
 
     let mut expected: Vec<String> = bin.files.iter().map(|file| file.name.clone()).collect();
 
     expected.sort();
-    assert_eq!(found, expected);
+    assert_eq!(found_names, expected);
 }
 
 #[tokio::test]
 async fn should_give_the_bin_commands_their_game_sources() {
-    let world = world().await;
+    let world = generate_world().await;
     let npc = npc(&world).await;
 
     let ls = data(&world, npc.id, "/bin/ls").await;
@@ -49,7 +49,7 @@ async fn should_give_the_bin_commands_their_game_sources() {
 
 #[tokio::test]
 async fn should_separate_the_users_file_in_etc_from_the_passwd_command() {
-    let world = world().await;
+    let world = generate_world().await;
     let npc = npc(&world).await;
 
     let (users, command) = (
@@ -66,20 +66,20 @@ async fn should_separate_the_users_file_in_etc_from_the_passwd_command() {
 
 #[tokio::test]
 async fn should_add_the_first_install_files_only_to_the_players_computer() {
-    let world = world().await;
+    let world = generate_world().await;
     let player = player(&world).await;
     let npc = npc(&world).await;
     let files = ["/bin/aircrack", "/usr/bin/Map.exe", "/lib/crypto.so"];
-    let mut present = Vec::new();
+    let mut file_presence = Vec::new();
 
     for path in files {
-        present.push((
+        file_presence.push((
             world
                 .modules
                 .core
                 .files
                 .lookup
-                .file(player.id, path, false)
+                .find_file(player.id, path, false)
                 .await
                 .unwrap()
                 .is_some(),
@@ -88,19 +88,19 @@ async fn should_add_the_first_install_files_only_to_the_players_computer() {
                 .core
                 .files
                 .lookup
-                .file(npc.id, path, false)
+                .find_file(npc.id, path, false)
                 .await
                 .unwrap()
                 .is_some(),
         ));
     }
 
-    assert_eq!(present, [(true, false); 3]);
+    assert_eq!(file_presence, [(true, false); 3]);
 }
 
 #[tokio::test]
 async fn should_give_the_first_install_files_to_the_player() {
-    let world = world().await;
+    let world = generate_world().await;
     let player = player(&world).await;
 
     let owner = world
@@ -108,7 +108,7 @@ async fn should_give_the_first_install_files_to_the_player() {
         .core
         .files
         .lookup
-        .file(player.id, "/bin/aircrack", false)
+        .find_file(player.id, "/bin/aircrack", false)
         .await
         .unwrap()
         .map(|node| node.owner);
@@ -121,19 +121,19 @@ async fn should_give_the_first_install_files_to_the_player() {
 
 #[tokio::test]
 async fn should_give_every_user_and_guest_a_home() {
-    let world = world().await;
+    let world = generate_world().await;
     let npc = npc(&world).await;
 
-    let mut homes = names(&world, npc.id, "/home").await;
+    let mut home_names = names(&world, npc.id, "/home").await;
 
-    homes.sort();
+    home_names.sort();
 
     let mut expected: Vec<String> = world
         .modules
         .core
         .computers
         .users
-        .users(npc.id)
+        .list_users(npc.id)
         .await
         .unwrap()
         .iter()
@@ -143,12 +143,12 @@ async fn should_give_every_user_and_guest_a_home() {
         .collect();
 
     expected.sort();
-    assert_eq!(homes, expected);
+    assert_eq!(home_names, expected);
 }
 
 #[tokio::test]
 async fn should_give_root_a_home_with_the_default_folders() {
-    let world = world().await;
+    let world = generate_world().await;
     let npc = npc_without_record_viewer(&world).await;
 
     let root_home = names(&world, npc.id, "/root").await;
@@ -160,7 +160,7 @@ async fn should_give_root_a_home_with_the_default_folders() {
 fn should_size_binaries_from_their_names_as_the_game_does() {
     let files = [("ls", false), ("init.so", true)];
 
-    let sizes = files.map(|(name, library)| FileData::binary_size(name, library));
+    let sizes = files.map(|(name, is_library)| FileData::calculate_binary_size(name, is_library));
 
     assert_eq!(sizes, [2_472_628, 542_541]);
 }

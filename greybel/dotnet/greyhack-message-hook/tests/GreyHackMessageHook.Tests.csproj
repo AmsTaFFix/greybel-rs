@@ -1,7 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The plugin against the installed game's assemblies, outside the game: they are loaded, not run, so only code
-       that doesn't need Unity's engine is tested here (the game itself: greyhack-message-hook-client's feature
-       `game`). Builds only with GREY_HACK_PATH, as the plugin. -->
+  <!-- The game's assemblies are loaded, not run: only code that doesn't need Unity's engine is tested here. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
@@ -10,19 +8,18 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
-    <!-- The game's assemblies and the plugin's packages disagree on versions of the framework's own. -->
+    <!-- The game's assemblies and the plugin's packages disagree on framework versions. -->
     <NoWarn>$(NoWarn);MSB3277</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.2" />
-    <!-- 0Harmony of at least the version the plugin compiles against (BepInEx 5's), and one that runs on .NET 10. -->
+    <!-- HarmonyX must be at least BepInEx 5's 0Harmony version and run on .NET 10. -->
     <PackageReference Include="HarmonyX" Version="2.16.1" />
     <PackageReference Include="BepInEx.BaseLib" Version="5.4.20" />
   </ItemGroup>
 
-  <!-- The plugin as BepInEx 5 loads it. Not a project reference: its packages depend on its configuration, which a
-       project reference's restore doesn't see. -->
+  <!-- Not a project reference: the plugin's packages depend on its configuration, which restore doesn't see. -->
   <PropertyGroup>
     <PluginProject>$(GreybelDotnet)greyhack-message-hook/src</PluginProject>
   </PropertyGroup>
@@ -49,6 +46,34 @@
     <Reference Include="UnityEngine.CoreModule">
       <HintPath>$(GreyHackManagedPath)/UnityEngine.CoreModule.dll</HintPath>
     </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None
+      Include="$(GreybelDotnet)../rs/greybel-terminal-extension/tests/fixtures/commands.json"
+      Link="Fixtures/commands.json"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
+      Include="$(GreybelDotnet)../rs/greybel-terminal-extension/tests/fixtures/scene.json"
+      Link="Fixtures/scene.json"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
+      Include="$(GreybelDotnet)../rs/greybel-terminal-extension/tests/fixtures/region.json"
+      Link="Fixtures/region.json"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
+      Include="$(GreybelDotnet)../rs/greybel-terminal-extension/tests/fixtures/snapshots.json"
+      Link="Fixtures/snapshots.json"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
+      Include="$(GreybelDotnet)../rs/greybel-terminal-extension/tests/fixtures/transactions.json"
+      Link="Fixtures/transactions.json"
+      CopyToOutputDirectory="PreserveNewest"
+    />
   </ItemGroup>
 
   <ItemGroup>

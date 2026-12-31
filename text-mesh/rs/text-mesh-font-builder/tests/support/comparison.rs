@@ -3,9 +3,8 @@ use std::sync::OnceLock;
 use text_mesh_font::{FaceInfo, Glyph, GlyphRect};
 use text_mesh_font_builder::BuiltFont;
 
-use super::{RecordedFace, RecordedGlyph, RecordedImage, Recording, recordings};
+use super::{RecordedFace, RecordedGlyph, RecordedImage, Recording, read_recordings};
 
-/// A recording next to what the builder makes of the same settings.
 pub struct BuiltRecording {
     pub recording: Recording,
     pub font: BuiltFont,
@@ -30,11 +29,11 @@ pub struct PixelDifference {
     pub glyphs: usize,
 }
 
-pub fn built_recordings() -> &'static [BuiltRecording] {
-    static BUILT: OnceLock<Vec<BuiltRecording>> = OnceLock::new();
+pub fn build_recordings() -> &'static [BuiltRecording] {
+    static BUILT_RECORDINGS: OnceLock<Vec<BuiltRecording>> = OnceLock::new();
 
-    BUILT.get_or_init(|| {
-        recordings()
+    BUILT_RECORDINGS.get_or_init(|| {
+        read_recordings()
             .into_iter()
             .map(|recording| {
                 let font = recording.build();
@@ -77,7 +76,7 @@ impl RecordedFace {
 pub struct FaceFields;
 
 impl FaceFields {
-    pub fn of(face: &FaceInfo) -> [(&'static str, f32); 17] {
+    pub fn list(face: &FaceInfo) -> [(&'static str, f32); 17] {
         [
             ("point_size", face.point_size),
             ("scale", face.scale),
@@ -129,9 +128,8 @@ impl BuiltRecording {
             .find(|glyph| glyph.character == character)
     }
 
-    /// The face info fields whose `f32` bits differ: name, ours, Unity's.
     pub fn face_differences(&self) -> Vec<(&'static str, f32, f32)> {
-        FaceFields::of(&self.font.asset.face)
+        FaceFields::list(&self.font.asset.face)
             .into_iter()
             .zip(self.recording.face.fields())
             .filter(|((_, ours), (_, unity))| ours.to_bits() != unity.to_bits())
@@ -139,10 +137,8 @@ impl BuiltRecording {
             .collect()
     }
 
-    /// The characters Unity has a glyph for and we do not, or the other
-    /// way round.
     pub fn character_differences(&self) -> Vec<char> {
-        let recorded: Vec<char> = self
+        let recorded_characters: Vec<char> = self
             .recording
             .glyphs
             .iter()
@@ -155,12 +151,12 @@ impl BuiltRecording {
             .iter()
             .map(|glyph| glyph.character)
             .collect();
-        let mut differences: Vec<char> = recorded
+        let mut differences: Vec<char> = recorded_characters
             .iter()
             .filter(|character| !ours.contains(character))
             .chain(
                 ours.iter()
-                    .filter(|character| !recorded.contains(character)),
+                    .filter(|character| !recorded_characters.contains(character)),
             )
             .copied()
             .collect();
@@ -173,25 +169,33 @@ impl BuiltRecording {
     pub fn metric_difference(&self) -> MetricDifference {
         let mut difference = MetricDifference::default();
 
-        for recorded in &self.recording.glyphs {
-            let Some(glyph) = self.glyph(recorded.character()) else {
+        for recorded_glyph in &self.recording.glyphs {
+            let Some(glyph) = self.glyph(recorded_glyph.character()) else {
                 continue;
             };
             let metrics = glyph.metrics;
             let fields = [
-                (&mut difference.width, metrics.width, recorded.width),
-                (&mut difference.height, metrics.height, recorded.height),
+                (&mut difference.width, metrics.width, recorded_glyph.width),
+                (
+                    &mut difference.height,
+                    metrics.height,
+                    recorded_glyph.height,
+                ),
                 (
                     &mut difference.bearing_x,
                     metrics.bearing_x,
-                    recorded.bearing_x,
+                    recorded_glyph.bearing_x,
                 ),
                 (
                     &mut difference.bearing_y,
                     metrics.bearing_y,
-                    recorded.bearing_y,
+                    recorded_glyph.bearing_y,
                 ),
-                (&mut difference.advance, metrics.advance, recorded.advance),
+                (
+                    &mut difference.advance,
+                    metrics.advance,
+                    recorded_glyph.advance,
+                ),
             ];
             let mut differs = false;
 
@@ -208,58 +212,64 @@ impl BuiltRecording {
         difference
     }
 
-    /// The characters whose atlas rectangle differs: ours, Unity's.
     pub fn rect_differences(&self) -> Vec<(char, GlyphRect, GlyphRect)> {
         self.recording
             .glyphs
             .iter()
-            .filter_map(|recorded| {
-                let glyph = self.glyph(recorded.character())?;
+            .filter_map(|recorded_glyph| {
+                let glyph = self.glyph(recorded_glyph.character())?;
 
-                (glyph.rect != recorded.rect())
-                    .then(|| (recorded.character(), glyph.rect, recorded.rect()))
+                (glyph.rect != recorded_glyph.rect()).then(|| {
+                    (
+                        recorded_glyph.character(),
+                        glyph.rect,
+                        recorded_glyph.rect(),
+                    )
+                })
             })
             .collect()
     }
 
-    /// Our atlas pixels against Unity's over every glyph's rectangle grown
-    /// by the padding, each cropped at our and at Unity's position.
     pub fn pixel_difference(&self) -> PixelDifference {
         let padding = i64::from(self.recording.padding);
         let mut total = 0u64;
         let mut difference = PixelDifference::default();
-        let mut seen = Vec::new();
+        let mut visited_positions = Vec::new();
 
-        for recorded in &self.recording.glyphs {
-            if recorded.rect_width == 0
-                || recorded.rect_height == 0
-                || seen.contains(&(recorded.atlas, recorded.x, recorded.y))
+        for recorded_glyph in &self.recording.glyphs {
+            if recorded_glyph.rect_width == 0
+                || recorded_glyph.rect_height == 0
+                || visited_positions.contains(&(
+                    recorded_glyph.atlas,
+                    recorded_glyph.x,
+                    recorded_glyph.y,
+                ))
             {
                 continue;
             }
 
-            seen.push((recorded.atlas, recorded.x, recorded.y));
+            visited_positions.push((recorded_glyph.atlas, recorded_glyph.x, recorded_glyph.y));
 
-            let Some(glyph) = self.glyph(recorded.character()) else {
+            let Some(glyph) = self.glyph(recorded_glyph.character()) else {
                 continue;
             };
             let ours = &self.font.atlases[usize::from(glyph.rect.atlas)];
-            let theirs = &self.images[usize::from(recorded.atlas)];
+            let theirs = &self.images[usize::from(recorded_glyph.atlas)];
             let (width, height) = (
-                i64::from(recorded.rect_width) + 2 * padding,
-                i64::from(recorded.rect_height) + 2 * padding,
+                i64::from(recorded_glyph.rect_width) + 2 * padding,
+                i64::from(recorded_glyph.rect_height) + 2 * padding,
             );
             let our_top = i64::from(ours.height)
                 - i64::from(glyph.rect.y)
                 - i64::from(glyph.rect.height)
                 - padding;
             let their_top = theirs.height as i64
-                - i64::from(recorded.y)
-                - i64::from(recorded.rect_height)
+                - i64::from(recorded_glyph.y)
+                - i64::from(recorded_glyph.rect_height)
                 - padding;
             let (our_left, their_left) = (
                 i64::from(glyph.rect.x) - padding,
-                i64::from(recorded.x) - padding,
+                i64::from(recorded_glyph.x) - padding,
             );
 
             for row in 0..height {
@@ -286,8 +296,6 @@ impl BuiltRecording {
         difference
     }
 
-    /// Our atlases against Unity's, every pixel (the glyphs sit at the same
-    /// positions).
     pub fn atlas_difference(&self) -> PixelDifference {
         let mut total = 0u64;
         let mut difference = PixelDifference::default();

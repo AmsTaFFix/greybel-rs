@@ -1,10 +1,8 @@
-//! Shared runtime requests and debugger fixtures.
-
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Waker};
 
-use duplex_core::Error;
+use duplex_transport::Error;
 
 use super::editor::{
     Breakpoint, Continue, Evaluate, Exit, LaunchFailure, SetBreakpoints, SourceBreakpoint,
@@ -14,7 +12,7 @@ use super::{Harness, Log, Stop};
 
 pub const PROGRAM: &str = "f = function(x)\n  y = x * 2\n  return y\nend function\na = 1\nb = f(a)\nprint(b)\nprint(a + b)";
 
-pub fn stop(reason: StopReason, line: u32) -> Stop {
+pub fn create_stop(reason: StopReason, line: u32) -> Stop {
     Stop {
         reason,
         line: Some(line),
@@ -22,29 +20,30 @@ pub fn stop(reason: StopReason, line: u32) -> Stop {
 }
 
 pub fn set_breakpoints(harness: &mut Harness, uri: &str, lines: &[u32]) {
-    let breakpoints: Vec<SourceBreakpoint> = lines.iter().map(|&line| breakpoint(line)).collect();
+    let breakpoints: Vec<SourceBreakpoint> =
+        lines.iter().map(|&line| create_breakpoint(line)).collect();
 
     set_source_breakpoints(harness, uri, breakpoints);
 }
 
-/// Creates an unconditional breakpoint at `line`.
-pub fn breakpoint(line: u32) -> SourceBreakpoint {
-    conditional(line, None, None, None)
+pub fn create_breakpoint(line: u32) -> SourceBreakpoint {
+    create_conditional_breakpoint(line, None, None, None)
 }
 
-/// Sets `breakpoints` at `uri` through the runtime protocol and returns verification results.
 pub fn set_source_breakpoints(
     harness: &mut Harness,
     uri: &str,
     breakpoints: Vec<SourceBreakpoint>,
 ) -> Vec<Breakpoint> {
     harness
-        .request(&breakpoints_request(uri, breakpoints))
+        .request(&create_breakpoints_request(uri, breakpoints))
         .expect("set")
 }
 
-/// Builds a `SetBreakpoints` request for `uri`.
-pub fn breakpoints_request(uri: &str, breakpoints: Vec<SourceBreakpoint>) -> SetBreakpoints<'_> {
+pub fn create_breakpoints_request(
+    uri: &str,
+    breakpoints: Vec<SourceBreakpoint>,
+) -> SetBreakpoints<'_> {
     SetBreakpoints {
         uri: uri.into(),
         breakpoints: breakpoints.into(),
@@ -54,7 +53,7 @@ pub fn breakpoints_request(uri: &str, breakpoints: Vec<SourceBreakpoint>) -> Set
 pub const LOOP: &str =
     "total = 0\nfor i in range(1, 5)\n  total = total + i\nend for\nprint(total)";
 
-pub fn conditional(
+pub fn create_conditional_breakpoint(
     line: u32,
     condition: Option<&str>,
     hit_condition: Option<&str>,
@@ -68,20 +67,18 @@ pub fn conditional(
     }
 }
 
-pub fn log(text: &str, line: u32) -> Log {
+pub fn create_log(text: &str, line: u32) -> Log {
     Log {
         text: text.to_owned(),
         line: Some(line),
     }
 }
 
-/// Pinned launch future polled by runtime tests.
-pub type Launched = Pin<Box<dyn Future<Output = Result<Exit, Error<LaunchFailure>>>>>;
+pub type LaunchFuture = Pin<Box<dyn Future<Output = Result<Exit, Error<LaunchFailure>>>>>;
 
-/// Continues after every stop until launch completion, collecting the evaluated `expression` value at each stop.
-pub fn values_at_stops(
+pub fn collect_values_at_stops(
     harness: &mut Harness,
-    launch: &mut Launched,
+    launch: &mut LaunchFuture,
     expression: &str,
 ) -> Vec<String> {
     let mut context = Context::from_waker(Waker::noop());

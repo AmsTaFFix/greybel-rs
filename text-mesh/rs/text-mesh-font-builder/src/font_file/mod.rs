@@ -11,7 +11,6 @@ use crate::error::FontBuildError;
 use crate::fixed_point::FixedPoint;
 use crate::outline::{Outline, PointKind};
 
-/// Parsed TrueType or OpenType font, read as Unity's FontEngine (FreeType) reads it.
 #[derive(Clone)]
 pub struct FontFile<'a> {
     data: &'a [u8],
@@ -25,9 +24,9 @@ struct ScaledOutline {
 }
 
 impl ScaledOutline {
-    fn point(&mut self, x: f32, y: f32, kind: PointKind) {
-        let scale = |value: f32| (f64::from(value) * self.scale).round() as i64;
-        let (x, y) = (scale(x), scale(y));
+    fn push_point(&mut self, x: f32, y: f32, kind: PointKind) {
+        let scale_coordinate = |value: f32| (f64::from(value) * self.scale).round() as i64;
+        let (x, y) = (scale_coordinate(x), scale_coordinate(y));
 
         self.outline.push_point(x, y, kind);
     }
@@ -36,22 +35,22 @@ impl ScaledOutline {
 impl OutlineBuilder for ScaledOutline {
     fn move_to(&mut self, x: f32, y: f32) {
         self.outline.close_contour();
-        self.point(x, y, PointKind::OnCurve);
+        self.push_point(x, y, PointKind::OnCurve);
     }
 
     fn line_to(&mut self, x: f32, y: f32) {
-        self.point(x, y, PointKind::OnCurve);
+        self.push_point(x, y, PointKind::OnCurve);
     }
 
     fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        self.point(x1, y1, PointKind::Quadratic);
-        self.point(x, y, PointKind::OnCurve);
+        self.push_point(x1, y1, PointKind::Quadratic);
+        self.push_point(x, y, PointKind::OnCurve);
     }
 
     fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        self.point(x1, y1, PointKind::Cubic);
-        self.point(x2, y2, PointKind::Cubic);
-        self.point(x, y, PointKind::OnCurve);
+        self.push_point(x1, y1, PointKind::Cubic);
+        self.push_point(x2, y2, PointKind::Cubic);
+        self.push_point(x, y, PointKind::OnCurve);
     }
 
     fn close(&mut self) {
@@ -64,8 +63,6 @@ impl<'a> FontFile<'a> {
     const NO_BREAK_SPACE: char = '\u{a0}';
     const SOFT_HYPHEN: char = '\u{ad}';
 
-    /// # Errors
-    /// Returns an error if ttf-parser cannot decode the font data.
     pub fn parse(data: &'a [u8]) -> Result<Self, FontBuildError> {
         let face = Face::parse(data, 0).map_err(FontBuildError::Font)?;
         let raw = face.raw_face();
@@ -99,7 +96,6 @@ impl<'a> FontFile<'a> {
         i64::from(self.face.units_per_em())
     }
 
-    /// Glyph TMP uses for a character; missing no-break spaces and hyphens fall back to the plain space and hyphen-minus.
     #[must_use]
     pub fn glyph_index(&self, character: char) -> Option<u16> {
         let own = self.face.glyph_index(character).map(|glyph| glyph.0);
@@ -116,7 +112,7 @@ impl<'a> FontFile<'a> {
         i64::from(self.face.glyph_hor_advance(GlyphId(glyph)).unwrap_or(0))
     }
 
-    /// Unhinted outline at `scale`, shifted so the origin sits at x = 0 as FreeType shifts it.
+    /// FreeType shifts the outline so the origin is at x = 0.
     #[must_use]
     pub fn outline(&self, glyph: u16, scale: FixedPoint) -> Outline {
         let id = GlyphId(glyph);

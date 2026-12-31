@@ -16,7 +16,8 @@ internal static class GenerateCommand
         }.AcceptExistingOnly();
         Option<FileInfo> output = new("--output", "-o")
         {
-            Description = "The protocol file to write, protocols/greyhack/<major>.<minor>.protocol",
+            Description =
+                "The protocol model to write, protocols/greyhack/model.protocol; `typeport commit` records its versions",
             Required = true,
         };
 

@@ -3,28 +3,28 @@ use greyhack_world::{PlayerOptions, World};
 use greyhack_world_assets::WorldItemTable;
 use greyhack_world_creation::NetworkOptions;
 
-use crate::support::computers;
-use crate::support::random_content::{generated, random_files};
+use crate::support::random_content::{generate_world_with_computers, random_files};
+use crate::support::read_computers;
 
 #[tokio::test]
 async fn should_add_random_files_to_the_homes_of_generated_computers() {
-    let (world, computers) = generated(60).await;
-    let items = WorldItemTable::get();
+    let (world, computers) = generate_world_with_computers(60).await;
+    let items = WorldItemTable::load();
     let mut kinds = std::collections::BTreeSet::new();
-    let mut with_files = 0;
+    let mut computers_with_files = 0;
 
     for computer in computers {
         let files = random_files(&world, computer).await;
 
-        with_files += usize::from(!files.is_empty());
+        computers_with_files += usize::from(!files.is_empty());
         assert!(files.len() <= 4, "{files:?}");
 
         for (path, kind, owner, group, permissions) in files {
-            let (home, name) = path.rsplit_once('/').unwrap();
+            let (home_path, name) = path.rsplit_once('/').unwrap();
 
-            assert_eq!(home, format!("/home/{owner}"));
+            assert_eq!(home_path, format!("/home/{owner}"));
             assert_eq!(group, owner);
-            assert_eq!(permissions, PermissionSet::default_for(false).as_str());
+            assert_eq!(permissions, PermissionSet::from_folder_flag(false).as_str());
 
             match kind {
                 FileKind::ChatLog => assert!(
@@ -48,19 +48,19 @@ async fn should_add_random_files_to_the_homes_of_generated_computers() {
     }
 
     // Half of the computers draw the file branch, three in ten an image.
-    assert!(with_files > 10, "{with_files}");
+    assert!(computers_with_files > 10, "{computers_with_files}");
     assert!(kinds.len() >= 2, "{kinds:?}");
 }
 
 #[tokio::test]
 async fn should_add_the_same_random_files_to_the_same_world() {
-    let (first, computers) = generated(12).await;
-    let (second, _) = generated(12).await;
+    let (first_world, computers) = generate_world_with_computers(12).await;
+    let (second_world, _) = generate_world_with_computers(12).await;
 
     for computer in computers {
         assert_eq!(
-            random_files(&first, computer).await,
-            random_files(&second, computer).await
+            random_files(&first_world, computer).await,
+            random_files(&second_world, computer).await
         );
     }
 }
@@ -79,16 +79,16 @@ async fn should_add_random_content_to_planned_networks_but_not_to_devices() {
             .unwrap();
     }
 
-    let mut devices = 0;
-    let mut with_files = 0;
-    let mut conversations = 0;
+    let mut device_count = 0;
+    let mut computers_with_files = 0;
+    let mut conversation_count = 0;
 
-    for computer in computers(&world).await {
+    for computer in read_computers(&world).await {
         let files = random_files(&world, computer.id).await;
 
         match computer.kind {
             DeviceKind::Computer => {
-                with_files += usize::from(!files.is_empty());
+                computers_with_files += usize::from(!files.is_empty());
 
                 for npc in world.modules.npcs.npcs.npcs_on(computer.id).await.unwrap() {
                     let address = world
@@ -110,11 +110,10 @@ async fn should_add_random_content_to_planned_networks_but_not_to_devices() {
                         .inbox;
 
                     for mail in inbox {
-                        // A conversation is one mail of several messages.
                         assert_eq!(mail.subject, "RE: stuff");
                         assert!(!mail.replies.is_empty());
                         assert!(mail.from.contains('@'));
-                        conversations += 1;
+                        conversation_count += 1;
                     }
                 }
             }
@@ -122,20 +121,18 @@ async fn should_add_random_content_to_planned_networks_but_not_to_devices() {
             | DeviceKind::Fridge
             | DeviceKind::Microwave
             | DeviceKind::Smartphone => {
-                devices += 1;
+                device_count += 1;
                 assert!(files.is_empty());
             }
             _ => {}
         }
     }
 
-    assert!(devices > 0);
-    assert!(with_files > 0);
-    assert!(conversations > 0);
+    assert!(device_count > 0);
+    assert!(computers_with_files > 0);
+    assert!(conversation_count > 0);
 }
 
-/// The administrator restoring the network regenerates its computers with their random files
-/// (`RedGlobal.AdminRevertComputer` runs `Router.GeneraLanPc`).
 #[tokio::test]
 async fn should_regenerate_the_random_files_when_an_admin_restores_a_computer() {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
@@ -153,7 +150,7 @@ async fn should_regenerate_the_random_files_when_an_admin_restores_a_computer() 
             .await
             .unwrap();
 
-        for candidate in computers(&world).await {
+        for candidate in read_computers(&world).await {
             if candidate.router == Some(router)
                 && !world
                     .modules
@@ -175,7 +172,7 @@ async fn should_regenerate_the_random_files_when_an_admin_restores_a_computer() 
     }
 
     let computer = target.expect("a computer with NPCs and random files");
-    let before = random_files(&world, computer).await;
+    let files_before = random_files(&world, computer).await;
 
     // A missing /lib is one of the game's ShouldRestore triggers (`RedGlobal.ShouldRestore`).
     let lib = world
@@ -183,7 +180,7 @@ async fn should_regenerate_the_random_files_when_an_admin_restores_a_computer() 
         .core
         .files
         .lookup
-        .folder(computer, "/lib", false)
+        .find_folder(computer, "/lib", false)
         .await
         .unwrap()
         .unwrap();
@@ -197,13 +194,13 @@ async fn should_regenerate_the_random_files_when_an_admin_restores_a_computer() 
         .await
         .unwrap();
 
-    for (path, ..) in &before {
+    for (path, ..) in &files_before {
         let file = world
             .modules
             .core
             .files
             .lookup
-            .file(computer, path, false)
+            .find_file(computer, path, false)
             .await
             .unwrap()
             .unwrap();
@@ -222,18 +219,18 @@ async fn should_regenerate_the_random_files_when_an_admin_restores_a_computer() 
 
     for _ in 0..400 {
         let now = world.handle.time_seconds();
-        let Some(next) = world.modules.routines.next_due_at().await.unwrap() else {
+        let Some(next_due_time) = world.modules.routines.next_due_time().await.unwrap() else {
             break;
         };
 
-        world.tick(next.saturating_sub(now)).await.unwrap();
+        world.tick(next_due_time.saturating_sub(now)).await.unwrap();
 
         if world
             .modules
             .core
             .files
             .lookup
-            .folder(computer, "/lib", false)
+            .find_folder(computer, "/lib", false)
             .await
             .unwrap()
             .is_some()
@@ -242,5 +239,5 @@ async fn should_regenerate_the_random_files_when_an_admin_restores_a_computer() 
         }
     }
 
-    assert_eq!(random_files(&world, computer).await, before);
+    assert_eq!(random_files(&world, computer).await, files_before);
 }

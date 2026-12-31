@@ -1,6 +1,6 @@
 # Syntax features
 
-Outside strict mode, Greybel accepts the syntax in this chapter in addition to GreyScript. A build writes each feature as plain GreyScript, so the built program runs in Grey Hack; the formatter keeps the source as written. Strict mode rejects all of them.
+Outside strict mode, Greybel accepts the syntax in this chapter in addition to GreyScript. A build writes each feature as plain GreyScript, so the built program runs in Grey Hack; the formatter preserves the source as written. Strict mode rejects all of them.
 
 Each feature can be turned off in `greybel.json`. A feature that isn't listed stays on:
 
@@ -66,7 +66,7 @@ print Color.Blue   // 10
 print Color.Custom // custom
 ```
 
-With `const enum`, a build also writes the value in place of every `Name.Entry` read in the files of the build. A file that uses the enum's name as a variable or parameter keeps its reads. The map is still written, so `Name[key]` keeps working.
+With `const enum`, a build also writes the value in place of every `Name.Entry` read in the files of the build. A file that uses the enum's name as a variable or parameter retains its reads. The map is still written, so `Name[key]` still works.
 
 ## Spread and map shorthand
 
@@ -85,7 +85,7 @@ service = {name, port}
 print service.name    // web
 ```
 
-A key written as a plain name in GreyScript, such as `{name: 1}`, keeps its meaning: the key is the value of `name`. Shorthand only applies to an entry without `:`.
+A key written as a plain name in GreyScript, such as `{name: 1}`, retains its meaning: the key is the value of `name`. Shorthand only applies to an entry without `:`.
 
 ## Destructuring
 
@@ -148,7 +148,7 @@ In call arguments only the one-line form is accepted. A build writes it as the f
 
 ## switch
 
-`switch subject` compares the subject with each `case`, which can list several values, and runs the first matching case; `case is Type` checks the subject with `isa`, and `else` runs when no case matches. The statement ends with `end switch`. There is no fall-through, and `break` keeps its meaning for an enclosing loop.
+`switch subject` compares the subject with each `case`, which can list several values, and runs the first matching case; `case is Type` checks the subject with `isa`, and `else` runs when no case matches. The statement ends with `end switch`. There is no fall-through, and `break` retains its meaning for an enclosing loop.
 
 ```
 describe = function(value)
@@ -170,7 +170,7 @@ A build writes an `if`/`else if` chain.
 
 ## Ternary, ?? and optional chains
 
-`condition ? a : b` is `a` when the condition is true and `b` otherwise; only one of the two is evaluated. `a ?? b` is `a` unless `a` is `null`, and `b` is only evaluated in that case. An optional chain `a?.b`, `a?.[i]` or `f?.(x)` is `null` for the whole chain when the value before `?.` is `null`.
+`condition ? a : b` is `a` when the condition is true and `b` otherwise; only one of the two is evaluated. `a ?? b` is `a` unless `a` is `null`, and `b` is only evaluated in that case. An optional chain `a?.b`, `a?.[i]` or `f?.(x)` is `null` for the entire chain when the value before `?.` is `null`.
 
 ```
 enabled = 1
@@ -185,7 +185,7 @@ callback = null
 print callback?.(1) == null       // 1
 ```
 
-A `?.` only checks for `null`: reading a key that doesn't exist still raises `Key Not Found`. A build computes these values in temporaries before the statement that uses them, keeping the order in which the statement evaluates its parts. On the right side of `and`/`or`, in a parameter default and in an `assert` message they are a build error, because there the value is only evaluated sometimes.
+A `?.` only checks for `null`: reading a key that doesn't exist still raises `Key Not Found`. A build computes these values in temporaries before the statement that uses them, preserving the order in which the statement evaluates its parts. On the right side of `and`/`or`, in a parameter default and in an `assert` message they are a build error, because there the value is only evaluated sometimes.
 
 ## assert
 
@@ -201,7 +201,9 @@ Setting the build variable `NO_ASSERTS`, for example with `--env-vars NO_ASSERTS
 
 ## Modules: export and named imports
 
-`export name = value` at the top level of a module assigns the value and adds it to `module.exports`. `#import {a, b as c} from "path"` imports single exports by name; the module still runs once, and each name is a copy of the export at the time of the import. See [Greybel](#guide-greybel) for `#import`.
+`export name = value` at the top level of a module assigns the value and adds it to `module.exports`; `export class Name` does the same for a class, as described in Classes below. `#import {a, b as c} from "path"` imports single exports by name; the module still runs once, and each name is a copy of the export at the time of the import. See [Greybel](#guide-greybel) for `#import`.
+
+`module` exists only while running a file loaded with `#import` or one of its includes. An entry file and the files it includes or loads with `import_code` or `#include_once` run in the main program, where `export` would stop the program with `Undefined Identifier`. The type analyzer reports such an `export` as an error (`export-outside-module`), and builds and runs refuse the program. This applies to a file that is both an entry and imported by another file: put the exports into a module that both files import.
 
 The module `lib/format.src`:
 
@@ -235,7 +237,7 @@ class Animal
         self.name = name
     end function
 
-    speak()
+    make_sound()
         return self.name + " says " + self.sound
     end function
 end class
@@ -253,7 +255,7 @@ end class
 rex = Dog.create("Rex")
 fido = Dog.create("Fido")
 rex.tricks.push("sit")
-print rex.speak     // Rex says woof
+print rex.make_sound     // Rex says woof
 print fido.tricks   // []
 print Dog.kind      // dog
 print rex isa Animal // 1
@@ -264,7 +266,59 @@ print rex isa Animal // 1
 - **`private` members** may only be used in the methods of the class and of classes extending it; the type analyzer reports other uses.
 - **`implements Type`** after the class name makes the type analyzer check that the class has the type's members.
 
-A build writes `Dog = new Animal` (or `Dog = {}` without `extends`) and one assignment per method and `static` field. See [Classes and objects](#guide-classes) for how classes work in GreyScript.
+A constructor assigns the class's instance fields right after its `super.constructor(...)` statement, or at its start when it doesn't call `super.constructor`. A field therefore replaces the base's field of the same name, and the base's constructor sees the base's values. In a class with instance fields, `super.constructor` must be called once, as a statement of the constructor itself and not inside an `if` or a loop; builds and the type analyzer report other calls.
+
+```
+class Base
+    kind = "base"
+    constructor(x)
+        self.x = x
+        self.label = self.kind + " " + x
+    end function
+end class
+
+class Child extends Base
+    kind = "child"
+    constructor(x)
+        super.constructor(x)
+    end function
+end class
+
+child = Child.create(1)
+print child.kind  // child
+print child.label // base 1
+```
+
+### Exported and anonymous classes
+
+`export class Name` declares the class and adds it to `module.exports`, like `export Name = Name` after the class. A class can also be assigned without a name, as a statement of its own: `name = class` or `object.key = class`, optionally with `extends` and `implements`, up to `end class`. `export name = class` exports it. `class` is only a class at the end of an assignment line or before `extends` or `implements`; `x = class + 1` still reads a variable named `class`, and a class anywhere else, such as `f(class)` followed by a class body, is an error.
+
+```
+export class Dog extends Animal
+end class
+
+lib = {}
+lib.Item = class
+    count = 0
+end class
+```
+
+### Class IDs
+
+Every instance made by `create` or a constructor gets a `classID` field with the name of its class as written, here `"Dog"`. An instance of a subclass gets the subclass's name, also when its constructor calls `super.constructor(...)`. An anonymous class has no ID, so its instances get no `classID`, even when they extend a named class. `new Dog` alone doesn't call the constructor and sets no `classID`.
+
+```
+rex = Dog.create("Rex")
+print rex.classID  // Dog
+print typeof(rex)  // Dog
+print rex          // Dog
+```
+
+As for game objects, Grey Hack prints a map with a `classID` and returns it from `typeof`, so `print` and `str` show an instance as its class name. `classID` and `__classID` can't be member names in a class body.
+
+### Build output
+
+A build writes `Dog = new Animal` (or `Dog = {}` without `extends`), then `Dog.__classID = "Dog"` (`null` for an anonymous class) and one assignment per method and `static` field. Every constructor starts with `if self.__classID then self.classID = self.__classID`, followed by the constructor's statements up to its `super.constructor(...)` statement, the instance fields and the remaining statements; a class without `extends` and without a constructor gets one with that line and `return self`. An exported class ends with `module.exports.Dog = @Dog`. See [Classes and objects](#guide-classes) for how classes work in GreyScript.
 
 ## Types
 
@@ -286,10 +340,31 @@ print retries       // 3
 
 - **Annotations:** `name: Type` on parameters and `let` variables, `): Type` for the return type and `function<T>` for type parameters. They count like `@param`, `@returns`, `@template` and `@define` in doc comments; a type written both ways is reported.
 - **Assertions:** `value as Type` tells the analyzer the value's type, and `value!` that it isn't `null`.
-- **Type statements:** `type Id = string|number` and `type Pair<T> = [T, T]` declare aliases. `type Repository extends map` up to `end type` declares a type with members, like `@vtype`: `name: string`, an optional member `timeout?: number`, a `readonly id: Id` and methods such as `find(id: Id): map|null`. A type statement writes no code.
+- **Type statements:** `type Id = string|number` and `type Pair<T> = [T, T]` declare aliases. `type Repository extends map` up to `end type` declares a type with members, like `@vtype`: `name: string`, an optional member `timeout?: number`, a `readonly id: Id` and methods such as `find(id: Id, limit?: number): map|null`, where `limit?` may be omitted or `null`. Reading a member a declared type doesn't have, such as `repo.nmae`, is reported with close names; members the program assigns on its values count as its members. A type statement writes no code.
 - **Literal types:** `"tcp"|"udp"` or `22|80` accept only those values; comparisons and `switch` cases narrow them, and a `switch` that misses one of them without `else` is reported.
 - **Tuple types:** `[string, number]` is a list with those item types.
-- **Function types:** `(name: string, count: number) => string`.
+- **Function types:** `(name: string, count?: number) => string`, where `count?` may be omitted or `null`.
 - **Type guards:** a function with the return type `value is Dog` narrows its argument where it's called in a condition, such as `if isDog(pet) then`.
 
 An `enum` name used as a type means the union of its values.
+
+A named class is a type too: `d: Dog` accepts the class and its instances, and hovers name both `Dog`. Since an instance's `typeof` is its `classID`, `typeof(d) == "Dog"` narrows `d` to instances of every class named `Dog` in the program, wherever it's declared, and `typeof(d) == "map"` to values that aren't; when two classes share the name, `typeof` can't tell their instances apart and the test is an `ambiguous-typeof` warning; for an instance made with `new Dog` instead of `create`, which may lack a `classID`, the analyzer assumes either. A class without a name (`x = class`) declares no type, but `x` still works as one through the variable, and its instances stay `"map"`.
+
+```
+#import shapes from "shapes.src"   // shapes.src has #import point from "point.src"
+
+class Dog
+    sound = "woof"
+end class
+
+distance = function(a: Point, b: Point): number   // Point from point.src, through shapes.src
+    return ((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) ^ 0.5
+end function
+make_sound = function(dog: Dog): string
+    return dog.sound
+end function
+```
+
+- **Where a type is visible:** a file sees the types (`type` statements, `@type`, `@vtype`, `@typedef`, enums and classes) declared in it, in the files it `#include`s or `#include_once`s or that include it, and in the files it loads with `#import`, `import_code` or `#include type`, including what those load in turn. Types of other files of the program are unknown there. The library modules follow the same rule: `#import greybel from "greybel:util"` gives `CommitResult`, while the types of Greybel's internal modules stay inside the library.
+- **Own names first:** a type declared in a file, in the files it `#include`s or `#include_once`s or that include it, or in its `#include type` targets takes precedence over a type of the same name that only reaches it through `#import` or `import_code`. A file that imports `greybel:scene` can declare its own `Camera` or `Level`: its annotations mean its own class, while values of the library's class, such as `view.camera`, retain their type, and hovers name it `Camera (greybel:scene)`. A hover names a type of another file with that file whenever the file sees another type of that name.
+- **One meaning per name:** two declarations of one name at the same level, such as `type Dog = string` and `class Dog` in one file or in two files it includes, or a declaration named like an API type (`string`, `map`, `shell`, ...), are a `duplicate-declaration` error at each declaration, which names the other's file and line. Two different declarations that a file only reaches through imports are an error where the file uses the name in an annotation (`"Point" can mean Point (a.src) or Point (b.src).`); declaring the type in the file or reading one of them with `#include type` chooses it. One declaration that a file reaches through two imports is no collision.

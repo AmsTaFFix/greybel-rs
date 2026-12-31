@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::coin_id;
+use super::find_coin_id;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::CoinSetReward;
@@ -13,7 +13,7 @@ pub fn set_reward(
     #[default(1)]
     reward: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let (Some(reward), Some(id)) = (reward.as_number(), coin_id(vm, this)) else {
+    let (Some(reward), Some(id)) = (reward.as_number(), find_coin_id(vm, this)) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = CoinSetReward {

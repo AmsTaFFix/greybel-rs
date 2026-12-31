@@ -1,15 +1,13 @@
-//! Helpers for converting reference sections back to text for assertions.
-
 use super::reader::{Block, Link, Member, Section, Span, Token, TypePart, TypeText};
 
-pub fn section<'a>(sections: &'a [Section], name: &str) -> &'a Section {
+pub fn find_section<'a>(sections: &'a [Section], name: &str) -> &'a Section {
     sections
         .iter()
         .find(|section| section.name == name)
         .unwrap_or_else(|| panic!("the reference has no section {name}"))
 }
 
-pub fn member<'a>(section: &'a Section, name: &str) -> &'a Member {
+pub fn find_member<'a>(section: &'a Section, name: &str) -> &'a Member {
     section
         .members
         .iter()
@@ -17,8 +15,7 @@ pub fn member<'a>(section: &'a Section, name: &str) -> &'a Member {
         .unwrap_or_else(|| panic!("{} has no member {name}", section.name))
 }
 
-/// Returns all spans in block order, including list items and headings.
-pub fn spans(blocks: &[Block]) -> Vec<&Span> {
+pub fn collect_spans(blocks: &[Block]) -> Vec<&Span> {
     blocks
         .iter()
         .flat_map(|block| match block {
@@ -36,8 +33,7 @@ pub fn spans(blocks: &[Block]) -> Vec<&Span> {
         .collect()
 }
 
-/// Concatenates block text with one line per paragraph, list item, heading or code block.
-pub fn text(blocks: &[Block]) -> String {
+pub fn format_text(blocks: &[Block]) -> String {
     blocks
         .iter()
         .flat_map(|block| match block {
@@ -53,7 +49,7 @@ pub fn text(blocks: &[Block]) -> String {
                     join(spans)
                 )]
             }
-            Block::Code { tokens, .. } => vec![code(tokens)],
+            Block::Code { tokens, .. } => vec![format_code(tokens)],
             Block::Table { head, rows } => std::iter::once(head)
                 .chain(rows.iter().map(|row| &row.cells))
                 .map(|cells| {
@@ -73,20 +69,18 @@ fn join(spans: &[Span]) -> String {
     spans.iter().map(|span| span.text.as_str()).collect()
 }
 
-/// Returns `(text, link)` for each linked span in block order.
-pub fn links(blocks: &[Block]) -> Vec<(String, Link)> {
-    spans(blocks)
+pub fn collect_links(blocks: &[Block]) -> Vec<(String, Link)> {
+    collect_spans(blocks)
         .into_iter()
         .filter_map(|span| Some((span.text.clone(), span.link.clone()?)))
         .collect()
 }
 
-/// Concatenates example token text into source code.
-pub fn code(tokens: &[Token]) -> String {
+pub fn format_code(tokens: &[Token]) -> String {
     tokens.iter().map(|token| token.text.as_str()).collect()
 }
 
-pub fn type_text(type_text: &TypeText) -> String {
+pub fn format_type_text(type_text: &TypeText) -> String {
     type_text
         .parts
         .iter()

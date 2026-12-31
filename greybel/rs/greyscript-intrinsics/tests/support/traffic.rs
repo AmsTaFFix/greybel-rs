@@ -1,6 +1,6 @@
 use greybel_test_support::future::block_on;
 use greyhack_behaviour::{
-    FIRST_VERSION, FileData, JobRole, LibraryKind, NetworkKind, license_plate,
+    FIRST_VERSION, FileData, JobRole, LibraryKind, NetworkKind, generate_license_plate,
 };
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_core::{NetworkId, PersonId};
@@ -9,8 +9,6 @@ use greyhack_world_smart_devices::TrafficNet;
 
 use super::{add_library, read_computer};
 
-/// A world whose player is on a police network with `libtrafficnet.so`: the camera system opens with Commissioner
-/// Alice's account `alice`/`secret`, and the NPC `Smith` of the network has a car, driving it now.
 pub struct TrafficWorld {
     pub world: World,
     pub network: NetworkId,
@@ -18,11 +16,11 @@ pub struct TrafficWorld {
     pub driver: PersonId,
 }
 
-pub fn world_with_traffic() -> TrafficWorld {
+pub fn create_traffic_world() -> TrafficWorld {
     let mut world = block_on(World::new(&PlayerOptions::default())).expect("a world");
     let player = world.handle.player();
     let network = read_computer(&world, player).network;
-    let public_ip = block_on(world.modules.core.networks.topology.public_ip(player)).unwrap();
+    let public_ip = block_on(world.modules.core.networks.topology.read_public_ip(player)).unwrap();
 
     block_on(
         world
@@ -37,7 +35,7 @@ pub fn world_with_traffic() -> TrafficWorld {
         &mut world,
         player,
         "libtrafficnet.so",
-        FileData::library(0),
+        FileData::from_library_size(0),
         Some(Library {
             kind: LibraryKind::TrafficNet,
             version: FIRST_VERSION.to_owned(),
@@ -47,7 +45,7 @@ pub fn world_with_traffic() -> TrafficWorld {
 
     let officer = add_npc(&mut world, "alice", "Alice alice");
     let driver = add_npc(&mut world, "Smith", "John Smith");
-    let plate = license_plate(&world.handle.world_seed(), &public_ip, "Smith").unwrap();
+    let plate = generate_license_plate(&world.handle.world_seed(), &public_ip, "Smith").unwrap();
 
     block_on(
         world
@@ -74,7 +72,6 @@ pub fn world_with_traffic() -> TrafficWorld {
     ))
     .unwrap();
 
-    // The clock moves on in quarter hours until the driver drives to or from work.
     for _ in 0..7 * 96 {
         if block_on(
             world
@@ -100,7 +97,6 @@ pub fn world_with_traffic() -> TrafficWorld {
     panic!("the driver drives within a week");
 }
 
-/// Adds the player computer's NPC `user`, with the password `secret`.
 fn add_npc(world: &mut World, user: &str, name: &str) -> PersonId {
     let player = world.handle.player();
 
@@ -122,11 +118,10 @@ fn add_npc(world: &mut World, user: &str, name: &str) -> PersonId {
         .unwrap()
 }
 
-/// Enables `network`'s traffic override, as the traffic-lights weakness does.
 pub fn enable_override(world: &mut World, network: NetworkId) {
     let mut traffic = block_on(world.modules.smart_devices.traffic.traffic(network)).unwrap();
 
-    traffic.override_enabled = true;
+    traffic.override_enabled_flag = true;
     block_on(
         world
             .modules

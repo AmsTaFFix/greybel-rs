@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::computer;
+use super::find_computer;
 use crate::error::IntrinsicError;
 use crate::game::classes::port;
 use crate::game::client::server::{program, respond, server};
@@ -8,7 +8,7 @@ use crate::protocol::ComputerGetPorts;
 
 #[native(method)]
 pub fn get_ports(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let Some(access) = computer(vm, this, "get_ports") else {
+    let Some(access) = find_computer(vm, this, "get_ports") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = ComputerGetPorts {

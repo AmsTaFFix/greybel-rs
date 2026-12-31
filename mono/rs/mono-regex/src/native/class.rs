@@ -10,110 +10,120 @@ pub fn skip(cursor: &mut Cursor<'_>) -> Result<(), Reason> {
     scan(cursor, false).map(drop)
 }
 
-pub fn set_escape(cursor: &mut Cursor<'_>) -> Result<Option<Set>, Reason> {
-    let Some(letter) = cursor.peek().filter(|&c| is_set_letter(c)) else {
+pub fn parse_set_escape(cursor: &mut Cursor<'_>) -> Result<Option<Set>, Reason> {
+    let Some(escape_letter) = cursor.peek().filter(|&character| is_set_escape(character)) else {
         return Ok(None);
     };
 
-    cursor.bump();
+    cursor.advance();
 
-    let kind = match letter.to_ascii_lowercase() {
+    let kind = match escape_letter.to_ascii_lowercase() {
         'd' => SetKind::Digit,
         's' => SetKind::Whitespace,
         'w' => SetKind::Word,
-        _ => SetKind::Property(cursor.property()?.to_owned()),
+        _ => SetKind::Property(cursor.parse_property_name()?.to_owned()),
     };
 
     Ok(Some(Set {
         kind,
-        negated: letter.is_ascii_uppercase(),
+        negated: escape_letter.is_ascii_uppercase(),
     }))
 }
 
-fn is_set_letter(c: char) -> bool {
-    matches!(c, 'd' | 'D' | 's' | 'S' | 'w' | 'W' | 'p' | 'P')
+fn is_set_escape(character: char) -> bool {
+    matches!(character, 'd' | 'D' | 's' | 'S' | 'w' | 'W' | 'p' | 'P')
 }
 
 enum Member {
     Set(Set),
     Dash,
-    Char { c: char, escaped: bool },
+    Char { character: char, is_escaped: bool },
 }
 
-fn scan(cursor: &mut Cursor<'_>, strict: bool) -> Result<Class, Reason> {
+fn scan(cursor: &mut Cursor<'_>, builds_class: bool) -> Result<Class, Reason> {
     let mut class = Class {
         negated: cursor.consume('^'),
         items: Vec::new(),
         subtraction: None,
     };
     let mut range_start = None;
-    let mut at_start = true;
+    let mut is_class_start = true;
 
     loop {
-        let first = std::mem::replace(&mut at_start, false);
-        let c = cursor.bump().ok_or(Reason::UnterminatedBracket)?;
+        let is_first_member = std::mem::replace(&mut is_class_start, false);
+        let character = cursor.advance().ok_or(Reason::UnterminatedBracket)?;
 
-        if c == ']' && !first {
+        if character == ']' && !is_first_member {
             return Ok(class);
         }
 
-        let (c, escaped) = match member(cursor, c, range_start.is_some(), strict)? {
-            Member::Set(set) => {
-                class.items.push(ClassItem::Set(set));
-                continue;
-            }
-            Member::Dash => {
-                class.items.push(ClassItem::Char('-'));
-                continue;
-            }
-            Member::Char { c, escaped } => (c, escaped),
-        };
+        let (character, is_escaped) =
+            match parse_member(cursor, character, range_start.is_some(), builds_class)? {
+                Member::Set(set) => {
+                    class.items.push(ClassItem::Set(set));
+                    continue;
+                }
+                Member::Dash => {
+                    class.items.push(ClassItem::Char('-'));
+                    continue;
+                }
+                Member::Char {
+                    character,
+                    is_escaped,
+                } => (character, is_escaped),
+            };
 
         if let Some(start) = range_start.take() {
-            if !strict {
+            if !builds_class {
                 continue;
             }
 
-            if c == '[' && !escaped {
+            if character == '[' && !is_escaped {
                 class.items.push(ClassItem::Char(start));
-                class.subtraction = Some(subtraction(cursor)?);
-            } else if start > c {
+                class.subtraction = Some(parse_subtraction(cursor)?);
+            } else if start > character {
                 return Err(Reason::ReversedCharRange);
             } else {
-                class.items.push(ClassItem::Range(start, c));
+                class.items.push(ClassItem::Range(start, character));
             }
-        } else if cursor.peek() == Some('-') && cursor.peek_nth(1).is_some_and(|c| c != ']') {
-            range_start = Some(c);
-            cursor.bump();
-        } else if c == '-' && !escaped && !first && cursor.peek() == Some('[') {
-            cursor.bump();
+        } else if cursor.peek() == Some('-')
+            && cursor.peek_nth(1).is_some_and(|character| character != ']')
+        {
+            range_start = Some(character);
+            cursor.advance();
+        } else if character == '-' && !is_escaped && !is_first_member && cursor.peek() == Some('[')
+        {
+            cursor.advance();
 
-            if strict {
-                class.subtraction = Some(subtraction(cursor)?);
+            if builds_class {
+                class.subtraction = Some(parse_subtraction(cursor)?);
             } else {
                 skip(cursor)?;
             }
         } else {
-            class.items.push(ClassItem::Char(c));
+            class.items.push(ClassItem::Char(character));
         }
     }
 }
 
-fn member(
+fn parse_member(
     cursor: &mut Cursor<'_>,
-    c: char,
-    in_range: bool,
-    strict: bool,
+    character: char,
+    is_range_end: bool,
+    builds_class: bool,
 ) -> Result<Member, Reason> {
-    match c {
+    match character {
         '\\' if cursor.peek().is_some() => {
-            let checked = strict && in_range;
+            let rejects_set_escapes = builds_class && is_range_end;
 
-            if let Some(letter) = cursor.peek().filter(|&c| checked && is_set_letter(c)) {
-                return Err(Reason::BadClassInCharRange(letter));
+            if let Some(escape_letter) = cursor
+                .peek()
+                .filter(|&character| rejects_set_escapes && is_set_escape(character))
+            {
+                return Err(Reason::BadClassInCharRange(escape_letter));
             }
 
-            if let Some(set) = set_escape(cursor)? {
+            if let Some(set) = parse_set_escape(cursor)? {
                 return Ok(Member::Set(set));
             }
 
@@ -121,29 +131,38 @@ fn member(
                 return Ok(Member::Dash);
             }
 
-            let c = cursor.char_escape()?;
+            let character = cursor.parse_character_escape()?;
 
-            Ok(Member::Char { c, escaped: true })
+            Ok(Member::Char {
+                character,
+                is_escaped: true,
+            })
         }
-        '[' if !in_range && cursor.peek() == Some(':') => {
-            let start = cursor.position();
+        '[' if !is_range_end && cursor.peek() == Some(':') => {
+            let start_position = cursor.position();
 
-            cursor.bump();
-            cursor.name();
+            cursor.advance();
+            cursor.take_name();
             if !(cursor.consume(':') && cursor.consume(']')) {
-                cursor.reset(start);
+                cursor.reset(start_position);
             }
 
-            Ok(Member::Char { c, escaped: false })
+            Ok(Member::Char {
+                character,
+                is_escaped: false,
+            })
         }
-        c => Ok(Member::Char { c, escaped: false }),
+        character => Ok(Member::Char {
+            character,
+            is_escaped: false,
+        }),
     }
 }
 
-fn subtraction(cursor: &mut Cursor<'_>) -> Result<Box<Class>, Reason> {
+fn parse_subtraction(cursor: &mut Cursor<'_>) -> Result<Box<Class>, Reason> {
     let class = parse(cursor)?;
 
-    if cursor.peek().is_some_and(|c| c != ']') {
+    if cursor.peek().is_some_and(|character| character != ']') {
         return Err(Reason::SubtractionMustBeLast);
     }
 

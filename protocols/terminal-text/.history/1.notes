@@ -1,0 +1,31 @@
+# 1.0
+
++ core core
++ protocol protocol
++ protocol settings protocol
++ peer provider
++ peer client
++ struct RichText
++ struct AnsiOutput
++ struct LineLimits
+
+# 1.1
+
++ message provider.ShowOutput
++ message settings provider.ShowOutput
++ field provider.ShowOutput.entries
++ message provider.ReadScreen
++ message settings provider.ReadScreen
++ union ScreenOutput
++ variant ScreenOutput.Print
++ field ScreenOutput.Print.text
++ field ScreenOutput.Print.new_line
++ field ScreenOutput.Print.replace
++ variant ScreenOutput.Clear
++ union ScreenUpdate
++ variant ScreenUpdate.Append
++ field ScreenUpdate.Append.changes
++ variant ScreenUpdate.Redraw
++ field ScreenUpdate.Redraw.text
++ struct ScreenState
++ field ScreenState.entries

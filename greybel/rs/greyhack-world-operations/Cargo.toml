@@ -14,8 +14,12 @@ doctest = false
 [dependencies]
 greyhack-world-programs.workspace = true
 duplex-core.workspace = true
-duplex-driver-memory.workspace = true
-scheduler.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-provider.workspace = true
+duplex-client-driver-worker = { workspace = true, features = ["local"] }
+duplex-provider-driver-worker = { workspace = true, features = ["local"] }
+duplex-scheduler.workspace = true
 greyhack-behaviour.workspace = true
 greybel-source-map.workspace = true
 greyhack-world.workspace = true
@@ -32,15 +36,18 @@ greyhack-world-assets.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync"] }
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typedef-core.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-scheduler = { workspace = true, features = ["tokio"] }
+duplex-scheduler = { workspace = true, features = ["tokio"] }
 
 [dev-dependencies]
+duplex-client.workspace = true
 futures-util.workspace = true
-greybel-test-support.workspace = true
-duplex-test-support = { workspace = true, features = ["tokio"] }
-scheduler = { workspace = true, features = ["manual", "tokio"] }
+greybel-test-support = { workspace = true, features = ["local"] }
+duplex-scheduler = { workspace = true, features = ["manual", "tokio"] }
 tokio = { workspace = true, features = ["rt"] }
 
 [lints]

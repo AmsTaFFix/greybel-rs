@@ -1,5 +1,3 @@
-//! An in-process service and its requests.
-
 pub mod logs;
 
 use std::time::Duration;
@@ -13,14 +11,12 @@ use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt;
 
-pub const EDITOR_ORIGIN: &str = "https://editor.greyscript.org";
+pub const EDITOR_ORIGIN: &str = greybel_editor_service::endpoints::EDITOR_SITE;
 
-/// The API over `store`, allowing `saves_per_minute` saves per `x-client-ip`.
 pub struct TestService {
     router: Router,
 }
 
-/// A response's status, `Retry-After` and JSON body.
 pub struct TestResponse {
     pub status: StatusCode,
     pub retry_after: Option<String>,
@@ -38,7 +34,7 @@ impl TestService {
 
         Self {
             router: Api::new(store, limiter)
-                .router(&OriginPolicy::List(vec![EDITOR_ORIGIN.to_owned()])),
+                .into_router(&OriginPolicy::List(vec![EDITOR_ORIGIN.to_owned()])),
         }
     }
 
@@ -101,7 +97,6 @@ impl TestService {
     }
 }
 
-/// Runs `future` on a current-thread runtime.
 pub fn run<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()

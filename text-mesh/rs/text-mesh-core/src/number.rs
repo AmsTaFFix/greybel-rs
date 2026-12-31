@@ -14,7 +14,7 @@ impl TagNumber {
         Self::parse_until(text, start, length).0
     }
 
-    pub(crate) fn parameters(text: &[u16], start: usize, length: usize) -> Vec<f32> {
+    pub(crate) fn parse_parameters(text: &[u16], start: usize, length: usize) -> Vec<f32> {
         let end = start + length;
         let mut start = start;
         let mut last = start;

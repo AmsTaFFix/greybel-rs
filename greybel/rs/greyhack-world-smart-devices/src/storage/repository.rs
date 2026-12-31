@@ -1,5 +1,3 @@
-//! Smart-appliance, traffic-network, and traffic-cooldown persistence.
-
 use greyhack_behaviour::SmartApplianceSettings;
 use greyhack_world_core::{ComputerId, Database, NetworkId, PersonId, Result};
 use greyhack_world_storage::sql::{FromRow, RowView, execute, fetch_opt, fetch_value};
@@ -32,13 +30,12 @@ impl FromRow for TrafficNet {
     fn from_row(row: &RowView<'_>) -> turso::Result<Self> {
         Ok(Self {
             credentials: row.get::<Option<u32>>("credentials_id")?.map(PersonId),
-            override_enabled: row.get("override_enabled")?,
-            override_used: row.get("override_used")?,
+            override_enabled_flag: row.get("override_enabled")?,
+            override_used_flag: row.get("override_used")?,
         })
     }
 }
 
-/// Queries of the smart-device tables.
 pub(crate) struct SmartDeviceRepository {
     db: Database,
 }
@@ -48,7 +45,7 @@ impl SmartDeviceRepository {
         Self { db }
     }
 
-    pub(crate) async fn smart(
+    pub(crate) async fn smart_settings(
         &self,
         computer: ComputerId,
     ) -> Result<Option<SmartApplianceSettings>> {
@@ -62,12 +59,12 @@ impl SmartDeviceRepository {
         .map(|row| row.0))
     }
 
-    pub(crate) async fn set_smart(
+    pub(crate) async fn set_smart_settings(
         &self,
         computer: ComputerId,
-        smart: Option<&SmartApplianceSettings>,
+        settings: Option<&SmartApplianceSettings>,
     ) -> Result<()> {
-        let Some(smart) = smart else {
+        let Some(settings) = settings else {
             execute(
                 &self.db.connection(),
                 "DELETE FROM smart_appliances WHERE computer_id = ?1",
@@ -84,14 +81,14 @@ impl SmartDeviceRepository {
              temperature, alarm, override_enabled, broken_until) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 computer.0,
-                smart.model.as_str(),
-                smart.required_power,
-                smart.required_temperature,
-                smart.power,
-                smart.temperature,
-                smart.alarm,
-                smart.override_enabled,
-                greyhack_world_core::storage::seconds(smart.recovery_at),
+                settings.model.as_str(),
+                settings.required_power,
+                settings.required_temperature,
+                settings.power,
+                settings.temperature,
+                settings.alarm,
+                settings.override_enabled,
+                greyhack_world_core::storage::to_database_seconds(settings.recovery_at),
             ],
         )
         .await?;
@@ -118,8 +115,8 @@ impl SmartDeviceRepository {
             params![
                 network.0,
                 traffic.credentials.map(|person| person.0),
-                traffic.override_enabled,
-                traffic.override_used,
+                traffic.override_enabled_flag,
+                traffic.override_used_flag,
             ],
         )
         .await?;

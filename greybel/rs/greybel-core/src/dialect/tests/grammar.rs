@@ -4,9 +4,9 @@ use super::*;
 fn should_build_a_grammar_once_per_dialect_and_version() {
     let latest = Grammar::get(Dialect::MiniScript, Version::Latest, false);
 
-    let again = Grammar::get(Dialect::MiniScript, Version::Latest, false);
+    let second_lookup = Grammar::get(Dialect::MiniScript, Version::Latest, false);
 
-    assert!(std::ptr::eq(latest, again));
+    assert!(std::ptr::eq(latest, second_lookup));
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn should_allow_every_syntax_feature_outside_strict_mode_only() {
     ];
     let grammar = |dialect, strict| Grammar::get(dialect, Version::Latest, strict);
 
-    let allowed = features.map(|feature| {
+    let allowed_flags = features.map(|feature| {
         [
             grammar(Dialect::Greybel, false).allows(feature),
             grammar(Dialect::GreyScript, false).allows(feature),
@@ -82,7 +82,7 @@ fn should_allow_every_syntax_feature_outside_strict_mode_only() {
         ]
     });
 
-    assert_eq!(allowed, [[true, true, false, false, false]; 17]);
+    assert_eq!(allowed_flags, [[true, true, false, false, false]; 17]);
     assert_eq!(
         features
             .into_iter()
@@ -96,7 +96,7 @@ fn should_build_a_grammar_without_the_features_turned_off() {
     let features = SyntaxFeatures::ALL.without(SyntaxFeatures::TERNARY);
 
     let grammar = Grammar::with_features(Dialect::Greybel, Version::Latest, false, features);
-    let again = Grammar::with_features(Dialect::Greybel, Version::Latest, false, features);
+    let second_lookup = Grammar::with_features(Dialect::Greybel, Version::Latest, false, features);
     let full = Grammar::with_features(
         Dialect::Greybel,
         Version::Latest,
@@ -106,7 +106,7 @@ fn should_build_a_grammar_without_the_features_turned_off() {
 
     assert!(!grammar.allows(SyntaxFeatures::TERNARY));
     assert!(grammar.allows(SyntaxFeatures::COALESCE));
-    assert!(std::ptr::eq(grammar, again));
+    assert!(std::ptr::eq(grammar, second_lookup));
     assert!(std::ptr::eq(
         full,
         Grammar::get(Dialect::Greybel, Version::Latest, false)
@@ -115,10 +115,10 @@ fn should_build_a_grammar_without_the_features_turned_off() {
 
 #[test]
 fn should_read_features_by_their_names() {
-    let features = SyntaxFeatures::except(["ternary", "classes", "unknown"]);
+    let features = SyntaxFeatures::without_names(["ternary", "classes", "unknown"]);
 
     assert_eq!(
-        SyntaxFeatures::by_name("optional-chains"),
+        SyntaxFeatures::from_name("optional-chains"),
         Some(SyntaxFeatures::OPTIONAL_CHAINS)
     );
     assert!(!features.contains(SyntaxFeatures::TERNARY));

@@ -1,16 +1,14 @@
-//! Tests an in-process runtime with its own host and controller.
-
 use greybel_documents_memory_provider::MemoryProvider;
 use greybel_runtime::Runtime;
 use greybel_runtime::protocol::{
     Environment, Exit, LaunchFailure, RunUser, SourceBreakpoint, StopReason,
 };
 
-use crate::support::host::{MAIN, launch, run, setup};
+use crate::support::host::{MAIN, create_setup, launch, run};
 
 #[test]
 fn runs_a_program_with_its_params_and_input() {
-    let setup = setup(
+    let setup = create_setup(
         "name = user_input(\"Name: \")\nprint(params[0] + \" \" + name)",
         vec!["Ada"],
     );
@@ -24,7 +22,7 @@ fn runs_a_program_with_its_params_and_input() {
 
         assert!(matches!(exit, Ok(Exit::Completion)), "{exit:?}");
         assert_eq!(
-            setup.printed.borrow().last().map(String::as_str),
+            setup.print_log.borrow().last().map(String::as_str),
             Some("Hello Name: Ada")
         );
     });
@@ -32,7 +30,7 @@ fn runs_a_program_with_its_params_and_input() {
 
 #[test]
 fn stops_at_breakpoints_and_inspects_the_program() {
-    let mut setup = setup("a = 1\nb = a + 1\nprint(b)", Vec::new());
+    let mut setup = create_setup("a = 1\nb = a + 1\nprint(b)", Vec::new());
 
     run(async move {
         let (runtime, controller) = Runtime::with_host(setup.host);
@@ -40,7 +38,7 @@ fn stops_at_breakpoints_and_inspects_the_program() {
         tokio::task::spawn_local(runtime.serve());
 
         let set = controller.set_breakpoints(
-            &MemoryProvider::uri(MAIN).to_string(),
+            &MemoryProvider::create_uri(MAIN).to_string(),
             &[SourceBreakpoint {
                 line: 2,
                 condition: None,
@@ -61,7 +59,7 @@ fn stops_at_breakpoints_and_inspects_the_program() {
             Some(2)
         );
 
-        let frames = controller.stack_trace().await.expect("a stack");
+        let frames = controller.request_stack_trace().await.expect("a stack");
         let value = controller
             .evaluate("a * 10".to_owned())
             .await
@@ -76,14 +74,17 @@ fn stops_at_breakpoints_and_inspects_the_program() {
         let exit = exit.await.expect("the launch completes");
 
         assert!(matches!(exit, Ok(Exit::Completion)), "{exit:?}");
-        assert_eq!(setup.printed.borrow().last().map(String::as_str), Some("2"));
+        assert_eq!(
+            setup.print_log.borrow().last().map(String::as_str),
+            Some("2")
+        );
         assert!(setup.logs.borrow().is_empty());
     });
 }
 
 #[test]
 fn terminates_a_running_program() {
-    let setup = setup("i = 0\nwhile true\n  i = i + 1\nend while", Vec::new());
+    let setup = create_setup("i = 0\nwhile true\n  i = i + 1\nend while", Vec::new());
 
     run(async move {
         let (runtime, controller) = Runtime::with_host(setup.host);
@@ -103,7 +104,7 @@ fn terminates_a_running_program() {
 
 #[test]
 fn refuses_a_simulated_launch_without_a_world() {
-    let mut setup = setup("print(1)", Vec::new());
+    let mut setup = create_setup("print(1)", Vec::new());
 
     setup.host.has_worlds = false;
 
@@ -115,13 +116,13 @@ fn refuses_a_simulated_launch_without_a_world() {
         let exit = controller.launch(launch(false, &[])).await;
 
         assert!(matches!(exit, Err(LaunchFailure::Unavailable)), "{exit:?}");
-        assert!(setup.printed.borrow().is_empty());
+        assert!(setup.print_log.borrow().is_empty());
     });
 }
 
 #[test]
 fn interrupts_a_program_whose_world_server_closes_the_connection() {
-    let setup = setup("while true\n  wait(0.01)\nend while", Vec::new());
+    let setup = create_setup("while true\n  wait(0.01)\nend while", Vec::new());
 
     run(async move {
         let (runtime, controller) = Runtime::with_host(setup.host);
@@ -154,7 +155,7 @@ fn interrupts_a_program_whose_world_server_closes_the_connection() {
 
 #[test]
 fn runs_a_simulated_program_as_root() {
-    let setup = setup(
+    let setup = create_setup(
         "print(active_user + \" \" + home_dir + \" \" + program_path)",
         Vec::new(),
     );
@@ -173,7 +174,7 @@ fn runs_a_simulated_program_as_root() {
 
         assert!(matches!(exit, Ok(Exit::Completion)), "{exit:?}");
         assert_eq!(
-            setup.printed.borrow().last().map(String::as_str),
+            setup.print_log.borrow().last().map(String::as_str),
             Some("root /root /root/myprogram")
         );
     });

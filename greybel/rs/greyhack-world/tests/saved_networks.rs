@@ -5,15 +5,14 @@ use greyhack_world_core::{
 };
 use greyhack_world_creation::DeviceLayout;
 
-use crate::support::layout::layout;
+use crate::support::layout::create_layout;
 use crate::support::saved_networks::{
-    MAIN_IP, gateway, lan_network, world_on_lan, world_with_networks,
+    MAIN_IP, create_lan_network, create_world_on_lan, create_world_with_networks, gateway,
 };
 
-/// Player Ethernet checks the rental home and its ISP before changing the LAN (`NetworkLan.ConnectEthernet`).
 #[tokio::test]
 async fn should_validate_the_player_rental_home_for_ethernet() {
-    let mut layout = layout();
+    let mut layout = create_layout();
 
     for node in &mut layout.nodes {
         if let DeviceLayout::Computer(computer) = &mut node.device
@@ -45,7 +44,7 @@ async fn should_validate_the_player_rental_home_for_ethernet() {
         SwitchResult::Refusal(ComputerFailure::NetCard(NetCardFailure::NoRentalHome))
     ));
 
-    let mut computer = greybel_test_support::world::computer(&world, player).await;
+    let mut computer = greybel_test_support::world::read_computer(&world, player).await;
 
     computer.rental_home_ip = "203.0.113.1".to_owned();
 
@@ -66,10 +65,9 @@ async fn should_validate_the_player_rental_home_for_ethernet() {
     ));
 }
 
-/// Connecting by Wi-Fi remembers the router as the computer's most recent network (`ConfigOS.SetIpAddress`).
 #[tokio::test]
 async fn should_save_the_network_it_connects_to_by_wifi() {
-    let (world, alpha, _) = world_with_networks().await;
+    let (world, alpha, _) = create_world_with_networks().await;
     let player = world.handle.player();
 
     assert_eq!(
@@ -78,7 +76,7 @@ async fn should_save_the_network_it_connects_to_by_wifi() {
             .core
             .networks
             .net_cards
-            .saved_networks(player)
+            .list_saved_networks(player)
             .await
             .unwrap(),
         []
@@ -99,7 +97,7 @@ async fn should_save_the_network_it_connects_to_by_wifi() {
         .core
         .networks
         .routers
-        .router(alpha)
+        .find_router(alpha)
         .await
         .unwrap()
         .unwrap();
@@ -110,10 +108,10 @@ async fn should_save_the_network_it_connects_to_by_wifi() {
             .core
             .networks
             .net_cards
-            .saved_networks(player)
+            .list_saved_networks(player)
             .await
             .unwrap(),
-        [SavedNetwork::of(&router)]
+        [SavedNetwork::from_router(&router)]
     );
     assert_eq!(
         world
@@ -121,7 +119,7 @@ async fn should_save_the_network_it_connects_to_by_wifi() {
             .core
             .networks
             .net_cards
-            .saved_networks(player)
+            .list_saved_networks(player)
             .await
             .unwrap()[0],
         SavedNetwork {
@@ -133,10 +131,9 @@ async fn should_save_the_network_it_connects_to_by_wifi() {
     );
 }
 
-/// Connecting again to a saved network removes the old entry and adds it last (`ConfigOS.AddSavedNetwork`).
 #[tokio::test]
 async fn should_move_a_network_connected_again_to_the_end() {
-    let (world, alpha, bravo) = world_with_networks().await;
+    let (world, alpha, bravo) = create_world_with_networks().await;
     let player = world.handle.player();
 
     world
@@ -158,21 +155,21 @@ async fn should_move_a_network_connected_again_to_the_end() {
         .unwrap()
         .unwrap();
 
-    let order = |saved: Vec<SavedNetwork>| {
-        saved
+    let list_essids = |saved_networks: Vec<SavedNetwork>| {
+        saved_networks
             .into_iter()
             .map(|network| network.essid)
             .collect::<Vec<_>>()
     };
 
     assert_eq!(
-        order(
+        list_essids(
             world
                 .modules
                 .core
                 .networks
                 .net_cards
-                .saved_networks(player)
+                .list_saved_networks(player)
                 .await
                 .unwrap()
         ),
@@ -190,13 +187,13 @@ async fn should_move_a_network_connected_again_to_the_end() {
         .unwrap();
 
     assert_eq!(
-        order(
+        list_essids(
             world
                 .modules
                 .core
                 .networks
                 .net_cards
-                .saved_networks(player)
+                .list_saved_networks(player)
                 .await
                 .unwrap()
         ),
@@ -204,10 +201,9 @@ async fn should_move_a_network_connected_again_to_the_end() {
     );
 }
 
-/// The password saved is the router's at the time, and a network connected again saves the current one.
 #[tokio::test]
 async fn should_save_the_password_the_router_had_when_connected() {
-    let (world, alpha, _) = world_with_networks().await;
+    let (world, alpha, _) = create_world_with_networks().await;
     let player = world.handle.player();
 
     world
@@ -225,7 +221,7 @@ async fn should_save_the_password_the_router_had_when_connected() {
         .core
         .networks
         .routers
-        .router(alpha)
+        .find_router(alpha)
         .await
         .unwrap()
         .unwrap();
@@ -246,7 +242,7 @@ async fn should_save_the_password_the_router_had_when_connected() {
             .core
             .networks
             .net_cards
-            .saved_networks(player)
+            .list_saved_networks(player)
             .await
             .unwrap()[0]
             .password,
@@ -269,18 +265,16 @@ async fn should_save_the_password_the_router_had_when_connected() {
             .core
             .networks
             .net_cards
-            .saved_networks(player)
+            .list_saved_networks(player)
             .await
             .unwrap(),
-        [SavedNetwork::of(&router)]
+        [SavedNetwork::from_router(&router)]
     );
 }
 
-/// Starting the player's computer connects it to the most recent saved network again
-/// (`PlayerComputer.AutoConnectWifi`), here found through the LAN router of its network.
 #[tokio::test]
 async fn should_connect_to_the_most_recent_saved_network_when_the_player_restarts() {
-    let (world, player) = world_on_lan(vec![lan_network("lan-pw")], false).await;
+    let (world, player) = create_world_on_lan(vec![create_lan_network("lan-pw")], false).await;
 
     assert_eq!(gateway(&world, player).await, "192.168.1.1");
 
@@ -302,10 +296,10 @@ async fn should_connect_to_the_most_recent_saved_network_when_the_player_restart
             .core
             .networks
             .net_cards
-            .saved_networks(player)
+            .list_saved_networks(player)
             .await
             .unwrap(),
-        [lan_network("lan-pw")]
+        [create_lan_network("lan-pw")]
     );
     assert!(
         !world
@@ -313,22 +307,22 @@ async fn should_connect_to_the_most_recent_saved_network_when_the_player_restart
             .core
             .computers
             .processes
-            .in_safe_mode(player)
+            .is_in_safe_mode(player)
             .await
             .unwrap()
     );
 }
 
-/// Only the most recent network counts, whatever came before.
 #[tokio::test]
 async fn should_ignore_older_saved_networks_when_the_player_restarts() {
-    let older = SavedNetwork {
+    let older_network = SavedNetwork {
         bssid: "00:00:00:00:00:00".to_owned(),
         essid: "missing".to_owned(),
         password: "x".to_owned(),
         public_ip: "1.2.3.4".to_owned(),
     };
-    let (world, player) = world_on_lan(vec![lan_network("lan-pw"), older], false).await;
+    let (world, player) =
+        create_world_on_lan(vec![create_lan_network("lan-pw"), older_network], false).await;
 
     world
         .modules
@@ -342,10 +336,9 @@ async fn should_ignore_older_saved_networks_when_the_player_restarts() {
     assert_eq!(gateway(&world, player).await, "192.168.1.1");
 }
 
-/// The desktop doesn't reconnect a computer whose Ethernet card is the active one.
 #[tokio::test]
 async fn should_not_connect_by_wifi_when_ethernet_is_active() {
-    let (world, player) = world_on_lan(vec![lan_network("lan-pw")], true).await;
+    let (world, player) = create_world_on_lan(vec![create_lan_network("lan-pw")], true).await;
 
     world
         .modules
@@ -359,10 +352,9 @@ async fn should_not_connect_by_wifi_when_ethernet_is_active() {
     assert_eq!(gateway(&world, player).await, "192.168.1.1");
 }
 
-/// Safe mode starts the protected terminal instead of the desktop, which is what connects the computer.
 #[tokio::test]
 async fn should_not_connect_by_wifi_in_safe_mode_and_start_the_safe_terminal() {
-    let (world, player) = world_on_lan(vec![lan_network("lan-pw")], false).await;
+    let (world, player) = create_world_on_lan(vec![create_lan_network("lan-pw")], false).await;
 
     assert!(
         world
@@ -382,7 +374,7 @@ async fn should_not_connect_by_wifi_in_safe_mode_and_start_the_safe_terminal() {
             .core
             .computers
             .processes
-            .in_safe_mode(player)
+            .is_in_safe_mode(player)
             .await
             .unwrap()
     );
@@ -392,7 +384,7 @@ async fn should_not_connect_by_wifi_in_safe_mode_and_start_the_safe_terminal() {
         .core
         .computers
         .processes
-        .processes(player)
+        .list_processes(player)
         .await
         .unwrap()
         .into_iter()
@@ -404,18 +396,16 @@ async fn should_not_connect_by_wifi_in_safe_mode_and_start_the_safe_terminal() {
             terminal.user.as_str(),
             terminal.cpu,
             terminal.ram_mb,
-            terminal.protected,
+            terminal.system,
             terminal.is_terminal,
         ),
         ("root", 0.0, 0.1, true, true)
     );
 }
 
-/// The next restart leaves safe mode: its terminal is not one of the processes the player keeps
-/// (`PlayerComputer.RemoveAllProcess`), and the desktop starts again.
 #[tokio::test]
 async fn should_leave_safe_mode_on_the_next_normal_restart() {
-    let (world, player) = world_on_lan(vec![lan_network("lan-pw")], false).await;
+    let (world, player) = create_world_on_lan(vec![create_lan_network("lan-pw")], false).await;
 
     world
         .modules
@@ -440,18 +430,16 @@ async fn should_leave_safe_mode_on_the_next_normal_restart() {
             .core
             .computers
             .processes
-            .in_safe_mode(player)
+            .is_in_safe_mode(player)
             .await
             .unwrap()
     );
     assert_eq!(gateway(&world, player).await, "172.16.3.1");
 }
 
-/// What leaves the computer where it is when the saved network can't be joined
-/// (`NetworkHelperServer.IwconfigUIServerRpc`), in the game's order.
 #[tokio::test]
 async fn should_refuse_a_saved_network_in_the_games_order() {
-    let (world, player) = world_on_lan(vec![lan_network("other")], false).await;
+    let (world, player) = create_world_on_lan(vec![create_lan_network("other")], false).await;
 
     assert_eq!(
         world
@@ -487,11 +475,11 @@ async fn should_refuse_a_saved_network_in_the_games_order() {
     );
     assert_eq!(gateway(&world, player).await, "192.168.1.1");
 
-    // The LAN router isn't a main router: it is found through the public address it was saved with.
-    let (world, _) = world_on_lan(
+    // Saved LAN routers are resolved through their saved public address, not as main routers.
+    let (world, _) = create_world_on_lan(
         vec![SavedNetwork {
             public_ip: "1.2.3.4".to_owned(),
-            ..lan_network("lan-pw")
+            ..create_lan_network("lan-pw")
         }],
         false,
     )
@@ -509,11 +497,11 @@ async fn should_refuse_a_saved_network_in_the_games_order() {
         Err(SavedWifiFailure::UnknownRouter)
     );
 
-    let (world, _) = world_on_lan(
+    let (world, _) = create_world_on_lan(
         vec![SavedNetwork {
             bssid: "11:11:11:11:11:11".to_owned(),
             public_ip: "1.2.3.4".to_owned(),
-            ..lan_network("lan-pw")
+            ..create_lan_network("lan-pw")
         }],
         false,
     )
@@ -532,10 +520,9 @@ async fn should_refuse_a_saved_network_in_the_games_order() {
     );
 }
 
-/// Without a saved network the game only marks Wi-Fi active.
 #[tokio::test]
 async fn should_only_enable_wifi_without_a_saved_network() {
-    let (world, player) = world_on_lan(Vec::new(), true).await;
+    let (world, player) = create_world_on_lan(Vec::new(), true).await;
 
     assert_eq!(
         world
@@ -554,7 +541,7 @@ async fn should_only_enable_wifi_without_a_saved_network() {
             .core
             .networks
             .net_cards
-            .active_net_card(player)
+            .find_active_net_card(player)
             .await
             .unwrap()
             .unwrap()
@@ -563,13 +550,12 @@ async fn should_only_enable_wifi_without_a_saved_network() {
     assert_eq!(gateway(&world, player).await, "192.168.1.1");
 }
 
-/// A computer without a `wlan0` card can't connect to what it saved.
 #[tokio::test]
 async fn should_refuse_a_saved_network_without_a_wlan0_card() {
-    let mut network = layout();
+    let mut network = create_layout();
 
     if let DeviceLayout::Computer(player) = &mut network.nodes[1].device {
-        player.saved_networks = vec![lan_network("lan-pw")];
+        player.saved_networks = vec![create_lan_network("lan-pw")];
     }
 
     let world = World::new(&PlayerOptions {
@@ -592,10 +578,9 @@ async fn should_refuse_a_saved_network_without_a_wlan0_card() {
     );
 }
 
-/// A computer that fails its startup checks starts the safe-mode terminal as well (`Computer.CheckInicio`).
 #[tokio::test]
 async fn should_start_the_safe_terminal_when_the_startup_checks_fail() {
-    let (world, player) = world_on_lan(vec![lan_network("lan-pw")], false).await;
+    let (world, player) = create_world_on_lan(vec![create_lan_network("lan-pw")], false).await;
 
     assert!(
         world
@@ -603,7 +588,7 @@ async fn should_start_the_safe_terminal_when_the_startup_checks_fail() {
             .core
             .computers
             .startup
-            .startup_failures(player)
+            .list_startup_failures(player)
             .await
             .unwrap()
             .is_empty()
@@ -614,7 +599,7 @@ async fn should_start_the_safe_terminal_when_the_startup_checks_fail() {
         .core
         .files
         .lookup
-        .file(player, "/boot/System.map", false)
+        .find_file(player, "/boot/System.map", false)
         .await
         .unwrap()
         .expect("a startup file");
@@ -642,7 +627,7 @@ async fn should_start_the_safe_terminal_when_the_startup_checks_fail() {
             .core
             .computers
             .processes
-            .in_safe_mode(player)
+            .is_in_safe_mode(player)
             .await
             .unwrap()
     );

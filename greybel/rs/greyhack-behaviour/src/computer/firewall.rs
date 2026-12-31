@@ -1,6 +1,4 @@
-//! Matching and evaluation of firewall rules.
-
-/// Rule returned by `firewall_rules`; fields set to `None` are wildcards.
+/// `None` fields are wildcards.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FirewallRule {
     pub allow: bool,
@@ -10,7 +8,6 @@ pub struct FirewallRule {
 }
 
 impl FirewallRule {
-    /// Checks a connection against this rule using `HwFirewallRule` semantics.
     #[must_use]
     pub fn matches(&self, source: &str, port: u16, destination: &str) -> bool {
         self.port.is_none_or(|rule_port| rule_port == port)
@@ -25,9 +22,8 @@ impl FirewallRule {
     }
 }
 
-/// Evaluates `rules` when active; any matching allow rule overrides matching deny rules.
 #[must_use]
-pub fn firewall_allows(
+pub fn has_firewall_permission(
     active: bool,
     rules: &[FirewallRule],
     source: &str,
@@ -38,18 +34,18 @@ pub fn firewall_allows(
         return true;
     }
 
-    let mut denied = false;
-    let mut allowed = false;
+    let mut has_deny_rule = false;
+    let mut has_allow_rule = false;
 
     for rule in rules {
         if rule.matches(source, port, destination) {
             if rule.allow {
-                allowed = true;
+                has_allow_rule = true;
             } else {
-                denied = true;
+                has_deny_rule = true;
             }
         }
     }
 
-    !denied || allowed
+    !has_deny_rule || has_allow_rule
 }

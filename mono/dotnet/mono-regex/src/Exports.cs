@@ -16,7 +16,7 @@ public static unsafe class Exports
         Result* result
     )
     {
-        var respond = new Call(
+        var call = new Call(
             input,
             inputLength,
             pattern,
@@ -28,7 +28,7 @@ public static unsafe class Exports
             result,
             () =>
                 Response.CreateMatch(
-                    Regex.IsMatch(respond.Input, respond.Pattern, respond.Options, respond.Timeout)
+                    Regex.IsMatch(call.Input, call.Pattern, call.Options, call.Timeout)
                 )
         );
     }
@@ -44,7 +44,7 @@ public static unsafe class Exports
         Result* result
     )
     {
-        var respond = new Call(
+        var call = new Call(
             input,
             inputLength,
             pattern,
@@ -56,7 +56,7 @@ public static unsafe class Exports
             result,
             () =>
                 Response.CreateMatches(
-                    Regex.Matches(respond.Input, respond.Pattern, respond.Options, respond.Timeout)
+                    Regex.Matches(call.Input, call.Pattern, call.Options, call.Timeout)
                 )
         );
     }
@@ -72,7 +72,7 @@ public static unsafe class Exports
         Result* result
     )
     {
-        var respond = new Call(
+        var call = new Call(
             input,
             inputLength,
             pattern,
@@ -84,7 +84,7 @@ public static unsafe class Exports
             result,
             () =>
                 Response.CreateSplit(
-                    Regex.Split(respond.Input, respond.Pattern, respond.Options, respond.Timeout)
+                    Regex.Split(call.Input, call.Pattern, call.Options, call.Timeout)
                 )
         );
     }
@@ -102,7 +102,7 @@ public static unsafe class Exports
         Result* result
     )
     {
-        var respond = new Call(
+        var call = new Call(
             input,
             inputLength,
             pattern,
@@ -116,11 +116,11 @@ public static unsafe class Exports
             () =>
                 Response.CreateReplacement(
                     Regex.Replace(
-                        respond.Input,
-                        respond.Pattern,
+                        call.Input,
+                        call.Pattern,
                         replacementText,
-                        respond.Options,
-                        respond.Timeout
+                        call.Options,
+                        call.Timeout
                     )
                 )
         );
@@ -144,6 +144,6 @@ public static unsafe class Exports
         {
             response = Response.CreateFailure(exception.Message);
         }
-        *result = Result.From(response);
+        *result = Result.Create(response);
     }
 }

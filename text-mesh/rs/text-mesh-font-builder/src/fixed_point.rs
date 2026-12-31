@@ -1,4 +1,3 @@
-/// FreeType 16.16 fixed-point arithmetic with `FT_MulFix` and `FT_DivFix` rounding to 1/64-pixel metrics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FixedPoint(i64);
 
@@ -6,7 +5,7 @@ impl FixedPoint {
     pub const ZERO: Self = Self(0);
 
     #[must_use]
-    pub fn ratio(numerator: i64, denominator: i64) -> Self {
+    pub fn from_ratio(numerator: i64, denominator: i64) -> Self {
         let negative = (numerator < 0) != (denominator < 0);
         let (numerator, denominator) = (numerator.abs(), denominator.abs().max(1));
         let quotient = ((numerator << 16) + (denominator >> 1)) / denominator;

@@ -6,15 +6,15 @@ use crate::dictionary::Entry;
 #[derive(Debug, Clone)]
 pub struct Iter<'a, K, V> {
     entries: slice::Iter<'a, Entry<K, V>>,
-    vacancies: bool,
+    has_vacancies: bool,
     remaining_count: usize,
 }
 
 impl<'a, K, V> Iter<'a, K, V> {
-    pub(crate) fn new(entries: &'a [Entry<K, V>], vacancies: bool, len: usize) -> Self {
+    pub(crate) fn new(entries: &'a [Entry<K, V>], has_vacancies: bool, len: usize) -> Self {
         Self {
             entries: entries.iter(),
-            vacancies,
+            has_vacancies,
             remaining_count: len,
         }
     }
@@ -24,7 +24,7 @@ impl<'a, K, V> Iterator for Iter<'a, K, V> {
     type Item = (&'a K, &'a V);
 
     fn next(&mut self) -> Option<Self::Item> {
-        let entry = if self.vacancies {
+        let entry = if self.has_vacancies {
             self.entries.find(|entry| !entry.is_vacant())?
         } else {
             self.entries.next()?
@@ -43,7 +43,7 @@ impl<'a, K, V> Iterator for Iter<'a, K, V> {
     where
         F: FnMut(B, Self::Item) -> B,
     {
-        if self.vacancies {
+        if self.has_vacancies {
             self.entries
                 .filter(|entry| !entry.is_vacant())
                 .fold(init, |acc, entry| f(acc, entry.pair()))

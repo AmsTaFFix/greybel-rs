@@ -48,3 +48,14 @@ fn should_find_the_open_call_and_its_commas() {
     assert_eq!(nested, Some((13, 0)));
     assert_eq!(in_a_list, None);
 }
+
+#[test]
+fn should_find_the_open_call_from_inside_a_string_argument() {
+    let string_argument = SourceText::new("f(\"a b").open_call(6);
+    let string_delimiters = SourceText::new("f(\"(\", \"x, ").open_call(10);
+    let outside_call = SourceText::new("f(\"a\") + \"(").open_call(11);
+
+    assert_eq!(string_argument, Some((1, 0)));
+    assert_eq!(string_delimiters, Some((1, 1)));
+    assert_eq!(outside_call, None);
+}

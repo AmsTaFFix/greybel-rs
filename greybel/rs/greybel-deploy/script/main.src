@@ -1,0 +1,255 @@
+// greybel-deploy's tests transpile this file into script/script.src.
+#import codec from "codec.src"
+
+const { decode_command, encode_response_check, encode_response_write, encode_compile } = codec
+const { encode_cleanup, encode_finish, encode_response_failure, encode_skip, MINOR } = codec
+const { encode_response_plan, encode_progress_plan } = codec
+const { encode_progress_check, encode_deletion, encode_progress_write, encode_compilation_start } = codec
+const { encode_compilation_end, encode_progress_failure, encode_completion, encode_comparison } = codec
+
+const OPTIONS = {"--temporary-folder=": "temporary_folder", "--record=": "record"}
+const PREFIX = char(27) + "]gb;"
+const SUFFIX = char(7)
+const PROMPT_START = "<size=0>"
+const PROMPT_END = "</size>"
+const PART = "+"
+const LAST_PART = "-"
+const NEW_LINE = char(10)
+
+shell = get_shell
+computer = shell.host_computer
+folders = {"/": 1}
+summary = {"writes": 0, "matches": 0, "deletions": 0, "compilations": 0}
+state = {"assets": [], "has_failure": false}
+options = {"temporary_folder": "", "record": ""}
+
+create_line = function(values: list): string
+	numbers = []
+	strings = []
+	for value in values
+		numbers.push(value[0])
+		strings.push(value[1])
+	end for
+	return PREFIX + [MINOR, 0, values.len].join(",") + "|" + numbers.join(",") + "|" + strings.join("") + SUFFIX
+end function
+
+report = function(progress, sentence: string)
+	print(create_line([progress]) + NEW_LINE + sentence)
+end function
+
+fail = function(command: string, reason: string)
+	state.has_failure = true
+	report(encode_progress_failure(command, reason), command + " failed: " + reason)
+	return encode_response_failure(reason)
+end function
+
+create_folder = function(path: string): string
+	if folders.hasIndex(path) then return ""
+	parent = parent_path(path)
+	failure = create_folder(parent)
+	if failure != "" then return failure
+	folder = computer.File(path)
+	if folder == null then
+		result = computer.create_folder(parent, path.split("/")[-1])
+		if result != 1 then return "can't create the folder " + path + ": " + result
+	else if not folder.is_folder then
+		return path + " is a file, not a folder"
+	end if
+	folders[path] = 1
+	return ""
+end function
+
+write_file = function(path: string, content: string): string
+	parent = parent_path(path)
+	failure = create_folder(parent)
+	if failure != "" then return failure
+	file = computer.File(path)
+	if file == null then
+		result = computer.touch(parent, path.split("/")[-1])
+		if result != 1 then return "can't create " + path + ": " + result
+		file = computer.File(path)
+		if file == null then return "can't open " + path
+	end if
+	if file.is_folder then return path + " is a folder"
+	if file.is_binary then return path + " is a binary"
+	result = file.set_content(content)
+	if result != 1 then return "can't write " + path + ": " + result
+	return ""
+end function
+
+read_options = function(arguments: list<string>): string
+	for argument in arguments
+		separator = argument.indexOf("=")
+		if separator == null then return "unknown argument " + argument
+		name = argument[:separator + 1]
+		if not OPTIONS.hasIndex(name) then return "unknown argument " + argument
+		if argument.len == name.len then return "the argument " + argument + " has no value"
+		key = OPTIONS[name]
+		if options[key] != "" then return "the argument " + name + " repeats"
+		options[key] = argument[name.len:]
+	end for
+	return ""
+end function
+
+read_record = function(folder: string): list<string>
+	file = computer.File(folder + "/" + options.record)
+	if file == null or file.is_folder or file.is_binary then return []
+	content = file.get_content
+	if content == null then return []
+	paths = []
+	for line in content.split(NEW_LINE)
+		if line.len > 33 and line[32] == " " then paths.push(line[33:])
+	end for
+	return paths
+end function
+
+check = function(command)
+	if options.record == "" then return fail("check", "no --record argument")
+	total = command.files.len
+	report(encode_comparison(0, total), "checking " + total + " assets")
+	current = {}
+	for asset in command.files
+		current[asset.path] = 1
+	end for
+	deletions = []
+	for path in read_record(command.folder)
+		if current.hasIndex(path) then continue
+		file = computer.File(command.folder + "/" + path)
+		if file == null or file.is_folder then continue
+		result = file.delete
+		if result != "" then return fail("check", "can't delete " + command.folder + "/" + path + ": " + result)
+		report(encode_deletion(path), "deleted " + command.folder + "/" + path)
+		deletions.push(path)
+	end for
+	differences = []
+	step = ceil(total / 10)
+	for index in command.files.indexes
+		if index > 0 and index % step == 0 then report(encode_comparison(index, total), "compared " + index + " of " + total + " assets")
+		asset = command.files[index]
+		file = computer.File(command.folder + "/" + asset.path)
+		if file == null or file.is_folder or file.is_binary then
+			differences.push(index)
+			continue
+		end if
+		content = file.get_content
+		if content == null or md5(content) != asset.md5 then differences.push(index)
+	end for
+	state.assets = command.files
+	matches = command.files.len - differences.len
+	summary.matches = summary.matches + matches
+	summary.deletions = summary.deletions + deletions.len
+	report(encode_progress_check(matches, differences.len), "checked " + command.files.len + " assets: " + matches + " unchanged, " + differences.len + " to write")
+	return encode_response_check(differences, deletions)
+end function
+
+write = function(command)
+	path = command.path
+	if command.is_temporary then
+		if options.temporary_folder == "" then return fail("write", "no --temporary-folder argument")
+		path = options.temporary_folder + "/" + path
+	end if
+	failure = write_file(path, command.content)
+	if failure != "" then return fail("write", failure)
+	summary.writes = summary.writes + 1
+	report(encode_progress_write(path, command.content.len), "written " + path)
+	return encode_response_write
+end function
+
+compile = function(command)
+	failure = create_folder(command.destination)
+	if failure != "" then return fail("compile", failure)
+	report(encode_compilation_start(command.entry), "compiling " + command.entry)
+	result = shell.build(command.entry, command.destination, command.allow_import)
+	if result != "" then return fail("compile", result)
+	name = command.entry.split("/")[-1]
+	extension = name.lastIndexOf(".")
+	if extension != null and extension > 0 then name = name[:extension]
+	summary.compilations = summary.compilations + 1
+	binary = command.destination + "/" + name
+	report(encode_compilation_end(binary), "compiled " + binary)
+	return encode_compile(binary)
+end function
+
+cleanup = function(command)
+	if options.temporary_folder == "" then return fail("cleanup", "no --temporary-folder argument")
+	folder = computer.File(options.temporary_folder)
+	if folder != null then
+		result = folder.delete
+		if result != "" then return fail("cleanup", "can't delete " + options.temporary_folder + ": " + result)
+	end if
+	for path in folders.indexes
+		if path.indexOf(options.temporary_folder) == 0 then folders.remove(path)
+	end for
+	return encode_cleanup
+end function
+
+finish = function(command)
+	if command.folder != "" then
+		if options.record == "" then return fail("finish", "no --record argument")
+		lines = []
+		for asset in state.assets
+			lines.push(asset.md5 + " " + asset.path)
+		end for
+		failure = write_file(command.folder + "/" + options.record, lines.join(NEW_LINE))
+		if failure != "" then return fail("finish", failure)
+	end if
+	report(encode_completion(summary.writes, summary.matches, summary.deletions, summary.compilations), "done: " + summary.writes + " written, " + summary.matches + " unchanged, " + summary.deletions + " deleted, " + summary.compilations + " compiled")
+	return encode_finish
+end function
+
+plan = function(command)
+	report(encode_progress_plan(command.write_count, command.compile_count), "writing " + command.write_count + " files, compiling " + command.compile_count)
+	return encode_response_plan
+end function
+
+EXECUTORS = {"check": @check, "write": @write, "compile": @compile, "cleanup": @cleanup, "finish": @finish, "plan": @plan}
+
+create_prompt = function(responses: list): string
+	return PROMPT_START + create_line(responses) + PROMPT_END
+end function
+
+failure = read_options(params)
+if failure != "" then
+	report(encode_progress_failure("arguments", failure), "arguments failed: " + failure)
+	exit
+end if
+
+responses = []
+is_complete = false
+while not is_complete
+	line = ""
+	input = user_input(create_prompt(responses), 0, 0, 0, 0)
+	responses = []
+	if input.indexOf(PART) == 0 then
+		while input.indexOf(PART) == 0
+			line = line + input[1:]
+			input = user_input(create_prompt([]), 0, 0, 0, 0)
+		end while
+		if input.indexOf(LAST_PART) != 0 then
+			responses.push(encode_response_failure("the last part of a command line doesn't start with " + LAST_PART))
+			continue
+		end if
+		input = input[1:]
+	end if
+	line = line + input
+	if line.indexOf(PREFIX) != 0 or line[-1] != SUFFIX then
+		responses.push(encode_response_failure("the input isn't a command line"))
+		continue
+	end if
+	commands = decode_command(line[PREFIX.len:-1])
+	if commands == null then
+		responses.push(encode_response_failure("the command line doesn't decode"))
+		continue
+	end if
+	state.has_failure = false
+	for command in commands
+		if state.has_failure then
+			responses.push(encode_skip)
+			continue
+		end if
+		execute = @EXECUTORS[command.kind]
+		responses.push(execute(command))
+		if command.kind == "finish" and not state.has_failure then is_complete = true
+	end for
+end while
+user_input(create_prompt(responses), 0, 0, 0, 0)

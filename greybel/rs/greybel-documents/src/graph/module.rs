@@ -25,7 +25,7 @@ pub struct Edge {
 pub struct Module {
     pub uri: Uri,
     pub ast: Arc<Ast>,
-    imported: bool,
+    is_imported: bool,
     dependencies: Vec<Edge>,
     injections: Vec<(NodeId, Arc<str>)>,
 }
@@ -35,7 +35,7 @@ impl Module {
         Self {
             uri,
             ast,
-            imported: false,
+            is_imported: false,
             dependencies: Vec::new(),
             injections: Vec::new(),
         }
@@ -43,7 +43,7 @@ impl Module {
 
     #[must_use]
     pub fn is_imported(&self) -> bool {
-        self.imported
+        self.is_imported
     }
 
     #[must_use]
@@ -68,7 +68,7 @@ impl Module {
     }
 
     pub(crate) fn register_import(&mut self) {
-        self.imported = true;
+        self.is_imported = true;
     }
 
     pub(crate) fn add_dependency(&mut self, edge: Edge) {

@@ -1,5 +1,3 @@
-//! Network administrator rows owned by the NPC domain.
-
 use greyhack_behaviour::{NetworkAdmin, WorkPerformance};
 use greyhack_world_core::{Database, NetworkId, PersonId, Result};
 use greyhack_world_storage::sql::{FromRow, RowView, execute, fetch_opt, fetch_value};
@@ -22,8 +20,6 @@ impl FromRow for AdminRow {
     }
 }
 
-/// Queries of [`Database`] for network administrators.
-/// Queries of the tables owned by this area.
 pub(crate) struct NetworkAdminRepository {
     db: Database,
 }

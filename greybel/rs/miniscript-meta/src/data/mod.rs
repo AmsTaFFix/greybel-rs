@@ -6,14 +6,12 @@ use std::sync::LazyLock;
 use asset_bundle::Bundle;
 use meta_utils::{Container, DEFAULT_LANGUAGE};
 
-/// The `data/` directory embedded by build.rs.
 static DATA: LazyLock<Bundle> = LazyLock::new(|| {
     Bundle::read(include_bytes!(concat!(env!("OUT_DIR"), "/data.bundle")))
         .expect("build.rs bundles data/")
 });
 
-/// Returns an unpacked `data/` file by relative path; the caller drops it after parsing.
-pub(crate) fn text(path: &str) -> String {
+pub(crate) fn read_text(path: &str) -> String {
     DATA.unpack_text(path)
         .unwrap_or_else(|| panic!("data/{path} is not bundled"))
 }
@@ -24,7 +22,7 @@ pub(crate) fn load() -> Container {
     for file in signatures::SIGNATURES {
         let path = format!("signatures/{file}.json");
 
-        if let Err(error) = container.add_signature_json(&text(&path)) {
+        if let Err(error) = container.add_signature_json(&read_text(&path)) {
             panic!("data/{path}: {error}");
         }
     }
@@ -33,7 +31,7 @@ pub(crate) fn load() -> Container {
         let path = format!("descriptions/{DEFAULT_LANGUAGE}/{file}.json");
 
         if let Err(error) =
-            container.add_descriptions_json(DEFAULT_LANGUAGE, type_name, &text(&path))
+            container.add_descriptions_json(DEFAULT_LANGUAGE, type_name, &read_text(&path))
         {
             panic!("data/{path}: {error}");
         }

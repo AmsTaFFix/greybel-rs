@@ -1,6 +1,5 @@
 const STORAGE_KEY = 'greybel-editor-layout';
 
-/** Sizes the splitters set, as CSS variables `--<name>-size` on the page, stored in `storage`. */
 export class Layout {
   readonly #element: HTMLElement;
   readonly #storage: Storage;
@@ -24,10 +23,10 @@ export class Layout {
   }
 
   reset(name: string): void {
-    const { [name]: _, ...others } = this.#readSizes();
+    const { [name]: _, ...otherSizes } = this.#readSizes();
 
     this.#element.style.removeProperty(this.#getPropertyName(name));
-    this.#storage.setItem(STORAGE_KEY, JSON.stringify(others));
+    this.#storage.setItem(STORAGE_KEY, JSON.stringify(otherSizes));
   }
 
   #getPropertyName(name: string): string {

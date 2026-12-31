@@ -21,7 +21,6 @@ pub(super) struct DefinitionPayload {
     mutates: Option<MutatesPayload>,
 }
 
-/// Reason an API definition or argument cannot be read.
 #[derive(Debug, thiserror::Error)]
 pub(super) enum PayloadError {
     #[error("a function needs an `id`")]
@@ -38,7 +37,7 @@ pub(super) enum PayloadError {
 #[serde(untagged)]
 enum MutatesPayload {
     Flag(bool),
-    Fixed(IndexMap<String, TypeMeta>),
+    FixedTypes(IndexMap<String, TypeMeta>),
 }
 
 impl TryFrom<DefinitionPayload> for Definition {
@@ -54,7 +53,7 @@ impl TryFrom<DefinitionPayload> for Definition {
                 mutation: match payload.mutates {
                     None | Some(MutatesPayload::Flag(false)) => None,
                     Some(MutatesPayload::Flag(true)) => Some(Mutation::default()),
-                    Some(MutatesPayload::Fixed(fixed_types)) => Some(Mutation { fixed_types }),
+                    Some(MutatesPayload::FixedTypes(fixed_types)) => Some(Mutation { fixed_types }),
                 },
             })
         } else {
@@ -78,7 +77,7 @@ impl TryFrom<DefinitionPayload> for Definition {
 
         Ok(Self {
             type_meta: payload.r#type,
-            is_protected: payload.is_protected.unwrap_or(false),
+            protection: payload.is_protected.unwrap_or(false),
             description: payload.description,
             example: payload.example,
             variations: payload.variations.unwrap_or_default(),

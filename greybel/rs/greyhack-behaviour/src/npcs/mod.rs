@@ -1,5 +1,3 @@
-//! NPCs: schedules, roles, lateness, administrators, and mail.
-
 pub(crate) mod admin_absence;
 pub(crate) mod admin_arrival;
 pub(crate) mod alarm_config;

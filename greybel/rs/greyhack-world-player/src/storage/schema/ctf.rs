@@ -1,5 +1,3 @@
-//! CTF accounts, events, and players.
-
 use greyhack_world_storage::TableSet;
 
 pub(crate) const GROUP: TableSet = TableSet::new(
@@ -18,7 +16,6 @@ CREATE TABLE IF NOT EXISTS ctf_events (
     public_address TEXT NOT NULL,
     creator_name   TEXT NOT NULL,
     mail_content   TEXT NOT NULL,
-    -- rating sums and vote count; 3, 3 and 1 until the first rating (`CTF_Event`)
     quality_rank    INTEGER NOT NULL DEFAULT 3,
     difficulty_rank INTEGER NOT NULL DEFAULT 3,
     num_votes       INTEGER NOT NULL DEFAULT 1,

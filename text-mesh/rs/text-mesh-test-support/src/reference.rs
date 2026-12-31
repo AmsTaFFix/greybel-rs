@@ -1,16 +1,11 @@
-//! TMP reference captures for every test case (`crate::cases`) and crate output differences
-//! from it.
-
 use std::fmt::{self, Display};
 use std::path::Path;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-/// Width, in pixels, the reference project lays the cases out in.
 pub const WIDTH: u32 = 1000;
 
-/// Contains TMP output for all cases at layout width `width`.
 #[derive(Deserialize)]
 pub struct Captures<C> {
     pub width: f32,
@@ -18,10 +13,6 @@ pub struct Captures<C> {
 }
 
 impl<C: DeserializeOwned> Captures<C> {
-    /// Captures written at `path`.
-    ///
-    /// # Panics
-    /// When the file isn't the captures.
     #[must_use]
     pub fn read(path: &Path) -> Self {
         let json = std::fs::read_to_string(path)
@@ -32,8 +23,6 @@ impl<C: DeserializeOwned> Captures<C> {
 }
 
 impl<C> Captures<C> {
-    /// Case-specific output differences: `compare` receives the recorded differences, case, and
-    /// the width.
     pub fn differences(
         &self,
         mut compare: impl FnMut(&mut Differences, &C, f32),
@@ -46,13 +35,12 @@ impl<C> Captures<C> {
 
                 compare(&mut differences, case, self.width);
 
-                differences.found
+                differences.entries
             })
             .collect()
     }
 }
 
-/// Field of a case where the crate knowingly differs from TMP, and why.
 pub struct KnownDifference {
     pub case: usize,
     pub field: &'static str,
@@ -66,7 +54,6 @@ impl KnownDifference {
     }
 }
 
-/// Field of a case the crate gives otherwise than TMP.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Difference {
     pub case: usize,
@@ -85,10 +72,9 @@ impl Display for Difference {
     }
 }
 
-/// Differences of one case.
 pub struct Differences {
     case: usize,
-    found: Vec<Difference>,
+    entries: Vec<Difference>,
 }
 
 impl Differences {
@@ -96,31 +82,30 @@ impl Differences {
     pub const fn new(case: usize) -> Self {
         Self {
             case,
-            found: Vec::new(),
+            entries: Vec::new(),
         }
     }
 
-    pub fn count(&mut self, field: &str, expected: usize, actual: usize) {
+    pub fn compare_count(&mut self, field: &str, expected: usize, actual: usize) {
         if expected != actual {
             self.push(field, expected, actual);
         }
     }
 
-    pub fn flag(&mut self, field: &str, expected: bool, actual: bool) {
+    pub fn compare_flag(&mut self, field: &str, expected: bool, actual: bool) {
         if expected != actual {
             self.push(field, expected, actual);
         }
     }
 
-    /// Number further than `tolerance` from TMP's, or not a number.
-    pub fn float(&mut self, field: &str, expected: f32, actual: f32, tolerance: f32) {
+    pub fn compare_float(&mut self, field: &str, expected: f32, actual: f32, tolerance: f32) {
         if (expected - actual).abs() > tolerance || actual.is_nan() {
             self.push(field, expected, actual);
         }
     }
 
     pub fn push(&mut self, field: &str, expected: impl Display, actual: impl Display) {
-        self.found.push(Difference {
+        self.entries.push(Difference {
             case: self.case,
             field: field.to_owned(),
             expected: expected.to_string(),
@@ -129,17 +114,13 @@ impl Differences {
     }
 }
 
-/// Checks that crate-versus-TMP differences match `known` exactly.
-///
-/// # Panics
-/// Panics on an undocumented difference or when a documented difference no longer exists.
 pub fn assert_known(differences: &[Difference], known: &[KnownDifference]) {
-    let unexpected: Vec<String> = differences
+    let unexpected_differences: Vec<String> = differences
         .iter()
         .filter(|difference| !known.iter().any(|known| known.matches(difference)))
         .map(ToString::to_string)
         .collect();
-    let resolved: Vec<String> = known
+    let resolved_differences: Vec<String> = known
         .iter()
         .filter(|known| {
             !differences
@@ -150,14 +131,14 @@ pub fn assert_known(differences: &[Difference], known: &[KnownDifference]) {
         .collect();
 
     assert!(
-        unexpected.is_empty(),
+        unexpected_differences.is_empty(),
         "{} differences:\n{}",
-        unexpected.len(),
-        unexpected.join("\n")
+        unexpected_differences.len(),
+        unexpected_differences.join("\n")
     );
     assert!(
-        resolved.is_empty(),
+        resolved_differences.is_empty(),
         "listed differences no longer differ:\n{}",
-        resolved.join("\n")
+        resolved_differences.join("\n")
     );
 }

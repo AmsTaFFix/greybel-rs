@@ -1,5 +1,3 @@
-//! Library exploits, versions, weaknesses, reports, and reverse shells.
-
 use greyhack_world_storage::TableSet;
 
 pub(crate) const GROUP: TableSet = TableSet::new(
@@ -156,7 +154,6 @@ CREATE TABLE IF NOT EXISTS zero_day_state (
     ],
 );
 
-/// Player coupons used by the library shop.
 pub(crate) const COUPONS: TableSet = TableSet::new(
     "-- the coupons of the player's computer that pay for shop items (`PlayerConfigOS.cupones`); a computer with no row has the
 -- ten every new player starts with
@@ -168,7 +165,6 @@ CREATE TABLE IF NOT EXISTS player_coupons (
     &["player_coupons"],
 );
 
-/// The data of library-check routines.
 pub(crate) const LIBRARY_CHECKS: TableSet = TableSet::new(
     "CREATE TABLE IF NOT EXISTS routine_library_checks (
     routine_id INTEGER PRIMARY KEY REFERENCES routines(id) ON DELETE CASCADE
@@ -178,7 +174,6 @@ pub(crate) const LIBRARY_CHECKS: TableSet = TableSet::new(
     &["routine_library_checks"],
 );
 
-/// Clears weakness-use state and script processes, retaining reverse-shell clients.
 pub(crate) const VOLATILE: TableSet = TableSet::volatile(
     "DELETE FROM library_weakness_uses;
 DELETE FROM library_reporters;

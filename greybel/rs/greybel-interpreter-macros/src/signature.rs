@@ -31,7 +31,7 @@ impl Access {
         }
     }
 
-    fn of(ty: &Type) -> Self {
+    fn from_type(ty: &Type) -> Self {
         match ty {
             Type::Reference(reference) if reference.mutability.is_some() => Self::Mutable,
             Type::Reference(reference) => match &*reference.elem {
@@ -47,7 +47,7 @@ impl Access {
                         .and_then(|segment| match &segment.arguments {
                             PathArguments::AngleBracketed(arguments) => {
                                 arguments.args.iter().find_map(|argument| match argument {
-                                    GenericArgument::Type(ty) => Some(Self::of(ty)),
+                                    GenericArgument::Type(ty) => Some(Self::from_type(ty)),
                                     _ => None,
                                 })
                             }
@@ -111,7 +111,7 @@ impl Signature {
                 continue;
             }
 
-            if parameter.take_host() {
+            if parameter.remove_host_attribute() {
                 let variable = format_ident!("__host{}", order.len());
 
                 order.push(Input::Host(parameter.0.ty.clone(), variable));
@@ -119,16 +119,19 @@ impl Signature {
             }
 
             let (name, param) = if method && arguments.is_empty() {
-                (SELF.to_owned(), parameter.receiver_param(interpreter)?)
+                (
+                    SELF.to_owned(),
+                    parameter.parse_receiver_param(interpreter)?,
+                )
             } else {
-                let (name, param) = parameter.param(interpreter)?;
+                let (name, param) = parameter.parse_param(interpreter)?;
 
                 (name, Some(param))
             };
 
             order.push(Input::Argument(arguments.len()));
 
-            let access = Access::of(&parameter.0.ty);
+            let access = Access::from_type(&parameter.0.ty);
 
             parameter.check_access(access, is_async, &order, &arguments)?;
             arguments.push(Argument {
@@ -180,14 +183,14 @@ impl Parameter<'_> {
             );
         }
 
-        let mutable = arguments
+        let has_mutable_argument = arguments
             .iter()
             .any(|argument| argument.access == Access::Mutable);
-        let borrowed = arguments
+        let has_borrowed_argument = arguments
             .iter()
             .any(|argument| argument.access != Access::Value);
 
-        if mutable || (access == Access::Mutable && borrowed) {
+        if has_mutable_argument || (access == Access::Mutable && has_borrowed_argument) {
             return error(
                 "a native taking `&mut` contents can't take any other list or map contents: \
                  both could be the same list",
@@ -215,7 +218,7 @@ impl Parameter<'_> {
         reference.mutability.is_some() && Self::is_named(path, VM_TYPE)
     }
 
-    fn take_host(&mut self) -> bool {
+    fn remove_host_attribute(&mut self) -> bool {
         let attrs = &mut self.0.attrs;
         let before = attrs.len();
 
@@ -224,27 +227,30 @@ impl Parameter<'_> {
         attrs.len() != before
     }
 
-    fn strip(&mut self) {
+    fn strip_param_attributes(&mut self) {
         self.0
             .attrs
             .retain(|attr| !attr.path().is_ident(ATTR_DEFAULT) && !attr.path().is_ident(ATTR_NAME));
     }
 
-    fn receiver_param(&mut self, interpreter: &TokenStream2) -> syn::Result<Option<TokenStream2>> {
+    fn parse_receiver_param(
+        &mut self,
+        interpreter: &TokenStream2,
+    ) -> syn::Result<Option<TokenStream2>> {
         let default = self
             .0
             .attrs
             .iter()
             .find(|attr| attr.path().is_ident(ATTR_DEFAULT))
-            .map(|attr| Self::default_value(&attr.parse_args::<Expr>()?, interpreter))
+            .map(|attr| Self::parse_default_value(&attr.parse_args::<Expr>()?, interpreter))
             .transpose()?;
 
-        self.strip();
+        self.strip_param_attributes();
 
         Ok(default.map(|default| quote!(#interpreter::NativeParam::with_default(#SELF, #default))))
     }
 
-    fn param(&mut self, interpreter: &TokenStream2) -> syn::Result<(String, TokenStream2)> {
+    fn parse_param(&mut self, interpreter: &TokenStream2) -> syn::Result<(String, TokenStream2)> {
         let mut name = match &*self.0.pat {
             Pat::Ident(pat) => pat.ident.unraw().to_string(),
             other => {
@@ -266,14 +272,14 @@ impl Parameter<'_> {
                     other => return Err(syn::Error::new_spanned(other, "expected a string")),
                 }
             } else if attr.path().is_ident(ATTR_DEFAULT) {
-                default = Some(Self::default_value(
+                default = Some(Self::parse_default_value(
                     &attr.parse_args::<Expr>()?,
                     interpreter,
                 )?);
             }
         }
 
-        self.strip();
+        self.strip_param_attributes();
 
         let param = match default {
             Some(default) => quote!(#interpreter::NativeParam::with_default(#name, #default)),
@@ -283,7 +289,7 @@ impl Parameter<'_> {
         Ok((name, param))
     }
 
-    fn default_value(expr: &Expr, interpreter: &TokenStream2) -> syn::Result<TokenStream2> {
+    fn parse_default_value(expr: &Expr, interpreter: &TokenStream2) -> syn::Result<TokenStream2> {
         let number = |lit: &Lit, negate: bool| -> syn::Result<TokenStream2> {
             let value = match lit {
                 Lit::Int(int) => int.base10_parse::<f64>()?,
@@ -317,9 +323,12 @@ impl Parameter<'_> {
                 Expr::Lit(ExprLit { lit, .. }) => number(lit, true),
                 other => Err(syn::Error::new_spanned(other, "expected a number")),
             },
+            Expr::Array(array) if array.elems.is_empty() => {
+                Ok(quote!(#interpreter::NativeDefault::EmptyList))
+            }
             other => Err(syn::Error::new_spanned(
                 other,
-                "a default must be a number, string or boolean literal",
+                "a default must be a number, string or boolean literal, or `[]`",
             )),
         }
     }

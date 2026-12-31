@@ -24,7 +24,7 @@ end function
 import_code("/dependencies/other-import.src")
 --- dependencies/other-import.src
 MODULES["C"]=function(r)
-module={}
+module={"exports":{}}
 module.exports="test"
 return module
 end function
@@ -52,7 +52,7 @@ end function
 import_code("/dependencies/other-import.src")
 --- dependencies/other-import.src
 C["C"]=function(r)
-H={}
+H={"exports":{}}
 H.exports="test"
 return H
 end function
@@ -79,7 +79,7 @@ end function
 import_code("/dependencies/other-import.src")
 --- dependencies/other-import.src
 MODULES["C"] = function(r)
-	module = {}
+	module = { "exports": {} }
 	module.exports = "test"
 	return module
 end function

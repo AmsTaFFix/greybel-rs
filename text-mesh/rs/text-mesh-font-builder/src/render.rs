@@ -7,7 +7,6 @@ use crate::outline::Outline;
 use crate::raster::{CoverageRaster, FlatPath, MonochromeRaster, PixelBox, Subdivision};
 use crate::render_plan::{DistanceField, Rasterization, RenderPlan};
 
-/// Glyph_id as the font engine renders it into the atlas: its metrics, the size of its rectangle, and the padded pixels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderedGlyph {
     pub glyph_id: u16,
@@ -59,19 +58,19 @@ impl<'f, 'a> GlyphRenderer<'f, 'a> {
             hinted_font,
             plan,
             padding,
-            scale: FixedPoint::ratio(pixels, font.units_per_em()),
+            scale: FixedPoint::from_ratio(pixels, font.units_per_em()),
         }
     }
 
     #[must_use]
     pub fn render(&self, glyph_id: u16) -> RenderedGlyph {
         let (outline, metrics) = match self.hinted_font.filter(|_| self.plan.hinted) {
-            Some(hinted_font) => self.hinted_outline(hinted_font, glyph_id),
-            None => self.outline(glyph_id),
+            Some(hinted_font) => self.load_hinted_outline(hinted_font, glyph_id),
+            None => self.load_outline(glyph_id),
         };
         let (width, height, pixels) = match self.plan.rasterization {
-            Rasterization::Monochrome => self.monochrome(&outline),
-            Rasterization::Coverage => self.coverage(&outline),
+            Rasterization::Monochrome => self.render_monochrome(&outline),
+            Rasterization::Coverage => self.render_coverage(&outline),
         };
 
         RenderedGlyph {
@@ -92,22 +91,21 @@ impl<'f, 'a> GlyphRenderer<'f, 'a> {
         }
     }
 
-    /// Returns the unhinted outline scaled by sampling size and upsampling, with FreeType pixel metrics.
-    fn outline(&self, glyph_id: u16) -> (Outline, GlyphMetrics) {
+    fn load_outline(&self, glyph_id: u16) -> (Outline, GlyphMetrics) {
         let outline = self.font.outline(glyph_id, self.scale);
         let unit = 64.0 * self.upsampling() as f64;
-        let pixels = |value: i64| (value as f64 / unit) as f32;
-        let advance = pixels(self.scale.scale(self.font.advance(glyph_id)));
+        let to_pixels = |value: i64| (value as f64 / unit) as f32;
+        let advance = to_pixels(self.scale.scale(self.font.advance(glyph_id)));
         let metrics = outline.control_box().map_or(
             GlyphMetrics {
                 advance,
                 ..GlyphMetrics::default()
             },
             |bounds| GlyphMetrics {
-                width: pixels(bounds.x_max - bounds.x_min),
-                height: pixels(bounds.y_max - bounds.y_min),
-                bearing_x: pixels(bounds.x_min),
-                bearing_y: pixels(bounds.y_max),
+                width: to_pixels(bounds.x_max - bounds.x_min),
+                height: to_pixels(bounds.y_max - bounds.y_min),
+                bearing_x: to_pixels(bounds.x_min),
+                bearing_y: to_pixels(bounds.y_max),
                 advance,
             },
         );
@@ -115,14 +113,13 @@ impl<'f, 'a> GlyphRenderer<'f, 'a> {
         (outline, metrics)
     }
 
-    /// Returns the hinted outline with FreeType grid-fitted metrics rounded to whole pixels.
-    fn hinted_outline(
+    fn load_hinted_outline(
         &self,
         hinted_font: &HintedFont<'_>,
         glyph_id: u16,
     ) -> (Outline, GlyphMetrics) {
         let Some(hinted_glyph) = hinted_font.glyph(glyph_id) else {
-            return self.outline(glyph_id);
+            return self.load_outline(glyph_id);
         };
         let linear = self.scale.scale(self.font.advance(glyph_id));
         let advance = ((hinted_glyph.advance.unwrap_or(linear) + 32) >> 6) as f32;
@@ -150,10 +147,10 @@ impl<'f, 'a> GlyphRenderer<'f, 'a> {
         (hinted_glyph.outline, metrics)
     }
 
-    fn monochrome(&self, outline: &Outline) -> (u16, u16, Vec<u8>) {
+    fn render_monochrome(&self, outline: &Outline) -> (u16, u16, Vec<u8>) {
         let upsampling = self.upsampling();
         let padding = i64::from(self.padding);
-        let bounds = PixelBox::monochrome(outline.control_box());
+        let bounds = PixelBox::from_monochrome_bounds(outline.control_box());
         let width = (bounds.width + upsampling - 1) / upsampling;
         let height = (bounds.height + upsampling - 1) / upsampling;
         let (padded_width, padded_height) = (width + 2 * padding, height + 2 * padding);
@@ -179,9 +176,9 @@ impl<'f, 'a> GlyphRenderer<'f, 'a> {
         (Self::to_u16(width), Self::to_u16(height), pixels)
     }
 
-    fn coverage(&self, outline: &Outline) -> (u16, u16, Vec<u8>) {
+    fn render_coverage(&self, outline: &Outline) -> (u16, u16, Vec<u8>) {
         let padding = i64::from(self.padding);
-        let bounds = PixelBox::smooth(outline.control_box());
+        let bounds = PixelBox::from_smooth_bounds(outline.control_box());
         let (padded_width, padded_height) = (
             (bounds.width + 2 * padding) as usize,
             (bounds.height + 2 * padding) as usize,

@@ -1,4 +1,3 @@
-mod schema;
-mod settings;
 mod snippets;
 mod support;
+mod vscode_settings;

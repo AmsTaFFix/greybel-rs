@@ -1,6 +1,6 @@
-import { ERROR_HANDLER_CALLBACK, type Ctx, type CtxCallback } from "../types.js";
+import { ERROR_HANDLER_CALLBACK, type ErrorHandlerContext, type ErrorHandlerCallback } from "../types.js";
 
-function isTargetCompatible(target: unknown): target is Ctx {
+function isTargetCompatible(target: unknown): target is ErrorHandlerContext {
   if (target === null) return false;
   const targetType = typeof target;
 
@@ -13,7 +13,7 @@ function isTargetCompatible(target: unknown): target is Ctx {
   }
 }
 
-export function add(target: unknown, handler: CtxCallback): void {
+export function add(target: unknown, handler: ErrorHandlerCallback): void {
   if (!isTargetCompatible(target)) {
     throw new TypeError("Target must be an object or function");
   }

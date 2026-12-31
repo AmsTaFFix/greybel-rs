@@ -11,10 +11,7 @@ mod tokens;
 
 use std::sync::{Arc, OnceLock};
 
-pub(crate) use chars::{CARRIAGE_RETURN, LINE_FEED, TAB, identifier_end};
-pub use chars::{
-    is_end_of_line, is_identifier_part, is_identifier_start, is_whitespace, is_windows_newline,
-};
+pub(crate) use chars::{CARRIAGE_RETURN, LINE_FEED, TAB};
 use dispatch::{TokenStart, TokenStartTable};
 use lexeme::{CompoundKeywordTable, CompoundStart, LexemeTable};
 pub use stream::{TokenSnapshot, TokenStream};
@@ -31,10 +28,6 @@ use crate::error::ParseResult;
 use crate::position::LineIndex;
 
 pub type LexResult = ParseResult<AnyToken>;
-
-pub(crate) fn offset(index: usize) -> u32 {
-    u32::try_from(index).expect("sources are smaller than 4 GiB")
-}
 
 #[derive(Debug, Clone)]
 pub struct Lexer<'src> {
@@ -117,7 +110,7 @@ impl<'src> Lexer<'src> {
 
         self.source.as_bytes()[from.min(to)..to.max(from)]
             .iter()
-            .any(|&byte| is_end_of_line(byte))
+            .any(|&byte| Lexer::is_end_of_line(byte))
     }
 
     #[must_use]

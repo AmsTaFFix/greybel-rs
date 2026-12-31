@@ -1,7 +1,7 @@
 export type BenchCase = {
   readonly name: string;
 
-  readonly setup: () => () => void;
+  readonly prepare: () => () => void;
 };
 
 export type BenchGroup = {

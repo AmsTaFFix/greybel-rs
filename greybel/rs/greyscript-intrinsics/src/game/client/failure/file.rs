@@ -1,9 +1,6 @@
-//! Intrinsic-specific Grey Hack file-failure text.
-
 use crate::protocol::FileFailure;
 
-/// Formats `failure` for `intrinsic` (`FileIntrinsics`, `ComputerIntrinsics`, `PlayerUtils.CrearArchivo`, `FileSystem.CopyFile`).
-pub(in crate::game) fn file_text(intrinsic: &str, failure: &FileFailure) -> String {
+pub(in crate::game) fn format_file_failure(intrinsic: &str, failure: &FileFailure) -> String {
     match failure {
         FileFailure::ComputerUnavailable => "unknown error".to_owned(),
         FileFailure::MissingFile(path) => match intrinsic {

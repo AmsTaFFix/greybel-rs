@@ -49,6 +49,8 @@ impl ToLsp for SymbolKind {
             SymbolKind::Property => lsp::SymbolKind::Property,
             SymbolKind::File => lsp::SymbolKind::File,
             SymbolKind::Type | SymbolKind::Class => lsp::SymbolKind::Class,
+            SymbolKind::Enum => lsp::SymbolKind::Enum,
+            SymbolKind::EnumMember => lsp::SymbolKind::EnumMember,
         }
     }
 }

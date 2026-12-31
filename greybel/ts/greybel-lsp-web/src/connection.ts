@@ -1,4 +1,5 @@
-import { ErrorCode, type Next } from 'duplex-core';
+import type { NextHandler } from '@typeport/duplex-channel';
+import { ErrorCode } from '@typeport/duplex-core';
 import {
   AbstractMessageReader,
   AbstractMessageWriter,
@@ -7,9 +8,14 @@ import {
   type Message,
   type MessageReader,
   type MessageWriter
-} from 'vscode-jsonrpc/browser.js';
+} from 'vscode-jsonrpc';
 
-import { ClientMessage, ClientRouter, type ClientChannel, type ServerMessage } from './client.generated.js';
+import {
+  ClientMessage,
+  ClientRouter,
+  type ClientChannel,
+  type ServerMessage
+} from './language-server.client.generated.js';
 
 class ServerReader extends AbstractMessageReader implements MessageReader {
   #callback: DataCallback | undefined;
@@ -44,7 +50,7 @@ class ServerRouter extends ClientRouter {
     this.#reader = reader;
   }
 
-  override onServerMessage(message: ServerMessage, _next: Next<void>): void {
+  override handleServerMessage(message: ServerMessage, _next: NextHandler<void>): void {
     this.#reader.read(message);
   }
 }

@@ -1,5 +1,6 @@
-use greybel_core::syntax::greybel::Class;
-use greybel_core::{Ast, ColumnSettings, NodeId, NodeKind, Range, Span};
+use greybel_core::syntax::Literal;
+use greybel_core::syntax::greybel::{Class, TypeBody, TypeStatement};
+use greybel_core::{Ast, ColumnSettings, LiteralValue, NodeId, NodeKind, Range, Span};
 
 use crate::annotation::CommentTable;
 
@@ -20,6 +21,8 @@ pub enum SymbolKind {
     File,
     Type,
     Class,
+    Enum,
+    EnumMember,
 }
 
 impl DocumentSymbol {
@@ -31,10 +34,10 @@ impl DocumentSymbol {
         symbols
     }
 
-    pub(super) fn from_ast_with_types(ast: &Ast, comments: &CommentTable) -> Vec<Self> {
+    pub(crate) fn from_ast_with_types(ast: &Ast, comments: &CommentTable) -> Vec<Self> {
         let mut symbols = Self::nest_member_paths(Self::from_ast(ast));
 
-        Self::declared_types(ast, comments, &mut symbols);
+        Self::collect_declared_types(ast, comments, &mut symbols);
         symbols.sort_by_key(|symbol| symbol.range.start);
 
         symbols
@@ -96,7 +99,7 @@ impl DocumentSymbol {
         Some(from + text[from..].find(name)?)
     }
 
-    fn declared_types(ast: &Ast, comments: &CommentTable, symbols: &mut Vec<Self>) {
+    fn collect_declared_types(ast: &Ast, comments: &CommentTable, symbols: &mut Vec<Self>) {
         let range = |span| ast.lines().range(span, ColumnSettings::default());
 
         for block in &comments.blocks {
@@ -151,7 +154,7 @@ impl DocumentSymbol {
         }
     }
 
-    fn class(ast: &Ast, statement: NodeId, class: &Class) -> Option<Self> {
+    fn from_class(ast: &Ast, statement: NodeId, class: &Class) -> Option<Self> {
         let name = ast.text(class.name)?;
         let range = |node| ast.lines().range(ast.span(node), ColumnSettings::default());
         let mut children = Vec::new();
@@ -199,32 +202,124 @@ impl DocumentSymbol {
         })
     }
 
+    fn from_assignment(
+        ast: &Ast,
+        statement: NodeId,
+        assignment: NodeId,
+        kind: Option<SymbolKind>,
+    ) -> Option<Self> {
+        let statement_span = ast.span(statement);
+        // A statement wrapping an assignment, such as `export`, ends with its first line when the assignment opens a
+        // function block.
+        let span = Span::new(
+            statement_span.start,
+            statement_span.end.max(ast.span(assignment).end),
+        );
+        let NodeKind::Assignment(assignment) = ast.kind(assignment) else {
+            return None;
+        };
+        let name = ast.text(assignment.variable)?;
+        let range = |node| ast.lines().range(ast.span(node), ColumnSettings::default());
+        let mut children = Vec::new();
+        let kind = if let NodeKind::Function(function) = ast.kind(assignment.init) {
+            Self::collect(ast, ast.list(function.body), &mut children);
+
+            SymbolKind::Function
+        } else if let Some(kind) = kind {
+            kind
+        } else if matches!(ast.kind(assignment.variable), NodeKind::Identifier(_)) {
+            SymbolKind::Variable
+        } else {
+            SymbolKind::Property
+        };
+
+        if kind == SymbolKind::Enum
+            && let NodeKind::Map(map) = ast.kind(assignment.init)
+        {
+            for &entry in ast.list(map.fields) {
+                let NodeKind::MapEntry(entry) = ast.kind(entry) else {
+                    continue;
+                };
+                let NodeKind::Literal(Literal {
+                    value: LiteralValue::String(member),
+                    ..
+                }) = ast.kind(entry.key)
+                else {
+                    continue;
+                };
+
+                children.push(Self {
+                    name: ast.slice(member.span()).to_owned(),
+                    kind: SymbolKind::EnumMember,
+                    range: range(entry.key),
+                    selection_range: range(entry.key),
+                    children: Vec::new(),
+                });
+            }
+        }
+
+        Some(Self {
+            name: name.to_owned(),
+            kind,
+            range: ast.lines().range(span, ColumnSettings::default()),
+            selection_range: range(assignment.variable),
+            children,
+        })
+    }
+
+    fn from_type_statement(ast: &Ast, statement: NodeId, declaration: &TypeStatement) -> Self {
+        let range = |span| ast.lines().range(span, ColumnSettings::default());
+        let children = match &declaration.body {
+            TypeBody::Alias(_) => Vec::new(),
+            TypeBody::Members { members, .. } => members
+                .iter()
+                .map(|member| Self {
+                    name: ast.slice(member.name).to_owned(),
+                    kind: if member.parameters.is_some() {
+                        SymbolKind::Function
+                    } else {
+                        SymbolKind::Property
+                    },
+                    range: range(member.name),
+                    selection_range: range(member.name),
+                    children: Vec::new(),
+                })
+                .collect(),
+        };
+
+        Self {
+            name: ast.slice(declaration.name).to_owned(),
+            kind: SymbolKind::Type,
+            range: range(ast.span(statement)),
+            selection_range: range(declaration.name),
+            children,
+        }
+    }
+
     fn collect(ast: &Ast, body: &[NodeId], symbols: &mut Vec<Self>) {
         for &statement in body {
             match ast.kind(statement) {
-                NodeKind::Assignment(assignment) => {
-                    let Some(name) = ast.text(assignment.variable) else {
-                        continue;
-                    };
-                    let mut children = Vec::new();
-                    let kind = if let NodeKind::Function(function) = ast.kind(assignment.init) {
-                        Self::collect(ast, ast.list(function.body), &mut children);
-
-                        SymbolKind::Function
-                    } else if matches!(ast.kind(assignment.variable), NodeKind::Identifier(_)) {
-                        SymbolKind::Variable
-                    } else {
-                        SymbolKind::Property
-                    };
-                    let range = |node| ast.lines().range(ast.span(node), ColumnSettings::default());
-
-                    symbols.push(Self {
-                        name: name.to_owned(),
-                        kind,
-                        range: range(statement),
-                        selection_range: range(assignment.variable),
-                        children,
-                    });
+                NodeKind::Assignment(_) => {
+                    symbols.extend(Self::from_assignment(ast, statement, statement, None));
+                }
+                NodeKind::Export(export) => {
+                    symbols.extend(Self::from_assignment(
+                        ast,
+                        statement,
+                        export.assignment,
+                        None,
+                    ));
+                }
+                NodeKind::Enum(declaration) => {
+                    symbols.extend(Self::from_assignment(
+                        ast,
+                        statement,
+                        declaration.assignment,
+                        Some(SymbolKind::Enum),
+                    ));
+                }
+                NodeKind::TypeStatement(declaration) => {
+                    symbols.push(Self::from_type_statement(ast, statement, declaration));
                 }
                 NodeKind::If(statement) => {
                     for &clause in ast.list(statement.clauses) {
@@ -239,9 +334,18 @@ impl DocumentSymbol {
                         }
                     }
                 }
+                NodeKind::Switch(statement) => {
+                    for case in &statement.cases {
+                        Self::collect(ast, ast.list(case.body), symbols);
+                    }
+
+                    if let Some(fallback) = statement.fallback {
+                        Self::collect(ast, ast.list(fallback), symbols);
+                    }
+                }
                 NodeKind::While(statement) => Self::collect(ast, ast.list(statement.body), symbols),
                 NodeKind::For(statement) => Self::collect(ast, ast.list(statement.body), symbols),
-                NodeKind::Class(class) => symbols.extend(Self::class(ast, statement, class)),
+                NodeKind::Class(class) => symbols.extend(Self::from_class(ast, statement, class)),
                 _ => {}
             }
         }

@@ -1,0 +1,228 @@
+{
+  "batches": [
+    {
+      "commands": [
+        {
+          "Check": {
+            "files": [
+              {
+                "md5": "26171ea8687f759fcb11e6f1dfa99524",
+                "path": "maps/e1m1.txt"
+              },
+              {
+                "md5": "d41d8cd98f00b204e9800998ecf8427e",
+                "path": "gfx/ünïcode 😀.txt"
+              }
+            ],
+            "folder": "/root/assets"
+          }
+        }
+      ],
+      "line": "\u001b]gb;0,0,1|0,12,2,13,32,18,32|/root/assetsmaps/e1m1.txt26171ea8687f759fcb11e6f1dfa99524gfx/ünïcode 😀.txtd41d8cd98f00b204e9800998ecf8427e\u0007"
+    },
+    {
+      "commands": [
+        {
+          "Plan": {
+            "compileCount": 1,
+            "writeCount": 2
+          }
+        },
+        {
+          "Write": {
+            "content": "#..#\n|a|\u0007",
+            "isTemporary": false,
+            "path": "/root/assets/maps/e1m1.txt"
+          }
+        },
+        {
+          "Write": {
+            "content": "print \"😀\"",
+            "isTemporary": true,
+            "path": "src/main.src"
+          }
+        },
+        {
+          "Compile": {
+            "allowImport": true,
+            "destination": "/root/build",
+            "entry": "/root/build/abc12/main.src"
+          }
+        },
+        {
+          "Cleanup": {}
+        },
+        {
+          "Finish": {
+            "folder": ""
+          }
+        }
+      ],
+      "line": "\u001b]gb;0,0,6|5,2,1,1,26,11,0,1,12,10,1,2,26,11,1,3,4,0|/root/assets/maps/e1m1.txt#..#~n|a|~asrc/main.srcprint \"😀\"/root/build/abc12/main.src/root/build\u0007"
+    }
+  ],
+  "progress": [
+    {
+      "greyscript": "encode_progress_check(22, 3)",
+      "line": "\u001b]gb;0,0,1|0,22,3|\u0007",
+      "progress": {
+        "Check": {
+          "changeCount": 3,
+          "matchCount": 22
+        }
+      }
+    },
+    {
+      "greyscript": "encode_deletion(\"maps/😀.txt\")",
+      "line": "\u001b]gb;0,0,1|1,11|maps/😀.txt\u0007",
+      "progress": {
+        "Deletion": {
+          "path": "maps/😀.txt"
+        }
+      }
+    },
+    {
+      "greyscript": "encode_progress_write(\"/root/assets/maps/e1m1.txt\", 160000)",
+      "line": "\u001b]gb;0,0,1|2,26,160000|/root/assets/maps/e1m1.txt\u0007",
+      "progress": {
+        "Write": {
+          "characterCount": 160000,
+          "path": "/root/assets/maps/e1m1.txt"
+        }
+      }
+    },
+    {
+      "greyscript": "encode_compilation_start(\"/root/build/abc12/main.src\")",
+      "line": "\u001b]gb;0,0,1|3,26|/root/build/abc12/main.src\u0007",
+      "progress": {
+        "CompilationStart": {
+          "entry": "/root/build/abc12/main.src"
+        }
+      }
+    },
+    {
+      "greyscript": "encode_compilation_end(\"/root/build/main\")",
+      "line": "\u001b]gb;0,0,1|4,16|/root/build/main\u0007",
+      "progress": {
+        "CompilationEnd": {
+          "binary": "/root/build/main"
+        }
+      }
+    },
+    {
+      "greyscript": "encode_progress_failure(\"compile\", \"unexpected keyword 'end' at line 3\")",
+      "line": "\u001b]gb;0,0,1|5,7,34|compileunexpected keyword 'end' at line 3\u0007",
+      "progress": {
+        "Failure": {
+          "command": "compile",
+          "reason": "unexpected keyword 'end' at line 3"
+        }
+      }
+    },
+    {
+      "greyscript": "encode_completion(3, 22, 1, 1)",
+      "line": "\u001b]gb;0,0,1|6,3,22,1,1|\u0007",
+      "progress": {
+        "Completion": {
+          "compileCount": 1,
+          "deleteCount": 1,
+          "matchCount": 22,
+          "writeCount": 3
+        }
+      }
+    },
+    {
+      "greyscript": "encode_progress_plan(25, 2)",
+      "line": "\u001b]gb;0,0,1|7,25,2|\u0007",
+      "progress": {
+        "Plan": {
+          "compileCount": 2,
+          "writeCount": 25
+        }
+      }
+    },
+    {
+      "greyscript": "encode_comparison(10, 25)",
+      "line": "\u001b]gb;0,0,1|8,10,25|\u0007",
+      "progress": {
+        "Comparison": {
+          "assetCount": 25,
+          "compareCount": 10
+        }
+      }
+    }
+  ],
+  "responses": [
+    {
+      "greyscript": [
+        "encode_response_check([0, 3], [\"old.txt\", \"gfx/😀.txt\"])"
+      ],
+      "line": "\u001b]gb;0,0,1|0,2,0,3,2,7,10|old.txtgfx/😀.txt\u0007",
+      "responses": [
+        {
+          "Check": {
+            "changes": [
+              0,
+              3
+            ],
+            "deletions": [
+              "old.txt",
+              "gfx/😀.txt"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "greyscript": [
+        "encode_response_plan",
+        "encode_response_write",
+        "encode_compile(\"/root/build/main\")",
+        "encode_cleanup",
+        "encode_finish"
+      ],
+      "line": "\u001b]gb;0,0,5|7,1,2,16,3,4|/root/build/main\u0007",
+      "responses": [
+        {
+          "Plan": {}
+        },
+        {
+          "Write": {}
+        },
+        {
+          "Compile": {
+            "path": "/root/build/main"
+          }
+        },
+        {
+          "Cleanup": {}
+        },
+        {
+          "Finish": {}
+        }
+      ]
+    },
+    {
+      "greyscript": [
+        "encode_response_failure(\"Can't find /root/x|y\")",
+        "encode_skip"
+      ],
+      "line": "\u001b]gb;0,0,2|5,20,6|Can't find /root/x|y\u0007",
+      "responses": [
+        {
+          "Failure": {
+            "message": "Can't find /root/x|y"
+          }
+        },
+        {
+          "Skip": {}
+        }
+      ]
+    },
+    {
+      "greyscript": [],
+      "line": "\u001b]gb;0,0,0||\u0007",
+      "responses": []
+    }
+  ]
+}

@@ -53,9 +53,10 @@ pub struct DeclaredFunction {
     pub examples: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DeclaredParameter {
     pub name: String,
     pub ty: TypeId,
+    pub optional: bool,
     pub description: Option<String>,
 }

@@ -1,11 +1,9 @@
-//! New library versions released while the world runs (`VersionsControl`): a version patches the weaknesses players
-//! used too often, and the world stores the versions it released.
-
 use std::collections::HashMap;
 
 use greyhack_behaviour::{
-    FIRST_VERSION, LibraryKind, LibraryRole, MAX_WEAKNESS_USES, Reward, Rng, count_use,
-    is_worn_out, is_zone_exhausted, next_version, replacement_zone_count, saved_versions_to_prune,
+    FIRST_VERSION, LibraryKind, LibraryRole, MAX_WEAKNESS_USES, Reward, Rng,
+    calculate_replacement_zone_count, count_saved_versions_to_prune, has_max_uses,
+    has_max_zone_patches, increment_use_count, increment_version,
 };
 use greyhack_world_core::{LibraryId, Result};
 
@@ -15,30 +13,21 @@ use crate::generation::LibraryGeneration;
 use crate::generation::library::{VersionTable, WeaknessContext};
 use crate::storage::UseCount;
 
-/// Libraries a player cannot report weaknesses of (`FileHelperServer.ExploitReportServerRpc`).
 const UNREPORTABLE: [LibraryKind; 3] = [
     LibraryKind::Metaxploit,
     LibraryKind::Crypto,
     LibraryKind::Rshell,
 ];
 
-/// Why a weakness was not reported (`FileHelperServer.ExploitReportServerRpc`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WeaknessReportFailure {
-    /// The library is one players cannot report weaknesses of.
     Unreportable,
-    /// The world has no library with the file name.
     UnknownLibrary(String),
-    /// The newest version of the library has no memory zone at the address.
     UnknownZone,
-    /// The memory zone has no weakness with the value.
     UnknownValue { value: String, zone: String },
-    /// The player reported a weakness since the last check for library versions.
-    Pending,
+    OutstandingReport,
 }
 
-/// Methods of [`World`] for exploits library versions.
-/// Mutable state used while building one library release.
 struct LibraryRelease {
     old_id: LibraryId,
     old: Library,
@@ -50,7 +39,7 @@ struct LibraryRelease {
     rng: Rng,
     new: Library,
     exhausted_zones: Vec<String>,
-    patched: bool,
+    has_patch: bool,
 }
 
 impl VersionService {
@@ -85,7 +74,7 @@ impl VersionService {
             .await?;
 
         self.library_versions
-            .set_weakness_use_count(kind, address, unsec_value, count_use(uses))
+            .set_weakness_use_count(kind, address, unsec_value, increment_use_count(uses))
             .await
     }
 
@@ -96,7 +85,7 @@ impl VersionService {
         outcome: &ExploitOutcome,
     ) -> Result<()> {
         let (address, unsec_value, reward) = attack;
-        let is_use = match outcome {
+        let is_successful_use = match outcome {
             ExploitOutcome::Shell { .. }
             | ExploitOutcome::File { .. }
             | ExploitOutcome::Computer { .. } => true,
@@ -106,8 +95,10 @@ impl VersionService {
             _ => false,
         };
 
-        match LibraryKind::of_file(library) {
-            Some(kind) if is_use => self.count_weakness_use(kind, address, unsec_value).await,
+        match LibraryKind::from_file_name(library) {
+            Some(kind) if is_successful_use => {
+                self.count_weakness_use(kind, address, unsec_value).await
+            }
             _ => Ok(()),
         }
     }
@@ -118,7 +109,7 @@ impl VersionService {
         address: &str,
         unsec_value: &str,
     ) -> Result<Result<(), WeaknessReportFailure>> {
-        let kind = LibraryKind::of_file(library);
+        let kind = LibraryKind::from_file_name(library);
 
         if kind.is_some_and(|kind| UNREPORTABLE.contains(&kind)) {
             return Ok(Err(WeaknessReportFailure::Unreportable));
@@ -161,7 +152,7 @@ impl VersionService {
             .add_library_reporter(self.world.player())
             .await?
         {
-            return Ok(Err(WeaknessReportFailure::Pending));
+            return Ok(Err(WeaknessReportFailure::OutstandingReport));
         }
 
         Ok(Ok(()))
@@ -173,14 +164,12 @@ impl VersionService {
             .await
     }
 
-    /// Configures the v1 contents and exploit batches, then performs the game's five initial releases for every other kind.
-    /// A saved history is never regenerated, including a mirrored history registered by the test bridge.
     pub async fn prepare_initial_versions(&self) -> Result<()> {
         if !self.library_versions.saved_versions().await?.is_empty() {
             return Ok(());
         }
 
-        let _cache = self.libraries.cache_scope();
+        let _cache = self.libraries.open_cache_scope();
 
         for kind in LibraryKind::ALL.iter().copied() {
             let mut rng = Rng::new(
@@ -189,14 +178,16 @@ impl VersionService {
                     .derive_u64("library-history-v1", &[&kind.code().to_string()]),
             );
             let library = Library::generate(&mut rng, kind, FIRST_VERSION);
-            let id = self.libraries.library_id(&library).await?;
+            let id = self.libraries.find_or_create_library_id(&library).await?;
 
             self.library_versions.save_library(kind, id).await?;
             self.libraries
                 .files
-                .library_row(kind, FIRST_VERSION)
+                .resolve_library_row(kind, FIRST_VERSION)
                 .await?;
-            self.shop.new_library_exploits(id, &library).await?;
+            self.shop
+                .find_or_create_library_exploits(id, &library)
+                .await?;
         }
 
         for kind in LibraryKind::ALL
@@ -232,15 +223,17 @@ impl VersionService {
 
     async fn patch_weaknesses(&self, release: &mut LibraryRelease) -> Result<()> {
         let mut exploits = None;
+
         for zone in 0..release.new.zones.len() {
             if release.new.zones[zone].hide {
                 continue;
             }
 
             let address = release.new.zones[zone].address.clone();
-            let exhausted = is_zone_exhausted(release.patches.get(&address).copied().unwrap_or(0));
+            let has_max_patches =
+                has_max_zone_patches(release.patches.get(&address).copied().unwrap_or(0));
 
-            if exhausted {
+            if has_max_patches {
                 release.exhausted_zones.push(address.clone());
             }
 
@@ -254,25 +247,28 @@ impl VersionService {
                     .find(|entry| entry.address == address && entry.unsec_value == unsec_value)
                     .map_or(0, |entry| entry.uses);
 
-                if !exhausted && !is_worn_out(use_count) {
+                if !has_max_patches && !has_max_uses(use_count) {
                     continue;
                 }
 
-                release.patched = true;
+                release.has_patch = true;
+
                 let (exploits, sources) = match exploits.as_ref() {
-                    Some(cached) => cached,
+                    Some(cache) => cache,
                     None => {
-                        let loaded = self
+                        let library_exploits = self
                             .shop
                             .library_exploits(release.old_id, &release.old)
                             .await?;
-                        let sources: Vec<Option<String>> = loaded
+                        let sources: Vec<Option<String>> = library_exploits
                             .iter()
                             .map(|exploit| exploit.source(&release.old))
                             .collect();
-                        exploits.insert((loaded, sources))
+
+                        exploits.insert((library_exploits, sources))
                     }
                 };
+
                 self.shop
                     .patch_known_exploit_description(
                         release.old_id,
@@ -283,7 +279,7 @@ impl VersionService {
                     )
                     .await?;
 
-                if !exhausted {
+                if !has_max_patches {
                     *release.patches.entry(address.clone()).or_default() += 1;
                     release.new.renew_weakness(
                         &mut release.rng,
@@ -306,18 +302,18 @@ impl VersionService {
         kind: LibraryKind,
         mut release: LibraryRelease,
     ) -> Result<Option<String>> {
-        if !release.patched {
+        if !release.has_patch {
             return Ok(None);
         }
 
-        release.new.version = next_version(&release.old.version);
+        release.new.version = increment_version(&release.old.version);
         release.new.remove_hidden_zones();
 
         if !release.exhausted_zones.is_empty() {
-            let count = replacement_zone_count(
+            let count = calculate_replacement_zone_count(
                 release.exhausted_zones.len(),
                 release.new.zones.len(),
-                || release.rng.range(0, 9),
+                || release.rng.draw_in_range(0, 9),
             );
 
             for address in &release.exhausted_zones {
@@ -339,11 +335,11 @@ impl VersionService {
             );
         }
 
-        // Metaxploit gets a version for every library released, its own included, which counts twice.
-        let next_metaxploit = next_version(&release.metaxploit.version);
+        // Metaxploit's own release counts twice in its version bump.
+        let next_metaxploit = increment_version(&release.metaxploit.version);
 
         if kind == LibraryKind::Metaxploit {
-            release.new.version = next_version(&release.new.version);
+            release.new.version = increment_version(&release.new.version);
         }
 
         let context = WeaknessContext {
@@ -354,14 +350,17 @@ impl VersionService {
         release.new.add_hidden_zones(&mut release.rng, context);
 
         if kind.role() == LibraryRole::Router
-            && let Some(zone) = release.new.random_zone(&mut release.rng, false)
+            && let Some(zone) = release.new.select_random_zone(&mut release.rng, false)
         {
             release
                 .new
                 .force_router_weakness(&mut release.rng, zone, context);
         }
 
-        let new_id = self.libraries.library_id(&release.new).await?;
+        let new_id = self
+            .libraries
+            .find_or_create_library_id(&release.new)
+            .await?;
         let metaxploit_next_id = if kind == LibraryKind::Metaxploit {
             new_id
         } else {
@@ -369,7 +368,7 @@ impl VersionService {
 
             next.version.clone_from(&next_metaxploit);
 
-            self.libraries.library_id(&next).await?
+            self.libraries.find_or_create_library_id(&next).await?
         };
 
         self.store_known_release(
@@ -385,15 +384,16 @@ impl VersionService {
         .await?;
         self.store_known_release(kind, release.old_id, new_id, &release.new.version)
             .await?;
-        self.shop.new_library_exploits(new_id, &release.new).await?;
+        self.shop
+            .find_or_create_library_exploits(new_id, &release.new)
+            .await?;
         self.prune_oldest(LibraryKind::Metaxploit).await?;
 
         if kind != LibraryKind::Metaxploit {
             self.prune_oldest(kind).await?;
         }
 
-        // `Vulnerabilidad.Configure` creates fresh helperHackResult state for the new version. Reusing a weakness's
-        // old unsec value must not carry its exhausted use count into the release.
+        // Reusing a weakness's old unsec value must not carry its exhausted use count into the release.
         self.library_versions
             .replace_weakness_uses(kind, &[])
             .await?;
@@ -418,7 +418,7 @@ impl VersionService {
     }
 
     pub async fn check_library(&self, kind: LibraryKind) -> Result<Option<String>> {
-        let Some(old_id) = self.files.latest_library(kind).await? else {
+        let Some(old_id) = self.files.find_latest_library(kind).await? else {
             return Ok(None);
         };
         let Some(old) = self.libraries.library(old_id).await? else {
@@ -443,7 +443,7 @@ impl VersionService {
         ));
         let new = old.clone();
         let exhausted_zones = Vec::new();
-        let patched = false;
+        let has_patch = false;
 
         let mut release = LibraryRelease {
             old_id,
@@ -456,7 +456,7 @@ impl VersionService {
             rng,
             new,
             exhausted_zones,
-            patched,
+            has_patch,
         };
 
         self.patch_weaknesses(&mut release).await?;
@@ -478,7 +478,10 @@ impl VersionService {
 
 impl VersionService {
     pub async fn latest_metaxploit(&self) -> Result<(LibraryId, Library)> {
-        if let Some(id) = self.files.latest_library(LibraryKind::Metaxploit).await?
+        if let Some(id) = self
+            .files
+            .find_latest_library(LibraryKind::Metaxploit)
+            .await?
             && let Some(library) = self.libraries.library(id).await?
         {
             return Ok((id, library));
@@ -489,7 +492,7 @@ impl VersionService {
             &[&LibraryKind::Metaxploit.code().to_string(), FIRST_VERSION],
         ));
         let library = Library::generate(&mut rng, LibraryKind::Metaxploit, FIRST_VERSION);
-        let id = self.libraries.library_id(&library).await?;
+        let id = self.libraries.find_or_create_library_id(&library).await?;
 
         Ok((id, library))
     }
@@ -522,6 +525,7 @@ impl VersionService {
             {
                 self.library_versions.save_library(kind, base).await?;
             }
+
             self.library_versions.save_library(kind, next).await?;
         }
 
@@ -545,7 +549,7 @@ impl VersionService {
         }
 
         self.library_versions.save_library(kind, next).await?;
-        self.files.library_row(kind, version).await?;
+        self.files.resolve_library_row(kind, version).await?;
 
         Ok(())
     }
@@ -554,19 +558,18 @@ impl VersionService {
         let entries = self.library_versions.saved_libraries(kind).await?;
 
         self.library_versions
-            .prune_saved_libraries(kind, saved_versions_to_prune(entries.len()))
+            .prune_saved_libraries(kind, count_saved_versions_to_prune(entries.len()))
             .await
     }
 }
 
-/// A world service with only its declared dependencies.
 pub struct VersionService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) libraries: std::rc::Rc<crate::storage::LibraryRepository>,
     pub(crate) library_versions: std::rc::Rc<crate::storage::LibraryVersionRepository>,
     pub(crate) files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
-    pub(crate) generator: greyhack_world_modules::Dep<crate::Generator>,
-    pub(crate) shop: greyhack_world_modules::Dep<crate::Shop>,
+    pub(crate) generator: greyhack_world_modules::Dep<crate::LibraryFileService>,
+    pub(crate) shop: greyhack_world_modules::Dep<crate::ShopService>,
 }
 
 impl VersionService {
@@ -575,8 +578,8 @@ impl VersionService {
         libraries: std::rc::Rc<crate::storage::LibraryRepository>,
         library_versions: std::rc::Rc<crate::storage::LibraryVersionRepository>,
         files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
-        generator: greyhack_world_modules::Dep<crate::Generator>,
-        shop: greyhack_world_modules::Dep<crate::Shop>,
+        generator: greyhack_world_modules::Dep<crate::LibraryFileService>,
+        shop: greyhack_world_modules::Dep<crate::ShopService>,
     ) -> Self {
         Self {
             world: world.clone(),

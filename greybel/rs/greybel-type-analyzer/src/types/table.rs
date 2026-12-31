@@ -44,7 +44,7 @@ impl Eq for ApiSignatureCache {}
 
 pub(crate) enum CachedApiMember {
     Unknown,
-    Missing,
+    Absent,
     Present(TypeId),
 }
 
@@ -352,7 +352,7 @@ impl TypeTable {
             .and_then(|members| members.get(name))
         {
             Some(Some(ty)) => CachedApiMember::Present(*ty),
-            Some(None) => CachedApiMember::Missing,
+            Some(None) => CachedApiMember::Absent,
             None => CachedApiMember::Unknown,
         }
     }

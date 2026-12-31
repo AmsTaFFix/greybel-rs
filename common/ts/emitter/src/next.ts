@@ -43,16 +43,16 @@ class ConsumerEmitter<TCallback extends Callback<any[]> = Callback> {
   }
 }
 
-export class NextEmitter<TCallback extends Callback<any[]> = Callback> {
+export class OneShotEmitter<TCallback extends Callback<any[]> = Callback> {
   protected _consumer: ConsumerEmitter<TCallback> | undefined;
-  protected _processing: boolean | undefined;
+  protected _emitInProgress: boolean | undefined;
 
   get emitter(): ConsumerEmitter<TCallback> {
     return this._consumer ??= new ConsumerEmitter();
   }
 
   emit(...args: Parameters<TCallback>): void {
-    if (this._processing) throw new Error("Cannot emit while processing.");
+    if (this._emitInProgress) throw new Error("Cannot emit while processing.");
 
     // @ts-expect-error: accesses ConsumerEmitter._items, which is protected.
     const items = this._consumer?._items;
@@ -61,7 +61,7 @@ export class NextEmitter<TCallback extends Callback<any[]> = Callback> {
     this._consumer?._clear();
     const end = items.length;
 
-    this._processing = true;
+    this._emitInProgress = true;
 
     for (let index = 0; index < end; index++) {
       const callback = items[index];
@@ -73,11 +73,11 @@ export class NextEmitter<TCallback extends Callback<any[]> = Callback> {
       }
     }
 
-    this._processing = undefined;
+    this._emitInProgress = undefined;
   }
 
   dispose(): void {
     this._consumer = undefined;
-    this._processing = undefined;
+    this._emitInProgress = undefined;
   }
 }

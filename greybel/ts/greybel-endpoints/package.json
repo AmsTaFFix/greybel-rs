@@ -1,0 +1,30 @@
+{
+  "name": "greybel-endpoints",
+  "version": "0.2.2",
+  "description": "The addresses of Greybel's repository, sites, release feed and downloads, generated from schemas/endpoints, and the Vite plugin that writes them into the sites' index.html",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@typeport/typedef-core": "^1.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2"
+  }
+}

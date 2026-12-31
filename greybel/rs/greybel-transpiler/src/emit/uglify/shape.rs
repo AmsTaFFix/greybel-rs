@@ -20,12 +20,12 @@ impl<'a> EmitState<'a> {
         let NodeKind::Member(member) = self.kind(self.unwrap_from_parens(node.base)) else {
             return None;
         };
-        let is_has_index = matches!(
+        let calls_has_index = matches!(
             self.kind(member.identifier),
             NodeKind::Identifier(name) if self.resolve(name.name) == HAS_INDEX
         );
 
-        (is_has_index && self.is_scope_name(member.base))
+        (calls_has_index && self.is_scope_name(member.base))
             .then(|| self.ast().list(node.arguments).first().copied())
             .flatten()
     }

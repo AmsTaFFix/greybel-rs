@@ -8,4 +8,4 @@ export type ProjectEvent =
   | { readonly kind: 'edit'; readonly path: string }
   | { readonly kind: 'entry' }
   | { readonly kind: 'files'; readonly changes: readonly FileChange[] }
-  | { readonly kind: 'rename'; readonly from: string; readonly to: string };
+  | { readonly kind: 'rename'; readonly oldPath: string; readonly newPath: string };

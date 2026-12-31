@@ -2,7 +2,7 @@ use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
 use super::is_admin;
 use crate::error::IntrinsicError;
-use crate::game::client::options::{options, string_option};
+use crate::game::client::options::{parse_options, parse_string_option};
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{AdminCreateCtfEvent, CtfEventOptions};
 
@@ -18,9 +18,9 @@ pub fn create_ctf_event(
         return Ok(NativeOutput::ready(Value::Null));
     }
 
-    let map = options(options_value, NAME)?;
+    let map = parse_options(options_value, NAME)?;
     let heap = vm.heap();
-    let field = |key| string_option(heap, map, key, NAME);
+    let field = |key| parse_string_option(heap, map, key, NAME);
     let event = CtfEventOptions {
         name: field("eventName")?.unwrap_or_default(),
         user: field("user")?.unwrap_or_default(),

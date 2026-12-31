@@ -1,5 +1,3 @@
-//! Conversions of CTF, mission, and folder results.
-
 pub(crate) use greyhack_world_core::routes::conversions::IntoProtocol;
 use greyhack_world_programs::protocol::{CtfFailure, FolderChange, FolderLookup, MissionFailure};
 
@@ -13,7 +11,7 @@ impl IntoProtocol for crate::CtfFailure {
             crate::CtfFailure::InvalidScore => CtfFailure::InvalidScore,
             crate::CtfFailure::UnknownEvent => CtfFailure::UnknownEvent,
             crate::CtfFailure::Incomplete => CtfFailure::Incomplete,
-            crate::CtfFailure::RepeatScore => CtfFailure::RepeatScore,
+            crate::CtfFailure::DuplicateScore => CtfFailure::RepeatScore,
             crate::CtfFailure::OwnEvent => CtfFailure::OwnEvent,
         }
     }
@@ -26,7 +24,7 @@ impl IntoProtocol for crate::MissionFailure {
         let failure = self;
 
         match failure {
-            crate::MissionFailure::NotAMissionShop => MissionFailure::NotAMissionShop,
+            crate::MissionFailure::NonMissionShop => MissionFailure::NotAMissionShop,
             crate::MissionFailure::NoMailAccount => MissionFailure::NoMailAccount,
             crate::MissionFailure::NoMission => MissionFailure::NoMission,
         }
@@ -40,7 +38,7 @@ impl IntoProtocol for crate::FolderChange {
         let change = self;
 
         FolderChange {
-            current_exists: change.current_exists,
+            current_exists: change.has_current_folder,
             target: match change.target {
                 crate::FolderLookup::Missing => FolderLookup::Missing,
                 crate::FolderLookup::Denial => FolderLookup::Denial,

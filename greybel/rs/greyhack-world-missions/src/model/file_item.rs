@@ -19,7 +19,7 @@ pub struct FileItem {
     pub directory_permissions: String,
     pub encrypt_with_owner_password: bool,
     pub encryption_password: String,
-    /// The text of the item is a game text file (`XmlGlobal.CacheText.textFiles`), such as a website.
+    /// Grey Hack `XmlGlobal.CacheText.textFiles`: the text is a cached game text file.
     pub is_web: bool,
     pub raw_content: String,
 }

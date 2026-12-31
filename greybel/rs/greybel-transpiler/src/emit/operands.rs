@@ -8,7 +8,7 @@ pub(crate) struct OperandTable {
 }
 
 impl OperandTable {
-    pub(crate) fn of(ast: &Ast) -> Self {
+    pub(crate) fn from_ast(ast: &Ast) -> Self {
         let mut collector = OperandCollector {
             ast,
             operands: FxHashSet::default(),

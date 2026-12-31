@@ -1,6 +1,3 @@
-//! Editing the draft of a mission computer: the account a mission NPC replaces, and the files and
-//! logs a mission adds.
-
 use greyhack_behaviour::{
     FileKind, PermissionSet, ROOT_USER, SYSTEM_LOG_FOLDER, SYSTEM_LOG_NAME, SYSTEM_LOG_PATH,
     SystemLog,
@@ -9,13 +6,12 @@ use greyhack_world_core::NodeId;
 use greyhack_world_libraries::{ComputerDraft, FileSystemDraft, NodeDraft};
 use greyhack_world_missions::{Assignment, ComputerContent, MissionFile, PreGenNpc};
 
-/// The permissions of a folder the mission creates that the game gives every new folder.
-pub(super) fn default_folder() -> PermissionSet {
-    PermissionSet::default_for(true)
+pub(super) fn default_folder_permissions() -> PermissionSet {
+    PermissionSet::from_folder_flag(true)
 }
 
-pub(super) fn system_log_data(log: &SystemLog) -> greyhack_behaviour::FileData {
-    let mut data = greyhack_behaviour::FileData::text(&log.to_json());
+pub(super) fn build_system_log_data(log: &SystemLog) -> greyhack_behaviour::FileData {
+    let mut data = greyhack_behaviour::FileData::from_text(&log.to_json());
 
     data.kind = FileKind::SystemLog;
     data.default_content = true;
@@ -23,8 +19,6 @@ pub(super) fn system_log_data(log: &SystemLog) -> greyhack_behaviour::FileData {
     data
 }
 
-/// The account of `draft` the mission NPC `npc` takes over: the one already named like it, or one of the others the
-/// mission's draw picks (`NetworkLan.UpdateNpcMissionNames`, `NetworkLan.GetMissionNpcReplacementIndex`).
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -40,91 +34,91 @@ pub(super) fn replaced_account(
         return Some(npc.surname.clone());
     }
 
-    let others: Vec<&str> = draft
+    let other_users: Vec<&str> = draft
         .users
         .iter()
         .filter(|user| user.name != ROOT_USER)
         .map(|user| user.name.as_str())
         .collect();
 
-    if others.is_empty() {
+    if other_users.is_empty() {
         return None;
     }
 
-    let at = assignment
-        .replacement
-        .map_or(0, |draw| (draw * others.len() as f64) as usize)
-        .min(others.len() - 1);
+    let replacement_index = assignment
+        .replacement_draw
+        .map_or(0, |draw| (draw * other_users.len() as f64) as usize)
+        .min(other_users.len() - 1);
 
-    Some(others[at].to_owned())
+    Some(other_users[replacement_index].to_owned())
 }
 
-/// `NetworkLan.UpdateNpcMissionNames`/`NpcInfo.UpdateNpcInfo` for the accounts: `old` becomes `new`, with `password`
-/// when the mission forces one.
 pub(super) fn rename_account(
     draft: &mut ComputerDraft,
-    old: &str,
-    new: &str,
+    old_name: &str,
+    new_name: &str,
     password: Option<&str>,
 ) {
-    if old != new
-        && let Some(user) = draft.users.iter_mut().find(|user| user.name == old)
+    if old_name != new_name
+        && let Some(user) = draft.users.iter_mut().find(|user| user.name == old_name)
     {
-        new.clone_into(&mut user.name);
+        new_name.clone_into(&mut user.name);
         user.groups = user
             .groups
             .iter()
             .map(|group| {
-                if group == old {
-                    new.to_owned()
+                if group == old_name {
+                    new_name.to_owned()
                 } else {
                     group.clone()
                 }
             })
             .collect();
 
-        if let Some(home) = draft.filesystem.folder(&format!("/home/{old}"), false) {
-            new.clone_into(&mut draft.filesystem.node_mut(home).name);
+        if let Some(home) = draft
+            .filesystem
+            .find_folder(&format!("/home/{old_name}"), false)
+        {
+            new_name.clone_into(&mut draft.filesystem.node_mut(home).name);
         }
 
-        draft.filesystem.rename_owner(old, new);
+        draft.filesystem.rename_owner(old_name, new_name);
 
         for active in &mut draft.active_users {
-            if active == old {
-                new.clone_into(active);
+            if active == old_name {
+                new_name.clone_into(active);
             }
         }
     }
 
     if let Some(password) = password
-        && let Some(user) = draft.users.iter_mut().find(|user| user.name == new)
+        && let Some(user) = draft.users.iter_mut().find(|user| user.name == new_name)
     {
         *user = greyhack_world_core::User {
             name: user.name.clone(),
             groups: user.groups.clone(),
             deletable: user.deletable,
             person: user.person,
-            ..greyhack_world_core::User::new(new, password)
+            ..greyhack_world_core::User::new(new_name, password)
         };
     }
 
     draft.write_passwd(true);
 }
 
-/// Adds what the mission gives to the file system of the draft, in the game's order.
 pub(super) fn add_content(fs: &mut FileSystemDraft, content: &ComputerContent) {
-    if !content.log.is_empty() {
+    if !content.log_entries.is_empty() {
         let log = SystemLog {
-            content_log: content.log.clone(),
+            content_log: content.log_entries.clone(),
         };
         let open_var = fs
-            .folder(SYSTEM_LOG_FOLDER, false)
-            .is_some_and(|var| fs.node(var).permissions.to_string() == "drwxrwxrwx");
+            .find_folder(SYSTEM_LOG_FOLDER, false)
+            .is_some_and(|folder_id| fs.node(folder_id).permissions.to_string() == "drwxrwxrwx");
         let owner = ROOT_USER.to_owned();
         let mut file = MissionFile {
             folder: SYSTEM_LOG_FOLDER.to_owned(),
             name: SYSTEM_LOG_NAME.to_owned(),
-            data: system_log_data(&log),
+            data: build_system_log_data(&log),
             owner,
             permissions: open_var.then(|| "-rwxrwxrwx".to_owned()),
             symlink: String::new(),
@@ -133,7 +127,7 @@ pub(super) fn add_content(fs: &mut FileSystemDraft, content: &ComputerContent) {
             create_folder: false,
         };
 
-        if fs.folder(SYSTEM_LOG_FOLDER, false).is_none() {
+        if fs.find_folder(SYSTEM_LOG_FOLDER, false).is_none() {
             file.create_folder = true;
         }
 
@@ -147,13 +141,11 @@ pub(super) fn add_content(fs: &mut FileSystemDraft, content: &ComputerContent) {
     }
 }
 
-/// Adds `file` as `Router.PostGenMission` does: the folder is made when the mission sets permissions on it (or
-/// for objective files), otherwise a file whose folder is missing is not added.
 pub(super) fn put_file(fs: &mut FileSystemDraft, creator: &str, file: &MissionFile) {
     let folder = if file.create_folder {
         Some(ensure_folder(fs, &file.folder, creator))
     } else {
-        fs.folder(&file.folder, false)
+        fs.find_folder(&file.folder, false)
     };
     let Some(folder) = folder else {
         return;
@@ -167,17 +159,16 @@ pub(super) fn put_file(fs: &mut FileSystemDraft, creator: &str, file: &MissionFi
         fs.node_mut(folder).permissions = permissions;
     }
 
-    let node = mission_node(file);
+    let node = build_mission_node(file);
 
     fs.add(folder, node);
 }
 
-/// The node `Router.PostGenMission` creates for `file`.
-pub(super) fn mission_node(file: &MissionFile) -> NodeDraft {
-    let mut node = NodeDraft::file(
+pub(super) fn build_mission_node(file: &MissionFile) -> NodeDraft {
+    let mut node = NodeDraft::new_file(
         &file.name,
         &file.owner,
-        PermissionSet::default_for(false),
+        PermissionSet::from_folder_flag(false),
         file.data.clone(),
     );
 
@@ -196,17 +187,19 @@ pub(super) fn mission_node(file: &MissionFile) -> NodeDraft {
     node
 }
 
-/// `FileSystem.GetLastFolder`: the folder at `path`, created with `owner` where missing.
 pub(super) fn ensure_folder(fs: &mut FileSystemDraft, path: &str, owner: &str) -> NodeId {
     let mut current = fs.root();
-    let mut full = String::new();
+    let mut full_path = String::new();
 
     for segment in path.split('/').filter(|segment| !segment.is_empty()) {
-        full.push('/');
-        full.push_str(segment);
-        current = match fs.folder(&full, false) {
+        full_path.push('/');
+        full_path.push_str(segment);
+        current = match fs.find_folder(&full_path, false) {
             Some(folder) => folder,
-            None => fs.add(current, NodeDraft::folder(segment, owner, default_folder())),
+            None => fs.add(
+                current,
+                NodeDraft::new_folder(segment, owner, default_folder_permissions()),
+            ),
         };
     }
 

@@ -22,38 +22,37 @@ const BREAKPOINT = new BreakpointMarker();
 const STOP_LINE = Decoration.line({ class: 'cm-stop-line' });
 const FRAME_LINE = Decoration.line({ class: 'cm-frame-line' });
 
-/** The breakpoint gutter, the stopped-line marker and the selected caller frame's marker. All lines are one-based. */
+/** All lines are one-based. */
 export class BreakpointGutter {
-  readonly #toggle = StateEffect.define<number>();
+  readonly #toggleBreakpoint = StateEffect.define<number>();
   readonly #setStopLine = StateEffect.define<number | undefined>();
   readonly #setFrameLine = StateEffect.define<number | undefined>();
-  /** Keyed by line start position. */
   readonly #field = StateField.define<RangeSet<GutterMarker>>({
     create: () => RangeSet.empty,
     update: (breakpoints, transaction) => {
-      let next = breakpoints.map(transaction.changes);
+      let nextBreakpoints = breakpoints.map(transaction.changes);
 
       for (const effect of transaction.effects) {
-        if (!effect.is(this.#toggle)) continue;
+        if (!effect.is(this.#toggleBreakpoint)) continue;
 
-        let isSet = false;
+        let hasBreakpoint = false;
 
-        next.between(effect.value, effect.value, () => {
-          isSet = true;
+        nextBreakpoints.between(effect.value, effect.value, () => {
+          hasBreakpoint = true;
         });
-        next = isSet
-          ? next.update({ filter: (from) => from !== effect.value })
-          : next.update({ add: [BREAKPOINT.range(effect.value)] });
+        nextBreakpoints = hasBreakpoint
+          ? nextBreakpoints.update({ filter: (startPosition) => startPosition !== effect.value })
+          : nextBreakpoints.update({ add: [BREAKPOINT.range(effect.value)] });
       }
 
-      return next;
+      return nextBreakpoints;
     }
   });
 
   readonly #stopLineField = this.#defineLineField(this.#setStopLine, STOP_LINE);
   readonly #frameLineField = this.#defineLineField(this.#setFrameLine, FRAME_LINE);
 
-  extension(onChange: (lines: number[]) => void): Extension {
+  createExtension(onChange: (lines: number[]) => void): Extension {
     return [
       this.#field,
       this.#stopLineField,
@@ -64,7 +63,7 @@ export class BreakpointGutter {
         initialSpacer: () => BREAKPOINT,
         domEventHandlers: {
           mousedown: (view, line) => {
-            view.dispatch({ effects: this.#toggle.of(line.from) });
+            view.dispatch({ effects: this.#toggleBreakpoint.of(line.from) });
             onChange(this.getLines(view.state));
 
             return true;
@@ -80,28 +79,30 @@ export class BreakpointGutter {
 
   getLines(state: EditorState): number[] {
     const lines: number[] = [];
-    const cursor = state.field(this.#field).iter();
+    const field = state.field(this.#field, false);
+
+    if (field === undefined) return lines;
+
+    const cursor = field.iter();
 
     for (; cursor.value !== null; cursor.next()) lines.push(state.doc.lineAt(cursor.from).number);
 
     return lines;
   }
 
-  /** Adds breakpoints at `lines`. */
   restore(state: EditorState, lines: readonly number[]): EditorState {
     const effects = lines
       .filter((line) => line >= 1 && line <= state.doc.lines)
-      .map((line) => this.#toggle.of(state.doc.line(line).from));
+      .map((line) => this.#toggleBreakpoint.of(state.doc.line(line).from));
 
     return effects.length === 0 ? state : state.update({ effects }).state;
   }
 
-  /** Marks the stopped line and the selected caller frame's line, and scrolls to the frame's or else the stop's. */
   showStopLines(view: EditorView, stopLine: number | undefined, frameLine: number | undefined): void {
-    const isInDocument = (line: number | undefined): line is number =>
+    const isDocumentLine = (line: number | undefined): line is number =>
       line !== undefined && line >= 1 && line <= view.state.doc.lines;
-    const shownStop = isInDocument(stopLine) ? stopLine : undefined;
-    const shownFrame = isInDocument(frameLine) ? frameLine : undefined;
+    const shownStop = isDocumentLine(stopLine) ? stopLine : undefined;
+    const shownFrame = isDocumentLine(frameLine) ? frameLine : undefined;
     const target = shownFrame ?? shownStop;
     const effects = [this.#setStopLine.of(shownStop), this.#setFrameLine.of(shownFrame)];
 
@@ -117,17 +118,17 @@ export class BreakpointGutter {
     return StateField.define<DecorationSet>({
       create: () => Decoration.none,
       update: (lines, transaction) => {
-        let next = lines.map(transaction.changes);
+        let nextDecorations = lines.map(transaction.changes);
 
         for (const effect of transaction.effects) {
           if (!effect.is(setLine)) continue;
-          next =
+          nextDecorations =
             effect.value === undefined
               ? Decoration.none
               : Decoration.set([decoration.range(transaction.state.doc.line(effect.value).from)]);
         }
 
-        return next;
+        return nextDecorations;
       },
       provide: (field) => EditorView.decorations.from(field)
     });

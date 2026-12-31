@@ -1,0 +1,20 @@
+// The addresses of the project's repository, sites, release feed and downloads, compiled into its programs, extension
+// and sites. Addresses have no trailing `/`.
+
+const REPOSITORY: string = "https://github.com/ayecue/greybel-rs";
+/// `REPOSITORY` in the `owner/name` form required by the GitHub API.
+const GITHUB_REPOSITORY: string = "ayecue/greybel-rs";
+/// The folder of greybel's `latest.json` and of each version's `<version>/release.json`.
+const RELEASE_FEED: string = "https://greybel-assets.fra1.digitaloceanspaces.com/releases/greybel";
+const LOGO: string = "https://greybel-assets.fra1.digitaloceanspaces.com/brand/greybel-logo.png";
+const FAVICON: string = "https://greybel-assets.fra1.digitaloceanspaces.com/brand/favicon.ico";
+const HOME_SITE: string = "https://main.greyscript.org";
+const EDITOR_SITE: string = "https://editor.greyscript.org";
+const DOCUMENTATION_SITE: string = "https://documentation.greyscript.org";
+/// greybel-vs on the Visual Studio Marketplace.
+const MARKETPLACE_PAGE: string = "https://marketplace.visualstudio.com/items?itemName=ayecue.greybel-vs";
+/// greybel-vs on Open VSX.
+const OPEN_VSX_PAGE: string = "https://open-vsx.org/extension/ayecue/greybel-vs";
+/// The CDN that webviews and sites load npm packages such as Preact and Mermaid from, as
+/// `<NPM_CDN>/npm/<package>@<version>/<file>`; also their Content-Security-Policy origin.
+const NPM_CDN: string = "https://cdn.jsdelivr.net";

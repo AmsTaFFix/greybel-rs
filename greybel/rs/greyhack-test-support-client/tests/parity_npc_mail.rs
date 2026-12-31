@@ -1,51 +1,40 @@
-//! NPC mailboxes: the mails an NPC account is given the first time it is used (`Database.GetMailAccount`,
-//! `Persona.GenerateMailsContents`).
-//!
-//! The game draws the mails with a generator seeded by a new GUID, and the simulation with its own, so the scripts
-//! print what the game's code fixes: which logins work, that every mail is of a kind the game writes, from whom,
-//! how many of the zero-day kind each account has, that a second login adds nothing and that a mail sent to an
-//! account nobody used yet comes after the mails generated for it.
+use greybel_test_support::game::headless::Game;
 
-use greybel_test_support::game::Game;
-
-use crate::support::game::{setup_player, test_client};
-use crate::support::parity::compare_in_on_waiting_clock;
+use crate::support::game::{connect_test_client, setup_player};
+use crate::support::parity::compare_with_wait_clock;
 use crate::support::parity_npc_mail::{
-    COOLDOWN, accounts, addresses, dismissal, join_mail_network, mail_npcs,
+    COOLDOWN, find_dismissal_npc, find_mail_npcs, format_accounts, format_addresses,
+    join_mail_network,
 };
 
-/// What every NPC mailbox holds after the first login of each account: kinds of mails, senders, stability, reading a
-/// conversation, a fired NPC's login, and a mail sent to an account before its first login.
 #[tokio::test]
 async fn should_match_intrinsics_for_the_mails_of_npc_accounts() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let first = join_mail_network(&client).await;
+    let first_snapshot = join_mail_network(&client).await;
 
     client.setup_mail("parity", "mailpass1").await.unwrap();
 
-    let fired = dismissal(&first).expect("an NPC to dismiss").user.clone();
+    let fired_user = find_dismissal_npc(&first_snapshot)
+        .expect("an NPC to dismiss")
+        .user
+        .clone();
 
-    client.fire_npc(&first.public_ip, &fired).await.unwrap();
-    // The game checks a copy of the NPC's state kept with its workstation (`Persona.npcInfo`), which a dismissal does
-    // not update (`NetworkLan.FireNpc`): the mail login of a dismissed NPC works until the workstation is next
-    // accessed. A player's connection refreshes it (`PlayerUtils.ConnectService`, `Computer.NpcActions`,
-    // `Persona.NextCita`), but only on the computer object that call holds, and a script's later calls may get
-    // another one (`HelperScript.GetRemoteComputer` caches a single computer), so the bridge refreshes and saves
-    // the workstation itself (`Database.SyncConfigOS`), which `mail_login` then reads (`Database.GetMailAccount`,
-    // `NetworkLan.GetPersona`). Greybel reads the NPC directly.
     client
-        .refresh_npc_account(&first.public_ip, &fired)
+        .fire_npc(&first_snapshot.public_ip, &fired_user)
+        .await
+        .unwrap();
+    // Dismissal does not update the workstation's cached NPC state, so refresh it before testing mail login.
+    client
+        .refresh_npc_account(&first_snapshot.public_ip, &fired_user)
         .await
         .unwrap();
 
     let snapshot = client.network_state().await.unwrap();
-    let npcs = mail_npcs(&snapshot);
+    let npcs = find_mail_npcs(&snapshot);
     let player = snapshot.player_mail.as_ref().unwrap();
-    // The subjects of `Persona.GenerateMailsContents`; "something suspicious" is the starter mission mail of a network
-    // with a mission (`Persona.GenerateMailStarterMission`). The game draws the mails with a random seed, so only their
-    // kinds and senders are compared.
+    // Randomly generated mail is compared only by kind and sender.
     let script = format!(
         r#"accounts = [{accounts}]
 known = [{known}]
@@ -132,30 +121,31 @@ print typeof(lazyBox)
 mails = lazyBox.fetch
 print "delivered mail comes last: " + (mails[0].indexOf("Subject: Hello") != null)
 print mails.len >= 1"#,
-        accounts = accounts(&npcs),
-        known = addresses(&npcs),
+        accounts = format_accounts(&npcs),
+        known = format_addresses(&npcs),
         cooldown = COOLDOWN,
         player = player.address,
         player_password = player.password,
     );
 
-    compare_in_on_waiting_clock(&client, &user, &snapshot, &[script]).await;
+    compare_with_wait_clock(&client, &user, &snapshot, &[script]).await;
     client.shutdown();
 }
 
-/// Aligned NPCs write about their company to their zero-day contact, who has the mail too
-/// (`NetworkLan.ConfigZeroDayInfo`, `Persona.GenerateMailZeroDay`).
 #[tokio::test]
 async fn should_match_intrinsics_for_the_zero_day_mails_of_npc_accounts() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let first = join_mail_network(&client).await;
+    let first_snapshot = join_mail_network(&client).await;
 
-    client.config_zero_day_info(&first.public_ip).await.unwrap();
+    client
+        .configure_zero_day_info(&first_snapshot.public_ip)
+        .await
+        .unwrap();
 
     let snapshot = client.network_state().await.unwrap();
-    let npcs = mail_npcs(&snapshot);
+    let npcs = find_mail_npcs(&snapshot);
 
     assert!(npcs.iter().any(|npc| npc.company_align != 0));
 
@@ -177,10 +167,10 @@ for box in boxes
     print "zero-day mails: " + count
   end if
 end for"#,
-        accounts = accounts(&npcs),
+        accounts = format_accounts(&npcs),
         cooldown = COOLDOWN,
     );
 
-    compare_in_on_waiting_clock(&client, &user, &snapshot, &[script]).await;
+    compare_with_wait_clock(&client, &user, &snapshot, &[script]).await;
     client.shutdown();
 }

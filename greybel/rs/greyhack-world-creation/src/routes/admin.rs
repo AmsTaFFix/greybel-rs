@@ -1,5 +1,3 @@
-//! Network creation through the global `get_greybel_util()` program.
-
 use greyhack_world_core::RouterId;
 use greyhack_world_programs::protocol::{
     AdminCreateNetwork, AdminCreateProceduralMission, AdminCreateZeroDayChain,
@@ -87,13 +85,12 @@ pub(crate) fn register<
                 .modules
                 .module::<crate::CreationModule>()
                 .zero_day
-                .hack_shop_rumor_available(&message.public_ip)
+                .is_hack_shop_rumor_available(&message.public_ip)
                 .await?)
         },
     );
 }
 
-/// Creates a network if neither its public address nor domain is already registered.
 async fn create_network(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     network: NetworkOptions,
@@ -101,7 +98,12 @@ async fn create_network(
     let core = world.module::<greyhack_world_core::CoreModule>();
 
     if let Some(address) = &network.public_ip
-        && core.networks.routers.router_at(address).await?.is_some()
+        && core
+            .networks
+            .routers
+            .find_router_at(address)
+            .await?
+            .is_some()
     {
         return Ok(Creation::Failure(
             greyhack_world_programs::protocol::AdminFailure::AddressTaken(address.clone()),
@@ -109,7 +111,12 @@ async fn create_network(
     }
 
     if let Some(domain) = &network.domain
-        && core.networks.routers.lookup(domain).await?.is_some()
+        && core
+            .networks
+            .routers
+            .resolve_domain(domain)
+            .await?
+            .is_some()
     {
         return Ok(Creation::Failure(
             greyhack_world_programs::protocol::AdminFailure::DomainTaken(domain.clone()),

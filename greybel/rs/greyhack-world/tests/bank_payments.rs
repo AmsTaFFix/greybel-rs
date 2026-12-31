@@ -1,36 +1,34 @@
 use greyhack_behaviour::{RENTAL_ADMIN_PRICE, SubscriptionKind, add_month};
-use greyhack_world::{DatabaseOpen, World};
+use greyhack_world::{World, WorldDatabase};
 use greyhack_world_core::Database;
 use greyhack_world_economy::PurchaseFailure;
 use greyhack_world_npcs::RentalAdminFailure;
 
 use crate::support::bank_payments::{
-    A_MONTH_AND_A_DAY, FIRST, POOR, SECOND, disabled, money, payment_dates, payments_of, rent,
-    rented, subscription, world,
+    FIRST_IP, POOR, SECOND_IP, THIRTY_TWO_DAYS, bank_balance, create_rent_server_network,
+    create_world, is_disabled, payment_dates, payments_of, rent, subscription,
 };
 
-/// A rental charge the account pays charges the account and enables the networks it lists
-/// (`BankSubs.Payment.ProcessPayment`).
 #[tokio::test]
 #[expect(
     clippy::cast_precision_loss,
     reason = "The expected balance uses the game's f64 money representation"
 )]
 async fn should_enable_the_rented_networks_when_their_charge_is_paid() {
-    let mut world = world().await;
-    let network = rented(&mut world, FIRST).await;
-    let price = rent(&mut world, "test", network, FIRST).await;
-    let started = world.handle.time_seconds();
+    let mut world = create_world().await;
+    let network = create_rent_server_network(&mut world, FIRST_IP).await;
+    let price = rent(&mut world, "test", network, FIRST_IP).await;
+    let start_time = world.handle.time_seconds();
 
     world
         .modules
         .core
         .networks
         .settings
-        .disable_network(FIRST, true)
+        .disable_network(FIRST_IP, true)
         .await
         .unwrap();
-    world.modules.routines.advance_clock(A_MONTH_AND_A_DAY);
+    world.modules.routines.advance_clock(THIRTY_TWO_DAYS);
     world
         .modules
         .economy
@@ -39,7 +37,7 @@ async fn should_enable_the_rented_networks_when_their_charge_is_paid() {
         .await
         .unwrap();
 
-    let paid = world
+    let paid_account = world
         .modules
         .economy
         .bank
@@ -51,32 +49,31 @@ async fn should_enable_the_rented_networks_when_their_charge_is_paid() {
         .await
         .unwrap();
 
-    assert!(!disabled(&world, network).await);
-    assert_eq!(paid.money, 3000.0 - price as f64);
-    assert_eq!(paid.transactions.len(), 1);
-    assert_eq!(paid.transactions[0].amount, -price);
-    assert_eq!(paid.transactions[0].reason, "Monthly Payment");
-    assert!(paid.transactions[0].success);
-    assert_eq!(rental.next_payment_at, add_month(add_month(started)));
-    assert_eq!(rental.public_ips, [FIRST]);
+    assert!(!is_disabled(&world, network).await);
+    assert_eq!(paid_account.money, 3000.0 - price as f64);
+    assert_eq!(paid_account.transactions.len(), 1);
+    assert_eq!(paid_account.transactions[0].amount, -price);
+    assert_eq!(paid_account.transactions[0].reason, "Monthly Payment");
+    assert!(paid_account.transactions[0].success);
+    assert_eq!(rental.next_payment_at, add_month(add_month(start_time)));
+    assert_eq!(rental.public_ips, [FIRST_IP]);
 }
 
-/// A rental charge the account cannot pay is recorded as failed and disables the networks it lists.
 #[tokio::test]
 async fn should_disable_the_rented_networks_when_their_charge_cannot_be_paid() {
-    let mut world = world().await;
-    let first = rented(&mut world, FIRST).await;
-    let second = rented(&mut world, SECOND).await;
+    let mut world = create_world().await;
+    let first_network = create_rent_server_network(&mut world, FIRST_IP).await;
+    let second_network = create_rent_server_network(&mut world, SECOND_IP).await;
 
-    rent(&mut world, POOR, first, FIRST).await;
+    rent(&mut world, POOR, first_network, FIRST_IP).await;
     world
         .modules
         .economy
         .bank
-        .add_subscription(POOR, SubscriptionKind::Rented, 40, SECOND)
+        .add_subscription(POOR, SubscriptionKind::Rented, 40, SECOND_IP)
         .await
         .unwrap();
-    world.modules.routines.advance_clock(A_MONTH_AND_A_DAY);
+    world.modules.routines.advance_clock(THIRTY_TWO_DAYS);
     world
         .modules
         .economy
@@ -85,7 +82,7 @@ async fn should_disable_the_rented_networks_when_their_charge_cannot_be_paid() {
         .await
         .unwrap();
 
-    let poor = world
+    let poor_account = world
         .modules
         .economy
         .bank
@@ -94,32 +91,30 @@ async fn should_disable_the_rented_networks_when_their_charge_cannot_be_paid() {
         .unwrap()
         .unwrap();
 
-    assert!(disabled(&world, first).await);
-    assert!(disabled(&world, second).await);
-    assert_eq!(poor.money, 10.0);
-    assert_eq!(poor.transactions.len(), 1);
-    assert!(!poor.transactions[0].success);
+    assert!(is_disabled(&world, first_network).await);
+    assert!(is_disabled(&world, second_network).await);
+    assert_eq!(poor_account.money, 10.0);
+    assert_eq!(poor_account.transactions.len(), 1);
+    assert!(!poor_account.transactions[0].success);
     assert_eq!(
         subscription(&world, POOR, SubscriptionKind::Rented)
             .await
             .unwrap()
             .public_ips,
-        [FIRST, SECOND]
+        [FIRST_IP, SECOND_IP]
     );
 }
 
-/// An admin charge that is not paid changes no network and removes no administrator: the game lists no network on an
-/// admin subscription (`BankSubs.AddPayment`), and removes administrators only of the networks listed.
 #[tokio::test]
 async fn should_keep_the_admin_when_the_admin_charge_cannot_be_paid() {
-    let mut world = world().await;
-    let network = rented(&mut world, FIRST).await;
+    let mut world = create_world().await;
+    let network = create_rent_server_network(&mut world, FIRST_IP).await;
 
     world
         .modules
         .npcs
         .jobs
-        .hire_rental_admin(FIRST)
+        .hire_rental_admin(FIRST_IP)
         .await
         .unwrap()
         .unwrap()
@@ -132,15 +127,14 @@ async fn should_keep_the_admin_when_the_admin_charge_cannot_be_paid() {
     assert_eq!(admin.amount, RENTAL_ADMIN_PRICE);
     assert!(admin.public_ips.is_empty());
 
-    // The player spends the rest of their money.
     world
         .modules
         .economy
         .bank
-        .deposit("test", -(money(&world, "test").await))
+        .deposit("test", -(bank_balance(&world, "test").await))
         .await
         .unwrap();
-    world.modules.routines.advance_clock(A_MONTH_AND_A_DAY);
+    world.modules.routines.advance_clock(THIRTY_TWO_DAYS);
     world
         .modules
         .economy
@@ -159,7 +153,7 @@ async fn should_keep_the_admin_when_the_admin_charge_cannot_be_paid() {
         .unwrap();
 
     assert!(!bank.transactions.last().unwrap().success);
-    assert!(!disabled(&world, network).await);
+    assert!(!is_disabled(&world, network).await);
     assert!(
         world
             .modules
@@ -176,11 +170,10 @@ async fn should_keep_the_admin_when_the_admin_charge_cannot_be_paid() {
     );
 }
 
-/// A bank fee that is not paid leaves the networks of the other subscriptions alone.
 #[tokio::test]
 async fn should_not_change_networks_for_bank_fees() {
-    let mut world = world().await;
-    let network = rented(&mut world, FIRST).await;
+    let mut world = create_world().await;
+    let network = create_rent_server_network(&mut world, FIRST_IP).await;
 
     world
         .modules
@@ -194,10 +187,10 @@ async fn should_not_change_networks_for_bank_fees() {
         .core
         .networks
         .settings
-        .disable_network(FIRST, true)
+        .disable_network(FIRST_IP, true)
         .await
         .unwrap();
-    world.modules.routines.advance_clock(A_MONTH_AND_A_DAY);
+    world.modules.routines.advance_clock(THIRTY_TWO_DAYS);
     world
         .modules
         .economy
@@ -206,17 +199,17 @@ async fn should_not_change_networks_for_bank_fees() {
         .await
         .unwrap();
 
-    assert!(disabled(&world, network).await);
+    assert!(is_disabled(&world, network).await);
 
     world
         .modules
         .core
         .networks
         .settings
-        .disable_network(FIRST, false)
+        .disable_network(FIRST_IP, false)
         .await
         .unwrap();
-    world.modules.routines.advance_clock(A_MONTH_AND_A_DAY);
+    world.modules.routines.advance_clock(THIRTY_TWO_DAYS);
     world
         .modules
         .economy
@@ -225,28 +218,26 @@ async fn should_not_change_networks_for_bank_fees() {
         .await
         .unwrap();
 
-    assert!(!disabled(&world, network).await);
+    assert!(!is_disabled(&world, network).await);
 }
 
-/// A subscription lists an address once, and is removed when its amount cancels to 0 (`BankSubs.AddPayment`,
-/// `BankSubs.Payment.AddMoneyPayment`).
 #[tokio::test]
 async fn should_list_a_network_once_and_drop_a_subscription_that_cancels() {
-    let world = world().await;
+    let world = create_world().await;
     let kind = SubscriptionKind::Rented;
 
     world
         .modules
         .economy
         .bank
-        .add_subscription("test", kind, 50, FIRST)
+        .add_subscription("test", kind, 50, FIRST_IP)
         .await
         .unwrap();
     world
         .modules
         .economy
         .bank
-        .add_subscription("test", kind, 25, FIRST)
+        .add_subscription("test", kind, 25, FIRST_IP)
         .await
         .unwrap();
     world
@@ -260,14 +251,14 @@ async fn should_list_a_network_once_and_drop_a_subscription_that_cancels() {
         .modules
         .economy
         .bank
-        .add_subscription("test", kind, 10, SECOND)
+        .add_subscription("test", kind, 10, SECOND_IP)
         .await
         .unwrap();
 
     let rental = subscription(&world, "test", kind).await.unwrap();
 
     assert_eq!(rental.amount, 90);
-    assert_eq!(rental.public_ips, [FIRST, SECOND]);
+    assert_eq!(rental.public_ips, [FIRST_IP, SECOND_IP]);
 
     world
         .modules
@@ -288,7 +279,6 @@ async fn should_list_a_network_once_and_drop_a_subscription_that_cancels() {
             .unwrap()
     );
 
-    // A new subscription is made even for an amount that is not positive.
     world
         .modules
         .economy
@@ -300,10 +290,9 @@ async fn should_list_a_network_once_and_drop_a_subscription_that_cancels() {
     assert_eq!(subscription(&world, "test", kind).await.unwrap().amount, -5);
 }
 
-/// Removing an administrator's charge removes the admin subscription once nothing is left (`BankSubs.RemoveAdminPayment`).
 #[tokio::test]
 async fn should_remove_an_admins_charge_and_the_subscription_once_it_is_spent() {
-    let world = world().await;
+    let world = create_world().await;
     let kind = SubscriptionKind::Admin;
 
     assert!(
@@ -357,7 +346,6 @@ async fn should_remove_an_admins_charge_and_the_subscription_once_it_is_spent() 
             .unwrap()
     );
 
-    // A charge below the admin's price goes below 0 and is removed too.
     world
         .modules
         .economy
@@ -377,33 +365,30 @@ async fn should_remove_an_admins_charge_and_the_subscription_once_it_is_spent() 
     assert!(subscription(&world, "test", kind).await.is_none());
 }
 
-/// Deleting a rented network takes its price and address off the rental subscription, and the admin's charge off the
-/// admin subscription (`NetworkHelperServer.DeleteNetworkServerRpc`, `BankSubs.RemoveRentalPayments`).
 #[tokio::test]
 async fn should_take_a_deleted_rented_network_off_the_subscriptions() {
-    let mut world = world().await;
-    let first = rented(&mut world, FIRST).await;
-    let second = rented(&mut world, SECOND).await;
-    let first_price = rent(&mut world, "test", first, FIRST).await;
-    let second_price = rent(&mut world, "test", second, SECOND).await;
+    let mut world = create_world().await;
+    let first_network = create_rent_server_network(&mut world, FIRST_IP).await;
+    let second_network = create_rent_server_network(&mut world, SECOND_IP).await;
+    let first_price = rent(&mut world, "test", first_network, FIRST_IP).await;
+    let second_price = rent(&mut world, "test", second_network, SECOND_IP).await;
 
     world
         .modules
         .npcs
         .jobs
-        .hire_rental_admin(FIRST)
+        .hire_rental_admin(FIRST_IP)
         .await
         .unwrap()
         .unwrap()
         .unwrap();
 
-    // The hired administrator is part of the network's price but not of its rental charge.
     assert_eq!(
         world
             .modules
             .economy
             .bank
-            .rental_price(first)
+            .rental_price(first_network)
             .await
             .unwrap(),
         first_price + RENTAL_ADMIN_PRICE
@@ -421,7 +406,7 @@ async fn should_take_a_deleted_rented_network_off_the_subscriptions() {
             .modules
             .economy
             .bank
-            .remove_network(FIRST)
+            .remove_network(FIRST_IP)
             .await
             .unwrap()
     );
@@ -431,7 +416,7 @@ async fn should_take_a_deleted_rented_network_off_the_subscriptions() {
         .unwrap();
 
     assert_eq!(rental.amount, second_price);
-    assert_eq!(rental.public_ips, [SECOND]);
+    assert_eq!(rental.public_ips, [SECOND_IP]);
     assert!(
         subscription(&world, "test", SubscriptionKind::Admin)
             .await
@@ -443,7 +428,7 @@ async fn should_take_a_deleted_rented_network_off_the_subscriptions() {
             .core
             .networks
             .routers
-            .router_at(FIRST)
+            .find_router_at(FIRST_IP)
             .await
             .unwrap()
             .is_none()
@@ -454,7 +439,7 @@ async fn should_take_a_deleted_rented_network_off_the_subscriptions() {
             .modules
             .economy
             .bank
-            .remove_network(SECOND)
+            .remove_network(SECOND_IP)
             .await
             .unwrap()
     );
@@ -465,18 +450,17 @@ async fn should_take_a_deleted_rented_network_off_the_subscriptions() {
     );
 }
 
-/// The game fails the deletion when the admin subscription is missing, after it changed the rental subscription.
 #[tokio::test]
 async fn should_keep_the_network_when_the_admin_subscription_is_missing() {
-    let mut world = world().await;
-    let network = rented(&mut world, FIRST).await;
-    let price = rent(&mut world, "test", network, FIRST).await;
+    let mut world = create_world().await;
+    let network = create_rent_server_network(&mut world, FIRST_IP).await;
+    let price = rent(&mut world, "test", network, FIRST_IP).await;
 
     world
         .modules
         .npcs
         .jobs
-        .hire_rental_admin(FIRST)
+        .hire_rental_admin(FIRST_IP)
         .await
         .unwrap()
         .unwrap()
@@ -502,7 +486,7 @@ async fn should_keep_the_network_when_the_admin_subscription_is_missing() {
             .modules
             .economy
             .bank
-            .remove_network(FIRST)
+            .remove_network(FIRST_IP)
             .await
             .unwrap()
     );
@@ -512,7 +496,7 @@ async fn should_keep_the_network_when_the_admin_subscription_is_missing() {
             .core
             .networks
             .routers
-            .router_at(FIRST)
+            .find_router_at(FIRST_IP)
             .await
             .unwrap()
             .is_some()
@@ -524,20 +508,19 @@ async fn should_keep_the_network_when_the_admin_subscription_is_missing() {
     );
 }
 
-/// Networks nobody rents are deleted without touching any subscription.
 #[tokio::test]
 async fn should_delete_a_network_nobody_rents_without_touching_subscriptions() {
-    let mut world = world().await;
-    let rented_network = rented(&mut world, FIRST).await;
-    let other = rented(&mut world, SECOND).await;
-    let price = rent(&mut world, "test", rented_network, FIRST).await;
+    let mut world = create_world().await;
+    let rented_network = create_rent_server_network(&mut world, FIRST_IP).await;
+    let other_network = create_rent_server_network(&mut world, SECOND_IP).await;
+    let price = rent(&mut world, "test", rented_network, FIRST_IP).await;
 
     assert!(
         world
             .modules
             .economy
             .bank
-            .remove_network(SECOND)
+            .remove_network(SECOND_IP)
             .await
             .unwrap()
     );
@@ -547,7 +530,7 @@ async fn should_delete_a_network_nobody_rents_without_touching_subscriptions() {
             .core
             .networks
             .settings
-            .network(other)
+            .find_network(other_network)
             .await
             .unwrap()
             .is_none()
@@ -561,20 +544,18 @@ async fn should_delete_a_network_nobody_rents_without_touching_subscriptions() {
     );
 }
 
-/// Changing the speed of a rented network moves the rental charge by the packs' price difference
-/// (`NetworkHelperServer.RefreshRentedPayments`); other networks change nothing.
 #[tokio::test]
 async fn should_move_the_rental_charge_with_the_speed_pack() {
-    let mut world = world().await;
-    let network = rented(&mut world, FIRST).await;
-    let other = rented(&mut world, SECOND).await;
-    let price = rent(&mut world, "test", network, FIRST).await;
+    let mut world = create_world().await;
+    let network = create_rent_server_network(&mut world, FIRST_IP).await;
+    let other_network = create_rent_server_network(&mut world, SECOND_IP).await;
+    let price = rent(&mut world, "test", network, FIRST_IP).await;
 
     world
         .modules
         .economy
         .bank
-        .set_net_speed(FIRST, 25)
+        .set_net_speed(FIRST_IP, 25)
         .await
         .unwrap();
 
@@ -601,7 +582,7 @@ async fn should_move_the_rental_charge_with_the_speed_pack() {
         .modules
         .economy
         .bank
-        .set_net_speed(FIRST, 3)
+        .set_net_speed(FIRST_IP, 3)
         .await
         .unwrap();
 
@@ -617,7 +598,7 @@ async fn should_move_the_rental_charge_with_the_speed_pack() {
         .modules
         .economy
         .bank
-        .set_net_speed(SECOND, 25)
+        .set_net_speed(SECOND_IP, 25)
         .await
         .unwrap();
 
@@ -634,7 +615,7 @@ async fn should_move_the_rental_charge_with_the_speed_pack() {
             .core
             .networks
             .settings
-            .network(other)
+            .find_network(other_network)
             .await
             .unwrap()
             .unwrap()
@@ -643,16 +624,14 @@ async fn should_move_the_rental_charge_with_the_speed_pack() {
     );
 }
 
-/// Hiring an administrator is paid from the player's bank account with no coupons and registers the monthly charge
-/// (`BankHelperServer.HireAdminRentalServerRpc`); firing takes the charge off.
 #[tokio::test]
 #[expect(
     clippy::cast_precision_loss,
     reason = "The expected balance uses the game's f64 money representation"
 )]
 async fn should_charge_the_player_for_an_admin_and_register_the_monthly_charge() {
-    let mut world = world().await;
-    let network = rented(&mut world, FIRST).await;
+    let mut world = create_world().await;
+    let network = create_rent_server_network(&mut world, FIRST_IP).await;
     let coupons = world
         .modules
         .libraries
@@ -672,7 +651,7 @@ async fn should_charge_the_player_for_an_admin_and_register_the_monthly_charge()
         .modules
         .npcs
         .jobs
-        .hire_rental_admin(FIRST)
+        .hire_rental_admin(FIRST_IP)
         .await
         .unwrap()
         .unwrap()
@@ -729,7 +708,7 @@ async fn should_charge_the_player_for_an_admin_and_register_the_monthly_charge()
         .modules
         .npcs
         .jobs
-        .fire_rental_admin(FIRST)
+        .fire_rental_admin(FIRST_IP)
         .await
         .unwrap()
         .unwrap()
@@ -754,40 +733,39 @@ async fn should_charge_the_player_for_an_admin_and_register_the_monthly_charge()
             .modules
             .npcs
             .jobs
-            .fire_rental_admin(FIRST)
+            .fire_rental_admin(FIRST_IP)
             .await
             .unwrap(),
         Some(Err(RentalAdminFailure::NoAdmin))
     );
 }
 
-/// Without funds for the first month no administrator is hired and nothing is registered.
 #[tokio::test]
 async fn should_not_hire_an_admin_the_player_cannot_pay() {
-    let mut world = world().await;
-    let network = rented(&mut world, FIRST).await;
-    let other = rented(&mut world, SECOND).await;
+    let mut world = create_world().await;
+    let network = create_rent_server_network(&mut world, FIRST_IP).await;
+    let other_network = create_rent_server_network(&mut world, SECOND_IP).await;
 
     world
         .modules
         .npcs
         .jobs
-        .hire_rental_admin(FIRST)
+        .hire_rental_admin(FIRST_IP)
         .await
         .unwrap()
         .unwrap()
         .unwrap();
 
-    let refused = world
+    let refused_hire = world
         .modules
         .npcs
         .jobs
-        .hire_rental_admin(SECOND)
+        .hire_rental_admin(SECOND_IP)
         .await
         .unwrap();
 
     assert_eq!(
-        refused,
+        refused_hire,
         Some(Err(RentalAdminFailure::Purchase(
             PurchaseFailure::InsufficientFunds
         )))
@@ -797,7 +775,7 @@ async fn should_not_hire_an_admin_the_player_cannot_pay() {
             .modules
             .npcs
             .jobs
-            .has_super_admin(other)
+            .has_super_admin(other_network)
             .await
             .unwrap()
     );
@@ -817,21 +795,19 @@ async fn should_not_hire_an_admin_the_player_cannot_pay() {
             .amount,
         RENTAL_ADMIN_PRICE
     );
-    assert_eq!(money(&world, "test").await, 500.0);
+    assert_eq!(bank_balance(&world, "test").await, 500.0);
 }
 
-/// An administrator hired without a monthly charge (as the network was made with one) cannot be fired through the
-/// bank's page: the charge to take off is missing (`BankHelperServer.FireAdminRentalServerRpc`).
 #[tokio::test]
 async fn should_not_fire_an_admin_without_a_registered_charge() {
-    let mut world = world().await;
-    let network = rented(&mut world, FIRST).await;
+    let mut world = create_world().await;
+    let network = create_rent_server_network(&mut world, FIRST_IP).await;
 
     world
         .modules
         .npcs
         .jobs
-        .hire_rental_admin(FIRST)
+        .hire_rental_admin(FIRST_IP)
         .await
         .unwrap()
         .unwrap()
@@ -849,7 +825,7 @@ async fn should_not_fire_an_admin_without_a_registered_charge() {
             .modules
             .npcs
             .jobs
-            .fire_rental_admin(FIRST)
+            .fire_rental_admin(FIRST_IP)
             .await
             .unwrap(),
         Some(Err(RentalAdminFailure::NoAdminPayment))
@@ -865,7 +841,6 @@ async fn should_not_fire_an_admin_without_a_registered_charge() {
     );
 }
 
-/// A player without a bank account cannot hire.
 #[tokio::test]
 async fn should_not_hire_an_admin_without_a_bank_account() {
     let mut world = World::new(&greyhack_world::PlayerOptions {
@@ -875,14 +850,14 @@ async fn should_not_hire_an_admin_without_a_bank_account() {
     .await
     .unwrap();
 
-    rented(&mut world, FIRST).await;
+    create_rent_server_network(&mut world, FIRST_IP).await;
 
     assert_eq!(
         world
             .modules
             .npcs
             .jobs
-            .hire_rental_admin(FIRST)
+            .hire_rental_admin(FIRST_IP)
             .await
             .unwrap(),
         Some(Err(RentalAdminFailure::Purchase(
@@ -891,24 +866,23 @@ async fn should_not_hire_an_admin_without_a_bank_account() {
     );
 }
 
-/// The listed networks and next dates survive saving and loading the world.
 #[tokio::test]
 async fn should_keep_the_listed_networks_when_the_world_is_saved_and_loaded() {
-    let mut world = world().await;
-    let first = rented(&mut world, FIRST).await;
-    let second = rented(&mut world, SECOND).await;
+    let mut world = create_world().await;
+    let first_network = create_rent_server_network(&mut world, FIRST_IP).await;
+    let second_network = create_rent_server_network(&mut world, SECOND_IP).await;
 
-    rent(&mut world, "test", first, FIRST).await;
-    rent(&mut world, "test", second, SECOND).await;
+    rent(&mut world, "test", first_network, FIRST_IP).await;
+    rent(&mut world, "test", second_network, SECOND_IP).await;
 
-    let database = Database::in_memory().await.unwrap();
+    let database = Database::open_in_memory().await.unwrap();
 
     world.save_into(&database).await.unwrap();
 
-    let loaded = World::load(&database).await.unwrap();
+    let loaded_world = World::load(&database).await.unwrap();
 
     assert_eq!(
-        loaded
+        loaded_world
             .modules
             .economy
             .bank
@@ -924,26 +898,24 @@ async fn should_keep_the_listed_networks_when_the_world_is_saved_and_loaded() {
             .unwrap()
     );
     assert_eq!(
-        subscription(&loaded, "test", SubscriptionKind::Rented)
+        subscription(&loaded_world, "test", SubscriptionKind::Rented)
             .await
             .unwrap()
             .public_ips,
-        [FIRST, SECOND]
+        [FIRST_IP, SECOND_IP]
     );
 }
 
-/// Each payment runs at its own date, not all of them when a day ends: the charge that falls due is made and the
-/// others wait for theirs (`BankSubs.Payment.WaitUntilPayment`, `BankSubs.Payment.RunPayment`).
 #[tokio::test]
 #[expect(
     clippy::cast_precision_loss,
     reason = "The expected balance uses the game's f64 money representation"
 )]
 async fn should_run_each_payment_at_its_own_date() {
-    let mut world = world().await;
-    let network = rented(&mut world, FIRST).await;
-    let price = rent(&mut world, "test", network, FIRST).await;
-    let started = world.handle.time_seconds();
+    let mut world = create_world().await;
+    let network = create_rent_server_network(&mut world, FIRST_IP).await;
+    let price = rent(&mut world, "test", network, FIRST_IP).await;
+    let start_time = world.handle.time_seconds();
 
     world.tick(10 * 86_400).await.unwrap();
     world
@@ -954,9 +926,9 @@ async fn should_run_each_payment_at_its_own_date() {
         .await
         .unwrap();
 
-    let admin_due = add_month(world.handle.time_seconds());
+    let admin_due_date = add_month(world.handle.time_seconds());
     let report = world
-        .tick(add_month(started) - world.handle.time_seconds())
+        .tick(add_month(start_time) - world.handle.time_seconds())
         .await
         .unwrap();
     let rental = subscription(&world, "test", SubscriptionKind::Rented)
@@ -965,7 +937,7 @@ async fn should_run_each_payment_at_its_own_date() {
     let admin = subscription(&world, "test", SubscriptionKind::Admin)
         .await
         .unwrap();
-    let paid = world
+    let paid_account = world
         .modules
         .economy
         .bank
@@ -976,21 +948,21 @@ async fn should_run_each_payment_at_its_own_date() {
 
     assert_eq!(payments_of(&report.routines).len(), 1);
     assert_eq!(payments_of(&report.routines)[0], "economy.payment");
-    assert_eq!(paid.money, 3000.0 - price as f64);
-    assert_eq!(paid.transactions.len(), 1);
-    assert_eq!(rental.next_payment_at, add_month(add_month(started)));
-    assert_eq!(admin.next_payment_at, admin_due);
+    assert_eq!(paid_account.money, 3000.0 - price as f64);
+    assert_eq!(paid_account.transactions.len(), 1);
+    assert_eq!(rental.next_payment_at, add_month(add_month(start_time)));
+    assert_eq!(admin.next_payment_at, admin_due_date);
     assert_eq!(
         payment_dates(&world).await,
-        [admin_due, rental.next_payment_at]
+        [admin_due_date, rental.next_payment_at]
     );
 
     world
-        .tick(admin_due - world.handle.time_seconds())
+        .tick(admin_due_date - world.handle.time_seconds())
         .await
         .unwrap();
 
-    let paid = world
+    let paid_account = world
         .modules
         .economy
         .bank
@@ -999,45 +971,42 @@ async fn should_run_each_payment_at_its_own_date() {
         .unwrap()
         .unwrap();
 
-    assert_eq!(paid.money, 3000.0 - price as f64 - 100.0);
-    assert_eq!(paid.transactions.len(), 2);
+    assert_eq!(paid_account.money, 3000.0 - price as f64 - 100.0);
+    assert_eq!(paid_account.transactions.len(), 2);
 }
 
-/// A payment whose subscription ended no longer runs, and a subscription made again waits for its own date.
 #[tokio::test]
 async fn should_not_run_a_payment_that_was_removed() {
-    let mut world = world().await;
-    let network = rented(&mut world, FIRST).await;
-    let price = rent(&mut world, "test", network, FIRST).await;
+    let mut world = create_world().await;
+    let network = create_rent_server_network(&mut world, FIRST_IP).await;
+    let price = rent(&mut world, "test", network, FIRST_IP).await;
 
     assert!(
         world
             .modules
             .economy
             .bank
-            .remove_rental_payments("test", FIRST, price, false)
+            .remove_rental_payments("test", FIRST_IP, price, false)
             .await
             .unwrap()
     );
     assert!(payment_dates(&world).await.is_empty());
 
-    world.modules.routines.advance_clock(A_MONTH_AND_A_DAY);
+    world.modules.routines.advance_clock(THIRTY_TWO_DAYS);
 
     let report = world.tick(0).await.unwrap();
 
     assert!(payments_of(&report.routines).is_empty());
-    assert_eq!(money(&world, "test").await, 3000.0);
+    assert_eq!(bank_balance(&world, "test").await, 3000.0);
 }
 
-/// A payment that fell due while nothing ran is not charged when the world starts again: its date becomes a month
-/// from then (`BankSubs.Payment.RestoreWaiting`, `BankSubs.Payment.SecondsNextPayment`).
 #[tokio::test]
 async fn should_move_a_missed_payment_a_month_on_when_payments_are_restored() {
-    let mut world = world().await;
-    let network = rented(&mut world, FIRST).await;
+    let mut world = create_world().await;
+    let network = create_rent_server_network(&mut world, FIRST_IP).await;
 
-    rent(&mut world, "test", network, FIRST).await;
-    world.modules.routines.advance_clock(2 * A_MONTH_AND_A_DAY);
+    rent(&mut world, "test", network, FIRST_IP).await;
+    world.modules.routines.advance_clock(2 * THIRTY_TWO_DAYS);
     world.modules.economy.bank.restore_payments().await.unwrap();
 
     let rental = subscription(&world, "test", SubscriptionKind::Rented)
@@ -1050,6 +1019,6 @@ async fn should_move_a_missed_payment_a_month_on_when_payments_are_restored() {
         add_month(world.handle.time_seconds())
     );
     assert!(payments_of(&report.routines).is_empty());
-    assert_eq!(money(&world, "test").await, 3000.0);
+    assert_eq!(bank_balance(&world, "test").await, 3000.0);
     assert_eq!(payment_dates(&world).await, [rental.next_payment_at]);
 }

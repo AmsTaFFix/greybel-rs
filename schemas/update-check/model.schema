@@ -1,0 +1,8 @@
+// `update-check.json` in the greybel folder of the cache folder; Unix times are u32 seconds, as i64 would be JSON
+// strings.
+
+struct UpdateCheckRecord {
+    last_check: u32 = 0,
+    /// `null` when the lookup failed.
+    version: string? = null,
+}

@@ -7,11 +7,11 @@ mod support;
 
 #[test]
 fn should_put_fallback_glyphs_in_a_fallback_mesh_after_the_primary_mesh() {
-    let fonts = support::font_set();
+    let fonts = support::create_font_set();
     let sprites = SpriteSheet::default();
-    let (layout, geometry) = support::layout(vec![
-        support::glyph('b', 1, 0.0, support::style()),
-        support::glyph('a', 0, 10.0, support::style()),
+    let (layout, geometry) = support::create_layout(vec![
+        support::create_glyph('b', 1, 0.0, support::create_style()),
+        support::create_glyph('a', 0, 10.0, support::create_style()),
     ]);
 
     let meshes =
@@ -34,13 +34,13 @@ fn should_put_fallback_glyphs_in_a_fallback_mesh_after_the_primary_mesh() {
 
 #[test]
 fn should_negate_the_scale_of_bold_glyphs() {
-    let fonts = support::font_set();
+    let fonts = support::create_font_set();
     let sprites = SpriteSheet::default();
     let bold = Style {
         bold: true,
-        ..support::style()
+        ..support::create_style()
     };
-    let (layout, geometry) = support::layout(vec![support::glyph('a', 0, 0.0, bold)]);
+    let (layout, geometry) = support::create_layout(vec![support::create_glyph('a', 0, 0.0, bold)]);
 
     let meshes =
         MeshBuilder::new(&fonts, &sprites, Color::WHITE).build(&layout, &geometry, [0.0; 2]);
@@ -52,9 +52,14 @@ fn should_negate_the_scale_of_bold_glyphs() {
 
 #[test]
 fn should_grow_the_atlas_uvs_by_the_material_and_style_paddings() {
-    let fonts = support::font_set();
+    let fonts = support::create_font_set();
     let sprites = SpriteSheet::default();
-    let (layout, geometry) = support::layout(vec![support::glyph('a', 0, 0.0, support::style())]);
+    let (layout, geometry) = support::create_layout(vec![support::create_glyph(
+        'a',
+        0,
+        0.0,
+        support::create_style(),
+    )]);
 
     let meshes =
         MeshBuilder::new(&fonts, &sprites, Color::WHITE).build(&layout, &geometry, [0.0; 2]);
@@ -74,9 +79,14 @@ fn should_grow_the_atlas_uvs_by_the_material_and_style_paddings() {
 
 #[test]
 fn should_offset_the_quads_and_cap_the_alpha_by_the_font_color() {
-    let fonts = support::font_set();
+    let fonts = support::create_font_set();
     let sprites = SpriteSheet::default();
-    let (layout, geometry) = support::layout(vec![support::glyph('a', 0, 0.0, support::style())]);
+    let (layout, geometry) = support::create_layout(vec![support::create_glyph(
+        'a',
+        0,
+        0.0,
+        support::create_style(),
+    )]);
     let font_color = Color::new(255, 255, 255, 128);
 
     let meshes =
@@ -92,11 +102,11 @@ fn should_offset_the_quads_and_cap_the_alpha_by_the_font_color() {
 
 #[test]
 fn should_leave_out_invisible_characters() {
-    let fonts = support::font_set();
+    let fonts = support::create_font_set();
     let sprites = SpriteSheet::default();
-    let (layout, geometry) = support::layout(vec![
-        support::glyph('a', 0, 0.0, support::style()),
-        support::glyph(' ', 0, 10.0, support::style()),
+    let (layout, geometry) = support::create_layout(vec![
+        support::create_glyph('a', 0, 0.0, support::create_style()),
+        support::create_glyph(' ', 0, 10.0, support::create_style()),
     ]);
 
     let meshes =

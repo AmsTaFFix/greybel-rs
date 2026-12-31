@@ -6,8 +6,8 @@ fn should_take_an_entry_as_a_file_uri_or_a_path() {
     let provider = FsProvider::default();
     let folder = std::env::temp_dir();
     let path = folder.join("main.src");
-    let uri = FsProvider::uri(&path);
-    let in_current_dir = FsProvider::uri(
+    let uri = FsProvider::create_uri(&path);
+    let in_current_dir = FsProvider::create_uri(
         &std::env::current_dir()
             .expect("a directory")
             .join("main.src"),

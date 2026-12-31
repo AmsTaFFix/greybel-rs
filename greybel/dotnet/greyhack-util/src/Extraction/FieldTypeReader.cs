@@ -87,6 +87,18 @@ internal sealed class ValueTypeCatalog
                 _ => throw new ContractException($"unsupported value type {type.FullName}"),
             };
         }
+        if (
+            type is ParameterizedType { Name: "Dictionary", TypeArguments.Count: 2 } dictionary
+            && dictionary.TypeArguments[0].GetDefinition()?.KnownTypeCode == KnownTypeCode.String
+        )
+        {
+            return dictionary.TypeArguments[1].GetDefinition()?.KnownTypeCode switch
+            {
+                KnownTypeCode.String => ValueKind.StringRecord,
+                KnownTypeCode.Int32 => ValueKind.Int32Record,
+                _ => throw new ContractException($"unsupported value type {type.FullName}"),
+            };
+        }
         return type.GetDefinition()?.KnownTypeCode switch
         {
             KnownTypeCode.String => ValueKind.String,

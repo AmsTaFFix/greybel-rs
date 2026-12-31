@@ -5,7 +5,9 @@ use indexmap::{Equivalent, IndexMap};
 use meta_utils::BaseType;
 use rustc_hash::FxBuildHasher;
 
-use super::{CallContextId, DocumentIndex, GenericInstanceId, MapId, NameId, Site, SlotId};
+use super::{
+    CallContextId, DocumentIndex, GenericInstanceId, MapId, NameId, ScopeId, Site, SlotId,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Key {
@@ -21,8 +23,8 @@ pub enum KeyRef<'a> {
 
 impl Key {
     #[must_use]
-    pub fn number(value: f64) -> Self {
-        KeyRef::number(value).to_key()
+    pub fn from_number(value: f64) -> Self {
+        KeyRef::from_number(value).to_key()
     }
 
     #[must_use]
@@ -42,7 +44,7 @@ impl Hash for Key {
 
 impl<'a> KeyRef<'a> {
     #[must_use]
-    pub fn number(value: f64) -> Self {
+    pub fn from_number(value: f64) -> Self {
         Self::Number(if value == 0.0 { 0 } else { value.to_bits() })
     }
 
@@ -81,6 +83,8 @@ pub struct MapData {
     pub entries: IndexMap<Key, SlotId, FxBuildHasher>,
     pub dynamic_key: SlotId,
     pub dynamic_value: SlotId,
+    /// The first write under a computed key.
+    pub dynamic_write: Option<Site>,
 }
 
 impl MapData {
@@ -100,9 +104,18 @@ pub enum MapOrigin {
     New(Site),
     Iteration(Site),
     Module(DocumentIndex),
+    /// The `module.exports` map that the module wrapper creates; included files add to it.
+    Exports(DocumentIndex),
     Singleton(&'static str),
-    Custom(NameId),
-    NestedKey { owner: MapId, name: NameId },
+    Custom {
+        name: NameId,
+        document: DocumentIndex,
+    },
+    NestedKey {
+        owner: MapId,
+        name: NameId,
+    },
     GenericInstance(GenericInstanceId),
     Instance(MapId),
+    Scope(ScopeId),
 }

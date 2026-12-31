@@ -5,9 +5,7 @@ use greybel_interpreter::Location;
 use super::SourceLocation;
 
 impl SourceLocation {
-    /// Rereads a parse error's document and converts its byte span to a source location. Other document errors and
-    /// unreadable sources return `None`.
-    pub(crate) async fn of_syntax_error(
+    pub(crate) async fn from_syntax_error(
         error: &DocumentError,
         provider: &impl AsyncResourceProvider,
     ) -> Option<Self> {

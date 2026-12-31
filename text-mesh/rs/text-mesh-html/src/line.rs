@@ -44,7 +44,7 @@ impl LineState {
         }
     }
 
-    pub(crate) fn of_line(&self, runs: &[Run]) -> Self {
+    pub(crate) fn resolve_line_state(&self, runs: &[Run]) -> Self {
         let mut state = self.clone();
         let mut at_last_visible = None;
         let mut at_last_character = None;
@@ -84,19 +84,19 @@ impl LineState {
         self.line_indent
     }
 
-    pub(crate) fn block(&self, component: &TextComponent) -> Option<String> {
+    pub(crate) fn format_block_declarations(&self, component: &TextComponent) -> Option<String> {
         let mut declarations = Vec::new();
-        let length = |length: Length| match length {
-            Length::Pixels(pixels) => Declarations::em(pixels, component),
+        let format_length = |length: Length| match length {
+            Length::Pixels(pixels) => Declarations::format_em(pixels, component),
             Length::Percentage(percent) => format!("{percent}%"),
         };
 
         if let Some(left) = self.margin_left {
-            declarations.push(format!("padding-left:{}", length(left)));
+            declarations.push(format!("padding-left:{}", format_length(left)));
         }
 
         if let Some(right) = self.margin_right {
-            declarations.push(format!("padding-right:{}", length(right)));
+            declarations.push(format!("padding-right:{}", format_length(right)));
         }
 
         if let Some(&alignment) = self.alignments.last() {
@@ -117,17 +117,17 @@ impl LineState {
         match self.line_height {
             Some(LineHeight::Pixels(pixels)) => declarations.push(format!(
                 "line-height:{}",
-                Declarations::em(pixels, component)
+                Declarations::format_em(pixels, component)
             )),
             Some(LineHeight::Percentage { value, size, .. }) => declarations.push(format!(
                 "line-height:{}",
-                Declarations::em(size * value / 100.0, component)
+                Declarations::format_em(size * value / 100.0, component)
             )),
             None => {}
         }
 
         if let Some(width) = self.width {
-            declarations.push(format!("max-width:{}", length(width)));
+            declarations.push(format!("max-width:{}", format_length(width)));
         }
 
         (!declarations.is_empty()).then(|| declarations.join(";"))

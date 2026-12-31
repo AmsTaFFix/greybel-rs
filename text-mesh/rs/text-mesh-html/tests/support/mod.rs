@@ -9,14 +9,14 @@ pub static ASSETS: TextAssetTable = TextAssetTable {
     ..TextAssetTable::EMPTY
 };
 
-pub fn component() -> TextComponent<'static> {
+pub fn create_component() -> TextComponent<'static> {
     TextComponent::new(Color::WHITE, 20.0, &ASSETS)
 }
 
-pub fn renderer() -> HtmlRenderer<'static> {
-    HtmlRenderer::new(component())
+pub fn create_renderer() -> HtmlRenderer<'static> {
+    HtmlRenderer::new(create_component())
 }
 
 pub fn render(text: &str) -> String {
-    renderer().render(&component().parse(text))
+    create_renderer().render(&create_component().parse(text))
 }

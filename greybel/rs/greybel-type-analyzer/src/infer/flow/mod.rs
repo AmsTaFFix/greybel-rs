@@ -1,17 +1,18 @@
 mod access_path;
 mod guard;
 mod side_effect;
+mod tracker;
 
 use std::cmp::Ordering;
-use std::mem;
 
+pub(crate) use self::access_path::AccessPath;
 use self::access_path::MemberFactList;
-pub(crate) use self::access_path::{AccessPath, AccessPathTable};
-pub(crate) use self::guard::{FactTable, Guard, KindSet};
-use self::guard::{IsaTest, LiteralTest};
-pub(crate) use self::side_effect::{SideEffect, SideEffectFrame, SideEffectTable};
+pub(crate) use self::guard::{FactTable, Guard, GuardTable, KindSet};
+use self::guard::{IsaTest, TypeofTest, VariantTest};
+pub(crate) use self::side_effect::{SideEffect, SideEffectTable};
+pub(crate) use self::tracker::Tracker;
 use crate::infer::Inference;
-use crate::model::{ScopeId, SlotId};
+use crate::model::SlotId;
 use crate::types::TypeId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +20,9 @@ pub(crate) struct Fact {
     pub assignment: Option<TypeId>,
     pub kinds: KindSet,
     pub isa: IsaTest,
-    pub literal: LiteralTest,
+    pub literal: VariantTest,
+    pub type_name: VariantTest,
+    pub typeof_name: TypeofTest,
 }
 
 impl Fact {
@@ -27,13 +30,17 @@ impl Fact {
         assignment: None,
         kinds: KindSet::ALL,
         isa: IsaTest::Unknown,
-        literal: LiteralTest::Unknown,
+        literal: VariantTest::Unknown,
+        type_name: VariantTest::Unknown,
+        typeof_name: TypeofTest::Unknown,
     };
     const NO_ASSIGNMENT: Self = Self {
         assignment: Some(TypeId::NEVER),
         kinds: KindSet::ALL,
         isa: IsaTest::Unknown,
-        literal: LiteralTest::Unknown,
+        literal: VariantTest::Unknown,
+        type_name: VariantTest::Unknown,
+        typeof_name: TypeofTest::Unknown,
     };
 }
 
@@ -78,7 +85,7 @@ impl FactList {
 pub(crate) struct FlowState {
     facts: FactList,
     members: MemberFactList,
-    unassigned_by_default: bool,
+    has_no_assignment_default: bool,
     reachable: bool,
 }
 
@@ -87,7 +94,7 @@ impl Default for FlowState {
         Self {
             facts: FactList::default(),
             members: MemberFactList::default(),
-            unassigned_by_default: false,
+            has_no_assignment_default: false,
             reachable: true,
         }
     }
@@ -96,7 +103,7 @@ impl Default for FlowState {
 impl FlowState {
     pub(crate) fn program_start() -> Self {
         Self {
-            unassigned_by_default: true,
+            has_no_assignment_default: true,
             ..Self::default()
         }
     }
@@ -109,7 +116,7 @@ impl FlowState {
     }
 
     fn default_fact(&self) -> Fact {
-        if self.unassigned_by_default {
+        if self.has_no_assignment_default {
             Fact::NO_ASSIGNMENT
         } else {
             Fact::DECLARED_TYPE
@@ -130,7 +137,7 @@ impl FlowState {
         (fact != Fact::DECLARED_TYPE).then_some(fact)
     }
 
-    pub(crate) fn is_unassigned(&self, slot: SlotId) -> bool {
+    pub(crate) fn has_no_assignment(&self, slot: SlotId) -> bool {
         self.fact(slot)
             .is_some_and(|fact| fact.assignment == Some(TypeId::NEVER))
     }
@@ -146,7 +153,7 @@ impl FlowState {
     pub(crate) fn clear(&mut self, slot: SlotId) {
         self.members.clear_base(slot);
 
-        if self.unassigned_by_default {
+        if self.has_no_assignment_default {
             self.facts.insert(slot, Fact::DECLARED_TYPE);
         } else {
             self.facts.remove(slot);
@@ -156,13 +163,13 @@ impl FlowState {
     pub(crate) fn clear_all(&mut self) {
         self.facts.0.clear();
         self.members.clear();
-        self.unassigned_by_default = false;
+        self.has_no_assignment_default = false;
     }
 
     pub(crate) fn clear_all_except(&mut self, retain: impl Fn(SlotId) -> bool) {
         self.facts.0.retain(|&(slot, _)| retain(slot));
         self.members.clear();
-        self.unassigned_by_default = false;
+        self.has_no_assignment_default = false;
     }
 
     pub(crate) fn assign(&mut self, slot: SlotId, ty: TypeId) {
@@ -173,104 +180,19 @@ impl FlowState {
                 assignment: Some(ty),
                 kinds: KindSet::ALL,
                 isa: IsaTest::Unknown,
-                literal: LiteralTest::Unknown,
+                literal: VariantTest::Unknown,
+                type_name: VariantTest::Unknown,
+                typeof_name: TypeofTest::Unknown,
             },
         );
     }
 }
 
-pub(crate) struct OuterBody {
-    flow: FlowState,
-    loops: Vec<LoopFrame>,
-}
-
-pub(crate) struct LoopFrame {
-    pub breaks: Vec<FlowState>,
-    pub continues: Vec<FlowState>,
-}
-
 impl Inference<'_> {
-    pub(crate) fn enter_body(&mut self) -> OuterBody {
-        OuterBody {
-            flow: mem::take(&mut self.flow),
-            loops: mem::take(&mut self.loop_stack),
-        }
-    }
-
-    pub(crate) fn exit_body(&mut self, outer: OuterBody) {
-        self.flow = outer.flow;
-        self.loop_stack = outer.loops;
-    }
-
-    pub(crate) fn enter_loop(&mut self) {
-        self.loop_stack.push(LoopFrame {
-            breaks: Vec::new(),
-            continues: Vec::new(),
-        });
-    }
-
-    pub(crate) fn exit_loop(&mut self) -> LoopFrame {
-        self.loop_stack.pop().expect("entered the loop")
-    }
-
-    pub(crate) fn exit_iteration(&mut self, is_break: bool) {
-        let state = mem::replace(&mut self.flow, FlowState::unreachable());
-
-        if let Some(frame) = self.loop_stack.last_mut() {
-            if is_break {
-                frame.breaks.push(state);
-            } else {
-                frame.continues.push(state);
-            }
-        }
-    }
-
     pub(crate) fn narrowed_type(&mut self, slot: SlotId) -> TypeId {
-        match self.flow.fact(slot) {
+        match self.flow.state.fact(slot) {
             Some(fact) => self.fact_type(slot, fact),
             None => self.model.slot_type(slot),
-        }
-    }
-
-    pub(crate) fn unassign_variables(&mut self, scope: ScopeId, bound: &[SlotId]) {
-        for (_, slot) in self.model.variables(scope) {
-            if !bound.contains(&slot) {
-                self.flow.facts.insert(slot, Fact::NO_ASSIGNMENT);
-            }
-        }
-    }
-
-    pub(crate) fn refine_flow(&mut self, facts: &FactTable) {
-        let mut flow = mem::take(&mut self.flow);
-
-        self.refine_state(&mut flow, facts);
-        self.flow = flow;
-    }
-
-    pub(crate) fn with_facts(&mut self, state: &FlowState, facts: &FactTable) -> FlowState {
-        let mut state = state.clone();
-
-        self.refine_state(&mut state, facts);
-
-        state
-    }
-
-    fn refine_state(&mut self, state: &mut FlowState, facts: &FactTable) {
-        let default_fact = state.default_fact();
-
-        for (path, restriction) in facts.iter() {
-            let fact = match path.variable_slot() {
-                Some(slot) => state.facts.get_or_insert(slot, default_fact),
-                None => {
-                    let id = self.access_paths.insert(path.clone());
-
-                    state.members.get_or_insert(id, path)
-                }
-            };
-
-            fact.kinds &= restriction.kinds;
-            fact.isa = fact.isa.and(restriction.isa);
-            fact.literal = fact.literal.and(restriction.literal, &mut self.types);
         }
     }
 
@@ -291,8 +213,9 @@ impl Inference<'_> {
             return left;
         }
 
-        let unassigned_by_default = left.unassigned_by_default && right.unassigned_by_default;
-        let default_fact = if unassigned_by_default {
+        let has_no_assignment_default =
+            left.has_no_assignment_default && right.has_no_assignment_default;
+        let default_fact = if has_no_assignment_default {
             Fact::NO_ASSIGNMENT
         } else {
             Fact::DECLARED_TYPE
@@ -344,14 +267,19 @@ impl Inference<'_> {
         FlowState {
             facts,
             members,
-            unassigned_by_default,
+            has_no_assignment_default,
             reachable: true,
         }
     }
 
     pub(super) fn restricted_type(&mut self, ty: TypeId, fact: Fact) -> TypeId {
-        let ty = self.restrict_to_kinds(ty, fact.kinds);
+        let ty =
+            self.flow
+                .guards
+                .restrict_to_kinds(&mut self.types, self.program.api, ty, fact.kinds);
         let ty = self.restrict_to_isa(ty, fact.isa);
+        let ty = self.restrict_to_type_name(ty, fact.type_name);
+        let ty = self.restrict_to_typeof(ty, fact.typeof_name, fact.type_name);
 
         self.restrict_to_literals(ty, fact.literal)
     }
@@ -367,6 +295,8 @@ impl Inference<'_> {
                 kinds: left.kinds | right.kinds,
                 isa: left.isa.or(right.isa),
                 literal: left.literal.or(right.literal, &mut self.types),
+                type_name: left.type_name.or(right.type_name, &mut self.types),
+                typeof_name: left.typeof_name.or(right.typeof_name, &mut self.types),
             };
         }
 
@@ -378,7 +308,9 @@ impl Inference<'_> {
             assignment: Some(self.merge_generic_instances(union)),
             kinds: KindSet::ALL,
             isa: IsaTest::Unknown,
-            literal: LiteralTest::Unknown,
+            literal: VariantTest::Unknown,
+            type_name: VariantTest::Unknown,
+            typeof_name: TypeofTest::Unknown,
         }
     }
 
@@ -399,27 +331,31 @@ impl Inference<'_> {
     }
 
     pub(crate) fn widen_fact(&mut self, slot: SlotId, ty: TypeId) {
-        self.flow.members.clear_base(slot);
+        self.flow.state.members.clear_base(slot);
 
         let Some(Fact {
             assignment: Some(assignment),
             kinds,
             isa,
             literal,
-        }) = self.flow.fact(slot)
+            type_name,
+            typeof_name,
+        }) = self.flow.state.fact(slot)
         else {
             return;
         };
         let union = self.types.union(assignment, ty);
         let wider = self.merge_generic_instances(union);
 
-        self.flow.facts.insert(
+        self.flow.state.facts.insert(
             slot,
             Fact {
                 assignment: Some(wider),
                 kinds,
                 isa,
                 literal,
+                type_name,
+                typeof_name,
             },
         );
     }

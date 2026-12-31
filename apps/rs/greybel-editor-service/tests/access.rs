@@ -1,5 +1,3 @@
-//! Tests the save limit per client and the allowed origins.
-
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use greybel_editor_service::api::OriginPolicy;
@@ -53,11 +51,14 @@ fn should_allow_requests_only_from_the_listed_origins() {
                 .body(Body::empty())
                 .expect("a request")
         };
-        let listed = service.send(request(EDITOR_ORIGIN)).await;
-        let other = service.send(request("https://example.com")).await;
+        let listed_response = service.send(request(EDITOR_ORIGIN)).await;
+        let other_response = service.send(request("https://example.com")).await;
 
-        assert_eq!(listed.allowed_origin.as_deref(), Some(EDITOR_ORIGIN));
-        assert_eq!(other.allowed_origin, None);
+        assert_eq!(
+            listed_response.allowed_origin.as_deref(),
+            Some(EDITOR_ORIGIN)
+        );
+        assert_eq!(other_response.allowed_origin, None);
     });
 }
 

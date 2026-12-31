@@ -1,21 +1,16 @@
-//! What the third strike does to the player (`Database.GameOver`) and to their session
-//! (`PlayerServer.OnDisconnect`, `PlayerHelperServer.RemoveFromWorld`).
-
-use greyhack_behaviour::{SubscriptionKind, exp_after_member_exit};
+use greyhack_behaviour::{SubscriptionKind, calculate_exp_after_member_exit};
 use greyhack_world_core::{ComputerId, Result};
 
-/// The final strike removed the player from the world.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GameOverEvent;
 
 impl greyhack_world_effects::Event for GameOverEvent {}
 
-/// Methods of [`World`] for player game over.
 impl GameOver {
     pub async fn end_game(&self) -> Result<()> {
         let player = self.world.player();
         let account = match self.npcs.person_on(player).await? {
-            Some(person) => self.bank.bank_number_of(person).await?,
+            Some(person) => self.bank.bank_number(person).await?,
             None => None,
         };
 
@@ -25,8 +20,6 @@ impl GameOver {
             self.restore_stocks_to_company(account).await?;
         }
 
-        // `Database.GameOver`: the computer's rows go, and with them the player's files and their place on
-        // the LAN. Its programs end with it.
         self.mine_jobs.cancel_computers(&[player.0]);
         self.routines
             .cancel_computers(&self.world.db().connection(), &[player.0])
@@ -39,7 +32,6 @@ impl GameOver {
             self.remove_player_payments(account).await?;
         }
 
-        // `PlayerServer.OnDisconnect`
         self.stop_active_traces().await?;
 
         self.traces.stop_passive_traces().await
@@ -53,7 +45,7 @@ impl GameOver {
             .guilds()
             .await?
             .into_iter()
-            .find(|guild| guild.player_member)
+            .find(|guild| guild.is_player_member)
         else {
             return Ok(());
         };
@@ -61,13 +53,13 @@ impl GameOver {
         self.guilds
             .set_guild_exp_and_member(
                 guild.id,
-                exp_after_member_exit(guild.total_exp),
-                guild.player_owner,
+                calculate_exp_after_member_exit(guild.total_exp),
+                guild.is_player_owner,
             )
             .await?;
         self.world
             .world_mut()
-            .state_mut::<greyhack_world_guilds::CrownRank>()
+            .state_mut::<greyhack_world_guilds::CrownRankState>()
             .mark_dirty();
 
         Ok(())
@@ -85,11 +77,11 @@ impl GameOver {
                 continue;
             }
 
-            if let Some(router) = self.networks.routers_of(network).await?.first() {
+            if let Some(router) = self.networks.list_routers_of(network).await?.first() {
                 let public_ip = self
                     .networks
                     .topology
-                    .public_ip(router.id.computer())
+                    .read_public_ip(router.id.computer())
                     .await?;
 
                 self.guilds
@@ -102,8 +94,6 @@ impl GameOver {
     }
 
     pub async fn remove_player_payments(&self, account: &str) -> Result<()> {
-        // `BankSubs.RemovePayments`: the rental charge and its list remain, but every listed network is disabled and
-        // its router home flag is reset. Only the BANK payment is stopped and removed.
         if let Some(rental) = self
             .bank
             .subscription(account, SubscriptionKind::Rented)
@@ -141,7 +131,6 @@ impl GameOver {
     }
 }
 
-/// A world service with only its declared dependencies.
 pub struct GameOver {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
@@ -161,14 +150,14 @@ impl GameOver {
     ) -> Self {
         Self {
             world: world.clone(),
-            computers: registry.get(),
-            networks: registry.get(),
-            npcs: registry.get(),
-            bank: registry.get(),
-            guilds: registry.get(),
-            traces: registry.get(),
+            computers: registry.request(),
+            networks: registry.request(),
+            npcs: registry.request(),
+            bank: registry.request(),
+            guilds: registry.request(),
+            traces: registry.request(),
             routines: registry.scheduler(),
-            mine_jobs: registry.works(),
+            mine_jobs: registry.work_queue(),
         }
     }
 }

@@ -1,0 +1,127 @@
+{
+  "content": [
+    24,
+    59,
+    368,
+    353
+  ],
+  "dialog": [
+    8,
+    8,
+    400,
+    420
+  ],
+  "fixture": "states",
+  "focus": "",
+  "screen": [
+    585,
+    383,
+    416,
+    436
+  ],
+  "size": [
+    400,
+    420
+  ],
+  "title": "states",
+  "widgets": [
+    {
+      "area": [
+        24,
+        59,
+        368,
+        19
+      ],
+      "id": "before",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Label",
+      "parent": ""
+    },
+    {
+      "area": [
+        108,
+        129,
+        200,
+        50
+      ],
+      "id": "hidden",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": false,
+      "kind": "Label",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        86,
+        368,
+        30
+      ],
+      "id": "button",
+      "isEnabled": false,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Button",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        124,
+        368,
+        30
+      ],
+      "id": "input",
+      "isEnabled": false,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Input",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        162,
+        368,
+        22
+      ],
+      "id": "checkbox",
+      "isEnabled": false,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Checkbox",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        192,
+        368,
+        30
+      ],
+      "id": "dropdown",
+      "isEnabled": false,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Dropdown",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        230,
+        368,
+        19
+      ],
+      "id": "after",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Label",
+      "parent": ""
+    }
+  ]
+}

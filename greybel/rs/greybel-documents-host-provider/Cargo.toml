@@ -1,7 +1,7 @@
 [package]
 name = "greybel-documents-host-provider"
 description = "Serves greybel-documents through the host running it, such as an editor extension, over a duplex protocol"
-version = "0.1.1"
+version = "0.2.2"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -12,14 +12,24 @@ autotests = false
 doctest = false
 
 [dependencies]
-greybel-documents.workspace = true
+greybel-documents = { workspace = true, optional = true }
 duplex-core.workspace = true
+duplex-client.workspace = true
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typedef-core.workspace = true
+
+[features]
+default = ["program"]
+protocol = []
+program = ["protocol", "dep:greybel-documents"]
 
 [dev-dependencies]
-duplex-test-support.workspace = true
-duplex-ts.workspace = true
 greybel-core.workspace = true
-greybel-test-support = { workspace = true, features = ["file-editor"] }
+greybel-test-support = { workspace = true, features = ["file-editor", "memory"] }
 
 [[test]]
 name = "main"

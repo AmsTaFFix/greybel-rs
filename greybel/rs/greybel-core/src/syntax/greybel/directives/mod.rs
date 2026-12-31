@@ -15,37 +15,39 @@ pub use inject::{Inject, InjectExpressionRule, InjectStatementRule};
 pub use line::{Line, LineRule};
 
 use crate::ast::TextSpan;
-use crate::parser::Expect;
+use crate::parser::Expectation;
 use crate::position::Span;
 use crate::{NodeId, ParseResult, Parser};
 
-fn parse_path(parser: &mut Parser<'_>) -> ParseResult<TextSpan> {
-    if let Some(string) = parser.token().as_string() {
-        let path = string.text();
+impl Parser<'_> {
+    fn parse_directive_path(&mut self) -> ParseResult<TextSpan> {
+        if let Some(string) = self.token().as_string() {
+            let path = string.text();
 
-        parser.advance()?;
+            self.advance()?;
 
-        return Ok(path);
+            return Ok(path);
+        }
+
+        let start = self.token().span().start;
+        let mut end = start;
+
+        while !(self.token().is_eol() || self.token().is_comment() || self.token().is_eof()) {
+            end = self.token().span().end;
+            self.advance()?;
+        }
+
+        self.advance()?;
+
+        Ok(TextSpan::new(Span::new(start, end)))
     }
 
-    let start = parser.token().span().start;
-    let mut end = start;
+    fn emit_directive(&mut self, item: NodeId) -> ParseResult<()> {
+        let depth = self.stream.blocks().depth();
 
-    while !(parser.token().is_eol() || parser.token().is_comment() || parser.token().is_eof()) {
-        end = parser.token().span().end;
-        parser.advance()?;
+        self.emit_statement(depth, item, true);
+        self.consume(Expectation::Eol)?;
+
+        Ok(())
     }
-
-    parser.advance()?;
-
-    Ok(TextSpan::new(Span::new(start, end)))
-}
-
-fn emit_directive(parser: &mut Parser<'_>, item: NodeId) -> ParseResult<()> {
-    let depth = parser.stream.blocks().depth();
-
-    parser.emit_statement(depth, item, true);
-    parser.consume(Expect::Eol)?;
-
-    Ok(())
 }

@@ -1,6 +1,6 @@
 ---
 source: greybel-ms-intrinsics/tests/fixtures.rs
-expression: printed
+expression: printed_output
 input_file: greybel-ms-intrinsics/tests/fixtures/scripts/range.ms
 ---
 [3, 2, 1, 0]

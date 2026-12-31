@@ -1,40 +1,38 @@
-//! Grey Hack shell failure text for program launch and build operations.
+use greyhack_behaviour::{SYSTEM_SERVICE_DAEMONS, path};
 
-use greyhack_behaviour::path;
-
-use super::computer::{COMPUTER_UNAVAILABLE, process_text};
+use super::computer::{COMPUTER_UNAVAILABLE, format_process_failure};
 use crate::protocol::{ImportFailure, LaunchFailure, ShellFailure};
 
-/// Formats `ShellIntrinsics.launch` receiving a game map without a shell helper.
-pub(in crate::game) fn invalid_shell() -> &'static str {
-    "Invalid shell"
-}
+pub(in crate::game) const INVALID_SHELL: &str = "Invalid shell";
 
-/// Formats `ShellIntrinsics.connect_service` rejecting a forbidden character in its password argument.
-pub(in crate::game) fn invalid_password_text(token: &str) -> String {
+pub(in crate::game) fn format_invalid_password(token: &str) -> String {
     format!("Error: invalid character '{token}' in password argument.")
 }
 
-/// Formats `ShellIntrinsics.launch` failures printed by the terminal.
-pub(in crate::game) fn launch_text(failure: &LaunchFailure) -> String {
+pub(in crate::game) fn format_launch_failure(failure: &LaunchFailure) -> String {
     match failure {
         LaunchFailure::CommandNotFound(path) => format!("{path}: command not found"),
         LaunchFailure::NotExecutable(name) => format!("{name} is not an executable file."),
+        LaunchFailure::NotScript(command) if SYSTEM_SERVICE_DAEMONS.contains(&command.as_str()) => {
+            format!("{command}: this service cannot be started or stopped manually.")
+        }
+        LaunchFailure::NotScript(_) => {
+            "Error: only script-based commands can be used with this method.".to_owned()
+        }
         LaunchFailure::NoPermission => "Can't launch program. Permission denied.".to_owned(),
         LaunchFailure::GuiUnavailable => "Error: Desktop GUI is not running.".to_owned(),
         LaunchFailure::InvalidParameter(token) => {
             format!("Error: invalid character '{token}' in program parameters.")
         }
         LaunchFailure::TooManyStackCalls => "Program interrupted. Too many stack calls.".to_owned(),
-        LaunchFailure::Process(failure) => process_text(*failure),
+        LaunchFailure::Process(failure) => format_process_failure(*failure),
     }
 }
 
-/// Formats `ShellIntrinsics.build` and `ShellIntrinsics.connect_service` failures.
-pub(in crate::game) fn shell_text(failure: &ShellFailure) -> String {
+pub(in crate::game) fn format_shell_failure(failure: &ShellFailure) -> String {
     match failure {
         ShellFailure::ComputerUnavailable => COMPUTER_UNAVAILABLE.to_owned(),
-        ShellFailure::InvalidPasswordCharacter(token) => invalid_password_text(token),
+        ShellFailure::InvalidPasswordCharacter(token) => format_invalid_password(token),
         ShellFailure::MissingSource(path) => format!("Can't find {path}"),
         ShellFailure::MissingFolder(path) => format!("Can't find {}", path::parent(path)),
         ShellFailure::UnreadableSource(path) => {
@@ -46,13 +44,13 @@ pub(in crate::game) fn shell_text(failure: &ShellFailure) -> String {
         }
         ShellFailure::InvalidExtension(name) => format!("Can't build {name}. Invalid extension."),
         ShellFailure::EmptySource => "Can't compile. Source code is empty".to_owned(),
-        // `PlayerUtils.ImportCode` failures are compiler errors; `build` returns their descriptions.
-        ShellFailure::Import(failure) => format!("Compiler Error: {}", import_text(failure)),
+        ShellFailure::Import(failure) => {
+            format!("Compiler Error: {}", format_import_failure(failure))
+        }
     }
 }
 
-/// Formats `PlayerUtils.ImportCode` failures.
-fn import_text(failure: &ImportFailure) -> String {
+fn format_import_failure(failure: &ImportFailure) -> String {
     match failure {
         ImportFailure::RelativePath(path) => {
             format!("import_code: {path} it is not a valid absolute path")

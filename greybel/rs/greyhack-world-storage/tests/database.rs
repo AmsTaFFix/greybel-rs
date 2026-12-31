@@ -7,10 +7,8 @@ use crate::support::database::{
 
 #[tokio::test]
 async fn should_create_the_registered_tables() {
-    // Arrange
     let database = Database::in_memory(&schema()).await.unwrap();
 
-    // Act
     let names = fetch_column::<String>(
         database.connection(),
         "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
@@ -19,7 +17,6 @@ async fn should_create_the_registered_tables() {
     .await
     .unwrap();
 
-    // Assert
     assert_eq!(
         names,
         ["children", "parents", "schema_versions", "sessions"]
@@ -28,7 +25,6 @@ async fn should_create_the_registered_tables() {
 
 #[tokio::test]
 async fn should_clear_volatile_tables_when_a_database_opens() {
-    // Arrange
     let directory = std::env::temp_dir().join(format!("world-storage-{}", std::process::id()));
     let path = directory.with_extension("db");
     let path = path.to_str().unwrap();
@@ -46,10 +42,8 @@ async fn should_clear_volatile_tables_when_a_database_opens() {
         .unwrap();
     drop(first);
 
-    // Act
     let second = Database::open(path, &schema()).await.unwrap();
 
-    // Assert
     assert_eq!(ids(&second, "parents").await, [1]);
     assert_eq!(ids(&second, "sessions").await, Vec::<i64>::new());
 
@@ -62,13 +56,11 @@ async fn should_clear_volatile_tables_when_a_database_opens() {
 
 #[tokio::test]
 async fn should_commit_and_roll_back_the_open_transaction() {
-    // Arrange
     let database = Database::in_memory(&schema()).await.unwrap();
 
-    // Act
     database.begin().await.unwrap();
 
-    let open = database.in_transaction().unwrap();
+    let open = database.is_transaction_active().unwrap();
 
     execute(
         database.connection(),
@@ -89,15 +81,13 @@ async fn should_commit_and_roll_back_the_open_transaction() {
     .unwrap();
     database.commit().await.unwrap();
 
-    // Assert
     assert!(open);
-    assert!(!database.in_transaction().unwrap());
+    assert!(!database.is_transaction_active().unwrap());
     assert_eq!(ids(&database, "parents").await, [2]);
 }
 
 #[tokio::test]
 async fn should_copy_every_registered_table_into_another_database() {
-    // Arrange
     let source = Database::in_memory(&schema()).await.unwrap();
     let target = Database::in_memory(&schema()).await.unwrap();
 
@@ -123,13 +113,11 @@ async fn should_copy_every_registered_table_into_another_database() {
     .await
     .unwrap();
 
-    // Act
     source.copy_into(&target).await.unwrap();
 
-    // Assert
     assert_eq!(ids(&target, "parents").await, [1]);
     assert_eq!(ids(&target, "children").await, [5]);
-    assert!(!target.in_transaction().unwrap());
+    assert!(!target.is_transaction_active().unwrap());
 }
 
 #[tokio::test]

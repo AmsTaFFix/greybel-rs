@@ -1,7 +1,7 @@
 #[path = "support/replacement.rs"]
 mod support;
 
-use support::{replace, template};
+use support::{replace, to_template};
 
 #[test]
 fn should_translate_replacements_to_templates() {
@@ -11,21 +11,25 @@ fn should_translate_replacements_to_templates() {
         ("(a)", "$10 $x ${y} $"),
         ("a", "$$|$&|$_"),
     ];
-    let [numbered, named, unknown, special] =
-        cases.map(|(pattern, replacement)| template(pattern, replacement));
+    let [
+        numbered_groups,
+        named_group,
+        unknown_groups,
+        special_patterns,
+    ] = cases.map(|(pattern, replacement)| to_template(pattern, replacement));
 
-    assert_eq!(numbered.as_deref(), Some("${2}${1}x"));
-    assert_eq!(named.as_deref(), Some("${1}${2}"));
-    assert_eq!(unknown.as_deref(), Some("$$10 $$x $${y} $$"));
-    assert_eq!(special.as_deref(), Some("$$|${0}|in$$put"));
+    assert_eq!(numbered_groups.as_deref(), Some("${2}${1}x"));
+    assert_eq!(named_group.as_deref(), Some("${1}${2}"));
+    assert_eq!(unknown_groups.as_deref(), Some("$$10 $$x $${y} $$"));
+    assert_eq!(special_patterns.as_deref(), Some("$$|${0}|in$$put"));
 }
 
 #[test]
 fn should_not_template_the_text_before_the_match() {
     let (pattern, replacement) = ("a", "$`");
-    let translated = template(pattern, replacement);
+    let translated_template = to_template(pattern, replacement);
 
-    assert_eq!(translated, None);
+    assert_eq!(translated_template, None);
 }
 
 #[test]
@@ -39,20 +43,20 @@ fn should_substitute_groups_like_dotnet() {
         ("(?<x>a)(b)", "ab", "$1$2"),
     ];
     let [
-        swapped,
-        followed_by_text,
+        swapped_groups,
+        group_with_suffix,
         unknown_number,
-        named,
+        named_group,
         unknown_name,
-        numbered_after_named,
+        number_after_name,
     ] = cases.map(|(pattern, input, replacement)| replace(pattern, input, replacement));
 
-    assert_eq!(swapped, "xbay");
-    assert_eq!(followed_by_text, "aa");
+    assert_eq!(swapped_groups, "xbay");
+    assert_eq!(group_with_suffix, "aa");
     assert_eq!(unknown_number, "$10");
-    assert_eq!(named, "[a]");
+    assert_eq!(named_group, "[a]");
     assert_eq!(unknown_name, "${nope}");
-    assert_eq!(numbered_after_named, "ba");
+    assert_eq!(number_after_name, "ba");
 }
 
 #[test]
@@ -64,12 +68,17 @@ fn should_substitute_special_patterns_like_dotnet() {
         ("(a)(b)", "ab", "$+"),
         ("b", "abc", "$x$"),
     ];
-    let [around, dollar, whole_input, last_group, literal] =
-        cases.map(|(pattern, input, replacement)| replace(pattern, input, replacement));
+    let [
+        surrounding_text,
+        dollar,
+        full_input,
+        last_group,
+        literal_text,
+    ] = cases.map(|(pattern, input, replacement)| replace(pattern, input, replacement));
 
-    assert_eq!(around, "a[a|b|c]c");
+    assert_eq!(surrounding_text, "a[a|b|c]c");
     assert_eq!(dollar, "a$c");
-    assert_eq!(whole_input, "aabcc");
+    assert_eq!(full_input, "aabcc");
     assert_eq!(last_group, "b");
-    assert_eq!(literal, "a$x$c");
+    assert_eq!(literal_text, "a$x$c");
 }

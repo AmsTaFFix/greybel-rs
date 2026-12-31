@@ -4,7 +4,6 @@ use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::PlayerNslookup;
 
-/// Returns the public network address for web address `address`.
 #[native]
 pub fn nslookup(vm: &mut Vm, address: &Value) -> Result<NativeFuture, IntrinsicError> {
     let address = match address.as_str() {

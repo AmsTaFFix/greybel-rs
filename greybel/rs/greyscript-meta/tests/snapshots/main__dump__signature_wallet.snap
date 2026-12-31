@@ -2,6 +2,7 @@
 source: greyscript-meta/tests/dump.rs
 expression: part
 ---
+classID: wallet
 definitionOrder:
   - list_coins
   - get_balance
@@ -522,7 +523,7 @@ descriptionOrder:
   - get_pin
 descriptions:
   $meta:
-    description: "A `wallet` object can be obtained by either using [create_wallet](#BLOCKCHAIN_CREATE_WALLET) or [login_wallet](#BLOCKCHAIN_LOGIN_WALLET). The `classID` used for this object is `\"wallet\"`."
+    description: "A `wallet` object can be obtained by either using [create_wallet](#BLOCKCHAIN_CREATE_WALLET) or [login_wallet](#BLOCKCHAIN_LOGIN_WALLET)."
     example: ~
   buy_coin:
     description: "Publishes a coin purchase offer, returning one on success or an error `string` on failure. Signature mismatches return `\"buy_coin: Invalid arguments\"` instead of raising."

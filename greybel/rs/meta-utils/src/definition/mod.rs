@@ -13,7 +13,7 @@ use crate::variation::Variation;
 #[serde(try_from = "payload::DefinitionPayload")]
 pub struct Definition {
     type_meta: TypeMeta,
-    is_protected: bool,
+    protection: bool,
     description: Option<String>,
     example: Option<Vec<String>>,
     variations: Vec<Variation>,
@@ -23,6 +23,9 @@ pub struct Definition {
 
 impl Definition {
     pub const DETACHED_TAG: &'static str = "detached";
+    /// Marks a global that only Greybel's own modules use, such as `__get_internal_greybel` behind `greybel:admin`:
+    /// checks and hover know it, while completion and the API reference omit it.
+    pub const INTERNAL_TAG: &'static str = "internal";
 
     #[must_use]
     pub fn type_meta(&self) -> &TypeMeta {
@@ -31,7 +34,7 @@ impl Definition {
 
     #[must_use]
     pub fn is_protected(&self) -> bool {
-        self.is_protected
+        self.protection
     }
 
     pub(crate) fn description(&self) -> Option<&str> {
@@ -57,11 +60,14 @@ impl Definition {
         self.tags.iter().any(|candidate| candidate == tag)
     }
 
-    /// Whether the definition is a method that is also callable as a general function with the object first, e.g.
-    /// `name(file)`.
     #[must_use]
     pub fn is_detached(&self) -> bool {
         self.has_tag(Self::DETACHED_TAG)
+    }
+
+    #[must_use]
+    pub fn is_internal(&self) -> bool {
+        self.has_tag(Self::INTERNAL_TAG)
     }
 
     #[must_use]

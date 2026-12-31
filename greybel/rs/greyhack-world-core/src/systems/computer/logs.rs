@@ -1,58 +1,49 @@
-//! System logs (`/var/system.log`): the entries that connections, logins, deletions and exploits write on the
-//! computers they reach (`PlayerUtils.WriteLog`, `PlayerUtils.UpdateBounceLog`).
-
 use std::rc::Rc;
 
 use greyhack_behaviour::{
     FileData, FileKind, LogAction, LogEntry, PermissionSet, ROOT_USER, SYSTEM_LOG_FOLDER,
-    SYSTEM_LOG_FOLDER_PERMISSIONS, SYSTEM_LOG_NAME, SYSTEM_LOG_PERMISSIONS, SystemLog, format_date,
-    is_device, player_net_id, template_timestamp, token_trace,
+    SYSTEM_LOG_FOLDER_PERMISSIONS, SYSTEM_LOG_NAME, SYSTEM_LOG_PERMISSIONS, SystemLog,
+    derive_player_net_id, derive_template_timestamp, derive_token_trace, format_date, is_device,
 };
 use greyhack_world_modules::Dep;
 
-use crate::systems::{FileChangeService, FileLookup, LogService as LogsService, NetworkTopology};
+use crate::systems::{FileChangeService, FileLookup, NetworkTopology};
 use crate::{ComputerId, Node, NodeDraft, Result, WorldRef};
 
-/// What one log entry says besides the time and the player (`PlayerUtils.WriteLog` parameters).
+/// Grey Hack `PlayerUtils.WriteLog` parameters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogWrite<'a> {
     pub action: LogAction,
-    /// Address of the origin (`origIp`).
+    /// Grey Hack `origIp`.
     pub ip: &'a str,
     pub port: u16,
-    /// The path a `remove` entry names (`nombreFile`).
+    /// Grey Hack `nombreFile`.
     pub file: &'a str,
-    /// Address the connection went on to (`bounceIp`).
+    /// Grey Hack `bounceIp`.
     pub bounce_ip: &'a str,
 }
 
-impl LogsService {
-    /// Returns the ID the system log entries name the player by (`GreyInterpreter.GetPlayerID`).
+impl LogService {
+    /// Grey Hack `GreyInterpreter.GetPlayerID`.
     #[must_use]
     pub fn player_net_id(&self) -> String {
-        player_net_id(self.world.seed())
+        derive_player_net_id(self.world.seed())
     }
 
-    /// Returns the trace token the system log entries carry before any game over by a passive trace
-    /// (`Database.GetPlayerTokenTrace`).
+    /// The pre-game-over passive trace (`Database.GetPlayerTokenTrace`).
     #[must_use]
     pub fn token_trace(&self) -> String {
-        token_trace(self.world.seed(), 0)
+        derive_token_trace(self.world.seed(), 0)
     }
 
-    /// Appends an entry to the system log of `computer`, creating `/var` and `/var/system.log` when they are
-    /// missing, and dates the log from the entry (`PlayerUtils.WriteLog`, `Archivo.SetContenido`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
+    /// Creating the log sets `/` and `/var` to `drwxr-xr-x` (`PlayerUtils.WriteLog`).
     pub async fn write_log(&self, computer: ComputerId, write: &LogWrite<'_>) -> Result<()> {
-        let Some(root) = self.lookup.root(computer).await? else {
+        let Some(root) = self.lookup.find_root(computer).await? else {
             return Ok(());
         };
         let var = match self
             .lookup
-            .folder(computer, SYSTEM_LOG_FOLDER, true)
+            .find_folder(computer, SYSTEM_LOG_FOLDER, true)
             .await?
         {
             Some(var) => var,
@@ -60,7 +51,7 @@ impl LogsService {
         };
         let current = self
             .lookup
-            .child(&var, SYSTEM_LOG_NAME)
+            .find_child(&var, SYSTEM_LOG_NAME)
             .await?
             .filter(|node| {
                 node.data()
@@ -69,11 +60,22 @@ impl LogsService {
         let mut log = match current {
             Some(log) => log,
             None => {
-                let mut data = FileData::binary(FileData::binary_size(SYSTEM_LOG_NAME, false));
+                self.changes
+                    .set_permissions(
+                        &[&root, &var],
+                        PermissionSet::parse(SYSTEM_LOG_FOLDER_PERMISSIONS)
+                            .expect("valid permissions"),
+                    )
+                    .await?;
+
+                let mut data = FileData::from_binary_size(FileData::calculate_binary_size(
+                    SYSTEM_LOG_NAME,
+                    false,
+                ));
 
                 data.kind = FileKind::SystemLog;
 
-                let draft = NodeDraft::file(
+                let draft = NodeDraft::new_file(
                     SYSTEM_LOG_NAME,
                     ROOT_USER,
                     PermissionSet::parse(SYSTEM_LOG_PERMISSIONS).expect("valid permissions"),
@@ -95,7 +97,7 @@ impl LogsService {
             bounce_ip: write.bounce_ip.to_owned(),
             player_net_id: self.player_net_id(),
             tutorial: false,
-            token_trace: self.traces.player_token_trace(&self.world).await?,
+            token_trace: self.traces.read_player_token_trace(&self.world).await?,
         });
         data.set_content(&system_log.to_json());
         log.timestamp = self.world.time_seconds();
@@ -103,12 +105,7 @@ impl LogsService {
         self.changes.save_node(&log).await
     }
 
-    /// Writes the `open` entry of a login or net session on `target` from the address `origin`
-    /// (`PlayerUtils.ConnectToService`, `MetaExploitIntrinsics.net_use`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
+    /// Grey Hack `PlayerUtils.ConnectToService`, `MetaExploitIntrinsics.net_use`.
     pub async fn write_open_log(&self, target: ComputerId, origin: &str, port: u16) -> Result<()> {
         self.write_log(
             target,
@@ -123,10 +120,9 @@ impl LogsService {
         .await
     }
 
-    /// Creates the `/var` folder, dated like any generated entry of its parent (`FileSystem.ForceAddFolder`,
-    /// `Fichero.InitializeTimestamp`).
+    /// Dated from its parent (`Fichero.InitializeTimestamp`).
     async fn create_log_folder(&self, root: &Node) -> Result<Node> {
-        let draft = NodeDraft::folder(
+        let draft = NodeDraft::new_folder(
             "var",
             ROOT_USER,
             PermissionSet::parse(SYSTEM_LOG_FOLDER_PERMISSIONS).expect("valid permissions"),
@@ -134,20 +130,14 @@ impl LogsService {
         let mut var = self.changes.add_node(root, &draft).await?;
 
         if root.timestamp != 0 {
-            var.timestamp = template_timestamp(root.timestamp, "var");
+            var.timestamp = derive_template_timestamp(root.timestamp, "var");
             self.changes.save_node(&var).await?;
         }
 
         Ok(var)
     }
 
-    /// Writes the three entries of a shell the player opened on `bounce` from `orig`: `shell` on `bounce`, and
-    /// `bounce` on `orig` and on the router of `orig`. `prev_ip` is the address the player came to `orig` from
-    /// (`PlayerUtils.UpdateBounceLog`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
+    /// Grey Hack `PlayerUtils.UpdateBounceLog`.
     pub async fn write_bounce_logs(
         &self,
         prev_ip: &str,
@@ -156,13 +146,13 @@ impl LogsService {
         bounce: ComputerId,
     ) -> Result<()> {
         let (Some(orig_row), Some(_)) = (
-            self.topology.computer(orig).await?,
-            self.topology.computer(bounce).await?,
+            self.topology.find_computer(orig).await?,
+            self.topology.find_computer(bounce).await?,
         ) else {
             return Ok(());
         };
-        let orig_public = self.topology.public_ip(orig).await?;
-        let bounce_public = self.topology.public_ip(bounce).await?;
+        let orig_public = self.topology.read_public_ip(orig).await?;
+        let bounce_public = self.topology.read_public_ip(bounce).await?;
 
         self.write_log(
             bounce,
@@ -192,7 +182,7 @@ impl LogsService {
             Some(orig)
         } else {
             self.topology
-                .router_of(orig)
+                .find_router_of(orig)
                 .await?
                 .map(|router| router.id.computer())
         };
@@ -215,7 +205,6 @@ impl LogsService {
     }
 }
 
-/// Computer system-log rules.
 pub struct LogService {
     pub(crate) world: WorldRef,
     pub traces: Dep<dyn crate::PlayerTraceService>,
@@ -228,10 +217,10 @@ impl LogService {
     pub(crate) fn new(registry: &Rc<greyhack_world_modules::Registry>) -> Self {
         Self {
             world: registry.world::<WorldRef>().clone(),
-            traces: registry.get(),
-            changes: registry.get(),
-            lookup: registry.get(),
-            topology: registry.get(),
+            traces: registry.request(),
+            changes: registry.request(),
+            lookup: registry.request(),
+            topology: registry.request(),
         }
     }
 }

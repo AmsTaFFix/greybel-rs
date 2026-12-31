@@ -2,22 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using GreyHackTestSupport.Plugin.Bridge.State;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 using MissionConfig;
 using Newtonsoft.Json.Linq;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Fixtures;
 
-/// <summary>Draws missions as the game does and reads the mission it builds and the networks it generates.</summary>
 internal sealed class MissionFixture(ClockFixture clock)
 {
-    /// <summary>
-    /// Draws the group of mission <paramref name="request"/>.Index of kind <paramref name="request"/>.Kind through
-    /// <c>IPGroupManager.GetRandomGroupForMission</c>, builds the mission from the seed of the group as
-    /// <c>NetworkLan.ConfigureMissions</c> does (<c>MissionGen.GetMission</c>, or <c>MissionGen.GetProceduralMission</c>
-    /// for a procedural kind), and generates the networks of the group with <c>ServerMap.GetRouter</c> as the first
-    /// access to them does.
-    /// </summary>
     public Reply ReadMission(MissionRpc request)
     {
         TypeMission type = Enum.Parse<TypeMission>(request.Kind);
@@ -42,9 +34,8 @@ internal sealed class MissionFixture(ClockFixture clock)
             : MissionGen.Singleton.GetMission((int)request.Index, type, random);
         List<MissionNetworkSnapshot> networks = [];
 
-        // A clean baseline: the game copies retain their worlds between runs, so the group may contain computers an
-        // earlier run saved. The game removes a network the same way for its rumor network
-        // (ZeroDaySystem.IsAvailableRumor); ServerMap.GetRouter then generates it again.
+        // Retained worlds may contain an earlier run's computers; the game removes rumor networks the same way before
+        // regenerating them.
         Database.Singleton.DeleteNetworks(group);
 
         for (int index = 0; index < parts.Count && index < group.Count; index++)
@@ -52,13 +43,10 @@ internal sealed class MissionFixture(ClockFixture clock)
             Router router = ServerMap.Singleton.GetRouter(new IP(group[index]));
             List<MissionComputerSnapshot> computers = [];
 
-            // NetworkLan.GetComputers only returns computers the game has saved (LanPcInfo.saved), and a new network
-            // has none. A player reaches a computer through Router.GetComputer, which generates an unsaved one with
-            // its mission files (Router.GeneraLanPc, PostGenMission); the computers are read the same way and not
-            // saved. One router instance per network: an unsaved router is generated again on every GetRouter.
-            // The main router counts too: a mission can place its items on it. Read every mission-assigned computer,
-            // also those behind LAN routers, but not unrelated computers: PostGenComputer can give one of those a
-            // HackShop catalog when the game's larger random LAN has a computer the simulation's smaller LAN doesn't.
+            // GetComputers returns only saved computers; Router.GetComputer generates unsaved ones with their mission
+            // files. One router instance per network: an unsaved router is generated again on every GetRouter. Only
+            // mission-assigned computers, including the main router: PostGenComputer can give unrelated ones a HackShop
+            // catalog from the game's larger random LAN.
             List<Computer> network = [router];
 
             foreach (LanPcInfo info in router.GetNetworkLan().GetLanPcInfos())
@@ -117,10 +105,6 @@ internal sealed class MissionFixture(ClockFixture clock)
         );
     }
 
-    /// <summary>
-    /// Moves the clock to the first day of the next even month when the zero-day rumor is closed
-    /// (<c>ZeroDaySystem.IsRumorTime</c>).
-    /// </summary>
     private void EnsureRumorTime()
     {
         DateTime now = ClockServer.Singleton.GetDateTime();
@@ -141,8 +125,7 @@ internal sealed class MissionFixture(ClockFixture clock)
     }
 
     /// <summary>
-    /// The texts of the name lists <c>WordGenerator</c> loads in its static constructor. Their order decides every
-    /// seeded draw from them (<c>WordGenerator.GetNombre</c>, <c>MarkovNameGenerator.NextName</c>).
+    /// The list order decides every seeded draw (<c>WordGenerator.GetNombre</c>, <c>MarkovNameGenerator.NextName</c>).
     /// </summary>
     public Reply ReadWordLists()
     {
@@ -170,7 +153,6 @@ internal sealed class MissionFixture(ClockFixture clock)
         return new Reply.WordLists(new WordListsReply(lists));
     }
 
-    /// <summary>The mission as JSON: its common fields, its NPCs, and each part's computers with their items.</summary>
     private static JObject ReadParts(List<Mission> parts)
     {
         Mission first = parts[0];
@@ -255,8 +237,8 @@ internal sealed class MissionFixture(ClockFixture clock)
                 json["isScript"] = file.isScript;
                 json["allowImport"] = file.allowImport;
                 json["isImage"] = file.isImage;
-                // The authored lists give a file in a random folder a null path, the procedural builder empty;
-                // `Router.PostGenMission` reads both with `string.IsNullOrEmpty`.
+                // `Router.PostGenMission` reads the path with `string.IsNullOrEmpty`; authored lists use null, the
+                // procedural builder empty.
                 json["path"] = file.path ?? "";
                 json["symlinkTarget"] = file.symlinkTarget;
                 json["owner"] = file.owner;

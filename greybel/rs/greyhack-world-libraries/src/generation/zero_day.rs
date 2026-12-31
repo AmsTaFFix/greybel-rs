@@ -1,30 +1,28 @@
-//! Derives debug-library zero-days from seeds using Grey Hack's .NET random stream.
-
 use greyhack_behaviour::{
     FIRST_VERSION, GUEST_USER, LibraryKind, ROOT_USER, Requirement, Reward, Word, path,
 };
 use mono_random::Random;
 
 use super::library::{
-    DETAILS, PATH_EXISTS, PATHS, REQUIRED_LIBS, USER_WEIGHTS, USERS, reward_weight, should_add,
+    DETAILS, PATH_EXISTS, PATHS, REQUIRED_LIBS, USER_WEIGHTS, USERS, is_requirement_compatible,
+    reward_weight,
 };
 use crate::{DebugLibraryState, Weakness, ZeroDay, ZeroDayObject, ZeroDayObjectKind};
 
 impl DebugLibraryState {
-    /// Seed-derived zero-day: vulnerable address, exploit result objects, and weakness.
     #[must_use]
     #[expect(
         clippy::cast_possible_truncation,
         reason = "Library.GenerateZeroDayVulnerability initializes System.Random with a C# int seed"
     )]
-    pub fn zero_day(&self) -> ZeroDay {
+    pub fn generate_zero_day(&self) -> ZeroDay {
         let mut random = Random::new(self.seed as i32);
         let address = format!("0x{:X}", random.next_int());
 
         ZeroDay {
             address,
-            objects: objects_for(self.seed),
-            vulnerability: vulnerability(&self.path, &mut random),
+            objects: generate_objects(self.seed),
+            vulnerability: generate_vulnerability(&self.path, &mut random),
         }
     }
 }
@@ -37,7 +35,7 @@ const ROOT_METHODS: &[&str] = &[
     "delete_user",
 ];
 
-fn random_selection(random: &mut Random, original: &[&str]) -> Vec<String> {
+fn select_random_subset(random: &mut Random, original: &[&str]) -> Vec<String> {
     let mut pool = original.to_vec();
     let count = random.next_below(pool.len()) + 1;
 
@@ -50,7 +48,7 @@ fn random_selection(random: &mut Random, original: &[&str]) -> Vec<String> {
     clippy::cast_possible_truncation,
     reason = "Library.GenerateZeroDayVulnerability initializes System.Random with a C# int seed"
 )]
-fn objects_for(seed: i64) -> Vec<ZeroDayObject> {
+fn generate_objects(seed: i64) -> Vec<ZeroDayObject> {
     let mut random = Random::new(seed as i32);
 
     [
@@ -79,7 +77,7 @@ fn objects_for(seed: i64) -> Vec<ZeroDayObject> {
     ]
     .into_iter()
     .map(|(kind, methods)| {
-        let methods = random_selection(&mut random, methods);
+        let methods = select_random_subset(&mut random, methods);
         let access = if methods
             .iter()
             .any(|method| ROOT_METHODS.contains(&method.as_str()))
@@ -120,7 +118,7 @@ fn pick_by_weight(random: &mut Random, weights: &[f32]) -> usize {
     clippy::cast_precision_loss,
     reason = "Library.GenerateZeroDayVulnerability computes requirement weights with C# floats"
 )]
-fn zero_day_reward(kind: Option<LibraryKind>, router: bool, random: &mut Random) -> Reward {
+fn select_zero_day_reward(kind: Option<LibraryKind>, router: bool, random: &mut Random) -> Reward {
     let mut results = if router {
         vec![
             Reward::Computer,
@@ -151,7 +149,7 @@ fn zero_day_reward(kind: Option<LibraryKind>, router: bool, random: &mut Random)
     results[pick_by_weight(random, &weights)]
 }
 
-fn zero_day_requirements(
+fn generate_zero_day_requirements(
     random: &mut Random,
     router: bool,
     remote: bool,
@@ -215,7 +213,7 @@ fn zero_day_requirements(
             required_lib = Some(REQUIRED_LIBS[random.next_below(REQUIRED_LIBS.len())]);
         }
 
-        if should_add(&requirements, requirement) {
+        if is_requirement_compatible(&requirements, requirement) {
             requirements.push(requirement);
         }
     }
@@ -227,11 +225,11 @@ fn zero_day_requirements(
     clippy::cast_precision_loss,
     reason = "Library.GenerateZeroDayVulnerability computes user weights with C# floats"
 )]
-fn vulnerability(path: &str, random: &mut Random) -> Weakness {
-    let kind = LibraryKind::of_file(path::file_name(path));
+fn generate_vulnerability(path: &str, random: &mut Random) -> Weakness {
+    let kind = LibraryKind::from_file_name(path::file_name(path));
     let router = kind == Some(LibraryKind::KernelRouter);
     let remote = kind.is_some_and(LibraryKind::is_remote);
-    let reward = zero_day_reward(kind, router, random);
+    let reward = select_zero_day_reward(kind, router, random);
     let no_requirements = router
         && matches!(
             reward,
@@ -239,13 +237,13 @@ fn vulnerability(path: &str, random: &mut Random) -> Weakness {
         );
 
     let (requirements, required_lib) =
-        zero_day_requirements(random, router, remote, no_requirements);
+        generate_zero_day_requirements(random, router, remote, no_requirements);
     let req_lib_version = FIRST_VERSION.to_owned();
     let unsec_value = Word::LibraryVariable
         .generate_with_index(|length| random.next_below(length))
         .to_lowercase();
 
-    // Grey Hack draws a user but assigns the weakness to guest regardless.
+    // The weakness is always guest regardless of the drawn user.
     pick_by_weight(random, &USER_WEIGHTS.map(|weight| weight as f32));
 
     let num_register_users =

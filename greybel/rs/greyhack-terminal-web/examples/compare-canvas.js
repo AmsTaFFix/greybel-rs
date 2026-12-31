@@ -1,4 +1,4 @@
-// Replays text-mesh-canvas' drawing commands on 2D canvases once the
+// Replays text-mesh-canvas' drawing commands on 2D canvas elements once the
 // embedded fonts are loaded.
 const families = new Set();
 const pages = [...document.querySelectorAll('canvas[data-commands]')].map((canvas) => {
@@ -6,7 +6,7 @@ const pages = [...document.querySelectorAll('canvas[data-commands]')].map((canva
   commands.forEach((command) => command.kind === 'glyph' && families.add(command.font));
   return [canvas, commands];
 });
-const paint = ({ r, g, b, a }) => `rgba(${r},${g},${b},${a / 255})`;
+const formatPaint = ({ r, g, b, a }) => `rgba(${r},${g},${b},${a / 255})`;
 Promise.all([...families].map((family) => document.fonts.load(`16px '${family}'`))).then(() => {
   for (const [canvas, commands] of pages) {
     const ratio = window.devicePixelRatio || 1;
@@ -22,7 +22,7 @@ Promise.all([...families].map((family) => document.fonts.load(`16px '${family}'`
     context.fillRect(0, 0, width, height);
     context.textBaseline = 'alphabetic';
     for (const command of commands) {
-      context.fillStyle = paint(command.paint);
+      context.fillStyle = formatPaint(command.paint);
       if (command.kind === 'rect') {
         context.fillRect(command.x, command.y, command.width, command.height);
         continue;

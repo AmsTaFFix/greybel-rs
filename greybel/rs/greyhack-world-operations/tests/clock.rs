@@ -1,24 +1,22 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use duplex_test_support::local::run_local;
+use duplex_scheduler::ManualClock;
+use greybel_test_support::local::run_local;
 use greyhack_behaviour::{START_DATE, SubscriptionKind, TIME_SCALE};
-use greyhack_world::{DatabaseOpen, PlayerOptions, World};
+use greyhack_world::{PlayerOptions, World, WorldDatabase};
 use greyhack_world_core::Database;
 use greyhack_world_operations::{TickOptions, WorldServer};
-use scheduler::ManualClock;
 
 use crate::support::clock::current_date;
 use crate::support::program::{PlayerCurrentDate, ProgramThrottle};
-use crate::support::{Notice, connect, server_on, settle};
+use crate::support::{Notice, connect, create_server_with_clock, settle};
 
-/// Tests world-clock initialization and 14× advancement on the ticks, counted from the first runtime's attachment:
-/// 4.5 s → 63 s, 5.5 s → 77 s, and 3,605.5 s → 14 h 1 min.
 #[test]
 fn should_run_the_worlds_clock_fourteen_times_as_fast_as_real_time() {
     run_local(async {
         let clock = ManualClock::new();
-        let server = server_on(Rc::new(clock.clone()));
+        let server = create_server_with_clock(Rc::new(clock.clone()));
         let runtime = connect(&server);
         let session = runtime.start("/bin/date").await;
         let mut dates = Vec::new();
@@ -49,13 +47,11 @@ fn should_run_the_worlds_clock_fourteen_times_as_fast_as_real_time() {
     });
 }
 
-/// Tests that setting the world's date moves only its clock: the ticks go on counting real time from where they were.
 #[test]
 fn should_go_on_ticking_after_the_date_was_set() {
     run_local(async {
-        // Arrange
         let clock = ManualClock::new();
-        let server = server_on(Rc::new(clock.clone()));
+        let server = create_server_with_clock(Rc::new(clock.clone()));
 
         server.tick().await;
         server
@@ -64,44 +60,35 @@ fn should_go_on_ticking_after_the_date_was_set() {
 
         let start = server.world().await.time_seconds();
 
-        // Act
         clock.advance(Duration::from_secs(1));
         server.tick().await;
 
-        // Assert
         assert_eq!(server.world().await.time_seconds() - start, TIME_SCALE);
     });
 }
 
-/// Tests that a late wake runs at most one real second's ticks, the clock jumping over the others.
 #[test]
 fn should_jump_over_the_ticks_a_late_wake_missed() {
     run_local(async {
-        // Arrange
         let clock = ManualClock::new();
-        let server = server_on(Rc::new(clock.clone()));
+        let server = create_server_with_clock(Rc::new(clock.clone()));
 
         server.tick().await;
 
         let start = server.world().await.time_seconds();
 
-        // Act
         clock.advance(Duration::from_secs(60));
         server.tick().await;
 
-        // Assert
         assert_eq!(server.world().await.time_seconds() - start, 60 * TIME_SCALE);
     });
 }
 
-/// Tests that a program tree that had to wait for its operation budget while another tree wanted the world is told to
-/// pause, after its operation's response, for one tick; a tree whose operations didn't wait isn't.
 #[test]
 fn should_throttle_a_tree_that_waited_for_its_budget() {
     run_local(async {
-        // Arrange
         let clock = ManualClock::new();
-        let server = server_on(Rc::new(clock.clone()));
+        let server = create_server_with_clock(Rc::new(clock.clone()));
 
         server.set_tick_options(TickOptions {
             operations: 1,
@@ -109,48 +96,45 @@ fn should_throttle_a_tree_that_waited_for_its_budget() {
             ..TickOptions::default()
         });
 
-        let (busy, other) = (connect(&server), connect(&server));
-        let busy_program = busy.start("/bin/busy").await.program;
-        let other_program = other.start("/bin/other").await.program;
+        let (busy_runtime, other_runtime) = (connect(&server), connect(&server));
+        let busy_program = busy_runtime.start("/bin/busy").await.program;
+        let other_program = other_runtime.start("/bin/other").await.program;
 
-        current_date(&busy, busy_program).await;
+        current_date(&busy_runtime, busy_program).await;
 
         let world = server.world().await;
-        let waiting = current_date(&other, other_program);
+        let waiting_request = current_date(&other_runtime, other_program);
 
         settle().await;
 
-        // Act
-        let held = current_date(&busy, busy_program);
+        let held_request = current_date(&busy_runtime, busy_program);
 
         settle().await;
         drop(world);
         clock.advance(Duration::from_millis(100));
-        held.await;
-        waiting.await;
+        held_request.await;
+        waiting_request.await;
         settle().await;
 
-        // Assert
         let throttle = Notice::Throttle(ProgramThrottle {
             program: busy_program,
             milliseconds: 72,
         });
 
-        assert_eq!(busy.notices.borrow().as_slice(), [throttle]);
-        assert_eq!(other.notices.borrow().as_slice(), []);
+        assert_eq!(busy_runtime.notices.borrow().as_slice(), [throttle]);
+        assert_eq!(other_runtime.notices.borrow().as_slice(), []);
     });
 }
 
-/// The daily upkeep runs once the world's clock crosses a day boundary: a coin's price is recalculated from its trades.
 #[test]
 fn should_run_the_daily_upkeep_when_a_world_day_passes() {
     run_local(async {
         let clock = ManualClock::new();
-        let server = server_on(Rc::new(clock.clone()));
+        let server = create_server_with_clock(Rc::new(clock.clone()));
         let runtime = connect(&server);
         let _session = runtime.start("/bin/date").await;
 
-        let (coin, before) = server
+        let (coin, initial_price) = server
             .change_world(async |world| {
                 let coin = world
                     .modules
@@ -173,13 +157,12 @@ fn should_run_the_daily_upkeep_when_a_world_day_passes() {
             })
             .await;
 
-        // A world day is 86,400 world seconds, so 86,400 / TIME_SCALE real seconds.
         clock.advance(Duration::from_secs(86_400 / TIME_SCALE + 10));
         settle().await;
         settle().await;
         settle().await;
 
-        let after = server
+        let final_price = server
             .change_world(async |world| {
                 world
                     .modules
@@ -193,15 +176,17 @@ fn should_run_the_daily_upkeep_when_a_world_day_passes() {
             })
             .await;
 
-        assert_ne!(after, before, "the daily upkeep recalculated the price");
+        assert_ne!(
+            final_price, initial_price,
+            "the daily upkeep recalculated the price"
+        );
     });
 }
 
-/// Loading a server restores the payment timers of persisted subscriptions.
 #[test]
 fn should_restore_payment_timers_when_a_world_server_opens() {
     run_local(async {
-        let database = Database::in_memory().await.unwrap();
+        let database = Database::open_in_memory().await.unwrap();
         let world = World::new(&PlayerOptions::default()).await.unwrap();
 
         world
@@ -232,7 +217,7 @@ fn should_restore_payment_timers_when_a_world_server_opens() {
         world.save_into(&database).await.unwrap();
         drop(world);
 
-        let server = WorldServer::open(database, Rc::new(ManualClock::constant()))
+        let server = WorldServer::open(database, Rc::new(ManualClock::new_constant()))
             .await
             .unwrap();
         let world = server.world().await;

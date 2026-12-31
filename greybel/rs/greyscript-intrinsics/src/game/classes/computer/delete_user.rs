@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::computer;
+use super::find_computer;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::ComputerDeleteUser;
@@ -18,7 +18,7 @@ pub fn delete_user(
         return Ok(NativeOutput::ready(Value::Null));
     };
     let remove_home = remove_home != 0.0;
-    let Some(access) = computer(vm, this, "delete_user") else {
+    let Some(access) = find_computer(vm, this, "delete_user") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -36,6 +36,6 @@ pub fn delete_user(
     Ok(respond(
         vm,
         server(vm)?.send_computer_delete_user(&message),
-        |_, outcome| outcome.response("delete_user"),
+        |_, outcome| outcome.into_value("delete_user"),
     ))
 }

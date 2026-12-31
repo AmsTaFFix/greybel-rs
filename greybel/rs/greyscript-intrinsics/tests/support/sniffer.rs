@@ -4,7 +4,6 @@ use greyhack_world::World;
 
 use super::read_routers;
 
-/// A service a router of another network forwards, with an account of its computer.
 pub struct Target {
     pub router: greyhack_world_core::RouterId,
     pub computer: greyhack_world_core::ComputerId,
@@ -16,9 +15,10 @@ pub struct Target {
     pub password: String,
 }
 
-pub fn remote_service(world: &World) -> Target {
+pub fn find_remote_service(world: &World) -> Target {
     for router in read_routers(world).into_iter().skip(1) {
-        let devices = block_on(world.modules.core.networks.topology.devices(router.id)).unwrap();
+        let devices =
+            block_on(world.modules.core.networks.topology.list_devices(router.id)).unwrap();
 
         for forward in block_on(
             world
@@ -26,7 +26,7 @@ pub fn remote_service(world: &World) -> Target {
                 .core
                 .networks
                 .router_config
-                .port_forwards(router.id),
+                .list_port_forwards(router.id),
         )
         .unwrap()
         {
@@ -34,8 +34,15 @@ pub fn remote_service(world: &World) -> Target {
                 continue;
             }
 
-            let user = block_on(world.modules.core.computers.users.users(forward.computer))
-                .unwrap()[0]
+            let user = block_on(
+                world
+                    .modules
+                    .core
+                    .computers
+                    .users
+                    .list_users(forward.computer),
+            )
+            .unwrap()[0]
                 .clone();
 
             return Target {

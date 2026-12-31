@@ -1,5 +1,3 @@
-//! Sub-wallet operations (`SubWalletIntrinsics`) with per-call coin/user lookup.
-
 use greyhack_behaviour::verify_password;
 use greyhack_world_core::ObjectTableExt as _;
 use greyhack_world_router::RouteTable;
@@ -38,7 +36,7 @@ fn register_sub_wallet_accounts<
                     message: SubWalletGetBalance| {
             let world = &*ctx.modules;
 
-            balance(
+            read_balance(
                 world,
                 &ctx.trees
                     .objects(call.tree)
@@ -82,7 +80,7 @@ fn register_sub_wallet_accounts<
                     message: SubWalletGetInfo| {
             let world = &*ctx.modules;
 
-            info(
+            read_info(
                 world,
                 &ctx.trees
                     .objects(call.tree)
@@ -120,7 +118,7 @@ fn register_sub_wallet_details<
                     message: SubWalletWalletUsername| {
             let world = &*ctx.modules;
 
-            wallet_username(
+            read_wallet_username(
                 world,
                 &ctx.trees
                     .objects(call.tree)
@@ -135,7 +133,7 @@ fn register_sub_wallet_details<
                     message: SubWalletLastTransaction| {
             let world = &*ctx.modules;
 
-            last_transaction(
+            read_last_transaction(
                 world,
                 &ctx.trees
                     .objects(call.tree)
@@ -214,12 +212,12 @@ fn register_sub_wallet_miner<
                     .defer::<Result<(), MineJobFailure>>(program, work)
                     .await
                     .ok_or_else(|| OperationError::Script(ScriptFailure::ProgramEnded))?,
-                Err(failure) => return Ok(mine_job_failure(failure)),
+                Err(failure) => return Ok(create_mine_job_outcome(failure)),
             };
 
             match end {
                 Ok(()) => Ok(Outcome::True),
-                Err(failure) => Ok(mine_job_failure(failure)),
+                Err(failure) => Ok(create_mine_job_outcome(failure)),
             }
         },
     );
@@ -240,8 +238,7 @@ fn register_sub_wallet_miner<
     );
 }
 
-/// Applies `read` to `sub_wallet` if it exists; otherwise returns `None`.
-async fn on_sub_wallet<T>(
+async fn read_sub_wallet_value<T>(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     sub_wallet: &SubWalletRef,
     read: impl FnOnce(&SubWallet) -> T,
@@ -254,8 +251,7 @@ async fn on_sub_wallet<T>(
         .map(|sub_wallet| read(&sub_wallet)))
 }
 
-/// Applies `change` and saves the sub-wallet like [`on_sub_wallet`], using mutable access.
-async fn on_sub_wallet_mut<T>(
+async fn update_sub_wallet<T>(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     sub_wallet: &SubWalletRef,
     change: impl FnOnce(&mut SubWallet) -> T,
@@ -279,69 +275,44 @@ async fn on_sub_wallet_mut<T>(
     Ok(Some(result))
 }
 
-/// Looks up the sub-wallet balance.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
-pub async fn balance(
+pub async fn read_balance(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     sub_wallet: &SubWalletRef,
 ) -> Result<Figure> {
-    Ok(on_sub_wallet(world, sub_wallet, |sub| sub.balance)
+    Ok(read_sub_wallet_value(world, sub_wallet, |sub| sub.balance)
         .await?
-        .map_or_else(
-            || Figure::Failure(Failure::Economy(EconomyFailure::UnknownSubwallet)),
+        .map_or(
+            Figure::Failure(Failure::Economy(EconomyFailure::UnknownSubwallet)),
             Figure::Number,
         ))
 }
 
-/// Looks up the sub-wallet information text.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
-pub async fn info(
+pub async fn read_info(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     sub_wallet: &SubWalletRef,
 ) -> Result<Option<String>> {
-    on_sub_wallet(world, sub_wallet, |sub| sub.info.clone()).await
+    read_sub_wallet_value(world, sub_wallet, |sub| sub.info.clone()).await
 }
 
-/// Looks up the parent wallet username.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
-pub async fn wallet_username(
+pub async fn read_wallet_username(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     sub_wallet: &SubWalletRef,
 ) -> Result<Option<String>> {
-    on_sub_wallet(world, sub_wallet, |sub| sub.wallet_user.clone()).await
+    read_sub_wallet_value(world, sub_wallet, |sub| sub.wallet_user.clone()).await
 }
 
-/// Verifies `password` against the stored sub-wallet hash.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn check_password(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     sub_wallet: &SubWalletRef,
     password: &str,
 ) -> Result<Option<bool>> {
-    on_sub_wallet(world, sub_wallet, |sub| {
+    read_sub_wallet_value(world, sub_wallet, |sub| {
         verify_password(&sub.password_hash, password)
     })
     .await
 }
 
-/// Looks up the most recent sub-wallet transaction.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
-pub async fn last_transaction(
+pub async fn read_last_transaction(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     sub_wallet: &SubWalletRef,
 ) -> Result<Option<Transaction>> {
@@ -358,35 +329,24 @@ pub async fn last_transaction(
         }))
 }
 
-/// Updates the sub-wallet information text.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
 pub async fn set_info(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     sub_wallet: &SubWalletRef,
     info: &str,
 ) -> Result<Option<bool>> {
     Ok(
-        on_sub_wallet_mut(world, sub_wallet, |sub| info.clone_into(&mut sub.info))
+        update_sub_wallet(world, sub_wallet, |sub| info.clone_into(&mut sub.info))
             .await?
             .map(|()| true),
     )
 }
 
-/// Converts a mining failure into an economy outcome.
-fn mine_job_failure(failure: MineJobFailure) -> Outcome {
+fn create_mine_job_outcome(failure: MineJobFailure) -> Outcome {
     Outcome::Failure(Failure::Economy(EconomyFailure::MineJob(
         failure.into_protocol(),
     )))
 }
 
-/// Deletes the referenced sub-wallet.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
 pub async fn delete(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     sub_wallet: &SubWalletRef,

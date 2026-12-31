@@ -14,29 +14,37 @@ doctest = false
 
 [dependencies]
 duplex-core.workspace = true
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
 greybel-io.workspace = true
+greybel-scene-render.workspace = true
+greybel-terminal-extension.workspace = true
+greyhack-terminal-text = { workspace = true, features = ["image"] }
 greyhack-text-mesh-assets.workspace = true
 text-mesh-core.workspace = true
-text-mesh-layout.workspace = true
 text-mesh-webgl.workspace = true
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typedef-core.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-duplex-driver-web.workspace = true
+duplex-provider-driver-worker = { workspace = true, features = ["worker"] }
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 
 [dev-dependencies]
+duplex-client.workspace = true
 text-mesh-font.workspace = true
-duplex-test-support.workspace = true
-duplex-ts.workspace = true
-greybel-io-web.workspace = true
-greybel-test-support.workspace = true
+greybel-io-web = { workspace = true, features = ["protocol"] }
+greybel-test-support = { workspace = true, features = ["memory"] }
 base64.workspace = true
 png.workspace = true
 serde_json.workspace = true
 text-mesh-canvas = { workspace = true, features = ["serde"] }
 text-mesh-font-builder.workspace = true
 text-mesh-html.workspace = true
+text-mesh-layout.workspace = true
 text-mesh-test-support = { workspace = true, features = ["meshes"] }
 text-mesh-unity.workspace = true
 

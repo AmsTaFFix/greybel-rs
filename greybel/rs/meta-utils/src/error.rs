@@ -18,6 +18,6 @@ pub enum TypeParseError {
     MissingChar { character: char, position: usize },
     #[error("unexpected text after the type at {position}")]
     TrailingText { position: usize },
-    #[error("types nest deeper than {MAX_TYPE_DEPTH} levels at {position}")]
+    #[error("type nesting exceeds {MAX_TYPE_DEPTH} levels at {position}")]
     DepthLimit { position: usize },
 }

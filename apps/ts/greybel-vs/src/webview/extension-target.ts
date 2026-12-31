@@ -1,28 +1,6 @@
-import type { MessageListener, MessageTarget } from 'duplex-driver-worker';
+import type { MessageListener, MessageTarget } from '@typeport/duplex-transport-worker';
 
-export interface VsCodeApi {
-  postMessage(message: unknown): void;
-  getState(): unknown;
-  setState(state: unknown): void;
-}
-
-declare function acquireVsCodeApi(): VsCodeApi;
-
-export class ExtensionApi implements VsCodeApi {
-  readonly #api = acquireVsCodeApi();
-
-  postMessage(message: unknown): void {
-    this.#api.postMessage(message);
-  }
-
-  getState(): unknown {
-    return this.#api.getState();
-  }
-
-  setState(state: unknown): void {
-    this.#api.setState(state);
-  }
-}
+import type { VsCodeApi } from './vscode-api';
 
 export class ExtensionTarget implements MessageTarget {
   readonly #vscode: VsCodeApi;

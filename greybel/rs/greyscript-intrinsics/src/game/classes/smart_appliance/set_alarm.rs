@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::appliance;
+use super::find_appliance;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::SmartApplianceSetAlarm;
@@ -14,7 +14,7 @@ pub fn set_alarm(
     let Some(enable) = enable.as_number() else {
         return Ok(NativeOutput::ready(Value::Null));
     };
-    let Some(appliance) = appliance(vm, this, "set_alarm") else {
+    let Some(appliance) = find_appliance(vm, this, "set_alarm") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = SmartApplianceSetAlarm {
@@ -26,6 +26,6 @@ pub fn set_alarm(
     Ok(respond(
         vm,
         server(vm)?.send_smart_appliance_set_alarm(&message),
-        |_, outcome| outcome.response("set_alarm"),
+        |_, outcome| outcome.into_value("set_alarm"),
     ))
 }

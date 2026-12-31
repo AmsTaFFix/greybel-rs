@@ -2,10 +2,8 @@ import * as vscode from 'vscode';
 
 import { fixture } from './workspace';
 
-/** The fixture folder's `greybel.json`. */
 export const MANIFEST = 'greybel.json';
 
-/** The fixture folder's `greybel.json`, or `undefined` while there is none or it is being written. */
 export async function readManifest(): Promise<unknown> {
   const text = await vscode.workspace.fs.readFile(fixture(MANIFEST)).then(
     (bytes) => new TextDecoder().decode(bytes),
@@ -20,14 +18,25 @@ export async function readManifest(): Promise<unknown> {
 }
 
 export async function writeManifest(manifest: unknown): Promise<void> {
-  await vscode.workspace.fs.writeFile(fixture(MANIFEST), new TextEncoder().encode(JSON.stringify(manifest)));
+  await writeManifestText(JSON.stringify(manifest));
+}
+
+/** Settings synchronization, watched builds and runs can read `greybel.json` during a write. */
+export async function writeManifestText(text: string): Promise<void> {
+  const draft = fixture(`.${MANIFEST}.draft`);
+
+  await vscode.workspace.fs.writeFile(draft, new TextEncoder().encode(text));
+  await vscode.workspace.fs.rename(draft, fixture(MANIFEST), { overwrite: true });
 }
 
 export async function removeManifest(): Promise<void> {
   await vscode.workspace.fs.delete(fixture(MANIFEST)).then(undefined, () => undefined);
 }
 
-/** The `build.obfuscation` of a greybel.json's `manifest`. */
-export function obfuscation(manifest: unknown): unknown {
+export function readObfuscation(manifest: unknown): unknown {
   return (manifest as { build?: { obfuscation?: unknown } } | undefined)?.build?.obfuscation;
+}
+
+export function isSyntaxOff(manifest: unknown, name: string): boolean {
+  return (manifest as { syntax?: Record<string, unknown> } | undefined)?.syntax?.[name] === false;
 }

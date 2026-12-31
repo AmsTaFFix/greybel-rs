@@ -1,6 +1,6 @@
 import { handleError } from "handle-error";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import { NextEmitter } from "../../src/next.js";
+import { OneShotEmitter } from "../../src/next.js";
 import type { Callback } from "../../src/types.js";
 
 vi.mock("handle-error", () => ({ handleError: vi.fn() }));
@@ -9,10 +9,10 @@ afterEach(() => {
   vi.mocked(handleError).mockClear();
 });
 
-describe("NextEmitter", () => {
+describe("OneShotEmitter", () => {
   describe("emitter", () => {
     it("should keep returning the same consumer side", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
 
       const first = next.emitter;
       const second = next.emitter;
@@ -21,7 +21,7 @@ describe("NextEmitter", () => {
     });
 
     it("should hand out a fresh consumer side after being disposed", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
       const before = next.emitter;
       before.add(() => {});
 
@@ -35,7 +35,7 @@ describe("NextEmitter", () => {
 
   describe("membership", () => {
     it("should start empty", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
 
       const size = next.emitter.size;
 
@@ -43,7 +43,7 @@ describe("NextEmitter", () => {
     });
 
     it("should register the same callback twice as two independent registrations", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
       const listener = vi.fn<Callback>();
 
       next.emitter.add(listener);
@@ -56,7 +56,7 @@ describe("NextEmitter", () => {
     });
 
     it("should shrink its size when a registration is disposed", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
       next.emitter.add(() => {});
       const dispose = next.emitter.addDisposable(() => {});
 
@@ -66,7 +66,7 @@ describe("NextEmitter", () => {
     });
 
     it("should be empty again once it has emitted", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
       next.emitter.add(() => {});
       next.emitter.add(() => {});
 
@@ -76,7 +76,7 @@ describe("NextEmitter", () => {
     });
 
     it("should drop every callback when disposed", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
       const listener = vi.fn<Callback>();
       next.emitter.add(listener);
 
@@ -90,7 +90,7 @@ describe("NextEmitter", () => {
 
   describe("disposables", () => {
     it("should remove the callback when the disposable is called", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
       const listener = vi.fn<Callback>();
       next.emitter.add(() => {});
       const dispose = next.emitter.addDisposable(listener);
@@ -102,7 +102,7 @@ describe("NextEmitter", () => {
     });
 
     it("should remove only its own registration when the same callback was added twice", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
       const listener = vi.fn<Callback>();
       const disposeFirst = next.emitter.addDisposable(listener);
       next.emitter.addDisposable(listener);
@@ -114,7 +114,7 @@ describe("NextEmitter", () => {
     });
 
     it("should remove its registration only once when called twice", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
       next.emitter.add(() => {});
       next.emitter.add(() => {});
       const dispose = next.emitter.addDisposable(() => {});
@@ -126,7 +126,7 @@ describe("NextEmitter", () => {
     });
 
     it("should not remove a registration made after it emitted", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
       const listener = vi.fn<Callback>();
       const dispose = next.emitter.addDisposable(listener);
       next.emit();
@@ -139,51 +139,51 @@ describe("NextEmitter", () => {
     });
 
     it("should skip a callback disposed during the same emit", () => {
-      const next = new NextEmitter();
-      const received: string[] = [];
+      const next = new OneShotEmitter();
+      const receivedValues: string[] = [];
       let disposeSecond: () => void = () => {};
       next.emitter.add(() => {
-        received.push("first");
+        receivedValues.push("first");
         disposeSecond();
       });
       disposeSecond = next.emitter.addDisposable(() => {
-        received.push("second");
+        receivedValues.push("second");
       });
       next.emitter.add(() => {
-        received.push("third");
+        receivedValues.push("third");
       });
 
       next.emit();
 
-      expect(received).toEqual(["first", "third"]);
+      expect(receivedValues).toEqual(["first", "third"]);
     });
   });
 
   describe("emit", () => {
     it("should do nothing when no callback was ever added", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
 
-      const act = (): void => next.emit();
+      const emit = (): void => next.emit();
 
-      expect(act).not.toThrow();
+      expect(emit).not.toThrow();
     });
 
     it("should pass the arguments to every callback in insertion order", () => {
-      const next = new NextEmitter<(error: string, value: number) => void>();
-      const received: unknown[] = [];
-      next.emitter.add((error, value) => received.push(["a", error, value]));
-      next.emitter.add((error, value) => received.push(["b", error, value]));
+      const next = new OneShotEmitter<(error: string, value: number) => void>();
+      const receivedValues: unknown[] = [];
+      next.emitter.add((error, value) => receivedValues.push(["a", error, value]));
+      next.emitter.add((error, value) => receivedValues.push(["b", error, value]));
 
       next.emit("error", 7);
 
-      expect(received).toEqual([
+      expect(receivedValues).toEqual([
         ["a", "error", 7],
         ["b", "error", 7],
       ]);
     });
 
     it("should pass every argument it is emitted with, however many there are", () => {
-      const next = new NextEmitter<
+      const next = new OneShotEmitter<
         (a: number, b: string, c: boolean, d: null) => void
       >();
       const listener =
@@ -196,7 +196,7 @@ describe("NextEmitter", () => {
     });
 
     it("should take its emit parameters from the callback type", () => {
-      const next = new NextEmitter<
+      const next = new OneShotEmitter<
         (error: Error | undefined, value: number) => void
       >();
 
@@ -208,7 +208,7 @@ describe("NextEmitter", () => {
     });
 
     it("should call each callback only for the next emit", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
       const listener = vi.fn<Callback>();
       next.emitter.add(listener);
 
@@ -219,7 +219,7 @@ describe("NextEmitter", () => {
     });
 
     it("should defer a callback added during an emit to the following emit", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
       const late = vi.fn<Callback>();
       next.emitter.add(() => {
         next.emitter.add(late);
@@ -234,35 +234,35 @@ describe("NextEmitter", () => {
     });
 
     it("should finish the current emit when disposed during it", () => {
-      const next = new NextEmitter();
-      const received: string[] = [];
+      const next = new OneShotEmitter();
+      const receivedValues: string[] = [];
       next.emitter.add(() => {
-        received.push("a");
+        receivedValues.push("a");
         next.dispose();
       });
       next.emitter.add(() => {
-        received.push("b");
+        receivedValues.push("b");
       });
 
       next.emit();
 
-      expect(received).toEqual(["a", "b"]);
+      expect(receivedValues).toEqual(["a", "b"]);
     });
 
     it("should report an error and finish the outer emit when a callback emits again", () => {
-      const next = new NextEmitter();
-      const received: string[] = [];
+      const next = new OneShotEmitter();
+      const receivedValues: string[] = [];
       next.emitter.add(() => {
-        received.push("a");
+        receivedValues.push("a");
         next.emit();
       });
       next.emitter.add(() => {
-        received.push("b");
+        receivedValues.push("b");
       });
 
       next.emit();
 
-      expect(received).toEqual(["a", "b"]);
+      expect(receivedValues).toEqual(["a", "b"]);
       expect(handleError).toHaveBeenCalledExactlyOnceWith(
         new Error("Cannot emit while processing."),
         next,
@@ -270,7 +270,7 @@ describe("NextEmitter", () => {
     });
 
     it("should accept a new emit once the previous one has finished", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
       const listener = vi.fn<Callback>();
       next.emitter.add(() => {
         next.emitter.add(listener);
@@ -284,7 +284,7 @@ describe("NextEmitter", () => {
     });
 
     it("should keep calling the remaining callbacks after one throws", () => {
-      const next = new NextEmitter<(value: number) => void>();
+      const next = new OneShotEmitter<(value: number) => void>();
       const failure = new Error("boom");
       const survivor = vi.fn<(value: number) => void>();
       next.emitter.add(() => {
@@ -299,7 +299,7 @@ describe("NextEmitter", () => {
     });
 
     it("should report every error when several callbacks throw", () => {
-      const next = new NextEmitter();
+      const next = new OneShotEmitter();
       const first = new Error("first");
       const second = new Error("second");
       const survivor = vi.fn<Callback>();

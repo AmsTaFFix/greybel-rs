@@ -1,0 +1,85 @@
+{
+  "content": [
+    24,
+    59,
+    288,
+    173
+  ],
+  "dialog": [
+    8,
+    8,
+    320,
+    240
+  ],
+  "fixture": "progress",
+  "focus": "",
+  "screen": [
+    650,
+    498,
+    336,
+    256
+  ],
+  "size": [
+    320,
+    240
+  ],
+  "title": "progress",
+  "widgets": [
+    {
+      "area": [
+        24,
+        59,
+        288,
+        14
+      ],
+      "id": "empty",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Progress",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        81,
+        288,
+        14
+      ],
+      "id": "half",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Progress",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        103,
+        288,
+        14
+      ],
+      "id": "full",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Progress",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        125,
+        288,
+        14
+      ],
+      "id": "colored",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Progress",
+      "parent": ""
+    }
+  ]
+}

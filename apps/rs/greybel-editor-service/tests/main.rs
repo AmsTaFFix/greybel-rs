@@ -1,5 +1,3 @@
-//! HTTP API and storage tests.
-
 mod access;
 mod legacy;
 mod logs;

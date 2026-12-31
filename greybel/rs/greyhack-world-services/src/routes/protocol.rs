@@ -1,5 +1,3 @@
-//! Conversions of package manager results.
-
 pub(crate) use greyhack_world_core::routes::conversions::IntoProtocol;
 use greyhack_world_programs::protocol::{AptFailure, AptUpdateLine};
 
@@ -23,11 +21,11 @@ impl IntoProtocol for crate::AptFailure {
             crate::AptFailure::MissingPackageFile(package) => {
                 AptFailure::MissingPackageFile(package)
             }
-            crate::AptFailure::ComputerUnavailable => AptFailure::ComputerUnavailable,
+            crate::AptFailure::UnavailableComputer => AptFailure::ComputerUnavailable,
             crate::AptFailure::MissingFolder(path) => AptFailure::MissingFolder(path),
             crate::AptFailure::NoSpace => AptFailure::NoSpace,
             crate::AptFailure::NoPermission => AptFailure::NoPermission,
-            crate::AptFailure::Copy(failure) => AptFailure::Copy(failure.into_protocol()),
+            crate::AptFailure::CopyFailure(failure) => AptFailure::Copy(failure.into_protocol()),
             crate::AptFailure::NoInternet => AptFailure::NoInternet,
             crate::AptFailure::EmptyPackageName => AptFailure::EmptyPackageName,
             crate::AptFailure::MissingSources => AptFailure::MissingSources,
@@ -61,7 +59,7 @@ impl IntoProtocol for crate::AptUpdateLine {
             crate::AptUpdateLine::UnknownRepository(source) => {
                 AptUpdateLine::UnknownRepository(source)
             }
-            crate::AptUpdateLine::Update(source) => AptUpdateLine::Update(source),
+            crate::AptUpdateLine::RepositoryUpdate(source) => AptUpdateLine::Update(source),
             crate::AptUpdateLine::Connection(failure) => {
                 AptUpdateLine::Connection(failure.into_protocol())
             }

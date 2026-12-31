@@ -1,6 +1,7 @@
 {
   "type": "netSession",
   "extends": "map",
+  "classID": "NetSession",
   "definitions": {
     "dump_lib": {
       "id": "dump_lib",

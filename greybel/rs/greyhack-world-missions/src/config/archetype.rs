@@ -20,7 +20,7 @@ pub struct ArchetypeConfig {
 }
 
 impl ArchetypeConfig {
-    /// `ProcMissionsDefaults.EnsureArchetypeShape`: every verb has every modality, and group names are trimmed.
+    /// Grey Hack `ProcMissionsDefaults.EnsureArchetypeShape`.
     pub(super) fn ensure_shape(&mut self) {
         for group in &mut self.groups {
             *group = group.trim().to_owned();
@@ -54,12 +54,12 @@ impl ArchetypeConfig {
             let config = &mut self.heart.verbs[index];
 
             for modality in Modality::ALL {
-                let at = match config
+                let modality_index = match config
                     .modalities
                     .iter()
                     .position(|config| config.modality == *modality)
                 {
-                    Some(at) => at,
+                    Some(modality_index) => modality_index,
                     None => {
                         config.modalities.push(ModalityConfig {
                             modality: *modality,
@@ -70,7 +70,7 @@ impl ArchetypeConfig {
                     }
                 };
 
-                for option in &mut config.modalities[at].options {
+                for option in &mut config.modalities[modality_index].options {
                     option.ensure_shape();
                 }
             }

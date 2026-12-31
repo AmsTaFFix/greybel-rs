@@ -56,7 +56,7 @@ impl Context<'_> {
 
         if statement_start {
             for &(label, detail, snippet) in STATEMENT_SNIPPETS {
-                items.push(CompletionItem::snippet(label, detail, snippet));
+                items.push(CompletionItem::from_snippet(label, detail, snippet));
             }
 
             let mut keywords = vec![Keyword::Return, Keyword::Else, Keyword::ElseIf];
@@ -69,7 +69,7 @@ impl Context<'_> {
             items.extend(
                 keywords
                     .into_iter()
-                    .map(|keyword| CompletionItem::keyword(keyword.as_str())),
+                    .map(|keyword| CompletionItem::from_keyword(keyword.as_str())),
             );
 
             return items;
@@ -78,12 +78,12 @@ impl Context<'_> {
         if Self::ends_with_operand(before) {
             return [Keyword::And, Keyword::Or, Keyword::Isa]
                 .into_iter()
-                .map(|keyword| CompletionItem::keyword(keyword.as_str()))
+                .map(|keyword| CompletionItem::from_keyword(keyword.as_str()))
                 .collect();
         }
 
         for &(label, detail, snippet) in EXPRESSION_SNIPPETS {
-            items.push(CompletionItem::snippet(label, detail, snippet));
+            items.push(CompletionItem::from_snippet(label, detail, snippet));
         }
 
         items.extend(
@@ -91,7 +91,7 @@ impl Context<'_> {
                 .iter()
                 .copied()
                 .chain([Keyword::New.as_str(), Keyword::Not.as_str()])
-                .map(CompletionItem::keyword),
+                .map(CompletionItem::from_keyword),
         );
 
         items
@@ -128,15 +128,15 @@ impl Context<'_> {
                 NodeKind::Function(_) => Some(Keyword::EndFunction),
                 NodeKind::While(_) => Some(Keyword::EndWhile),
                 NodeKind::For(_) => Some(Keyword::EndFor),
-                NodeKind::IfClause(clause) if !clause.shortcut => Some(Keyword::EndIf),
-                NodeKind::ElseClause(clause) if !clause.shortcut => Some(Keyword::EndIf),
+                NodeKind::IfClause(clause) if !clause.shorthand => Some(Keyword::EndIf),
+                NodeKind::ElseClause(clause) if !clause.shorthand => Some(Keyword::EndIf),
                 _ => None,
             })
     }
 }
 
 impl CompletionItem {
-    fn keyword(label: &str) -> Self {
+    fn from_keyword(label: &str) -> Self {
         Self {
             label: label.to_owned(),
             kind: CompletionItemKind::Keyword,
@@ -144,11 +144,11 @@ impl CompletionItem {
             documentation: None,
             text_edit: None,
             snippet: None,
-            deprecated: false,
+            has_deprecation: false,
         }
     }
 
-    fn snippet(label: &str, detail: &str, snippet: &str) -> Self {
+    fn from_snippet(label: &str, detail: &str, snippet: &str) -> Self {
         Self {
             label: label.to_owned(),
             kind: CompletionItemKind::Snippet,
@@ -156,7 +156,7 @@ impl CompletionItem {
             documentation: None,
             text_edit: None,
             snippet: Some(snippet.to_owned()),
-            deprecated: false,
+            has_deprecation: false,
         }
     }
 }

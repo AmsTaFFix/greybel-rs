@@ -1,12 +1,10 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::public_ip;
+use super::find_public_ip;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminSetCompanyShares;
 
-/// Sets the shares bank account `bank_account` has of this network's company, as buying them on the stock market
-/// does (`StocksCompany.BuyStocksCompany`). No payment is made. Returns true.
 #[native(method)]
 pub fn set_company_shares(
     vm: &mut Vm,
@@ -16,7 +14,7 @@ pub fn set_company_shares(
 ) -> Result<NativeFuture, IntrinsicError> {
     const NAME: &str = "set_company_shares";
 
-    let Some(public_ip) = public_ip(vm, this, NAME) else {
+    let Some(public_ip) = find_public_ip(vm, this, NAME) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let (Some(bank_account), Some(shares)) = (bank_account.as_str(), shares.as_int()) else {

@@ -26,7 +26,7 @@ public class ContractSetTests
             ["CatServerRpc", "HealthCheckRpc"],
             contracts.Server.TypedMessages.Select(m => m.Name)
         );
-        Assert.False(contracts.Server.Messages.Single(m => m.Name == "IgnoredServerRpc").IsTyped);
+        Assert.False(contracts.Server.Messages.Single(m => m.Name == "IgnoredServerRpc").HasFields);
     }
 
     [Fact]
@@ -53,6 +53,57 @@ public class ContractSetTests
 
         var error = Assert.IsType<ContractException>(exception);
         Assert.Contains("nopeValues", error.Message);
+    }
+
+    [Fact]
+    public void ShouldDeclareExtensionFieldTypesTheGameLacks()
+    {
+        ContractFile extension = ContractJson.Parse(
+            """
+            {
+              "fieldTypes": [
+                {
+                  "key": "System.Collections.Generic.Dictionary`2[[System.String],[System.Int32]]",
+                  "clrType": "System.Collections.Generic.Dictionary`2[[System.String],[System.Int32]]",
+                  "typeName": "Dictionary",
+                  "type": "record<string,int32>"
+                }
+              ],
+              "server": [
+                {
+                  "name": "TerminalKeysRpc",
+                  "id": 1209,
+                  "fields": [
+                    {
+                      "name": "releaseDelays",
+                      "fieldType": "System.Collections.Generic.Dictionary`2[[System.String],[System.Int32]]",
+                      "optional": true
+                    }
+                  ]
+                }
+              ]
+            }
+            """,
+            ContractSet.ExtensionFile
+        );
+
+        string protocol = ProtocolWriter.Generate(new ContractSet(CreateGame(), extension));
+
+        Assert.Contains(
+            "@game_param_type(\"System.Collections.Generic.Dictionary`2[[System.String],[System.Int32]]\") @game_param_optional release_delays: record<i32>?,",
+            protocol
+        );
+    }
+
+    [Fact]
+    public void ShouldRejectExtensionFieldTypesTheGameDeclares()
+    {
+        var extension = new ContractFile { FieldTypes = [CreateGame().FieldTypes![0]] };
+
+        Exception? exception = Record.Exception(() => new ContractSet(CreateGame(), extension));
+
+        var error = Assert.IsType<ContractException>(exception);
+        Assert.Contains("System.String", error.Message);
     }
 
     [Fact]
@@ -108,7 +159,7 @@ public class ContractSetTests
     }
 
     [Fact]
-    public void ShouldRejectWindowFieldsThatHoldNoPids()
+    public void ShouldRejectWindowFieldsWithoutPids()
     {
         MessageContract print = CreateMessage(
             "PrintSentClientRpc",

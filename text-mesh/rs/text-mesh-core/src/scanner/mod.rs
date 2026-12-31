@@ -52,8 +52,8 @@ impl ScannedTag {
         let mut phase = Phase::Name;
         let mut kind = ValueKind::None;
         let mut current = 0;
-        let mut spaced = false;
-        let mut closed = false;
+        let mut has_name_separator = false;
+        let mut has_closing_bracket = false;
 
         for (index, &character) in characters.iter().enumerate().skip(start) {
             let code = character as u32;
@@ -63,7 +63,7 @@ impl ScannedTag {
             }
 
             if code == GREATER_THAN {
-                closed = true;
+                has_closing_bracket = true;
                 tag.end = index;
                 break;
             }
@@ -111,7 +111,7 @@ impl ScannedTag {
                                 _ => Unit::Pixels,
                             };
                             attribute.unit = tag.unit;
-                            current = tag.next_attribute(current)?;
+                            current = tag.advance_attribute(current)?;
                         } else {
                             attribute.length += 1;
                         }
@@ -121,7 +121,7 @@ impl ScannedTag {
                             phase = Phase::Between;
                             kind = ValueKind::None;
                             tag.unit = Unit::Pixels;
-                            current = tag.next_attribute(current)?;
+                            current = tag.advance_attribute(current)?;
                         } else {
                             attribute.length += 1;
                         }
@@ -131,7 +131,7 @@ impl ScannedTag {
                             phase = Phase::Between;
                             kind = ValueKind::None;
                             tag.unit = Unit::Pixels;
-                            current = tag.next_attribute(current)?;
+                            current = tag.advance_attribute(current)?;
                         } else {
                             attribute.value = attribute.value.push(code);
                             attribute.length += 1;
@@ -145,15 +145,15 @@ impl ScannedTag {
             }
 
             if phase == Phase::Name && code == SPACE {
-                if spaced {
+                if has_name_separator {
                     return None;
                 }
 
-                spaced = true;
+                has_name_separator = true;
                 phase = Phase::Between;
                 kind = ValueKind::None;
                 tag.unit = Unit::Pixels;
-                current = tag.next_attribute(current)?;
+                current = tag.advance_attribute(current)?;
             }
 
             if phase == Phase::Name {
@@ -167,10 +167,10 @@ impl ScannedTag {
             }
         }
 
-        closed.then_some(tag)
+        has_closing_bracket.then_some(tag)
     }
 
-    fn next_attribute(&mut self, current: usize) -> Option<usize> {
+    fn advance_attribute(&mut self, current: usize) -> Option<usize> {
         let next = current + 1;
 
         *self.attributes.get_mut(next)? = Attribute::default();
@@ -191,7 +191,7 @@ impl ScannedTag {
     pub(crate) fn parameters(&self, attribute: usize) -> Vec<f32> {
         let attribute = &self.attributes[attribute];
 
-        TagNumber::parameters(&self.text, attribute.start, attribute.length)
+        TagNumber::parse_parameters(&self.text, attribute.start, attribute.length)
     }
 
     pub(crate) fn value_text(&self, attribute: usize) -> String {

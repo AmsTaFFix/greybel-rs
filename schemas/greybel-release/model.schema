@@ -1,0 +1,15 @@
+// `latest.json` and each version's `release.json` on DigitalOcean Spaces.
+
+struct ReleaseManifest {
+    version: string,
+    tag: string,
+    assets: record<ReleaseAsset>,
+    /// greybel-vs starts it when no daemon runs.
+    daemons: record<ReleaseAsset> = {},
+}
+
+struct ReleaseAsset {
+    url: string,
+    sha256: string(64..=64, match "[0-9a-f]*"),
+    size: u32,
+}

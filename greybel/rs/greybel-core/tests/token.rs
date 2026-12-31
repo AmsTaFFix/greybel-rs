@@ -15,7 +15,7 @@ fn should_answer_direct_checks_like_the_token_trait() {
     }
 
     let kinds: HashSet<_> = tokens.iter().map(|token| token.kind()).collect();
-    let all = [
+    let all_kinds = [
         TokenKind::Eof,
         TokenKind::Eol,
         TokenKind::StringLiteral,
@@ -30,7 +30,7 @@ fn should_answer_direct_checks_like_the_token_trait() {
         TokenKind::Invalid,
     ];
 
-    for kind in all {
+    for kind in all_kinds {
         assert!(kinds.contains(&kind), "source covers {kind:?}");
     }
 }

@@ -8,7 +8,7 @@ use greyhack_world_storage::DomainSchema;
 use crate::storage::schema::{CORE_TABLES, WORLD_META_TABLES};
 use crate::storage::world_meta::WorldMeta;
 use crate::storage::{CoreStorage, Database, WorldMetaRepository};
-use crate::systems::computer::hardware::Hardware;
+use crate::systems::computer::hardware::HardwareService;
 use crate::systems::{
     ComputerService, Dns, FileChangeService, FileLookup, FilePermissionService, FileSizeService,
     FileSystemService, LibraryFileService, LogService, NetCardService, NetworkConnect, NetworkLan,
@@ -65,7 +65,7 @@ struct DeviceTable {
     logs: Rc<LogService>,
     scripts: Rc<ScriptFileService>,
     startup: Rc<Startup>,
-    hardware: Rc<Hardware>,
+    hardware: Rc<HardwareService>,
 }
 
 impl DeviceTable {
@@ -87,7 +87,7 @@ impl DeviceTable {
                 repositories.computers.clone(),
             )),
             startup: Rc::new(Startup::new(registry, repositories.computers.clone())),
-            hardware: Rc::new(Hardware::new(
+            hardware: Rc::new(HardwareService::new(
                 registry,
                 repositories.computers.clone(),
                 repositories.hardware.clone(),
@@ -179,24 +179,17 @@ impl CoreTable {
     }
 }
 
-/// Core services and the upward calls their rules make.
 #[derive(Clone)]
 pub struct CoreModule {
-    /// Shared world handle.
     pub world: WorldRef,
     world_meta_rows: Rc<WorldMetaRepository>,
-    /// Computer services.
     pub computers: Rc<ComputerService>,
-    /// File-system services.
     pub files: Rc<FileSystemService>,
-    /// Network services.
     pub networks: Rc<NetworkService>,
-    /// Load/save capabilities contributed by all modules.
     pub persistent_state: Dep<greyhack_world_modules::CapabilityRegistry>,
 }
 
 impl CoreModule {
-    /// Returns the core schema in creation order.
     #[must_use]
     pub fn schema() -> DomainSchema {
         DomainSchema::new(
@@ -207,7 +200,6 @@ impl CoreModule {
         )
     }
 
-    /// Builds every core service once for `world` using the caller's registry.
     #[must_use]
     pub fn new(world: &WorldRef, registry: &Rc<greyhack_world_modules::Registry>) -> Rc<Self> {
         registry.register_service(registry.capabilities());
@@ -245,16 +237,15 @@ impl CoreModule {
             computers: core.computers,
             files: core.files,
             networks: core.networks,
-            persistent_state: registry.get(),
+            persistent_state: registry.request(),
         })
     }
 
-    /// Loads shared state and builds core services; the caller retains the returned registry.
     pub async fn load(
         db: &Database,
     ) -> Result<(WorldRef, Rc<Self>, Rc<greyhack_world_modules::Registry>)> {
         let meta = WorldMetaRepository::new(db.clone())
-            .world_meta()
+            .find_world_meta()
             .await?
             .ok_or_else(|| {
                 turso::Error::ConversionFailure("the database has no world".to_owned())
@@ -273,9 +264,8 @@ impl CoreModule {
         Ok((world, core, registry))
     }
 
-    /// Writes shared metadata and domain state, then commits the open transaction.
     pub async fn commit(&self) -> Result<()> {
-        let own = !self.world.db().in_transaction()?;
+        let own = !self.world.db().is_in_transaction()?;
 
         if own {
             self.world.db().begin().await?;
@@ -298,7 +288,10 @@ impl CoreModule {
 
             self.world_meta_rows.save_world_meta(&meta).await?;
 
-            for capability in self.persistent_state.all::<dyn crate::PersistentState>() {
+            for capability in self
+                .persistent_state
+                .resolve_all::<dyn crate::PersistentState>()
+            {
                 capability.save_state(&self.world).await?;
             }
 
@@ -315,16 +308,17 @@ impl CoreModule {
         commit
     }
 
-    /// Copies this world into `db` after flushing its current state.
     pub async fn save_into(&self, db: &Database) -> Result<()> {
         self.commit().await?;
 
         Ok(self.world.db().copy_into(db).await?)
     }
 
-    /// Loads state through every module's registered persistence capability.
     pub async fn load_state(&self) -> Result<()> {
-        for capability in self.persistent_state.all::<dyn crate::PersistentState>() {
+        for capability in self
+            .persistent_state
+            .resolve_all::<dyn crate::PersistentState>()
+        {
             capability.load_state(&self.world).await?;
         }
 

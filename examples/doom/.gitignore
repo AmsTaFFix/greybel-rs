@@ -1,0 +1,8 @@
+build/
+reference/
+# Art and data converted from your own WAD (tools/import-wad.ts): not to be committed or shared.
+art-wad/
+assets-wad/
+src/art-wad/
+.vscode/
+screenshots/tests/

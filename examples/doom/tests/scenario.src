@@ -1,0 +1,109 @@
+// params: walk | door | shoot | pickup | death | measure | view x y angle
+// `measure` also times each frame: from reading the keys to the end of
+// drawing (the program's work) and from one frame to the next. `view`
+// starts at a place of the map, for screenshots.
+
+#import greybel from "greybel:util"
+#import assets from "../src/assets.src"
+#import {GameMap} from "../src/map.src"
+#import {Game} from "../src/game.src"
+#import {SceneView} from "../src/scene_view.src"
+#import {TextView} from "../src/text_view.src"
+#import {ExtensionControls, TerminalControls} from "../src/input.src"
+#import {play} from "../src/play.src"
+
+scenario = "walk"
+if params.len > 0 then scenario = params[0]
+has_extension = greybel.init
+game_map = GameMap.create(assets.read_parts("map"))
+colors = assets.load_colors
+sprite_table = assets.load_sprite_table
+if has_extension then
+	view = SceneView.create(game_map, colors, sprite_table)
+	controls = ExtensionControls.create
+	max_tics = 4
+else
+	view = TextView.create(game_map, colors, sprite_table)
+	controls = TerminalControls.create
+	max_tics = 8
+end if
+failure = view.start
+if failure != null then exit("The renderer failed: " + failure)
+
+game = Game.create(game_map, 2, 180)
+player = game.player
+
+place_player = function(x, y, angle)
+	player.x = x
+	player.y = y
+	player.angle = angle
+	player.sector = game_map.sector_at(x, y)
+	player.floor_z = player.sector.floor
+	player.ceiling_z = player.sector.ceiling
+	player.z = player.floor_z
+	game.relink(player)
+end function
+
+door = game_map.sectors[48]
+if scenario == "door" then
+	place_player(504, -712, 0)
+else if scenario == "shoot" then
+	// Deaf and facing away prevents the zombieman from leaving the line of fire.
+	game.spawn_thing(3004, -340, -256, 0, 1)
+else if scenario == "pickup" then
+	game.spawn_thing(2007, -352, -256, 0)
+else if scenario == "view" then
+	place_player(params[1].val, params[2].val, params[3].val)
+else if scenario == "death" then
+	player.health = 1
+	game.spawn_thing(3001, -360, -256, 180)
+end if
+start_x = player.x
+start_y = player.y
+start_angle = player.angle
+door_ceiling = door.ceiling
+
+frame_starts = []
+frame_ends = []
+if scenario == "measure" then
+	measure_controls = new controls
+	measure_controls.read = function()
+		frame_starts.push(time)
+		return super.read
+	end function
+	measure_view = new view
+	measure_view.draw = function(game, show_map)
+		super.draw(game, show_map)
+		frame_ends.push(time)
+	end function
+	controls = measure_controls
+	view = measure_view
+end if
+
+view.begin(game)
+outcome = play(game, view, controls, max_tics)
+view.close
+if has_extension then clear_screen
+
+turn_amount = abs((player.angle - start_angle + 540) % 360 - 180)
+print("scenario " + scenario + ", outcome " + outcome)
+print("walked " + round(distance(start_x, start_y, player.x, player.y)) + ", turned " + round(turn_amount, 1))
+print("health " + player.health + ", ammo " + player.ammo[0] + ", kills " + game.kills)
+print("door ceiling " + door_ceiling + " -> " + door.ceiling)
+print("message: " + player.message)
+
+summarize = function(seconds)
+	seconds.sort
+	return round(seconds[floor(seconds.len / 2)] * 1000, 1) + " ms median, " + round(seconds[-1] * 1000, 1) + " ms worst"
+end function
+
+if frame_ends.len > 2 then
+	work = []
+	intervals = []
+	// the first frames carry the start-up
+	for i in range(2, frame_ends.len - 1)
+		work.push(frame_ends[i] - frame_starts[i])
+		intervals.push(frame_starts[i] - frame_starts[i - 1])
+	end for
+	print("frames " + frame_ends.len + "; program work " + summarize(work) + "; frame time " + summarize(intervals))
+end if

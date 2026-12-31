@@ -1,10 +1,7 @@
-//! Hardware parts and what computers have installed.
-
 use greyhack_world_storage::TableSet;
 
-pub(super) const GROUP: TableSet = TableSet::new(
-    "-- hardware parts (`ItemHardware`), one table per kind (`Hardware.TypeHardware`); every computer with a part references
--- its row through `computer_hardware`
+pub(super) const TABLES: TableSet = TableSet::new(
+    "-- shared part catalog (`ItemHardware`); installations reference it through `computer_hardware`
 CREATE TABLE IF NOT EXISTS hard_disks (
     id             INTEGER PRIMARY KEY,
     name           TEXT NOT NULL,
@@ -58,7 +55,7 @@ CREATE TABLE IF NOT EXISTS rams (
     UNIQUE (name, quality, required_power, memory_mb, model)
 );
 
--- network cards (`Hardware.NetworkDevice`, a PCI card)
+-- PCI cards (`Hardware.NetworkDevice`)
 CREATE TABLE IF NOT EXISTS net_cards (
     id              INTEGER PRIMARY KEY,
     name            TEXT NOT NULL,
@@ -78,8 +75,7 @@ CREATE TABLE IF NOT EXISTS gpus (
     UNIQUE (name, quality, required_power, hashrate)
 );
 
--- a part installed in a computer: `hardware_id` is a row of the table `kind` names. Health is the installed part's;
--- order of installation names network interfaces (eth0, wlan0 and so on)
+-- `hardware_id` references the table named by `kind`; installation order names interfaces
 CREATE TABLE IF NOT EXISTS computer_hardware (
     id          INTEGER PRIMARY KEY,
     computer_id INTEGER NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
@@ -89,15 +85,13 @@ CREATE TABLE IF NOT EXISTS computer_hardware (
 );
 CREATE INDEX IF NOT EXISTS computer_hardware_computer ON computer_hardware (computer_id, kind, id);
 
--- the state of an installed network card
 CREATE TABLE IF NOT EXISTS computer_net_cards (
     computer_hardware_id INTEGER PRIMARY KEY REFERENCES computer_hardware(id) ON DELETE CASCADE,
     active               INTEGER NOT NULL,
     monitor_enabled      INTEGER NOT NULL
 );
 
--- the Wi-Fi networks a computer connected to, oldest first (`ConfigOS.savedNetworks`): the last is the most recent,
--- which the player's computer connects to again when it starts
+-- oldest first (`ConfigOS.savedNetworks`); the player reconnects to the last at startup
 CREATE TABLE IF NOT EXISTS computer_saved_networks (
     id            INTEGER PRIMARY KEY,
     computer_id   INTEGER NOT NULL REFERENCES computers(id) ON DELETE CASCADE,

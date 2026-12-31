@@ -57,18 +57,18 @@ pub fn substring(text: &str, units: Range<usize>) -> Cow<'_, str> {
         return Cow::Borrowed(&text[start..end]);
     }
 
-    let mut out = String::with_capacity(end - start.min(end) + 2 * REPLACEMENT.len_utf8());
+    let mut output = String::with_capacity(end - start.min(end) + 2 * REPLACEMENT.len_utf8());
 
     if starts_inside {
-        out.push(REPLACEMENT);
+        output.push(REPLACEMENT);
     }
 
-    out.push_str(&text[start.min(end)..end]);
+    output.push_str(&text[start.min(end)..end]);
     if ends_inside {
-        out.push(REPLACEMENT);
+        output.push(REPLACEMENT);
     }
 
-    Cow::Owned(out)
+    Cow::Owned(output)
 }
 
 #[must_use]

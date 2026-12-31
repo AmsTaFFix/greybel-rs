@@ -1,5 +1,4 @@
-//! What a mission requests of the world (`MissionConfig.Mission`, `ComputerMission`, `MissionItem` and its kinds,
-//! `PreGenNpc`).
+//! Grey Hack `MissionConfig.Mission`, `ComputerMission`, `MissionItem`, `PreGenNpc`.
 
 mod computer_mission;
 mod file_item;

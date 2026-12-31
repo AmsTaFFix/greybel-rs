@@ -1,5 +1,3 @@
-//! `crypto` password, SMTP, and Wi-Fi capture/cracking intrinsics (`CryptoIntrinsics`), one file per method.
-
 use std::ops::ControlFlow;
 
 use greybel_interpreter::{Native, Value, Vm};
@@ -7,7 +5,7 @@ use greyhack_behaviour::check_password;
 
 use crate::error::IntrinsicError;
 use crate::game::client::check::{Proceed, stop};
-use crate::game::client::receiver::{receiver, receiver_or_crash};
+use crate::game::client::receiver::{find_receiver, resolve_receiver};
 use crate::game::client::server::refuse;
 use crate::game::client::{object, receiver};
 use crate::runtime::Handle;
@@ -32,32 +30,28 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ("aircrack", &aircrack::aircrack::NATIVE),
 ];
 
-/// Returns the crypto library's host computer accessed as the session user.
-pub(crate) fn access(vm: &Vm, this: &Value) -> Option<Handle> {
-    receiver::<receiver::Crypto>(vm, this).cloned()
+pub(crate) fn find_access(vm: &Vm, this: &Value) -> Option<Handle> {
+    find_receiver::<receiver::Crypto>(vm, this).cloned()
 }
 
-/// Returns the crypto helper, crashing where Grey Hack dereferences it without a null check.
-fn access_or_crash(vm: &Vm, this: &Value) -> Result<Option<Handle>, IntrinsicError> {
-    Ok(receiver_or_crash::<receiver::Crypto>(vm, this)?.cloned())
+fn resolve_access(vm: &Vm, this: &Value) -> Result<Option<Handle>, IntrinsicError> {
+    Ok(resolve_receiver::<receiver::Crypto>(vm, this)?.cloned())
 }
 
-/// Arguments `CryptoIntrinsics.encrypt` and `decrypt` pass to the server once their checks pass.
 struct FileKey {
     access: Handle,
     path: String,
     password: String,
 }
 
-/// Runs the checks `CryptoIntrinsics.encrypt` and `decrypt` share, in the game's order.
-fn file_key(
+fn parse_file_key(
     vm: &Vm,
     this: &Value,
     intrinsic: &'static str,
     path: &Value,
     password: &Value,
 ) -> Result<Proceed<FileKey>, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(stop(Value::Null));
     }
 
@@ -69,7 +63,7 @@ fn file_key(
         return refuse(intrinsic, &refusal).map(ControlFlow::Break);
     }
 
-    let Some(access) = access_or_crash(vm, this)? else {
+    let Some(access) = resolve_access(vm, this)? else {
         return Ok(stop(Value::Null));
     };
 

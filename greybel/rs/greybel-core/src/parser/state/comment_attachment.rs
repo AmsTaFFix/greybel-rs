@@ -3,22 +3,32 @@ use crate::position::Span;
 
 #[derive(Debug, Default)]
 pub struct CommentAttachment {
-    lead_comments: Vec<Span>,
+    leading_comments: Vec<Span>,
+    /// Same-line comments inside multiline call arguments or after a collection's opening bracket.
+    same_line_comments: Vec<Span>,
     last_statement: Option<NodeId>,
 }
 
 impl CommentAttachment {
     pub fn push_comment(&mut self, comment: Span) {
-        self.lead_comments.push(comment);
+        self.leading_comments.push(comment);
     }
 
     #[must_use]
-    pub fn has_lead_comments(&self) -> bool {
-        !self.lead_comments.is_empty()
+    pub fn has_leading_comments(&self) -> bool {
+        !self.leading_comments.is_empty()
     }
 
     pub fn take_comments(&mut self) -> Vec<Span> {
-        std::mem::take(&mut self.lead_comments)
+        std::mem::take(&mut self.leading_comments)
+    }
+
+    pub fn push_same_line_comment(&mut self, comment: Span) {
+        self.same_line_comments.push(comment);
+    }
+
+    pub fn take_same_line_comments(&mut self) -> Vec<Span> {
+        std::mem::take(&mut self.same_line_comments)
     }
 
     #[must_use]

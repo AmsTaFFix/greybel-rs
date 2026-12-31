@@ -1,11 +1,10 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::{is_admin, number};
+use super::{is_admin, to_number};
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminTick;
 
-/// Advances the deterministic world clock and returns its elapsed seconds.
 #[native(method)]
 #[expect(
     clippy::cast_possible_truncation,
@@ -33,6 +32,6 @@ pub fn tick(vm: &mut Vm, this: &Value, seconds: &Value) -> Result<NativeFuture, 
     Ok(respond(
         vm,
         server(vm)?.send_admin_tick(&message),
-        |_, at| number(at),
+        |_, at| to_number(at),
     ))
 }

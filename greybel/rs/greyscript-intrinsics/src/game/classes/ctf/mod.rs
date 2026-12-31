@@ -1,11 +1,9 @@
-//! CTF object wrappers returned by `get_ctf`.
-
 use greybel_interpreter::{Native, Value, Vm};
 
 use crate::error::IntrinsicError;
 use crate::game::client::object;
 use crate::game::client::object::{GameObject, Kind};
-use crate::game::client::receiver::{self, receiver_for};
+use crate::game::client::receiver::{self, find_method_receiver};
 use crate::protocol::ObjectId;
 use crate::runtime::Handle;
 
@@ -29,12 +27,10 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ),
 ];
 
-/// Constructs the CTF object for server-issued `id`.
 pub(crate) fn create(vm: &mut Vm, id: ObjectId) -> Result<Value, IntrinsicError> {
-    object::create_of(vm, Kind::Ctf, GameObject::Ctf, id)
+    object::create_from_id(vm, Kind::Ctf, GameObject::Ctf, id)
 }
 
-/// Returns the server identity of the CTF object.
-fn ctf(vm: &Vm, this: &Value, method: &str) -> Option<ObjectId> {
-    receiver_for::<receiver::Ctf>(vm, this, method).map(Handle::reference)
+fn find_ctf(vm: &Vm, this: &Value, method: &str) -> Option<ObjectId> {
+    find_method_receiver::<receiver::Ctf>(vm, this, method).map(Handle::reference)
 }

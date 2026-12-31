@@ -1,16 +1,12 @@
 packages:
   - '*'
 
-# Packages of the repository's other TypeScript workspaces, used from their
-# folders: install those workspaces first.
+# Other TypeScript workspaces, linked from their folders; install them first.
 overrides:
   emitter: link:../../common/ts/emitter
   handle-error: link:../../common/ts/handle-error
   presets: link:../../common/ts/presets
   wasm-host: link:../../common/ts/wasm-host
-  duplex-core: link:../../duplex/ts/duplex-core
-  duplex-driver-stdio: link:../../duplex/ts/duplex-driver-stdio
-  duplex-driver-worker: link:../../duplex/ts/duplex-driver-worker
 
 allowBuilds:
   '@playwright/browser-chromium': true
@@ -18,3 +14,7 @@ allowBuilds:
   core-js-pure: false
   esbuild: true
   keytar: false
+
+# Install new @typeport releases without pnpm's minimum-release-age delay.
+minimumReleaseAgeExclude:
+  - '@typeport/*'

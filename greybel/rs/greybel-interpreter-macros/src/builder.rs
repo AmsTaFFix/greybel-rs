@@ -106,7 +106,7 @@ impl<'a> Builder<'a> {
                     )
                 };
                 let error = quote! {
-                    #interpreter::RuntimeError::invalid_argument(#parameter, #expected_type)
+                    #interpreter::RuntimeError::new_invalid_argument(#parameter, #expected_type)
                 };
                 let fail = if self.is_async() {
                     quote! {

@@ -3,18 +3,17 @@ use greyhack_world::{PlayerOptions, World};
 use greyhack_world_core::ComputerId;
 use greyhack_world_creation::{ComputerOptions, NetworkOptions};
 
-/// A random file of a home: the path, its kind, owner, group and permissions.
-pub type Entry = (String, FileKind, String, String, String);
+pub type FileEntry = (String, FileKind, String, String, String);
 
-pub async fn random_files(world: &World, computer: ComputerId) -> Vec<Entry> {
-    let mut found = Vec::new();
+pub async fn random_files(world: &World, computer: ComputerId) -> Vec<FileEntry> {
+    let mut files = Vec::new();
 
     for user in world
         .modules
         .core
         .computers
         .users
-        .users(computer)
+        .list_users(computer)
         .await
         .unwrap()
     {
@@ -27,14 +26,22 @@ pub async fn random_files(world: &World, computer: ComputerId) -> Vec<Entry> {
             .core
             .files
             .lookup
-            .folder(computer, &format!("/home/{}", user.name), false)
+            .find_folder(computer, &format!("/home/{}", user.name), false)
             .await
             .unwrap()
         else {
             continue;
         };
 
-        for file in world.modules.core.files.lookup.files(&home).await.unwrap() {
+        for file in world
+            .modules
+            .core
+            .files
+            .lookup
+            .list_files(&home)
+            .await
+            .unwrap()
+        {
             let Some(data) = file.data() else {
                 continue;
             };
@@ -43,7 +50,7 @@ pub async fn random_files(world: &World, computer: ComputerId) -> Vec<Entry> {
                 data.kind,
                 FileKind::ChatLog | FileKind::Pdf | FileKind::Image
             ) {
-                found.push((
+                files.push((
                     file.path.clone(),
                     data.kind,
                     file.owner.clone(),
@@ -54,14 +61,14 @@ pub async fn random_files(world: &World, computer: ComputerId) -> Vec<Entry> {
         }
     }
 
-    found.sort_by(|a, b| a.0.cmp(&b.0));
+    files.sort_by(|a, b| a.0.cmp(&b.0));
 
-    found
+    files
 }
 
-pub async fn generated(computers: u32) -> (World, Vec<ComputerId>) {
+pub async fn generate_world_with_computers(computers: u32) -> (World, Vec<ComputerId>) {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
-    let mut found = Vec::new();
+    let mut computer_ids = Vec::new();
 
     for _ in 0..computers {
         let router = world
@@ -75,7 +82,7 @@ pub async fn generated(computers: u32) -> (World, Vec<ComputerId>) {
             .await
             .unwrap();
 
-        found.push(
+        computer_ids.push(
             world
                 .modules
                 .creation
@@ -87,5 +94,5 @@ pub async fn generated(computers: u32) -> (World, Vec<ComputerId>) {
         );
     }
 
-    (world, found)
+    (world, computer_ids)
 }

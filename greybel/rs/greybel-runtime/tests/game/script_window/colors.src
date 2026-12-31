@@ -1,0 +1,17 @@
+window = create_window("colors", 400, 360)
+button = window.add_button("button", "Colored")
+button.set_color("#AA3300")
+progress = window.add_progress("progress", 0.6)
+progress.set_color("#33CC66")
+row = window.add_row("row")
+row.set_color("#203040")
+row.add_label("row_label", "In a row")
+row.add_button("row_button", "Row")
+column = window.add_column("column")
+column.set_color("#402030")
+column.add_label("column_label", "In a column")
+window.add_button("plain", "Plain")
+window.show
+while true
+	window.wait_event
+end while

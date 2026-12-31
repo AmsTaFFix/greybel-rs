@@ -26,7 +26,7 @@ impl Part {
         Self { text, origins }
     }
 
-    pub(super) fn plain(text: String) -> Self {
+    pub(super) fn without_origins(text: String) -> Self {
         Self::new(text, &[])
     }
 }
@@ -35,16 +35,16 @@ impl Part {
 pub(super) struct PendingOutput {
     text: String,
     origins: Vec<Option<Origin>>,
-    started: bool,
+    has_content: bool,
 }
 
 impl PendingOutput {
     pub(super) fn push(&mut self, part: &Part) {
-        if self.started {
+        if self.has_content {
             self.text.push('\n');
         }
 
-        self.started = true;
+        self.has_content = true;
         self.text.push_str(&part.text);
         self.origins.extend_from_slice(&part.origins);
     }
@@ -54,7 +54,7 @@ impl PendingOutput {
             .ids()
             .map(|id| graph.module(id).uri.to_string())
             .collect();
-        let source_map = SourceMap::of_lines(self.origins.iter().map(|origin| {
+        let source_map = SourceMap::from_lines(self.origins.iter().map(|origin| {
             origin.map(|origin| Location::new(&uris[origin.module.index()], origin.line))
         }));
 

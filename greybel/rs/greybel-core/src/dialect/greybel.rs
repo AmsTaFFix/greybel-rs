@@ -15,14 +15,14 @@ pub(super) const RULES: RuleTable = RuleTable {
     statements: &[Core::STATEMENTS, GreybelRuleTable::STATEMENTS],
     prefix: &[Core::PREFIX, GreybelRuleTable::PREFIX],
     infix: &[Core::INFIX, GreybelRuleTable::INFIX],
-    precedence: precedence_table,
+    precedence: Version::greybel_precedence,
     lexer: LEXER,
     relaxed_separators: true,
     parameter_defaults: ParameterDefaultPolicy::Expression,
-    single_line_loops: true,
-    checks_open_blocks_per_function: true,
+    shorthand_loops: true,
+    per_function_open_block_check: true,
     trailing_call_comma: true,
-    functions_in_single_line_if: true,
+    functions_in_shorthand_if: true,
     multiline_strings: MultilineStringPolicy::Always,
     features: SyntaxFeatures::ALL,
 };
@@ -32,10 +32,10 @@ pub(super) const STRICT_RULES: RuleTable = RuleTable {
     lexer: LexerRuleTable { ..LEXER },
     relaxed_separators: false,
     parameter_defaults: ParameterDefaultPolicy::ParenthesizedLiterals,
-    single_line_loops: false,
-    checks_open_blocks_per_function: true,
+    shorthand_loops: false,
+    per_function_open_block_check: true,
     trailing_call_comma: false,
-    functions_in_single_line_if: false,
+    functions_in_shorthand_if: false,
     multiline_strings: MultilineStringPolicy::ByVersion,
     features: SyntaxFeatures::NONE,
     ..RULES
@@ -47,13 +47,14 @@ pub(super) const LEXER: LexerRuleTable = LexerRuleTable {
     hash_identifiers: true,
 };
 
-pub(super) fn precedence_table(version: Version) -> PrecedenceTable {
-    version
-        .precedence()
-        .insert_after(
-            Precedence::Isa,
-            &[Precedence::BitwiseOr, Precedence::BitwiseAnd],
-        )
-        .insert_after(Precedence::AddSub, &[Precedence::Shift])
-        .insert_before(Precedence::Or, &[Precedence::Ternary, Precedence::Coalesce])
+impl Version {
+    pub(super) fn greybel_precedence(self) -> PrecedenceTable {
+        self.precedence()
+            .insert_after(
+                Precedence::Isa,
+                &[Precedence::BitwiseOr, Precedence::BitwiseAnd],
+            )
+            .insert_after(Precedence::AddSub, &[Precedence::Shift])
+            .insert_before(Precedence::Or, &[Precedence::Ternary, Precedence::Coalesce])
+    }
 }

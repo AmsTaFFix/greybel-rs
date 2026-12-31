@@ -1,5 +1,5 @@
 use crate::support::workspace::message_texts;
-use crate::support::{PATH, greyscript, miniscript, with_document};
+use crate::support::{PATH, greyscript_globals, miniscript_globals, with_document};
 
 #[test]
 fn should_type_each_call_by_its_arguments() {
@@ -22,7 +22,7 @@ fn should_type_each_call_by_its_arguments() {
             items = []
             e = pickFirst(items)";
 
-    let types = miniscript(source, &["a", "b", "c", "d", "e"]);
+    let types = miniscript_globals(source, &["a", "b", "c", "d", "e"]);
 
     assert_eq!(types, ["number", "string", "string", "number", "number"]);
 }
@@ -54,7 +54,7 @@ fn should_type_each_call_by_its_receiver() {
             a = first.getName()
             b = second.getName()";
 
-    let types = miniscript(source, &["name", "childName", "a", "b"]);
+    let types = miniscript_globals(source, &["name", "childName", "a", "b"]);
 
     assert_eq!(types, ["string", "string", "string", "number"]);
 }
@@ -73,7 +73,7 @@ fn should_bind_an_explicit_self_to_the_receiver_or_first_argument() {
             detached = @obj.pickName
             bound = detached({\"name\": 42}, 0)";
 
-    let types = miniscript(source, &["shifted", "bound"]);
+    let types = miniscript_globals(source, &["shifted", "bound"]);
 
     assert_eq!(types, ["string", "number"]);
 }
@@ -111,7 +111,7 @@ fn should_show_inherited_methods_the_callers_class() {
             leaf = obj.leafMethod
             mid = obj.midMethod";
 
-    let types = miniscript(
+    let types = miniscript_globals(
         source,
         &["whatever", "create", "extra", "missing", "leaf", "mid"],
     );
@@ -150,11 +150,11 @@ fn should_combine_branches_and_helpers() {
             inner = function(x)
               return x
             end function
-            outer = function(y)
+            helper = function(y)
               return inner(y)
             end function
-            c = outer(1)
-            d = outer(\"hi\")
+            c = helper(1)
+            d = helper(\"hi\")
             e = inner(c)
             f = inner(e)
             obj = {}
@@ -167,7 +167,7 @@ fn should_combine_branches_and_helpers() {
             end function
             g = obj.getName()";
 
-    let types = miniscript(source, &["a", "b", "c", "d", "f", "g"]);
+    let types = miniscript_globals(source, &["a", "b", "c", "d", "f", "g"]);
 
     assert_eq!(
         types,
@@ -213,7 +213,7 @@ fn should_settle_recursive_calls() {
             c = first(1, 0)
             d = first(\"hi\", 0)";
 
-    let types = miniscript(source, &["a", "b", "c", "d"]);
+    let types = miniscript_globals(source, &["a", "b", "c", "d"]);
 
     assert_eq!(types, ["number", "string", "number", "string"]);
 }
@@ -252,7 +252,7 @@ fn should_give_maps_and_lists_made_in_a_call_to_it() {
             g = makeNames(first)
             h = pickFirst(second)";
 
-    let types = miniscript(source, &["a", "b", "c", "d", "e", "f", "g", "h"]);
+    let types = miniscript_globals(source, &["a", "b", "c", "d", "e", "f", "g", "h"]);
 
     assert_eq!(
         types,
@@ -313,7 +313,7 @@ fn should_keep_what_a_closures_call_captured() {
             n = l()
             o = m()";
 
-    let types = miniscript(source, &["f", "a", "b", "c", "d", "e", "k", "n", "o"]);
+    let types = miniscript_globals(source, &["f", "a", "b", "c", "d", "e", "k", "n", "o"]);
 
     assert_eq!(
         types,
@@ -343,7 +343,7 @@ fn should_pass_null_for_missing_arguments() {
             b = orDefault
             c = orDefault(null, 2)";
 
-    let types = greyscript(source, &["a", "b", "c"]);
+    let types = greyscript_globals(source, &["a", "b", "c"]);
 
     assert_eq!(types, ["number or string", "string", "number"]);
 }
@@ -355,7 +355,7 @@ fn should_type_a_call_by_the_arguments_its_body_reads() {
             end function
             a = second(missing, 1)";
 
-    let types = miniscript(source, &["a"]);
+    let types = miniscript_globals(source, &["a"]);
 
     assert_eq!(types, ["list<number>"]);
 }
@@ -373,7 +373,7 @@ fn should_not_type_a_call_by_a_receiver_its_body_does_not_read() {
             other = Other.make
             a = other.extra";
 
-    let types = miniscript(source, &["a"]);
+    let types = miniscript_globals(source, &["a"]);
 
     assert_eq!(types, ["string"]);
 }
@@ -386,7 +386,7 @@ fn should_not_type_a_call_by_its_arguments_when_they_cannot_change_its_result() 
             end function
             a = empty(missing)";
 
-    let types = miniscript(source, &["a"]);
+    let types = miniscript_globals(source, &["a"]);
 
     assert_eq!(types, ["list<unknown>"]);
 }

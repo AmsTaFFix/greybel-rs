@@ -1,0 +1,7 @@
+<Solution>
+  <!-- The plugin builds only in its BepInEx configurations. -->
+  <Project Path="src/GreyHackBrowser.csproj">
+    <Build Project="false" />
+  </Project>
+  <Project Path="tests/GreyHackBrowser.Tests.csproj" />
+</Solution>

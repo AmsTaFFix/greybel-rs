@@ -16,7 +16,7 @@ public static class Repository
         "..",
         "protocols",
         "greyhack",
-        "1.0.protocol"
+        "model.protocol"
     );
 
     private static string GetFolder(string name) =>

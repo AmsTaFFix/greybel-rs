@@ -38,7 +38,7 @@ struct HostData {
     intrinsics: Option<Pin>,
 }
 
-fn host_data_with_cache(
+fn resolve_cached_host_data(
     vm: &mut Vm,
     select: fn(&mut HostData) -> &mut Option<Pin>,
     create: fn(&mut Vm) -> Value,
@@ -114,7 +114,7 @@ pub fn stack_trace(vm: &mut Vm) -> Vec<String> {
 
 #[native]
 pub fn version(vm: &mut Vm) -> Value {
-    host_data_with_cache(
+    resolve_cached_host_data(
         vm,
         |cache| &mut cache.version,
         |vm| {
@@ -139,7 +139,7 @@ pub fn version(vm: &mut Vm) -> Value {
 
 #[native]
 pub fn intrinsics(vm: &mut Vm) -> Value {
-    host_data_with_cache(
+    resolve_cached_host_data(
         vm,
         |cache| &mut cache.intrinsics,
         |vm| {
@@ -207,7 +207,7 @@ pub fn ref_equals(vm: &mut Vm, a: &Value, b: &Value) -> bool {
         (Value::String(a), Value::String(b)) => a.ptr_eq(b),
         (Value::List(a), Value::List(b)) => a == b,
         (Value::Map(a), Value::Map(b)) => a == b,
-        (Value::Function(_), Value::Function(_)) => vm.heap().equal(a, b),
+        (Value::Function(_), Value::Function(_)) => vm.heap().is_equal(a, b),
         _ => false,
     }
 }

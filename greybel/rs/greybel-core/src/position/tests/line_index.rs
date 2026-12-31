@@ -1,7 +1,7 @@
 #[path = "support/line_index.rs"]
 mod support;
 
-use support::{ROUND_TRIP_SOURCE, UTF16, char_by_char, padded_sources, round_trip_columns};
+use support::{ROUND_TRIP_SOURCE, UTF16, index_char_by_char, padded_sources, round_trip_columns};
 
 use super::*;
 
@@ -86,7 +86,7 @@ fn should_invert_the_position_of_every_character() {
                 .filter(move |&(at, _)| {
                     !(source[..at].ends_with('\r') && source[at..].starts_with('\n'))
                 })
-                .map(move |(at, _)| (columns, offset(at)))
+                .map(move |(at, _)| (columns, Span::to_offset(at)))
         })
         .map(|(columns, at)| (columns, at, index.position(at, columns)))
         .collect();
@@ -105,7 +105,7 @@ fn should_invert_the_position_of_every_character() {
 fn should_invert_the_end_position() {
     let source = ROUND_TRIP_SOURCE;
     let index = LineIndex::new(source);
-    let end = offset(source.len());
+    let end = Span::to_offset(source.len());
     let positions = round_trip_columns().map(|columns| (columns, index.position(end, columns)));
 
     let outcomes = positions.map(|(columns, position)| index.offset(position, columns));
@@ -167,6 +167,6 @@ fn should_index_long_plain_runs_like_a_char_by_char_scan() {
         .collect();
 
     for (source, index) in sources.iter().zip(&indexes) {
-        assert_eq!(*index, char_by_char(source), "{source:?}");
+        assert_eq!(*index, index_char_by_char(source), "{source:?}");
     }
 }

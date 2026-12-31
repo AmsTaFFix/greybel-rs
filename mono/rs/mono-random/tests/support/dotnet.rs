@@ -1,4 +1,4 @@
-pub const DOTNET: &[(i32, [f64; 4], [usize; 4])] = &[
+pub const DOTNET_SAMPLES: &[(i32, [f64; 4], [usize; 4])] = &[
     (
         0,
         [

@@ -1,11 +1,8 @@
-//! Conversions between administrator protocol options and generation options.
-
 use greyhack_world_programs::protocol::{
     AdminFailure, ComputerOptions as ComputerOptionsMessage,
     NetworkOptions as NetworkOptionsMessage,
 };
 
-/// Created router or computer ID, or the creation failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Creation<T> {
     Object(T),

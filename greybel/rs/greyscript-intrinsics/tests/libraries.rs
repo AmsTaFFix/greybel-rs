@@ -5,13 +5,13 @@ use greyhack_world_libraries::Library;
 
 use crate::support::add_library;
 use crate::support::scripts::run_on_host;
-use crate::support::system_log::world_with_service;
+use crate::support::system_log::create_world_with_service;
 
 #[test]
 fn should_fail_when_including_malformed_library_json() {
     let mut world = block_on(World::new(&PlayerOptions::default())).expect("a world");
     let player = world.handle.player();
-    let mut data = FileData::library(0);
+    let mut data = FileData::from_library_size(0);
 
     data.content = "not json".to_owned();
     add_library(&mut world, player, "bad.so", data, None);
@@ -24,8 +24,8 @@ fn should_fail_when_including_malformed_library_json() {
 
 #[test]
 fn should_fail_when_net_use_reads_malformed_library_json() {
-    let (mut world, target) = world_with_service();
-    let mut data = FileData::library(0);
+    let (mut world, target) = create_world_with_service();
+    let mut data = FileData::from_library_size(0);
 
     data.content = "not json".to_owned();
     add_library(
@@ -48,7 +48,7 @@ fn should_fail_when_net_use_reads_malformed_library_json() {
 
 #[test]
 fn should_return_null_when_a_net_session_library_is_no_longer_a_library() {
-    let (world, target) = world_with_service();
+    let (world, target) = create_world_with_service();
     let script = format!(
         "remote = get_shell.connect_service(\"{}\", {}, \"{}\", \"{}\"); pc = remote.host_computer; mx = include_lib(\"/lib/metaxploit.so\"); session = mx.net_use(\"{}\", {}); pc.touch(\"/root\", \"notlib.txt\"); pc.File(\"/root/notlib.txt\").move(\"/lib\", \"lib{}.so\"); print session.dump_lib",
         target.address,
@@ -87,7 +87,7 @@ fn should_include_a_library_by_its_content_rather_than_its_name() {
         &mut world,
         player,
         "renamed.so",
-        FileData::library(0),
+        FileData::from_library_size(0),
         Some(Library {
             kind: LibraryKind::Crypto,
             version: FIRST_VERSION.to_owned(),
@@ -98,7 +98,7 @@ fn should_include_a_library_by_its_content_rather_than_its_name() {
         &mut world,
         player,
         "libsmtp.so",
-        FileData::library(0),
+        FileData::from_library_size(0),
         Some(Library {
             kind: LibraryKind::Smtp,
             version: FIRST_VERSION.to_owned(),
@@ -109,14 +109,20 @@ fn should_include_a_library_by_its_content_rather_than_its_name() {
         &mut world,
         player,
         "libftp.so",
-        FileData::library(0),
+        FileData::from_library_size(0),
         Some(Library {
             kind: LibraryKind::Ftp,
             version: FIRST_VERSION.to_owned(),
             zones: Vec::new(),
         }),
     );
-    add_library(&mut world, player, "empty.so", FileData::library(0), None);
+    add_library(
+        &mut world,
+        player,
+        "empty.so",
+        FileData::from_library_size(0),
+        None,
+    );
 
     let code = r#"
 print typeof(include_lib("/lib/renamed.so"))

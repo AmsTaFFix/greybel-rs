@@ -1,13 +1,5 @@
 #![deny(clippy::await_holding_refcell_ref)]
 
-//! The Grey Hack services domain: apt sources and packages, repository caches and upgrades,
-//! computer-service installation and control, shop catalogs, and SQL-service records.
-//!
-//! [`ServicesModule`] registers the domain schema, services, and service-restart routine. The
-//! composition root registers [`routes::register`] for its concrete world. Library files reference
-//! stored library identities through core. Public entities, object handles, and services are
-//! re-exported at the crate root; repositories remain private.
-
 pub mod model;
 pub mod objects;
 pub mod routes;
@@ -25,17 +17,12 @@ pub use objects::{AptClientHandle, ServiceHandle, ServiceRef};
 pub use services::*;
 use storage::AptRepository;
 
-/// Services and the package-repository table of this domain.
 #[derive(Clone)]
 pub struct ServicesModule {
-    /// Package sources, repositories, installation, and upgrades.
     pub apt: Rc<Apt>,
-    /// Root-only computer-service installation, start, and stop.
     pub control: Rc<ServiceControl>,
-    /// Service files, ports, shop catalogs, and records.
-    pub installs: Rc<InstallService>,
-    /// Service-restart routine.
-    pub restart: Rc<ServiceRestart>,
+    pub installer: Rc<InstallService>,
+    pub restart_routine: Rc<ServiceRestart>,
 }
 
 impl ServicesModule {
@@ -43,35 +30,35 @@ impl ServicesModule {
         let world: &WorldRef = registry.world();
         let scheduler = registry.scheduler();
         let repositories = Rc::new(AptRepository::new(world.db().clone()));
-        let installs = Rc::new(InstallService::new(
-            registry.get(),
-            registry.get(),
-            registry.get(),
-            registry.get(),
+        let installer = Rc::new(InstallService::new(
+            registry.request(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
         ));
         let apt = Rc::new(Apt::new(
             repositories,
-            registry.get(),
-            registry.get(),
-            registry.get(),
-            registry.get(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
         ));
         let control = Rc::new(ServiceControl::new(
-            registry.get(),
-            registry.get(),
-            registry.get(),
-            registry.get(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
         ));
 
         Self {
             apt,
             control,
-            installs,
-            restart: Rc::new(ServiceRestart::new(world, registry.get(), scheduler)),
+            installer,
+            restart_routine: Rc::new(ServiceRestart::new(world, registry.request(), scheduler)),
         }
     }
 
-    /// Returns the services schema in creation order.
     #[must_use]
     pub fn schema() -> DomainSchema {
         DomainSchema::new(
@@ -88,13 +75,13 @@ impl Module for ServicesModule {
     fn register(registry: &Rc<Registry>) -> Self {
         let module = Self::new(registry);
 
-        registry.register_routine(module.restart.clone());
+        registry.register_routine(module.restart_routine.clone());
         registry.register_schema(Self::schema());
         registry.register_service(Rc::new(module.clone()));
         registry.register_service(module.apt.clone());
         registry.register_service(module.control.clone());
-        registry.register_service(module.installs.clone());
-        registry.register_service(module.restart.clone());
+        registry.register_service(module.installer.clone());
+        registry.register_service(module.restart_routine.clone());
 
         module
     }

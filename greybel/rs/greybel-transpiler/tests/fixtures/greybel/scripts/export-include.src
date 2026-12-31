@@ -1,0 +1,2 @@
+#import m from "../dependencies/exports-with-includes.src"
+print m

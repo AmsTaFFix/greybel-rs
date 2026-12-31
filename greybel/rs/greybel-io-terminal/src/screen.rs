@@ -30,10 +30,10 @@ impl<W: Write> TerminalScreen<W> {
         if options.replace {
             match self.cursor.get() {
                 LineCursor::Blank => {}
-                LineCursor::InLine => erase_line(out)?,
+                LineCursor::InLine => Self::erase_line(out)?,
                 LineCursor::BelowLine => {
                     MoveToPreviousLine(1).write_ansi(out)?;
-                    erase_line(out)?;
+                    Self::erase_line(out)?;
                 }
             }
         }
@@ -43,7 +43,7 @@ impl<W: Write> TerminalScreen<W> {
             out.push(NEW_LINE);
         }
 
-        self.cursor.set(self.cursor.get().after(text, options));
+        self.cursor.set(self.cursor.get().advance(text, options));
 
         Ok(())
     }
@@ -61,19 +61,19 @@ impl<W: Write> TerminalScreen<W> {
 
         for output in batch {
             let _ = match output {
-                Output::Print { text, options } => self.print(&mut out, text, *options),
+                Output::Print { text, options, .. } => self.print(&mut out, text, *options),
                 Output::Clear => self.clear(&mut out),
             };
         }
 
         out
     }
-}
 
-fn erase_line(out: &mut String) -> fmt::Result {
-    Clear(ClearType::CurrentLine).write_ansi(out)?;
+    fn erase_line(out: &mut String) -> fmt::Result {
+        Clear(ClearType::CurrentLine).write_ansi(out)?;
 
-    MoveToColumn(0).write_ansi(out)
+        MoveToColumn(0).write_ansi(out)
+    }
 }
 
 impl Default for TerminalScreen {

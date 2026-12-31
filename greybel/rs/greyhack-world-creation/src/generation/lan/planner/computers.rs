@@ -1,29 +1,27 @@
-//! Planning the computers of a device: servers, cameras, appliances, and their addresses and ports.
-
-use greyhack_behaviour::{DeviceKind, NetworkKind, ServiceId, same_subnet};
+use greyhack_behaviour::{DeviceKind, NetworkKind, ServiceId, is_same_subnet};
 
 use super::Planner;
-use super::addresses::{format_address, next_address, parse};
-use super::services::{main_service, repeatable};
+use super::addresses::{advance_address, format_address, parse};
+use super::services::{is_main_service, is_repeatable};
 use crate::ForwardLayout;
 use crate::generation::lan::{ComputerPlan, Pool, PoolService, ServicePlan};
 
 impl Planner<'_> {
-    /// `PreCrearSubnet`: creates `count` computers for `device`. At most two are servers unless
-    /// `servers` assigns every remaining public service to the first computer.
-    pub(super) fn computers(
+    pub(super) fn add_computers(
         &mut self,
         device: usize,
         count: u32,
-        servers: bool,
+        servers_only: bool,
         start: Option<[u32; 4]>,
     ) {
         let mut pool = Pool::Public;
-        let isolated =
-            !servers && self.devices[device].is_hub() && count > 1 && self.next(0, 4) < 1;
+        let has_private_subnet = !servers_only
+            && self.devices[device].is_hub()
+            && count > 1
+            && self.draw_range(0, 4) < 1;
 
-        if isolated {
-            let address = next_address(self.new_subnet_base(), 1);
+        if has_private_subnet {
+            let address = advance_address(self.create_subnet_base(), 1);
             let gateway = format_address(address);
 
             self.devices[device].private_gateway.clone_from(&gateway);
@@ -40,52 +38,51 @@ impl Planner<'_> {
             self.pending_gateways.push(((device, index), count));
         }
 
-        if servers {
-            self.public
-                .retain(|entry| !repeatable(entry.service, self.kind));
+        if servers_only {
+            self.public_services
+                .retain(|entry| !is_repeatable(entry.service, self.kind));
         }
 
         let mut server_count = 0;
         let mut address = start.unwrap_or(self.cursor);
 
         for _ in 0..count {
-            if !servers && self.pool(pool).is_empty() {
+            if !servers_only && self.pool(pool).is_empty() {
                 pool = Pool::Private;
             }
 
-            address = next_address(address, 1);
+            address = advance_address(address, 1);
 
             if start.is_none() {
                 self.cursor = address;
             }
 
             if self.pool(pool).is_empty()
-                || (!servers && (server_count >= 3 || self.next(0, 100) >= 80))
+                || (!servers_only && (server_count >= 3 || self.draw_range(0, 100) >= 80))
             {
-                self.device_computer(device, address);
+                self.add_device_computer(device, address);
                 continue;
             }
 
             server_count += 1;
-            self.server(device, address, pool, servers, isolated);
+            self.plan_server(device, address, pool, servers_only, has_private_subnet);
         }
     }
 
-    /// Creates a server for `device` at `address`, drawing services from `pool`.
-    pub(crate) fn server(
+    pub(crate) fn plan_server(
         &mut self,
         device: usize,
         address: [u32; 4],
         pool: Pool,
-        all: bool,
-        isolated: bool,
+        all_services: bool,
+        has_private_subnet: bool,
     ) {
-        let available =
+        let available_count =
             u32::try_from(self.pool(pool).len()).expect("value fits the target integer type");
-        let mut count = if all {
-            available + 1
+        let mut count = if all_services {
+            available_count + 1
         } else {
-            self.next(1, available + 1)
+            self.draw_range(1, available_count + 1)
         };
         let is_router = self.devices[device].is_router();
 
@@ -100,9 +97,9 @@ impl Planner<'_> {
             count += 1;
         }
 
-        let mut forwarded = is_router && self.next(0, 4) > 1;
+        let mut forward_ports = is_router && self.draw_range(0, 4) > 1;
         let mut choice: Vec<PoolService> = Vec::new();
-        let mut drop_service: Vec<PoolService> = Vec::new();
+        let mut dropped_services: Vec<PoolService> = Vec::new();
 
         for _ in 0..count {
             let len =
@@ -112,7 +109,7 @@ impl Planner<'_> {
                 break;
             }
 
-            let index = self.next(0, len) as usize;
+            let index = self.draw_range(0, len) as usize;
             let entry = self.pool(pool)[index];
 
             if choice.contains(&entry) {
@@ -121,30 +118,29 @@ impl Planner<'_> {
 
             choice.push(entry);
 
-            if repeatable(entry.service, self.kind) {
-                if self.next(0, 24) == 0 {
+            if is_repeatable(entry.service, self.kind) {
+                if self.draw_range(0, 24) == 0 {
                     self.pool(pool).retain(|other| *other != entry);
                 }
 
                 continue;
             }
 
-            if main_service(entry.service, self.kind) {
-                // `RevertGenComputer`: only router computers run network main services.
+            if is_main_service(entry.service, self.kind) {
                 if !is_router {
-                    let back = std::mem::take(&mut drop_service);
+                    let restored_services = std::mem::take(&mut dropped_services);
 
-                    self.pool(pool).extend(back);
+                    self.pool(pool).extend(restored_services);
                     choice.clear();
-                    self.plain_computer(device, address);
+                    self.add_plain_computer(device, address);
                     break;
                 }
 
-                forwarded = true;
+                forward_ports = true;
             }
 
             self.pool(pool).retain(|other| *other != entry);
-            drop_service.push(entry);
+            dropped_services.push(entry);
         }
 
         if !choice.is_empty() {
@@ -153,20 +149,19 @@ impl Planner<'_> {
                 address,
                 DeviceKind::Computer,
                 &choice,
-                forwarded && !isolated,
+                forward_ports && !has_private_subnet,
             );
         }
     }
 
-    /// `ConfigDevices`: creates a standard computer, camera, or smart appliance at `address`.
-    pub(crate) fn device_computer(&mut self, device: usize, address: [u32; 4]) {
+    pub(crate) fn add_device_computer(&mut self, device: usize, address: [u32; 4]) {
         let kind = self.device_draw.draw(self.rng, self.kind);
 
         let services: &[ServiceId] = match kind {
             DeviceKind::Camera => &[ServiceId::Http, ServiceId::Cam],
             DeviceKind::Fridge | DeviceKind::Microwave => &[ServiceId::SmartAppliance],
             _ => {
-                self.plain_computer(device, address);
+                self.add_plain_computer(device, address);
 
                 return;
             }
@@ -181,7 +176,7 @@ impl Planner<'_> {
             .collect();
 
         if kind == DeviceKind::Camera {
-            self.camera(device, address);
+            self.add_camera(device, address);
 
             return;
         }
@@ -189,8 +184,7 @@ impl Planner<'_> {
         self.add_server(device, address, kind, &services, false);
     }
 
-    /// `CreateCamera`: creates a camera with web and camera services at `address` under `device`.
-    pub(super) fn camera(&mut self, device: usize, address: [u32; 4]) {
+    pub(super) fn add_camera(&mut self, device: usize, address: [u32; 4]) {
         let services: Vec<PoolService> = [ServiceId::Http, ServiceId::Cam]
             .into_iter()
             .map(|service| PoolService {
@@ -204,7 +198,6 @@ impl Planner<'_> {
         self.add_server(device, address, DeviceKind::Camera, &services, false);
     }
 
-    /// Returns whether the plan includes a fridge or microwave (`NetworkLan.HasSmartAppliance`).
     pub(super) fn has_smart_appliance(&self) -> bool {
         self.devices.iter().any(|device| {
             device
@@ -214,8 +207,6 @@ impl Planner<'_> {
         })
     }
 
-    /// Returns the address after the highest address using `gateway`, including routers and
-    /// switches in its subnet (`NetworkLan.GetNextIP`).
     pub(super) fn next_ip(&self, gateway: &str) -> [u32; 4] {
         let mut highest = parse(gateway);
 
@@ -228,7 +219,7 @@ impl Planner<'_> {
                 .chain(
                     (!device.local_ip.is_empty()
                         && device.local_ip != gateway
-                        && same_subnet(&device.local_ip, gateway))
+                        && is_same_subnet(&device.local_ip, gateway))
                     .then_some(device.local_ip.as_str()),
                 );
 
@@ -241,10 +232,10 @@ impl Planner<'_> {
             }
         }
 
-        next_address(highest, 1)
+        advance_address(highest, 1)
     }
 
-    pub(crate) fn plain_computer(&mut self, device: usize, address: [u32; 4]) {
+    pub(crate) fn add_plain_computer(&mut self, device: usize, address: [u32; 4]) {
         self.attach(
             device,
             ComputerPlan {
@@ -256,36 +247,34 @@ impl Planner<'_> {
         );
     }
 
-    /// `PreCrearServidor`: creates a computer at `address` with `services`. Each service uses the
-    /// first available `next_port` at or after its default; `forwarded` adds main-router forwards.
     pub(crate) fn add_server(
         &mut self,
         device: usize,
         address: [u32; 4],
         kind: DeviceKind,
         services: &[PoolService],
-        forwarded: bool,
+        forward_ports: bool,
     ) {
         let lan_ip = format_address(address);
-        let mut services_of_server: Vec<ServicePlan> = Vec::new();
+        let mut server_services: Vec<ServicePlan> = Vec::new();
 
         for entry in services {
             let mut port = entry.service.default_port();
 
-            while services_of_server.iter().any(|other| other.port == port) {
+            while server_services.iter().any(|other| other.port == port) {
                 port += 1;
             }
 
-            services_of_server.push(ServicePlan {
+            server_services.push(ServicePlan {
                 service: entry.service,
                 port,
                 closed: entry.closed,
             });
 
-            if forwarded {
-                let number = self.external_port(port, entry.service);
+            if forward_ports {
+                let number = self.allocate_external_port(port, entry.service);
 
-                self.table.push(ForwardLayout {
+                self.forward_table.push(ForwardLayout {
                     number,
                     lan_ip: lan_ip.clone(),
                     port,
@@ -303,14 +292,12 @@ impl Planner<'_> {
                 kind,
                 local_ip: lan_ip,
                 gateway: String::new(),
-                services: services_of_server,
+                services: server_services,
             },
         );
     }
 
-    /// `Router.GetNextExternalPort`: returns the first unused public port at or after `port`.
-    /// Starts randomly for drop_service except SQL services.
-    pub(super) fn external_port(&mut self, port: u16, service: ServiceId) -> u16 {
+    pub(super) fn allocate_external_port(&mut self, port: u16, service: ServiceId) -> u16 {
         let next_port = |table: &[ForwardLayout], from: u16| {
             let mut number = from;
 
@@ -320,7 +307,7 @@ impl Planner<'_> {
 
             number
         };
-        let number = next_port(&self.table, port);
+        let number = next_port(&self.forward_table, port);
 
         if number != port
             && !matches!(
@@ -328,17 +315,15 @@ impl Planner<'_> {
                 ServiceId::Students | ServiceId::Criminals | ServiceId::Employees
             )
         {
-            let random =
-                u16::try_from(self.next(1024, 65501)).expect("value fits the target integer type");
+            let random = u16::try_from(self.draw_range(1024, 65501))
+                .expect("value fits the target integer type");
 
-            return next_port(&self.table, random);
+            return next_port(&self.forward_table, random);
         }
 
         number
     }
 
-    /// `ConfigGateway`: places `computer` under `device`. Uses the device private gateway, the
-    /// device itself for routers and switches, or waits for router adoption under a hub.
     pub(super) fn attach(&mut self, device: usize, mut computer: ComputerPlan) {
         let holder = &self.devices[device];
 
@@ -348,11 +333,11 @@ impl Planner<'_> {
             computer.gateway.clone_from(&holder.local_ip);
         }
 
-        let waits = computer.gateway.is_empty() && holder.is_hub();
+        let has_pending_gateway = computer.gateway.is_empty() && holder.is_hub();
 
         self.devices[device].computers.push(computer);
 
-        if waits {
+        if has_pending_gateway {
             let index = self.devices[device].computers.len() - 1;
 
             self.pending_hub.push((device, index));

@@ -4,7 +4,7 @@ use super::NodeList;
 pub struct ScopeData {
     pub namespaces: NodeList,
     pub definitions: NodeList,
-    pub returns: NodeList,
+    pub return_statements: NodeList,
 }
 
 pub trait Scope {

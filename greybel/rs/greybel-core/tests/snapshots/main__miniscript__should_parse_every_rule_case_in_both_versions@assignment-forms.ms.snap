@@ -88,7 +88,7 @@ latest: --- error
 1.6, latest: ok
 Chunk[1:1-1:21][
 	IfStatement[1:1-1:21][
-		IfShortcutClause[1:1-1:21][BinaryExpression[1:4-1:10][Identifier[1:4-1:5][x] == Literal[1:9-1:10][1]]
+		IfShorthandClause[1:1-1:21][BinaryExpression[1:4-1:10][Identifier[1:4-1:5][x] == Literal[1:9-1:10][1]]
 			AssignmentStatement[1:16-1:21][Identifier[1:16-1:17][y] = Literal[1:20-1:21][2]]
 		]
 	]

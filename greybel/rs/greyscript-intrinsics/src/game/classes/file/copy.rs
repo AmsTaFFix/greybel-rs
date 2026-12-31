@@ -1,14 +1,13 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::{check_target_name, path};
 
-use super::file;
+use super::find_file;
 use crate::error::IntrinsicError;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::server::{program, refuse, respond, server};
 use crate::game::send_output;
 use crate::protocol::{FileCopy, Outcome};
 
-/// Copies a file immediately instead of using Grey Hack's deferred download.
 #[native(method)]
 pub fn copy(
     vm: &mut Vm,
@@ -23,7 +22,7 @@ pub fn copy(
     let (Some(folder), Some(name)) = (path.as_str(), new_name.as_str()) else {
         return Err(IntrinsicError::InvalidArguments("copy"));
     };
-    let Some(file) = file(vm, this, "copy") else {
+    let Some(file) = find_file(vm, this, "copy") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -46,12 +45,11 @@ pub fn copy(
         vm,
         server(vm)?.send_file_copy(&message),
         |vm, outcome| {
-            // Grey Hack flushes output when the transfer starts; the transfer returns true.
             if matches!(outcome, Outcome::True) {
                 send_output(vm);
             }
 
-            outcome.response("copy")
+            outcome.into_value("copy")
         },
     ))
 }

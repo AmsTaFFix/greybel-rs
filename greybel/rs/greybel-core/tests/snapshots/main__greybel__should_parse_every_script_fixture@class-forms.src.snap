@@ -1,0 +1,83 @@
+---
+source: greybel-core/tests/greybel.rs
+expression: rendered
+input_file: greybel-core/tests/fixtures/greybel/scripts/class-forms.src
+---
+Chunk[1:1-21:1][
+	ClassStatement[1:1-5:10][
+		AssignmentStatement[1:1-1:13][Identifier[1:7-1:13][Animal] = MapConstructor[1:1-1:1][]]
+		AssignmentStatement[1:1-1:1][MemberExpression[1:1-1:1][Identifier[1:7-1:13][Animal].Identifier[1:1-1:1][__classID]] = Literal[1:7-1:13][Animal]]
+		AssignmentStatement[2:2-4:14][MemberExpression[2:2-2:13][Identifier[1:7-1:13][Animal].Identifier[2:2-2:13][constructor]] = Function[2:13-4:14][Identifier[2:14-2:18][name] =>
+			IfStatement[2:13-2:13][
+				IfShorthandClause[2:13-2:13][MemberExpression[2:13-2:13][Identifier[2:13-2:13][self].Identifier[2:13-2:13][__classID]]
+					AssignmentStatement[2:13-2:13][MemberExpression[2:13-2:13][Identifier[2:13-2:13][self].Identifier[2:13-2:13][classID]] = MemberExpression[2:13-2:13][Identifier[2:13-2:13][self].Identifier[2:13-2:13][__classID]]]
+				]
+			]
+			AssignmentStatement[3:3-3:19][MemberExpression[3:3-3:12][Identifier[3:3-3:7][self].Identifier[3:8-3:12][name]] = Identifier[3:15-3:19][name]]
+			ReturnStatement[4:14-4:14][Identifier[4:14-4:14][self]]
+		]]
+		AssignmentStatement[5:1-5:1][MemberExpression[5:1-5:1][Identifier[1:7-1:13][Animal].Identifier[1:7-1:7][create]] = Function[5:1-5:1][Identifier[2:14-2:18][name] =>
+			ReturnStatement[5:1-5:1][CallExpression[5:1-5:1][MemberExpression[5:1-5:1][UnaryExpression[5:1-5:1][new Identifier[5:1-5:1][self]].Identifier[5:1-5:1][constructor]](UnaryExpression[2:14-2:18][@ Identifier[2:14-2:18][name]])]]
+		]]
+	]
+	ClassStatement[6:1-8:10][
+		AssignmentStatement[6:1-6:47][Identifier[6:14-6:17][Dog] = UnaryExpression[6:26-6:32][new Identifier[6:26-6:32][Animal]]]
+		AssignmentStatement[6:1-6:1][MemberExpression[6:1-6:1][Identifier[6:14-6:17][Dog].Identifier[6:1-6:1][__classID]] = Literal[6:14-6:17][Dog]]
+		AssignmentStatement[7:9-7:23][MemberExpression[7:9-7:14][Identifier[6:14-6:17][Dog].Identifier[7:9-7:14][sound]] = Literal[7:17-7:23][woof]]
+		AssignmentStatement[6:1-6:1][MemberExpression[6:14-6:17][MemberExpression[6:1-6:1][Identifier[6:1-6:1][module].Identifier[6:1-6:1][exports]].Identifier[6:14-6:17][Dog]] = UnaryExpression[6:1-6:1][@ Identifier[6:1-6:1][Dog]]]
+	]
+	ClassStatement[9:1-10:10][
+		AssignmentStatement[9:1-9:26][Identifier[9:1-9:6][Stray] = UnaryExpression[9:23-9:26][new Identifier[9:23-9:26][Dog]]]
+		AssignmentStatement[9:1-9:1][MemberExpression[9:1-9:1][Identifier[9:1-9:6][Stray].Identifier[9:1-9:1][__classID]] = Literal[9:1-9:1][null]]
+	]
+	AssignmentStatement[11:1-11:9][Identifier[11:1-11:4][lib] = MapConstructor[11:7-11:9][]]
+	ClassStatement[12:1-14:10][
+		AssignmentStatement[12:1-12:17][MemberExpression[12:1-12:9][Identifier[12:1-12:4][lib].Identifier[12:5-12:9][Item]] = MapConstructor[12:1-12:1][]]
+		AssignmentStatement[12:1-12:1][MemberExpression[12:1-12:1][MemberExpression[12:1-12:9][Identifier[12:1-12:4][lib].Identifier[12:5-12:9][Item]].Identifier[12:1-12:1][__classID]] = Literal[12:1-12:1][null]]
+		AssignmentStatement[14:1-14:1][MemberExpression[14:1-14:1][MemberExpression[12:1-12:9][Identifier[12:1-12:4][lib].Identifier[12:5-12:9][Item]].Identifier[12:1-12:1][constructor]] = Function[14:1-14:1][ =>
+			IfStatement[14:1-14:1][
+				IfShorthandClause[14:1-14:1][MemberExpression[14:1-14:1][Identifier[14:1-14:1][self].Identifier[14:1-14:1][__classID]]
+					AssignmentStatement[14:1-14:1][MemberExpression[14:1-14:1][Identifier[14:1-14:1][self].Identifier[14:1-14:1][classID]] = MemberExpression[14:1-14:1][Identifier[14:1-14:1][self].Identifier[14:1-14:1][__classID]]]
+				]
+			]
+			AssignmentStatement[13:2-13:11][MemberExpression[13:2-13:7][Identifier[14:1-14:1][self].Identifier[13:2-13:7][count]] = Literal[13:10-13:11][0]]
+			ReturnStatement[14:1-14:1][Identifier[14:1-14:1][self]]
+		]]
+		AssignmentStatement[14:1-14:1][MemberExpression[14:1-14:1][MemberExpression[12:1-12:9][Identifier[12:1-12:4][lib].Identifier[12:5-12:9][Item]].Identifier[12:1-12:1][create]] = Function[14:1-14:1][ =>
+			ReturnStatement[14:1-14:1][CallExpression[14:1-14:1][MemberExpression[14:1-14:1][UnaryExpression[14:1-14:1][new Identifier[14:1-14:1][self]].Identifier[14:1-14:1][constructor]]()]]
+		]]
+	]
+	ClassStatement[15:1-16:10][
+		AssignmentStatement[15:1-15:19][Identifier[15:8-15:11][Box] = MapConstructor[15:1-15:1][]]
+		AssignmentStatement[15:1-15:1][MemberExpression[15:1-15:1][Identifier[15:8-15:11][Box].Identifier[15:1-15:1][__classID]] = Literal[15:1-15:1][null]]
+		AssignmentStatement[16:1-16:1][MemberExpression[16:1-16:1][Identifier[15:8-15:11][Box].Identifier[15:8-15:8][constructor]] = Function[16:1-16:1][ =>
+			IfStatement[16:1-16:1][
+				IfShorthandClause[16:1-16:1][MemberExpression[16:1-16:1][Identifier[16:1-16:1][self].Identifier[16:1-16:1][__classID]]
+					AssignmentStatement[16:1-16:1][MemberExpression[16:1-16:1][Identifier[16:1-16:1][self].Identifier[16:1-16:1][classID]] = MemberExpression[16:1-16:1][Identifier[16:1-16:1][self].Identifier[16:1-16:1][__classID]]]
+				]
+			]
+			ReturnStatement[16:1-16:1][Identifier[16:1-16:1][self]]
+		]]
+		AssignmentStatement[16:1-16:1][MemberExpression[16:1-16:1][Identifier[15:8-15:11][Box].Identifier[15:8-15:8][create]] = Function[16:1-16:1][ =>
+			ReturnStatement[16:1-16:1][CallExpression[16:1-16:1][MemberExpression[16:1-16:1][UnaryExpression[16:1-16:1][new Identifier[16:1-16:1][self]].Identifier[16:1-16:1][constructor]]()]]
+		]]
+		AssignmentStatement[15:1-15:1][MemberExpression[15:8-15:11][MemberExpression[15:1-15:1][Identifier[15:1-15:1][module].Identifier[15:1-15:1][exports]].Identifier[15:8-15:11][Box]] = UnaryExpression[15:1-15:1][@ Identifier[15:1-15:1][Box]]]
+	]
+	ClassStatement[17:1-18:10][
+		AssignmentStatement[17:1-17:12][Identifier[17:7-17:12][Plain] = MapConstructor[17:1-17:1][]]
+		AssignmentStatement[17:1-17:1][MemberExpression[17:1-17:1][Identifier[17:7-17:12][Plain].Identifier[17:1-17:1][__classID]] = Literal[17:7-17:12][Plain]]
+		AssignmentStatement[18:1-18:1][MemberExpression[18:1-18:1][Identifier[17:7-17:12][Plain].Identifier[17:7-17:7][constructor]] = Function[18:1-18:1][ =>
+			IfStatement[18:1-18:1][
+				IfShorthandClause[18:1-18:1][MemberExpression[18:1-18:1][Identifier[18:1-18:1][self].Identifier[18:1-18:1][__classID]]
+					AssignmentStatement[18:1-18:1][MemberExpression[18:1-18:1][Identifier[18:1-18:1][self].Identifier[18:1-18:1][classID]] = MemberExpression[18:1-18:1][Identifier[18:1-18:1][self].Identifier[18:1-18:1][__classID]]]
+				]
+			]
+			ReturnStatement[18:1-18:1][Identifier[18:1-18:1][self]]
+		]]
+		AssignmentStatement[18:1-18:1][MemberExpression[18:1-18:1][Identifier[17:7-17:12][Plain].Identifier[17:7-17:7][create]] = Function[18:1-18:1][ =>
+			ReturnStatement[18:1-18:1][CallExpression[18:1-18:1][MemberExpression[18:1-18:1][UnaryExpression[18:1-18:1][new Identifier[18:1-18:1][self]].Identifier[18:1-18:1][constructor]]()]]
+		]]
+	]
+	AssignmentStatement[19:1-19:14][Identifier[19:1-19:2][x] = BinaryExpression[19:5-19:14][Identifier[19:5-19:10][class] + Literal[19:13-19:14][1]]]
+	AssignmentStatement[20:1-20:12][Identifier[20:1-20:2][y] = MemberExpression[20:5-20:12][Identifier[20:5-20:10][class].Identifier[20:11-20:12][y]]]
+]

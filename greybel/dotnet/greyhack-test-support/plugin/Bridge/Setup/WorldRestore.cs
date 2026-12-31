@@ -6,19 +6,14 @@ using Newtonsoft.Json;
 namespace GreyHackTestSupport.Plugin.Bridge.Setup;
 
 /// <summary>
-/// Tracks player-network modifications for restoration during the next player setup if a test did not restore them.
-/// Because the game persists these changes, restoration data is also stored beside the plugin to survive game exit.
+/// Restoration data is stored beside the plugin to survive game exit, since the game persists the changes.
 /// </summary>
 internal sealed class WorldRestore(Player player, RouterKernel kernels)
 {
-    /// <summary>Original router kernels indexed by LAN address.</summary>
     private readonly Dictionary<string, string> replacedKernels = ReadJson<
         Dictionary<string, string>
     >(ReplacedKernelsPath);
 
-    /// <summary>
-    /// Original firewall-rule actions for modified routers and switches, indexed by LAN address.
-    /// </summary>
     private readonly Dictionary<string, List<HwFirewallRule.Action>> allowedFirewalls = ReadJson<
         Dictionary<string, List<HwFirewallRule.Action>>
     >(AllowedFirewallsPath);
@@ -27,7 +22,6 @@ internal sealed class WorldRestore(Player player, RouterKernel kernels)
 
     private static string AllowedFirewallsPath => GetPathBesidePlugin("allowed-firewalls.json");
 
-    /// <summary>Saves the current kernel at <paramref name="localIp"/> if no original is already saved.</summary>
     public void RecordKernel(string localIp)
     {
         if (!replacedKernels.ContainsKey(localIp))
@@ -37,7 +31,6 @@ internal sealed class WorldRestore(Player player, RouterKernel kernels)
         }
     }
 
-    /// <summary>Discards the saved kernel at <paramref name="localIp"/> after restoration.</summary>
     public void RemoveRestoredKernel(string localIp, string content)
     {
         if (replacedKernels.TryGetValue(localIp, out string original) && original == content)
@@ -47,7 +40,6 @@ internal sealed class WorldRestore(Player player, RouterKernel kernels)
         }
     }
 
-    /// <summary>Saves firewall-rule actions for <paramref name="localIp"/> if they are not already saved.</summary>
     public void RecordFirewall(string localIp, List<HwFirewallRule.Action> actions)
     {
         if (!allowedFirewalls.ContainsKey(localIp))
@@ -57,7 +49,6 @@ internal sealed class WorldRestore(Player player, RouterKernel kernels)
         }
     }
 
-    /// <summary>Restores all saved kernels and firewall-rule actions.</summary>
     public void Restore()
     {
         foreach (KeyValuePair<string, string> entry in replacedKernels)

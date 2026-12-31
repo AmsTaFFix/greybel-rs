@@ -1,6 +1,7 @@
 {
   "type": "router",
   "extends": "map",
+  "classID": "router",
   "definitions": {
     "device_ports": {
       "id": "device_ports",

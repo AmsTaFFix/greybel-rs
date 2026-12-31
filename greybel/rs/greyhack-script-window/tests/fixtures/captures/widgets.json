@@ -1,0 +1,239 @@
+{
+  "content": [
+    24,
+    59,
+    388,
+    653
+  ],
+  "dialog": [
+    8,
+    8,
+    420,
+    720
+  ],
+  "fixture": "widgets",
+  "focus": "",
+  "screen": [
+    600,
+    258,
+    436,
+    736
+  ],
+  "size": [
+    420,
+    720
+  ],
+  "title": "widgets",
+  "widgets": [
+    {
+      "area": [
+        24,
+        59,
+        388,
+        19
+      ],
+      "id": "label",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Label",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        86,
+        388,
+        30
+      ],
+      "id": "button",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Button",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        124,
+        388,
+        30
+      ],
+      "id": "input",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Input",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        162,
+        388,
+        30
+      ],
+      "id": "password",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Password",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        200,
+        388,
+        22
+      ],
+      "id": "checkbox",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Checkbox",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        230,
+        388,
+        30
+      ],
+      "id": "dropdown",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Dropdown",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        268,
+        388,
+        88
+      ],
+      "id": "list",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "List",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        364,
+        388,
+        14
+      ],
+      "id": "progress",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Progress",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        386,
+        388,
+        30
+      ],
+      "id": "row",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Row",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        386,
+        190,
+        30
+      ],
+      "id": "left",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Button",
+      "parent": "row"
+    },
+    {
+      "area": [
+        222,
+        386,
+        190,
+        30
+      ],
+      "id": "right",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Button",
+      "parent": "row"
+    },
+    {
+      "area": [
+        24,
+        424,
+        388,
+        46
+      ],
+      "id": "column",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Column",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        424,
+        388,
+        19
+      ],
+      "id": "first",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Label",
+      "parent": "column"
+    },
+    {
+      "area": [
+        24,
+        451,
+        388,
+        19
+      ],
+      "id": "second",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Label",
+      "parent": "column"
+    },
+    {
+      "area": [
+        24,
+        478,
+        388,
+        68
+      ],
+      "id": "textarea",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "TextArea",
+      "parent": ""
+    }
+  ]
+}

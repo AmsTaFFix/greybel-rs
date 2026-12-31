@@ -1,12 +1,11 @@
-//! Diagnostics beyond syntax errors, filtered by kind.
-
 use greybel_documents_memory_provider::MemoryProvider;
 use greybel_type_analyzer::{Analyzer, DiagnosticKind, DiagnosticOptions, Dialect, Severity};
 
 use crate::support::diagnostics::{
-    TEMPLATE_BOUNDS, UNUSED, diagnostics, messages_of_kind, missing_files, owned, severities,
+    IDLE_NAMES, TEMPLATE_BOUNDS, diagnostics, export_reports, messages_of_kind, module_reads,
+    severities, to_owned_messages, with_exports, with_missing_files, with_module_scope,
 };
-use crate::support::workspace::load;
+use crate::support::workspace::{kinds, load};
 use crate::support::{PATH, globals, uri, with_document};
 
 #[test]
@@ -32,11 +31,11 @@ fn should_report_calls_with_more_arguments_than_parameters() {
         either(1, 2, 3)"#;
     let workspace = with_document(Dialect::MiniScript, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::CallArityMismatch);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::CallArityMismatch);
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (5, "Expected at most 2 arguments but got 3."),
             (10, "Expected at most 1 arguments but got 2."),
             (13, "Expected at most 2 arguments but got 3."),
@@ -55,13 +54,13 @@ fn should_warn_about_arity_mismatches_by_default() {
 
 #[test]
 fn should_report_missing_files_where_greyscript_names_them() {
-    let workspace = load(Dialect::GreyScript, &missing_files(), &[PATH]);
+    let workspace = load(Dialect::GreyScript, &with_missing_files(), &[PATH]);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::MissingImport);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::MissingImport);
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (1, "Cannot find the imported file \"lib.src\"."),
             (2, "Cannot find the imported file \"/other.src\"."),
         ])
@@ -70,13 +69,13 @@ fn should_report_missing_files_where_greyscript_names_them() {
 
 #[test]
 fn should_report_missing_files_where_greybel_names_them() {
-    let workspace = load(Dialect::Greybel, &missing_files(), &[PATH]);
+    let workspace = load(Dialect::Greybel, &with_missing_files(), &[PATH]);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::MissingImport);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::MissingImport);
 
     assert_eq!(
-        reported,
-        owned(&[(1, "Cannot find the imported file \"lib.src\".")])
+        reported_messages,
+        to_owned_messages(&[(1, "Cannot find the imported file \"lib.src\".")])
     );
 }
 
@@ -85,11 +84,11 @@ fn should_report_statements_after_a_terminator_as_dead() {
     let source = "f = function\n  return 1\n  x = 2\n  y = 3\nend function\nwhile true\n  if true then\n    break\n  end if\n  z = 1\n  continue\n  print 1\nend while";
     let workspace = with_document(Dialect::MiniScript, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::DeadCodeAfterTerminator);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::DeadCodeAfterTerminator);
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (3, "Unreachable code after return."),
             (12, "Unreachable code after continue."),
         ])
@@ -101,11 +100,11 @@ fn should_report_statements_after_every_path_ended_as_dead() {
     let source = "f = function(x)\n  if x then\n    return 1\n  else\n    return 2\n  end if\n  print 3\n  print 4\nend function\nwhile true\nend while\nprint 5";
     let workspace = with_document(Dialect::MiniScript, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::DeadCodeAfterTerminator);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::DeadCodeAfterTerminator);
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (7, "Unreachable code after if."),
             (12, "Unreachable code after while.")
         ])
@@ -117,9 +116,12 @@ fn should_report_statements_after_a_call_that_does_not_return_as_dead() {
     let source = "ready = 1 or exit(\"never\")\nprint ready\nexit(\"done\")\nprint 1";
     let workspace = with_document(Dialect::GreyScript, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::DeadCodeAfterTerminator);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::DeadCodeAfterTerminator);
 
-    assert_eq!(reported, owned(&[(4, "Unreachable code after exit.")]));
+    assert_eq!(
+        reported_messages,
+        to_owned_messages(&[(4, "Unreachable code after exit.")])
+    );
 }
 
 #[test]
@@ -127,11 +129,11 @@ fn should_report_map_literals_spelling_a_key_twice() {
     let source = "m = {\"a\": 1, \"b\": 2, \"a\": 3, 1: 0, 1.0: 1}";
     let workspace = with_document(Dialect::MiniScript, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::DuplicateKey);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::DuplicateKey);
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (1, "Duplicate key \"a\" in the map literal."),
             (1, "Duplicate key 1.0 in the map literal."),
         ])
@@ -156,7 +158,7 @@ fn should_report_calling_or_indexing_what_cannot_be() {
         nothing.value"#;
     let workspace = with_document(Dialect::MiniScript, source);
 
-    let reported = diagnostics(
+    let reported_messages = diagnostics(
         &workspace,
         &[
             DiagnosticKind::CallOfNonCallable,
@@ -165,7 +167,7 @@ fn should_report_calling_or_indexing_what_cannot_be() {
     );
 
     assert_eq!(
-        reported,
+        reported_messages,
         [
             (
                 DiagnosticKind::CallOfNonCallable,
@@ -215,7 +217,7 @@ fn should_report_values_annotations_do_not_accept() {
         box.put([])"#;
     let workspace = with_document(Dialect::MiniScript, source);
 
-    let reported = diagnostics(
+    let reported_messages = diagnostics(
         &workspace,
         &[
             DiagnosticKind::AnnotationSignatureMismatch,
@@ -224,7 +226,7 @@ fn should_report_values_annotations_do_not_accept() {
     );
 
     assert_eq!(
-        reported,
+        reported_messages,
         [
             (
                 DiagnosticKind::AnnotationSignatureMismatch,
@@ -281,7 +283,7 @@ fn should_report_unused_and_shadowing_locals() {
         end function"#;
     let workspace = with_document(Dialect::MiniScript, source);
 
-    let reported = diagnostics(
+    let reported_messages = diagnostics(
         &workspace,
         &[
             DiagnosticKind::UnusedLocal,
@@ -291,12 +293,13 @@ fn should_report_unused_and_shadowing_locals() {
     );
 
     assert_eq!(
-        reported,
+        reported_messages,
         [
             (
                 DiagnosticKind::UnusedParameter,
                 2,
-                "Unused parameter \"unused\".".to_owned()
+                "Unused parameter \"unused\"; name it \"_unused\" if callers need the parameter."
+                    .to_owned()
             ),
             (
                 DiagnosticKind::UnusedLocal,
@@ -311,9 +314,66 @@ fn should_report_unused_and_shadowing_locals() {
             (
                 DiagnosticKind::Shadow,
                 6,
-                "\"total\" shadows an outer variable.".to_owned()
+                "\"total\" shadows the variable from /main.src:1.".to_owned()
             ),
         ]
+    );
+}
+
+#[test]
+fn should_locate_an_outer_variable_defined_in_an_importing_file() {
+    let provider = MemoryProvider::from_iter([
+        ("/main.src", "import_code(\"/src/textures.src\")\ntotal = 0"),
+        (
+            "/src/textures.src",
+            "render = function\n  total = 1\n  return total\nend function",
+        ),
+    ]);
+    let workspace = load(Dialect::GreyScript, &provider, &["/main.src"]);
+
+    let diagnostics = Analyzer::new(&workspace).diagnostics(&uri("/src/textures.src"));
+    let messages = diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::CrossFileShadow)
+        .map(|diagnostic| diagnostic.message.as_str())
+        .collect::<Vec<_>>();
+
+    assert_eq!(
+        messages,
+        ["\"total\" shadows the variable from /main.src:2."]
+    );
+    assert!(
+        diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.kind == DiagnosticKind::CrossFileShadow)
+            .all(|diagnostic| diagnostic.severity == Severity::Hint)
+    );
+}
+
+#[test]
+fn should_not_report_shadowing_of_an_outer_loop_variable() {
+    let provider = MemoryProvider::from_iter([
+        (
+            "/main.src",
+            "import_code(\"/src/draw.src\")\nfor i in range(1, 3)\n  print(i)\nend for\ncount = 0\nfor count in [1]\nend for",
+        ),
+        (
+            "/src/draw.src",
+            "draw = function\n  i = 0\n  count = 1\n  return i + count\nend function",
+        ),
+    ]);
+    let workspace = load(Dialect::GreyScript, &provider, &["/main.src"]);
+
+    let diagnostics = Analyzer::new(&workspace).diagnostics(&uri("/src/draw.src"));
+    let messages = diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::CrossFileShadow)
+        .map(|diagnostic| diagnostic.message.as_str())
+        .collect::<Vec<_>>();
+
+    assert_eq!(
+        messages,
+        ["\"count\" shadows the variable from /main.src:5."]
     );
 }
 
@@ -342,11 +402,11 @@ fn should_report_conditions_of_literals_as_constant() {
         end if"#;
     let workspace = with_document(Dialect::MiniScript, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::ConstantCondition);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::ConstantCondition);
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (1, "Constant condition is always true."),
             (3, "Constant condition is always true."),
             (4, "Constant condition is always false."),
@@ -378,11 +438,11 @@ fn should_report_assigning_a_variable_to_itself() {
         globals.x = x"#;
     let workspace = with_document(Dialect::MiniScript, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::SelfAssignment);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::SelfAssignment);
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (2, "\"x\" is assigned to itself."),
             (6, "\"z\" is assigned to itself.")
         ])
@@ -412,11 +472,11 @@ fn should_report_globals_read_before_assignment() {
         e = 1"#;
     let workspace = with_document(Dialect::MiniScript, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::UseBeforeDefinition);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::UseBeforeDefinition);
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (1, "\"a\" is used before it is assigned."),
             (11, "\"d\" is used before it is assigned."),
             (18, "\"e\" is used before it is assigned.")
@@ -430,9 +490,9 @@ fn should_count_globals_assigned_by_a_call_or_on_some_path_as_defined() {
         "set = function\n  globals.d = 1\nend function\nset\nprint d\nif rnd then e = 1\nprint e";
     let workspace = with_document(Dialect::MiniScript, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::UseBeforeDefinition);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::UseBeforeDefinition);
 
-    assert_eq!(reported, owned(&[]));
+    assert_eq!(reported_messages, to_owned_messages(&[]));
 }
 
 #[test]
@@ -440,10 +500,10 @@ fn should_warn_about_assignments_replacing_native_functions() {
     let source = "print = function(x)\nend function\nname = \"x\"\nrun = function\n  globals.typeof = 1\nend function\nmine = 1";
     let workspace = with_document(Dialect::GreyScript, source);
 
-    let reported = diagnostics(&workspace, &[DiagnosticKind::NativeOverride]);
+    let reported_messages = diagnostics(&workspace, &[DiagnosticKind::NativeOverride]);
 
     assert_eq!(
-        reported,
+        reported_messages,
         [
             (
                 DiagnosticKind::NativeOverride,
@@ -471,7 +531,7 @@ fn should_read_the_native_of_a_name_assigned_later() {
     let source = "print 1\nprint = 2";
     let workspace = with_document(Dialect::MiniScript, source);
 
-    let reported = diagnostics(
+    let reported_messages = diagnostics(
         &workspace,
         &[
             DiagnosticKind::UseBeforeDefinition,
@@ -479,7 +539,7 @@ fn should_read_the_native_of_a_name_assigned_later() {
         ],
     );
 
-    assert_eq!(reported, []);
+    assert_eq!(reported_messages, []);
 }
 
 #[test]
@@ -506,14 +566,14 @@ fn should_report_isa_chains_leading_back_to_themselves() {
 
     assert_eq!(
         inheritance,
-        owned(&[
+        to_owned_messages(&[
             (2, "Cyclic inheritance: Foo -> Foo."),
             (5, "Cyclic inheritance: A -> B -> A."),
         ])
     );
     assert_eq!(
         definitions,
-        owned(&[(11, "Cyclic type definition: First -> Second -> First.")])
+        to_owned_messages(&[(11, "Cyclic type definition: First -> Second -> First.")])
     );
 }
 
@@ -527,11 +587,11 @@ fn should_report_imports_leading_back_to_the_document() {
     ]);
     let workspace = load(Dialect::Greybel, &provider, &[PATH]);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::CyclicImport);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::CyclicImport);
 
     assert_eq!(
-        reported,
-        owned(&[(
+        reported_messages,
+        to_owned_messages(&[(
             1,
             "Cyclic import: /main.src -> /lib.src -> /util.src -> /main.src."
         )])
@@ -551,11 +611,11 @@ fn should_make_cyclic_imports_errors_by_default() {
 fn should_check_template_bounds_at_calls() {
     let workspace = with_document(Dialect::MiniScript, TEMPLATE_BOUNDS);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::TypeMismatch);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::TypeMismatch);
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (
                 8,
                 "Type argument number does not satisfy constraint string for \"T\"."
@@ -579,12 +639,12 @@ fn should_type_a_call_satisfying_a_template_bound() {
 
 #[test]
 fn should_warn_about_unused_parameters_and_locals() {
-    let workspace = with_document(Dialect::MiniScript, UNUSED);
+    let workspace = with_document(Dialect::MiniScript, IDLE_NAMES);
 
-    let reported = severities(&workspace);
+    let reported_messages = severities(&workspace);
 
     assert_eq!(
-        reported,
+        reported_messages,
         [
             (DiagnosticKind::UnusedParameter, Severity::Warning),
             (DiagnosticKind::UnusedLocal, Severity::Warning),
@@ -594,7 +654,7 @@ fn should_warn_about_unused_parameters_and_locals() {
 
 #[test]
 fn should_override_severities_and_disable_kinds_by_options() {
-    let workspace = with_document(Dialect::MiniScript, UNUSED);
+    let workspace = with_document(Dialect::MiniScript, IDLE_NAMES);
 
     let mut options = DiagnosticOptions::default();
 
@@ -605,13 +665,16 @@ fn should_override_severities_and_disable_kinds_by_options() {
         .disabled_kinds
         .insert(DiagnosticKind::UnusedParameter);
 
-    let reported: Vec<_> = options
+    let reported_messages: Vec<_> = options
         .apply(Analyzer::new(&workspace).diagnostics(&uri(PATH)))
         .into_iter()
         .map(|diagnostic| (diagnostic.kind, diagnostic.severity))
         .collect();
 
-    assert_eq!(reported, [(DiagnosticKind::UnusedLocal, Severity::Hint)]);
+    assert_eq!(
+        reported_messages,
+        [(DiagnosticKind::UnusedLocal, Severity::Hint)]
+    );
 }
 
 #[test]
@@ -619,12 +682,13 @@ fn should_warn_about_import_code_that_grey_hack_reads_in_comments_and_strings() 
     let source = "import_code(\"/lib/a.src\")\n// import_code(\"/lib/b.src\")\n//import_code(\"/lib/c.src\")\ns = \"import_code(\"\"/x\"\")\"\nprint s // import_code(\"/lib/d.src\")";
     let workspace = with_document(Dialect::GreyScript, source);
 
-    let reported: Vec<u32> = messages_of_kind(&workspace, DiagnosticKind::IgnoredImportCode)
-        .into_iter()
-        .map(|(line, _)| line)
-        .collect();
+    let reported_messages: Vec<u32> =
+        messages_of_kind(&workspace, DiagnosticKind::IgnoredImportCode)
+            .into_iter()
+            .map(|(line, _)| line)
+            .collect();
 
-    assert_eq!(reported, [2, 4, 5]);
+    assert_eq!(reported_messages, [2, 4, 5]);
 }
 
 #[test]
@@ -632,23 +696,23 @@ fn should_not_look_for_import_code_in_miniscript() {
     let source = "// import_code(\"/lib/b.src\")";
     let workspace = with_document(Dialect::MiniScript, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::IgnoredImportCode);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::IgnoredImportCode);
 
-    assert!(reported.is_empty());
+    assert!(reported_messages.is_empty());
 }
 
 #[test]
 fn should_give_every_diagnostic_kind_its_own_code() {
     let kinds = DiagnosticKind::ALL;
 
-    let read: Vec<Option<DiagnosticKind>> = kinds
+    let read_kinds: Vec<Option<DiagnosticKind>> = kinds
         .iter()
         .map(|kind| DiagnosticKind::from_code(kind.code()))
         .collect();
 
     let expected: Vec<_> = kinds.iter().copied().map(Some).collect();
 
-    assert_eq!(read, expected);
+    assert_eq!(read_kinds, expected);
 }
 
 #[test]
@@ -667,7 +731,7 @@ fn should_report_members_a_map_of_the_script_never_has() {
 
     assert_eq!(
         messages,
-        owned(&[
+        to_owned_messages(&[
             (3, "Cannot find \"b\" in this map."),
             (5, "Cannot find \"c\" in this map."),
             (8, "Cannot find \"d\" in this map.")
@@ -686,7 +750,7 @@ fn should_report_api_types_used_as_values() {
 
     assert_eq!(
         messages,
-        owned(&[
+        to_owned_messages(&[
             (
                 1,
                 "\"shell\" is a type, not a value: it can't be extended or created with \"new\"."
@@ -696,6 +760,178 @@ fn should_report_api_types_used_as_values() {
                 "\"shell\" is a type, not a value: it can't be extended or created with \"new\"."
             ),
             (3, "Cannot find \"missing\".")
+        ])
+    );
+}
+
+#[test]
+fn should_declare_variables_through_scope_values() {
+    let source = "globals.G = globals
+        G.first = \"x\"
+        f = function()
+            L = locals
+            L.second = first
+            return second
+        end function
+        print(first + f)
+        H = G
+        H.third = 1
+        print(third)
+        alias = globals
+        alias = {}
+        alias.fourth = 1
+        print(fourth)";
+    let workspace = with_document(Dialect::GreyScript, source);
+
+    let messages = messages_of_kind(&workspace, DiagnosticKind::UnresolvedReference);
+
+    assert_eq!(
+        messages,
+        to_owned_messages(&[(15, "Cannot find \"fourth\".")])
+    );
+}
+
+#[test]
+fn should_declare_variables_through_returned_outer_and_indexed_scopes() {
+    let source = "getGlobals = function
+            return globals
+        end function
+        container = {}
+        container.G = getGlobals()
+        container.G.fromReturn = 1
+        topOuter = outer
+        topOuter.fromOuter = 2
+        container.G[\"indexed\"] = 3
+        print(fromReturn + fromOuter + indexed)
+        f = function
+            localValue = \"before\"
+            inner = function
+                O = outer
+                O.localValue = 4
+            end function
+            inner()
+            return localValue
+        end function
+        result = f()";
+    let workspace = with_document(Dialect::MiniScript, source);
+
+    let messages = messages_of_kind(&workspace, DiagnosticKind::UnresolvedReference);
+
+    assert_eq!(messages, to_owned_messages(&[]));
+    assert_eq!(
+        globals(
+            Dialect::MiniScript,
+            source,
+            &["fromReturn", "fromOuter", "indexed", "result"]
+        ),
+        ["number", "number", "number", "number or string"]
+    );
+}
+
+#[test]
+fn should_assign_each_variant_of_a_scope_union() {
+    let source = "G = globals
+        other = {}
+        if rnd then
+            G = other
+        end if
+        G.unionValue = 1
+        print(unionValue)
+        print(G.unionValue)
+        print(other.unionValue)";
+    let workspace = with_document(Dialect::MiniScript, source);
+
+    let messages = messages_of_kind(&workspace, DiagnosticKind::UnresolvedReference);
+
+    assert_eq!(messages, to_owned_messages(&[]));
+    assert_eq!(
+        messages_of_kind(&workspace, DiagnosticKind::UnknownMember),
+        to_owned_messages(&[])
+    );
+}
+
+#[test]
+fn should_report_assignments_to_scope_names() {
+    let source = "globals = {}
+        locals = {}
+        outer = {}
+        print(globals)
+        print(locals)
+        print(outer)";
+    let workspace = with_document(Dialect::MiniScript, source);
+
+    let scope_diagnostics = diagnostics(
+        &workspace,
+        &[
+            DiagnosticKind::ScopeAssignment,
+            DiagnosticKind::OuterAssignment,
+        ],
+    );
+
+    assert_eq!(
+        scope_diagnostics,
+        vec![
+            (
+                DiagnosticKind::ScopeAssignment,
+                1,
+                "can't assign to globals".to_owned()
+            ),
+            (
+                DiagnosticKind::ScopeAssignment,
+                2,
+                "can't assign to locals".to_owned()
+            ),
+            (
+                DiagnosticKind::OuterAssignment,
+                3,
+                "Assigning \"outer\" stores a local variable, but reading \"outer\" still gives the enclosing scope.".to_owned()
+            )
+        ]
+    );
+    assert_eq!(
+        messages_of_kind(&workspace, DiagnosticKind::UnresolvedReference),
+        to_owned_messages(&[])
+    );
+
+    let diagnostic_severities = severities(&workspace);
+
+    assert!(diagnostic_severities.contains(&(DiagnosticKind::ScopeAssignment, Severity::Error)));
+    assert!(diagnostic_severities.contains(&(DiagnosticKind::OuterAssignment, Severity::Warning)));
+}
+
+#[test]
+fn should_warn_about_unknown_methods_on_maps_with_dynamic_keys() {
+    let source = "palette = {}\nkey = str(rnd)\npalette[key] = 1\nvalue = palette.get(key)\nvalue = palette[key]";
+    let workspace = with_document(Dialect::GreyScript, source);
+
+    let messages = messages_of_kind(&workspace, DiagnosticKind::UnknownMember);
+
+    assert_eq!(
+        messages,
+        to_owned_messages(&[(
+            4,
+            "Map has no \"get\" method; use `map[key]` or the map API: `len`, `hasIndex`, `indexes`, `values`, `indexOf`, `remove`, `push`, `pop`, `replace`, `sum` and `shuffle`. A runtime key named \"get\" can still be indexed."
+        )])
+    );
+}
+
+#[test]
+fn should_warn_about_unknown_members_of_strings_lists_and_numbers() {
+    let source = "a = \"1.5\".to_float\nb = [1].foo\nc = (3).bar\ng = \"x\".uper\nstring.shout = function\n  return self.upper\nend function\nd = \"x\".shout\ne = \"x\".upper\nf = params[0].to_int";
+    let workspace = with_document(Dialect::GreyScript, source);
+
+    let messages = messages_of_kind(&workspace, DiagnosticKind::UnknownMember);
+
+    assert_eq!(
+        messages,
+        to_owned_messages(&[
+            (1, "Cannot find \"to_float\" in string values."),
+            (2, "Cannot find \"foo\" in list values."),
+            (3, "Cannot find \"bar\" in number values."),
+            (
+                4,
+                "Cannot find \"uper\" in string values; did you mean `upper`?"
+            ),
         ])
     );
 }
@@ -724,7 +960,7 @@ fn should_not_report_members_of_maps_with_unknown_keys() {
 
     let messages = messages_of_kind(&workspace, DiagnosticKind::UnknownMember);
 
-    assert_eq!(messages, owned(&[]));
+    assert_eq!(messages, to_owned_messages(&[]));
 }
 
 #[test]
@@ -734,7 +970,7 @@ fn should_not_report_members_of_the_custom_object() {
 
     let messages = messages_of_kind(&workspace, DiagnosticKind::UnknownMember);
 
-    assert_eq!(messages, owned(&[]));
+    assert_eq!(messages, to_owned_messages(&[]));
 }
 
 #[test]
@@ -760,7 +996,7 @@ fn should_report_operators_whose_operand_types_never_work() {
 
     assert_eq!(
         messages,
-        owned(&[
+        to_owned_messages(&[
             (4, "\"-\" on number and string always gives null."),
             (
                 5,
@@ -784,7 +1020,7 @@ fn should_not_report_operators_on_values_of_unknown_type() {
 
     let messages = messages_of_kind(&workspace, DiagnosticKind::InvalidOperation);
 
-    assert_eq!(messages, owned(&[]));
+    assert_eq!(messages, to_owned_messages(&[]));
 }
 
 #[test]
@@ -805,11 +1041,11 @@ fn should_report_uses_of_deprecated_functions() {
         M.old = 1"#;
     let workspace = with_document(Dialect::Greybel, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::Deprecated);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::DeprecatedUse);
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (
                 7,
                 "\"sum\" is deprecated. Use add instead.\nIt is removed in 2.0."
@@ -837,7 +1073,7 @@ fn should_report_assignments_to_constants_and_second_declarations() {
         end function"#;
     let workspace = with_document(Dialect::Greybel, source);
 
-    let reported = diagnostics(
+    let reported_messages = diagnostics(
         &workspace,
         &[
             DiagnosticKind::ConstAssignment,
@@ -846,7 +1082,7 @@ fn should_report_assignments_to_constants_and_second_declarations() {
     );
 
     assert_eq!(
-        reported,
+        reported_messages,
         [
             (
                 DiagnosticKind::ConstAssignment,
@@ -887,14 +1123,14 @@ fn should_report_assignments_that_create_variables_without_let_when_enabled() {
         end function"#;
     let workspace = with_document(Dialect::Greybel, source);
     let all = Analyzer::new(&workspace).all_diagnostics(&uri(PATH));
-    let enabled = DiagnosticOptions {
+    let enabled_options = DiagnosticOptions {
         severity_overrides: [(DiagnosticKind::MissingLet, Severity::Warning)]
             .into_iter()
             .collect(),
         ..DiagnosticOptions::default()
     };
 
-    let reported: Vec<(u32, String)> = all
+    let reported_messages: Vec<(u32, String)> = all
         .iter()
         .filter(|diagnostic| diagnostic.kind == DiagnosticKind::MissingLet)
         .map(|diagnostic| (diagnostic.range.start.line, diagnostic.message.clone()))
@@ -904,15 +1140,15 @@ fn should_report_assignments_that_create_variables_without_let_when_enabled() {
         .into_iter()
         .filter(|diagnostic| diagnostic.kind == DiagnosticKind::MissingLet)
         .count();
-    let when_enabled = enabled
+    let when_enabled = enabled_options
         .apply(all)
         .into_iter()
         .filter(|diagnostic| diagnostic.kind == DiagnosticKind::MissingLet)
         .count();
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (1, "\"x\" is assigned without \"let\" or \"const\"."),
             (5, "\"f\" is assigned without \"let\" or \"const\"."),
             (6, "\"b\" is assigned without \"let\" or \"const\"."),
@@ -926,14 +1162,14 @@ fn should_take_let_before_destructuring_and_skip_its_temporaries() {
     let source = "let [a, [b]] = [1, [2]]\nprint a + b";
     let workspace = with_document(Dialect::Greybel, source);
 
-    let missing: Vec<String> = Analyzer::new(&workspace)
+    let missing_messages: Vec<String> = Analyzer::new(&workspace)
         .all_diagnostics(&uri(PATH))
         .into_iter()
         .filter(|diagnostic| diagnostic.kind == DiagnosticKind::MissingLet)
         .map(|diagnostic| diagnostic.message)
         .collect();
 
-    assert_eq!(missing, Vec::<String>::new());
+    assert_eq!(missing_messages, Vec::<String>::new());
 }
 
 #[test]
@@ -951,11 +1187,11 @@ fn should_report_private_members_outside_the_methods_of_their_class() {
     let source = "class Dog\n  private tricks = []\n  learn(trick)\n    self.tricks.push(trick)\n    inner = function\n      return self.tricks\n    end function\n  end function\nend class\nclass Puppy extends Dog\n  show()\n    return self.tricks\n  end function\nend class\nrex = Dog.create\nprint rex.tricks\nrex.tricks = []\nprint Dog.tricks";
     let workspace = with_document(Dialect::Greybel, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::PrivateMember);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::PrivateMember);
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (16, "\"tricks\" is private to \"Dog\"."),
             (17, "\"tricks\" is private to \"Dog\"."),
             (18, "\"tricks\" is private to \"Dog\"."),
@@ -968,11 +1204,11 @@ fn should_report_members_an_implemented_type_has_but_the_class_has_not() {
     let source = "// @type Pet\n// @property {string} name\n// @property {number} age\n// @property {string} sound\nPet = {}\nclass Dog implements Pet\n  name = \"rex\"\n  age = \"old\"\nend class\nclass Cat implements Pet, Missing\n  name = \"tom\"\n  age = 2\n  sound = \"meow\"\nend class";
     let workspace = with_document(Dialect::Greybel, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::MissingImplementation);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::MissingImplementation);
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (6, "\"age\" is string in \"Dog\" but number in \"Pet\"."),
             (6, "\"Dog\" implements \"Pet\" but has no \"sound\"."),
             (10, "Cannot find the type \"Missing\"."),
@@ -986,7 +1222,7 @@ fn should_report_implicit_any_only_when_enabled() {
     let workspace = with_document(Dialect::Greybel, source);
     let all = Analyzer::new(&workspace).all_diagnostics(&uri(PATH));
 
-    let reported: Vec<(u32, String)> = all
+    let reported_messages: Vec<(u32, String)> = all
         .iter()
         .filter(|diagnostic| diagnostic.kind == DiagnosticKind::ImplicitAny)
         .map(|diagnostic| (diagnostic.range.start.line, diagnostic.message.clone()))
@@ -998,7 +1234,7 @@ fn should_report_implicit_any_only_when_enabled() {
         .count();
 
     assert_eq!(
-        reported,
+        reported_messages,
         [
             (2, "The return type is implicitly any.".to_owned()),
             (2, "The type of \"name\" is implicitly any.".to_owned()),
@@ -1013,11 +1249,11 @@ fn should_report_assignments_of_const_enum_entries() {
     let source = "const enum Port\n  Ssh = 22\nend enum\nenum Mode\n  Read\nend enum\nPort.Ssh = 2\nMode.Read = 1\nx = Port.Ssh";
     let workspace = with_document(Dialect::Greybel, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::ConstAssignment);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::ConstAssignment);
 
     assert_eq!(
-        reported,
-        owned(&[(7, "Cannot assign to const enum entry \"Port.Ssh\".")])
+        reported_messages,
+        to_owned_messages(&[(7, "Cannot assign to const enum entry \"Port.Ssh\".")])
     );
 }
 
@@ -1026,11 +1262,11 @@ fn should_report_optional_members_read_without_has_index() {
     let source = "type Options extends map\n  name: string\n  timeout?: number\nend type\nf = function(o: Options)\n  a = o.name\n  b = o.timeout\n  if o.hasIndex(\"timeout\") then c = o.timeout\n  d = o.hasIndex(\"timeout\") and o.timeout > 1\n  o.timeout = 3\n  e = o.timeout\nend function";
     let workspace = with_document(Dialect::Greybel, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::OptionalMember);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::OptionalMember);
 
     assert_eq!(
-        reported,
-        owned(&[(
+        reported_messages,
+        to_owned_messages(&[(
             7,
             "\"timeout\" is optional; check hasIndex(\"timeout\") before reading it."
         )])
@@ -1042,9 +1278,9 @@ fn should_not_report_the_return_of_a_constructor_that_ends_with_exit() {
     let source = "class Dog\n  constructor(name)\n    if name == \"\" then return\n    exit(\"no\")\n  end function\nend class\nd = Dog.create(\"a\")";
     let workspace = with_document(Dialect::Greybel, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::DeadCodeAfterTerminator);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::DeadCodeAfterTerminator);
 
-    assert_eq!(reported, owned(&[]));
+    assert_eq!(reported_messages, to_owned_messages(&[]));
 }
 
 #[test]
@@ -1052,11 +1288,11 @@ fn should_report_case_values_the_subject_never_equals() {
     let source = "f = function(p: \"tcp\"|\"udp\", n: number)\n  switch p\n    case \"tcp\", \"tpc\"\n      print 1\n    else\n      print 2\n  end switch\n  switch n\n    case 1, \"one\"\n      print 3\n  end switch\nend function";
     let workspace = with_document(Dialect::Greybel, source);
 
-    let reported = messages_of_kind(&workspace, DiagnosticKind::ImpossibleCase);
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::ImpossibleCase);
 
     assert_eq!(
-        reported,
-        owned(&[
+        reported_messages,
+        to_owned_messages(&[
             (
                 3,
                 "The switch subject is \"tcp\" or \"udp\", so this case never matches."
@@ -1066,5 +1302,269 @@ fn should_report_case_values_the_subject_never_equals() {
                 "The switch subject is number, so this case never matches."
             ),
         ])
+    );
+}
+
+#[test]
+fn should_widen_a_list_assigned_through_a_computed_key() {
+    let source = r#"Frames = {}
+add = function(fr, frame, r, name)
+  if not fr.hasIndex(frame) then fr[frame] = [null, null, null]
+  fr[frame][r] = [name, false]
+end function
+Frames.a = {}
+add(Frames.a, "A", 1, "x")
+show = function(p, f, r)
+  e = Frames[p][f][r]
+  return e[0]
+end function
+print(show("a", "A", 1))"#;
+    let workspace = with_document(Dialect::GreyScript, source);
+
+    let reported_messages = diagnostics(&workspace, &[DiagnosticKind::IndexOfNonIndexable]);
+
+    assert_eq!(reported_messages, []);
+}
+
+#[test]
+fn should_report_members_a_declared_type_does_not_have() {
+    let source = "type Base\n  a: number\nend type\ntype Sub extends Base\n  b: number\n  size: number\nend type\nf = function(s: Sub)\n  print s.a + s.b + s.added\n  print s.sise\n  print s.hasIndex(\"a\") + s.len\nend function\nlet x: Sub = {\"a\": 1, \"b\": 2, \"size\": 3}\nx.added = 4";
+    let workspace = with_document(Dialect::Greybel, source);
+
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::UnknownMember);
+
+    assert_eq!(
+        reported_messages,
+        to_owned_messages(&[(10, "Cannot find \"sise\" in \"Sub\"; did you mean `size`?")])
+    );
+}
+
+#[test]
+fn should_report_members_missing_from_declared_types_that_extend_map_and_generic_types() {
+    let source = "type Options extends map\n  name: string\nend type\ntype Pair<V>\n  first: V\nend type\nf = function(o: Options, p: Pair<number>)\n  print o.nme\n  print p.second\nend function";
+    let workspace = with_document(Dialect::Greybel, source);
+
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::UnknownMember);
+
+    assert_eq!(
+        reported_messages,
+        to_owned_messages(&[
+            (
+                8,
+                "Cannot find \"nme\" in \"Options\"; did you mean `name`?"
+            ),
+            (9, "Cannot find \"second\" in \"Pair\".")
+        ])
+    );
+}
+
+#[test]
+fn should_not_report_members_of_declared_types_with_open_keys() {
+    let source = "type Table extends map<string, number>\n  size: number\nend type\ntype Point\n  x: number\nend type\nf = function(t: Table, p: Point|map)\n  print t.anything\n  print p.anything\nend function";
+    let workspace = with_document(Dialect::Greybel, source);
+
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::UnknownMember);
+
+    assert_eq!(reported_messages, to_owned_messages(&[]));
+}
+
+#[test]
+fn should_accept_omitted_and_null_optional_method_parameters() {
+    let source = "type Store\n  put(id: number, count?: number): null\nend type\nlet s: Store = {}\ns.put(1)\ns.put(1, null)\ns.put(1, 2)\ns.put(1, \"two\")\napply = function(g: (item: string, count?: number) => null)\n  g(\"a\")\n  g(\"a\", \"b\")\nend function";
+    let workspace = with_document(Dialect::Greybel, source);
+
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::CallSignatureMismatch);
+
+    assert_eq!(
+        reported_messages,
+        to_owned_messages(&[
+            (8, "Argument 2 expects null or number but got string."),
+            (11, "Argument 2 expects null or number but got string.")
+        ])
+    );
+}
+
+#[test]
+fn should_report_a_local_of_a_function_two_levels_up() {
+    let workspace = load(Dialect::Greybel, &with_module_scope(), &["/counter.src"]);
+
+    let reports: Vec<_> = Analyzer::new(&workspace)
+        .diagnostics(&uri("/counter.src"))
+        .into_iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::UnreachableLocal)
+        .map(|diagnostic| {
+            (
+                diagnostic.severity,
+                diagnostic.range.start.line,
+                diagnostic.message,
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        reports,
+        [(
+            Severity::Error,
+            5,
+            "\"count\" is a local of \"make_counter\"; a function sees its own locals, the locals of the function that defined it and globals.".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn should_report_module_top_level_names_read_from_nested_functions() {
+    let workspace = load(Dialect::Greybel, &with_module_scope(), &["/main.src"]);
+
+    let library_reads = module_reads(&workspace, "/lib.src");
+    let kinds_and_lines: Vec<_> = library_reads
+        .iter()
+        .map(|(kind, severity, line, message)| {
+            (
+                *kind,
+                *severity,
+                *line,
+                message.split(';').next().unwrap_or_default(),
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        kinds_and_lines,
+        [
+            (
+                DiagnosticKind::ModuleGlobalRead,
+                Severity::Warning,
+                7,
+                "\"label\" is a top-level name of this module, but here it reads the global \"label\" of the entry file"
+            ),
+            (
+                DiagnosticKind::ModuleTopLevelRead,
+                Severity::Error,
+                7,
+                "\"shared\" is a top-level name of this module"
+            ),
+            (
+                DiagnosticKind::ModuleTopLevelRead,
+                Severity::Error,
+                7,
+                "\"LIMIT\" is a top-level name of this module"
+            ),
+            (
+                DiagnosticKind::ModuleGlobalRead,
+                Severity::Warning,
+                9,
+                "\"label\" is a top-level name of this module, but here it reads the global \"label\" of the entry file"
+            ),
+            (
+                DiagnosticKind::ModuleTopLevelRead,
+                Severity::Error,
+                9,
+                "\"shared\" is a top-level name of this module"
+            ),
+        ]
+    );
+    assert_eq!(
+        library_reads[3].3,
+        "\"label\" is a top-level name of this module, but here it reads the global \"label\" of the entry file; Greybel wraps every imported module in a function, so a function nested inside \"progress\" only sees its own locals, the locals of \"progress\" and globals. It breaks when the entry file no longer assigns \"label\" or assigns something else to it. Read \"label\" in \"create\" and pass it on, or assign it to globals (globals.label = label)."
+    );
+    assert_eq!(
+        module_reads(&workspace, "/parts.src"),
+        [(
+            DiagnosticKind::ModuleTopLevelRead,
+            Severity::Error,
+            4,
+            "\"part_label\" is a top-level name of this module; Greybel wraps every imported module in a function, so a function nested inside \"describe\" only sees its own locals, the locals of \"describe\" and globals. Read \"part_label\" in \"describe\" and pass it on, or assign it to globals (globals.part_label = part_label).".to_owned()
+        )]
+    );
+    assert_eq!(kinds(&workspace, "/main.src"), []);
+}
+
+#[test]
+fn should_not_report_top_level_names_of_an_entry_file_that_nobody_imports() {
+    let workspace = load(Dialect::Greybel, &with_module_scope(), &["/lib.src"]);
+
+    assert_eq!(kinds(&workspace, "/lib.src"), []);
+    assert_eq!(kinds(&workspace, "/parts.src"), []);
+}
+
+#[test]
+fn should_report_module_top_level_names_of_an_entry_file_that_is_also_imported() {
+    let workspace = load(
+        Dialect::Greybel,
+        &with_module_scope(),
+        &["/main.src", "/lib.src"],
+    );
+
+    let messages: Vec<String> = Analyzer::new(&workspace)
+        .all_program_diagnostics(&uri("/lib.src"), &[uri("/main.src"), uri("/lib.src")])
+        .into_iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::ModuleTopLevelRead)
+        .map(|diagnostic| diagnostic.message)
+        .collect();
+
+    assert_eq!(messages.len(), 3);
+    assert!(
+        messages
+            .iter()
+            .all(|message| message.ends_with("(when run from /main.src)"))
+    );
+}
+
+const EXPORT_MESSAGE: &str = "\"export\" only works in a module loaded with #import; here it runs in the main program, which has no \"module\".";
+
+#[test]
+fn should_report_export_in_an_entry_file() {
+    let workspace = load(Dialect::Greybel, &with_exports(), &["/entry.src"]);
+
+    assert_eq!(
+        export_reports(Analyzer::new(&workspace).diagnostics(&uri("/entry.src"))),
+        [(Severity::Error, 1, 1, 7, EXPORT_MESSAGE.to_owned())]
+    );
+}
+
+#[test]
+fn should_report_export_in_a_file_the_entry_includes_and_not_in_modules() {
+    let workspace = load(Dialect::Greybel, &with_exports(), &["/main.src"]);
+    let analyzer = Analyzer::new(&workspace);
+
+    assert_eq!(
+        export_reports(analyzer.diagnostics(&uri("/part.src"))),
+        [(Severity::Error, 2, 1, 7, EXPORT_MESSAGE.to_owned())]
+    );
+    assert_eq!(export_reports(analyzer.diagnostics(&uri("/lib.src"))), []);
+    assert_eq!(
+        export_reports(analyzer.diagnostics(&uri("/lib_part.src"))),
+        []
+    );
+}
+
+#[test]
+fn should_report_export_in_an_entry_file_that_is_also_imported() {
+    let workspace = load(
+        Dialect::Greybel,
+        &with_exports(),
+        &["/main.src", "/lib.src"],
+    );
+    let programs = [uri("/main.src"), uri("/lib.src")];
+    let reports: Vec<(u32, String)> = export_reports(
+        Analyzer::new(&workspace).all_program_diagnostics(&uri("/lib.src"), &programs),
+    )
+    .into_iter()
+    .map(|(_, line, _, _, message)| (line, message))
+    .collect();
+    let message = format!("{EXPORT_MESSAGE} (when run from /lib.src)");
+
+    assert_eq!(reports, [(2, message.clone()), (3, message)]);
+}
+
+#[test]
+fn should_report_super_constructor_calls_the_fields_of_a_class_would_not_follow() {
+    let source = "class Base\n  kind = \"base\"\nend class\nclass Child extends Base\n  kind = \"child\"\n  constructor(x)\n    if x then super.constructor\n    super.constructor\n    super.constructor\n  end function\nend class\nclass Shared extends Base\n  static kind = \"shared\"\n  constructor(x)\n    if x then super.constructor\n  end function\nend class";
+    let workspace = with_document(Dialect::Greybel, source);
+    let message = "in a class with instance fields, call 'super.constructor' once, as a statement of the constructor; the fields are assigned after that call";
+
+    assert_eq!(
+        messages_of_kind(&workspace, DiagnosticKind::Syntax),
+        to_owned_messages(&[(7, message), (9, message)])
     );
 }

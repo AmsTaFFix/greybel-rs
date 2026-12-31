@@ -1,27 +1,22 @@
-//! CrownShield protection of company networks (`NetworkHelperServer.ActivateCrownShieldProtection`).
-
 use greyhack_behaviour::is_public_ip;
 use greyhack_world_core::{ComputerId, Result};
 
 use crate::{CrownShieldFailure, GuildService};
 
-/// Methods of [`World`] for guilds crown shield.
 impl GuildService {
-    pub async fn is_crown_shield_protected(&self, public_ip: &str) -> Result<bool> {
-        self.guilds.is_crown_shield_protected(public_ip).await
+    pub async fn has_crown_shield(&self, public_ip: &str) -> Result<bool> {
+        self.guilds.has_crown_shield(public_ip).await
     }
 
     pub async fn is_crown_shield_network(&self, computer: ComputerId) -> Result<bool> {
-        let Some(row) = self.computers.computer(computer).await? else {
+        let Some(row) = self.computers.find_computer(computer).await? else {
             return Ok(false);
         };
-        let Some(router) = self.networks.topology.main_router(row.network).await? else {
+        let Some(router) = self.networks.topology.find_main_router(row.network).await? else {
             return Ok(false);
         };
 
-        self.guilds
-            .is_crown_shield_protected(&router.public_ip)
-            .await
+        self.guilds.has_crown_shield(&router.public_ip).await
     }
 
     pub async fn hire_crown_shield(
@@ -45,7 +40,7 @@ impl GuildService {
             return Ok(Err(CrownShieldFailure::AlreadyActive));
         }
 
-        let Some(router) = self.networks.router_at(public_ip).await? else {
+        let Some(router) = self.networks.find_router_at(public_ip).await? else {
             return Ok(Err(CrownShieldFailure::UnknownNetwork(
                 public_ip.to_owned(),
             )));
@@ -57,10 +52,10 @@ impl GuildService {
             .await?;
         self.world
             .world_mut()
-            .state_mut::<crate::CrownRank>()
+            .state_mut::<crate::CrownRankState>()
             .mark_dirty();
 
-        self.world.events().publish(crate::FloodClear {
+        self.world.events().publish(crate::FloodClearance {
             computer: router.id.computer(),
         });
         self.computers
@@ -68,8 +63,8 @@ impl GuildService {
             .reboot(router.id.computer(), false)
             .await?;
 
-        for computer in self.computers.computers_in(router.network).await? {
-            self.world.events().publish(crate::FloodClear {
+        for computer in self.computers.list_computers_in(router.network).await? {
+            self.world.events().publish(crate::FloodClearance {
                 computer: computer.id,
             });
 

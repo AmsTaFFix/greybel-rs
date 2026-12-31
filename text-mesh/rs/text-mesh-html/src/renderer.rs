@@ -37,9 +37,11 @@ impl<'a> HtmlRenderer<'a> {
             .split(|run| matches!(run, Run::LineBreak))
             .enumerate()
         {
-            let block = state.of_line(line).block(&self.component);
-            let positioned = line.iter().any(Self::starts_segment);
-            let inline = !positioned && block.is_none();
+            let block = state
+                .resolve_line_state(line)
+                .format_block_declarations(&self.component);
+            let has_position = line.iter().any(Self::starts_segment);
+            let inline = !has_position && block.is_none();
 
             if previous_inline == Some(true) && inline {
                 out.push_str("<br>");
@@ -54,13 +56,13 @@ impl<'a> HtmlRenderer<'a> {
             if number > 0
                 && let Some(indent) = state.line_indent()
             {
-                self.spacer(indent, &mut out);
+                self.write_spacer(indent, &mut out);
             }
 
-            if positioned {
+            if has_position {
                 self.render_grid_line(line, &mut state, &mut out);
             } else {
-                self.flow(line, &mut state, &mut out);
+                self.render_flow(line, &mut state, &mut out);
             }
 
             if block.is_some() {
@@ -92,16 +94,16 @@ impl<'a> HtmlRenderer<'a> {
                 _ => continue,
             };
 
-            self.segment(&line[start..index], &offset, state, out);
-            offset = self.length(x);
+            self.render_segment(&line[start..index], &offset, state, out);
+            offset = self.format_length(x);
             start = index + 1;
         }
 
-        self.segment(&line[start..], &offset, state, out);
+        self.render_segment(&line[start..], &offset, state, out);
         out.push_str("</span>");
     }
 
-    fn segment(&self, runs: &[Run], offset: &str, state: &mut LineState, out: &mut String) {
+    fn render_segment(&self, runs: &[Run], offset: &str, state: &mut LineState, out: &mut String) {
         if runs.is_empty() {
             return;
         }
@@ -109,24 +111,24 @@ impl<'a> HtmlRenderer<'a> {
         out.push_str("<span style=\"grid-area:1/1;justify-self:start;margin-left:");
         out.push_str(offset);
         out.push_str("\">");
-        self.flow(runs, state, out);
+        self.render_flow(runs, state, out);
         out.push_str("</span>");
     }
 
-    fn length(&self, length: Length) -> String {
+    fn format_length(&self, length: Length) -> String {
         match length {
-            Length::Pixels(pixels) => Declarations::em(pixels, &self.component),
+            Length::Pixels(pixels) => Declarations::format_em(pixels, &self.component),
             Length::Percentage(percent) => format!("{percent}%"),
         }
     }
 
-    fn spacer(&self, width: Length, out: &mut String) {
+    fn write_spacer(&self, width: Length, out: &mut String) {
         out.push_str("<span style=\"display:inline-block;width:");
-        out.push_str(&self.length(width));
+        out.push_str(&self.format_length(width));
         out.push_str("\"></span>");
     }
 
-    fn flow(&self, runs: &[Run], state: &mut LineState, out: &mut String) {
+    fn render_flow(&self, runs: &[Run], state: &mut LineState, out: &mut String) {
         if state.no_break {
             out.push_str("<span style=\"white-space:nowrap\">");
         }
@@ -175,16 +177,16 @@ impl<'a> HtmlRenderer<'a> {
                 } => {
                     out.push_str(&format!(
                         "<span class=\"sprite\" data-index=\"{index}\" style=\"{}\"></span>",
-                        Declarations::sprite(*color, style, &self.component).as_str()
+                        Declarations::from_sprite(*color, style, &self.component).as_str()
                     ));
                 }
-                Run::Space { width } => self.spacer(Length::Pixels(*width), out),
+                Run::Space { width } => self.write_spacer(Length::Pixels(*width), out),
                 Run::Layout(change) => {
                     let no_break = state.no_break;
 
                     state.apply(*change);
                     if let LayoutChange::LineIndent(indent) = change {
-                        self.spacer(*indent, out);
+                        self.write_spacer(*indent, out);
                     }
 
                     if state.no_break != no_break {

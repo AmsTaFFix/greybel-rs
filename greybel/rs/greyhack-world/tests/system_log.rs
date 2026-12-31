@@ -5,18 +5,16 @@ use greyhack_behaviour::{
 use greyhack_world::{PlayerOptions, World, WorldOptions};
 use greyhack_world_core::{ComputerId, NodeDraft};
 
-use crate::support::computers;
-use crate::support::system_log::{FIRST, SECOND, log_of, log_time, world_at, write};
+use crate::support::read_computers;
+use crate::support::system_log::{
+    FIRST_DATE, SECOND_DATE, create_world_at, log_of, log_time, write,
+};
 
-/// An entry names its action, address, port and the game date, and the log takes its date from the entry
-/// (`PlayerUtils.WriteLog`, `Archivo.SetContenido`).
 #[tokio::test]
 async fn should_append_an_entry_and_date_the_log_from_it() {
-    // Arrange
-    let world = world_at(FIRST).await;
+    let world = create_world_at(FIRST_DATE).await;
     let player = world.handle.player();
 
-    // Act
     world
         .modules
         .core
@@ -26,7 +24,7 @@ async fn should_append_an_entry_and_date_the_log_from_it() {
         .await
         .unwrap();
 
-    world.modules.routines.set_date(SECOND);
+    world.modules.routines.set_date(SECOND_DATE);
     world
         .modules
         .core
@@ -36,7 +34,6 @@ async fn should_append_an_entry_and_date_the_log_from_it() {
         .await
         .unwrap();
 
-    // Assert
     let log = log_of(&world, player).await;
     let entries: Vec<_> = log
         .content_log
@@ -47,22 +44,19 @@ async fn should_append_an_entry_and_date_the_log_from_it() {
     assert_eq!(
         entries,
         [
-            (LogAction::Open, "1.2.3.4", FIRST),
-            (LogAction::Shell, "5.6.7.8", SECOND)
+            (LogAction::Open, "1.2.3.4", FIRST_DATE),
+            (LogAction::Shell, "5.6.7.8", SECOND_DATE)
         ]
     );
     assert_eq!(log.content_log[0].puerto, 22);
-    assert_eq!(log_time(&world, player).await, parse_date(SECOND));
+    assert_eq!(log_time(&world, player).await, parse_date(SECOND_DATE));
 }
 
-/// The entries name the player and carry the player's trace token.
 #[tokio::test]
 async fn should_name_the_player_in_each_entry() {
-    // Arrange
-    let world = world_at(FIRST).await;
+    let world = create_world_at(FIRST_DATE).await;
     let player = world.handle.player();
 
-    // Act
     world
         .modules
         .core
@@ -72,7 +66,6 @@ async fn should_name_the_player_in_each_entry() {
         .await
         .unwrap();
 
-    // Assert
     let entry = &log_of(&world, player).await.content_log[0];
 
     assert_eq!(
@@ -87,18 +80,16 @@ async fn should_name_the_player_in_each_entry() {
     assert!(!entry.tutorial);
 }
 
-/// A computer without a system log gets a root-owned one of its own with the first entry.
 #[tokio::test]
 async fn should_create_a_missing_log_with_the_first_entry() {
-    // Arrange
-    let world = world_at(FIRST).await;
+    let world = create_world_at(FIRST_DATE).await;
     let player = world.handle.player();
     let log = world
         .modules
         .core
         .files
         .lookup
-        .file(player, SYSTEM_LOG_PATH, false)
+        .find_file(player, SYSTEM_LOG_PATH, false)
         .await
         .unwrap()
         .unwrap();
@@ -112,7 +103,6 @@ async fn should_create_a_missing_log_with_the_first_entry() {
         .await
         .unwrap();
 
-    // Act
     world
         .modules
         .core
@@ -122,38 +112,111 @@ async fn should_create_a_missing_log_with_the_first_entry() {
         .await
         .unwrap();
 
-    // Assert
     let log = world
         .modules
         .core
         .files
         .lookup
-        .file(player, SYSTEM_LOG_PATH, false)
+        .find_file(player, SYSTEM_LOG_PATH, false)
         .await
         .unwrap()
         .unwrap();
 
     assert_eq!(log.owner, "root");
     assert_eq!(log.group, "root");
-    assert_eq!(log.permissions.as_str(), "-rwxr-x---");
+    assert_eq!(log.permissions.as_str(), "-rwxr-xr-x");
     assert_eq!(log.data().unwrap().kind, FileKind::SystemLog);
     assert!(log.data().unwrap().is_binary());
     assert_eq!(log_of(&world, player).await.content_log.len(), 1);
-    assert_eq!(log.timestamp, parse_date(FIRST));
+    assert_eq!(log.timestamp, parse_date(FIRST_DATE));
 }
 
-/// A computer without `/var` gets it with the log, as a root-owned folder others can read.
+#[tokio::test]
+async fn should_set_root_and_var_permissions_on_log_creation() {
+    let world = create_world_at(FIRST_DATE).await;
+    let player = world.handle.player();
+    let files = &world.modules.core.files;
+    let log = files
+        .lookup
+        .find_file(player, SYSTEM_LOG_PATH, false)
+        .await
+        .unwrap()
+        .unwrap();
+    let root = files.lookup.find_root(player).await.unwrap().unwrap();
+    let var = files
+        .lookup
+        .find_folder(player, "/var", false)
+        .await
+        .unwrap()
+        .unwrap();
+    let owner_only = PermissionSet::parse("drwx------").unwrap();
+
+    files.changes.remove_node(&log).await.unwrap();
+    files
+        .changes
+        .set_permissions(&[&root, &var], owner_only)
+        .await
+        .unwrap();
+
+    world
+        .modules
+        .core
+        .computers
+        .logs
+        .write_log(player, &write(LogAction::Open, "1.2.3.4"))
+        .await
+        .unwrap();
+
+    let root = files.lookup.find_root(player).await.unwrap().unwrap();
+    let var = files
+        .lookup
+        .find_folder(player, "/var", false)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(root.permissions.as_str(), "drwxr-xr-x");
+    assert_eq!(var.permissions.as_str(), "drwxr-xr-x");
+}
+
+#[tokio::test]
+async fn should_preserve_folder_permissions_when_log_exists() {
+    let world = create_world_at(FIRST_DATE).await;
+    let player = world.handle.player();
+    let files = &world.modules.core.files;
+    let root = files.lookup.find_root(player).await.unwrap().unwrap();
+    let owner_only = PermissionSet::parse("drwx------").unwrap();
+
+    files
+        .changes
+        .set_permissions(&[&root], owner_only)
+        .await
+        .unwrap();
+
+    world
+        .modules
+        .core
+        .computers
+        .logs
+        .write_log(player, &write(LogAction::Open, "1.2.3.4"))
+        .await
+        .unwrap();
+
+    let root = files.lookup.find_root(player).await.unwrap().unwrap();
+
+    assert_eq!(root.permissions.as_str(), "drwx------");
+}
+
 #[tokio::test]
 async fn should_create_a_missing_var_folder() {
-    // Arrange
-    let world = world_at(FIRST).await;
+    let world = create_world_at(FIRST_DATE).await;
     let player = world.handle.player();
     let var = world
         .modules
         .core
         .files
         .lookup
-        .folder(player, "/var", false)
+        .find_folder(player, "/var", false)
         .await
         .unwrap()
         .unwrap();
@@ -167,7 +230,6 @@ async fn should_create_a_missing_var_folder() {
         .await
         .unwrap();
 
-    // Act
     world
         .modules
         .core
@@ -177,35 +239,32 @@ async fn should_create_a_missing_var_folder() {
         .await
         .unwrap();
 
-    // Assert
     let var = world
         .modules
         .core
         .files
         .lookup
-        .folder(player, "/var", false)
+        .find_folder(player, "/var", false)
         .await
         .unwrap()
         .unwrap();
 
     assert_eq!(var.owner, "root");
     assert_eq!(var.permissions.as_str(), "drwxr-xr-x");
-    assert!(var.timestamp < parse_date(FIRST));
+    assert!(var.timestamp < parse_date(FIRST_DATE));
     assert_eq!(log_of(&world, player).await.content_log.len(), 1);
 }
 
-/// A file named `system.log` that is no system log is replaced by one.
 #[tokio::test]
 async fn should_replace_a_file_that_is_no_system_log() {
-    // Arrange
-    let world = world_at(FIRST).await;
+    let world = create_world_at(FIRST_DATE).await;
     let player = world.handle.player();
     let var = world
         .modules
         .core
         .files
         .lookup
-        .folder(player, "/var", false)
+        .find_folder(player, "/var", false)
         .await
         .unwrap()
         .unwrap();
@@ -216,17 +275,16 @@ async fn should_replace_a_file_that_is_no_system_log() {
         .generator
         .add_full_node(
             &var,
-            &NodeDraft::file(
+            &NodeDraft::new_file(
                 "system.log",
                 "guest",
-                PermissionSet::default_for(false),
-                FileData::text("not a log"),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_text("not a log"),
             ),
         )
         .await
         .unwrap();
 
-    // Act
     world
         .modules
         .core
@@ -236,13 +294,12 @@ async fn should_replace_a_file_that_is_no_system_log() {
         .await
         .unwrap();
 
-    // Assert
     let log = world
         .modules
         .core
         .files
         .lookup
-        .file(player, SYSTEM_LOG_PATH, false)
+        .find_file(player, SYSTEM_LOG_PATH, false)
         .await
         .unwrap()
         .unwrap();
@@ -252,14 +309,11 @@ async fn should_replace_a_file_that_is_no_system_log() {
     assert_eq!(log_of(&world, player).await.content_log.len(), 1);
 }
 
-/// A log keeps its newest 275 entries (`LogSystem.AddLog`).
 #[tokio::test]
 async fn should_keep_only_the_newest_entries() {
-    // Arrange
-    let world = world_at(FIRST).await;
+    let world = create_world_at(FIRST_DATE).await;
     let player = world.handle.player();
 
-    // Act
     for index in 0..MAX_LOG_ENTRIES + 2 {
         world
             .modules
@@ -271,26 +325,22 @@ async fn should_keep_only_the_newest_entries() {
             .unwrap();
     }
 
-    // Assert
     let log = log_of(&world, player).await;
 
     assert_eq!(log.content_log.len(), MAX_LOG_ENTRIES);
     assert_eq!(log.content_log[0].ip, "2");
 }
 
-/// A shell opened on another computer leaves `shell` there, and `bounce` on the origin and on its router
-/// (`PlayerUtils.UpdateBounceLog`).
 #[tokio::test]
 async fn should_log_a_shell_on_the_target_the_origin_and_its_router() {
-    // Arrange
-    let world = world_at(FIRST).await;
+    let world = create_world_at(FIRST_DATE).await;
     let player = world.handle.player();
     let router = world
         .modules
         .core
         .networks
         .topology
-        .router_of(player)
+        .find_router_of(player)
         .await
         .unwrap()
         .unwrap();
@@ -300,7 +350,7 @@ async fn should_log_a_shell_on_the_target_the_origin_and_its_router() {
         .core
         .networks
         .topology
-        .public_ip(player)
+        .read_public_ip(player)
         .await
         .unwrap();
     let local_ip = world
@@ -308,13 +358,12 @@ async fn should_log_a_shell_on_the_target_the_origin_and_its_router() {
         .core
         .networks
         .topology
-        .computer(player)
+        .find_computer(player)
         .await
         .unwrap()
         .unwrap()
         .local_ip;
 
-    // Act
     world
         .modules
         .core
@@ -324,35 +373,31 @@ async fn should_log_a_shell_on_the_target_the_origin_and_its_router() {
         .await
         .unwrap();
 
-    // Assert
-    let on_target = log_of(&world, target).await.content_log;
-    let on_origin = log_of(&world, player).await.content_log;
+    let target_log = log_of(&world, target).await.content_log;
+    let origin_log = log_of(&world, player).await.content_log;
 
     assert_eq!(
-        on_target.len(),
+        target_log.len(),
         2,
         "the router is the target and the origin's router"
     );
-    assert_eq!(on_target[0].action, LogAction::Shell);
-    assert_eq!(on_target[0].ip, origin_ip);
-    assert_eq!(on_target[0].puerto, 22);
-    assert_eq!(on_target[0].bounce_ip, "");
-    assert_eq!(on_target[1].action, LogAction::Bounce);
-    assert_eq!(on_target[1].ip, local_ip);
-    assert_eq!(on_target[1].puerto, 0);
-    assert_eq!(on_target[1].bounce_ip, origin_ip);
-    assert_eq!(on_origin.len(), 1);
-    assert_eq!(on_origin[0].action, LogAction::Bounce);
-    assert_eq!(on_origin[0].ip, "9.9.9.9");
-    assert_eq!(on_origin[0].bounce_ip, origin_ip);
-    assert_eq!(format_date(log_time(&world, player).await), FIRST);
+    assert_eq!(target_log[0].action, LogAction::Shell);
+    assert_eq!(target_log[0].ip, origin_ip);
+    assert_eq!(target_log[0].puerto, 22);
+    assert_eq!(target_log[0].bounce_ip, "");
+    assert_eq!(target_log[1].action, LogAction::Bounce);
+    assert_eq!(target_log[1].ip, local_ip);
+    assert_eq!(target_log[1].puerto, 0);
+    assert_eq!(target_log[1].bounce_ip, origin_ip);
+    assert_eq!(origin_log.len(), 1);
+    assert_eq!(origin_log[0].action, LogAction::Bounce);
+    assert_eq!(origin_log[0].ip, "9.9.9.9");
+    assert_eq!(origin_log[0].bounce_ip, origin_ip);
+    assert_eq!(format_date(log_time(&world, player).await), FIRST_DATE);
 }
 
-/// A shell on a computer of another network leaves its entries on that computer, the player's computer and the
-/// player's router, each with the address it names.
 #[tokio::test]
 async fn should_log_a_shell_across_networks() {
-    // Arrange
     let world = World::generate(&WorldOptions {
         seed: 7,
         networks: 1,
@@ -361,7 +406,7 @@ async fn should_log_a_shell_across_networks() {
     .await
     .unwrap();
 
-    world.modules.routines.set_date(FIRST);
+    world.modules.routines.set_date(FIRST_DATE);
 
     let player = world.handle.player();
     let origin_ip = world
@@ -369,18 +414,18 @@ async fn should_log_a_shell_across_networks() {
         .core
         .networks
         .topology
-        .public_ip(player)
+        .read_public_ip(player)
         .await
         .unwrap();
     let mut target = None;
 
-    for computer in computers(&world).await {
+    for computer in read_computers(&world).await {
         if world
             .modules
             .core
             .networks
             .topology
-            .public_ip(computer.id)
+            .read_public_ip(computer.id)
             .await
             .unwrap()
             != origin_ip
@@ -398,7 +443,7 @@ async fn should_log_a_shell_across_networks() {
         .core
         .networks
         .topology
-        .public_ip(target)
+        .read_public_ip(target)
         .await
         .unwrap();
     let router = world
@@ -406,7 +451,7 @@ async fn should_log_a_shell_across_networks() {
         .core
         .networks
         .topology
-        .router_of(player)
+        .find_router_of(player)
         .await
         .unwrap()
         .unwrap();
@@ -416,13 +461,12 @@ async fn should_log_a_shell_across_networks() {
         .core
         .networks
         .topology
-        .computer(player)
+        .find_computer(player)
         .await
         .unwrap()
         .unwrap()
         .local_ip;
 
-    // Act
     world
         .modules
         .core
@@ -432,21 +476,20 @@ async fn should_log_a_shell_across_networks() {
         .await
         .unwrap();
 
-    // Assert
-    let on_target = log_of(&world, target).await.content_log;
-    let on_origin = log_of(&world, player).await.content_log;
-    let on_router = log_of(&world, router).await.content_log;
+    let target_log = log_of(&world, target).await.content_log;
+    let origin_log = log_of(&world, player).await.content_log;
+    let router_log = log_of(&world, router).await.content_log;
 
-    assert_eq!(on_target.len(), 1);
-    assert_eq!(on_target[0].action, LogAction::Shell);
-    assert_eq!(on_target[0].ip, origin_ip);
-    assert_eq!(on_target[0].puerto, 22);
-    assert_eq!(on_origin.len(), 1);
-    assert_eq!(on_origin[0].action, LogAction::Bounce);
-    assert_eq!(on_origin[0].ip, "9.9.9.9");
-    assert_eq!(on_origin[0].bounce_ip, target_ip);
-    assert_eq!(on_router.len(), 1);
-    assert_eq!(on_router[0].action, LogAction::Bounce);
-    assert_eq!(on_router[0].ip, local_ip);
-    assert_eq!(on_router[0].bounce_ip, target_ip);
+    assert_eq!(target_log.len(), 1);
+    assert_eq!(target_log[0].action, LogAction::Shell);
+    assert_eq!(target_log[0].ip, origin_ip);
+    assert_eq!(target_log[0].puerto, 22);
+    assert_eq!(origin_log.len(), 1);
+    assert_eq!(origin_log[0].action, LogAction::Bounce);
+    assert_eq!(origin_log[0].ip, "9.9.9.9");
+    assert_eq!(origin_log[0].bounce_ip, target_ip);
+    assert_eq!(router_log.len(), 1);
+    assert_eq!(router_log[0].action, LogAction::Bounce);
+    assert_eq!(router_log[0].ip, local_ip);
+    assert_eq!(router_log[0].bounce_ip, target_ip);
 }

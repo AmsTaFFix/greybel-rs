@@ -1,0 +1,68 @@
+# 2.0
+
+- field TranspileSettings.excluded_names
+- field TranspileSettings.disabled_syntax
++ field provider.Build.split
++ field provider.Build.assets
++ field provider.Build.pack
++ message client.HookVersionNotice
++ message settings client.HookVersionNotice
++ field client.HookVersionNotice.version
++ field client.HookVersionNotice.target_version
++ message client.DeployProgress
++ message settings client.DeployProgress
++ field client.DeployProgress.stage
++ field client.DeployProgress.count
++ field client.DeployProgress.total
++ field client.DeployProgress.path
++ field client.DeployProgress.message
++ field client.DeployProgress.report
++ enum DeployStage
++ member DeployStage.Upload
++ member DeployStage.Allocation
++ member DeployStage.PreScript
++ member DeployStage.FileCreation
++ member DeployStage.PostScript
++ member DeployStage.Cleanup
++ member DeployStage.Check
++ member DeployStage.Deletion
++ member DeployStage.Write
++ member DeployStage.CompilationStart
++ member DeployStage.CompilationEnd
++ member DeployStage.Failure
++ member DeployStage.Completion
++ struct DeployReport
++ field DeployReport.write_count
++ field DeployReport.match_count
++ field DeployReport.delete_count
++ field DeployReport.compile_count
++ field TranspileSettings.name_exclusions
++ field TranspileSettings.syntax_exclusions
++ struct SplitSettings
++ field SplitSettings.max_chars
++ field BuildResult.source_map_index
++ field BuildResult.size_violations
++ field BuildResult.split_parts
++ field BuildResult.assets
++ field BuildResult.modules
++ field BuildResult.deploy
++ struct PackSettings
++ field PackSettings.ingame_folder
++ field PackSettings.entries
++ struct PackEntry
++ field PackEntry.files
++ field PackEntry.palette
++ field PackEntry.output
++ field PackEntry.module
++ field PackEntry.level
++ struct AssetSettings
++ field AssetSettings.files
++ field AssetSettings.exclude
++ field AssetSettings.ingame_folder
++ field AssetSettings.bundle_module
+
+migration
+rename field TranspileSettings.name_exclusions from excluded_names
+rename field TranspileSettings.syntax_exclusions from disabled_syntax
+up
+down

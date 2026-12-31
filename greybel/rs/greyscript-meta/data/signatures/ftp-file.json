@@ -1,6 +1,7 @@
 {
   "type": "ftpFile",
   "extends": "map",
+  "classID": "ftpFile",
   "definitions": {
     "copy": {
       "id": "copy",

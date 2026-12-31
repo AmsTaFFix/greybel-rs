@@ -1,12 +1,13 @@
 use greyhack_setup::bepinex::BepInExMajor;
 use greyhack_setup::hook::{HookConfig, HookInstaller, HookRelease, MessageHook};
+use greyhack_setup::{Feature, SetupError};
 
-use crate::support::TemporaryFolder;
+use crate::support::{TemporaryFolder, TestGameProcess};
 
 #[test]
 fn should_replace_the_build_of_the_other_major() {
     let folder = TemporaryFolder::new();
-    let game = folder.game();
+    let game = folder.create_game();
 
     folder.write("BepInEx/plugins/GreyHackMessageHook5.dll", "");
     folder.write("BepInEx/plugins/GreyHackMessageHook5.pdb", "");
@@ -39,7 +40,7 @@ fn should_replace_the_build_of_the_other_major() {
 #[test]
 fn should_install_into_a_game_without_a_plugins_folder() {
     let folder = TemporaryFolder::new();
-    let game = folder.game();
+    let game = folder.create_game();
     let build = folder.write("build/GreyHackMessageHook5.dll", "stable build");
 
     HookInstaller::new(&game)
@@ -53,9 +54,35 @@ fn should_install_into_a_game_without_a_plugins_folder() {
 }
 
 #[test]
+fn should_refuse_to_install_while_grey_hack_runs() {
+    let folder = TemporaryFolder::new();
+    let game = folder.create_game();
+
+    folder.write("BepInEx/plugins/GreyHackMessageHook5.dll", "old");
+
+    let build = folder.write("build/GreyHackMessageHook.dll", "new");
+
+    let error = HookInstaller::with_process(&game, &TestGameProcess(true))
+        .install(BepInExMajor::Beta, &build)
+        .expect_err("Grey Hack is running");
+
+    assert!(matches!(error, SetupError::GameActive));
+    assert_eq!(
+        std::fs::read_to_string(folder.join("BepInEx/plugins/GreyHackMessageHook5.dll"))
+            .expect("the old plugin"),
+        "old"
+    );
+    assert!(
+        !folder
+            .join("BepInEx/plugins/GreyHackMessageHook.dll")
+            .exists()
+    );
+}
+
+#[test]
 fn should_reject_the_build_of_another_major() {
     let folder = TemporaryFolder::new();
-    let game = folder.game();
+    let game = folder.create_game();
     let build = folder.write("build/GreyHackMessageHook5.dll", "stable build");
 
     let error = HookInstaller::new(&game)
@@ -72,7 +99,7 @@ fn should_reject_the_build_of_another_major() {
 #[test]
 fn should_write_a_new_config_with_the_port() {
     let folder = TemporaryFolder::new();
-    let game = folder.game();
+    let game = folder.create_game();
     let config = HookConfig::new(&game);
 
     config.set_port(7797).expect("set");
@@ -88,7 +115,7 @@ fn should_write_a_new_config_with_the_port() {
 fn should_change_only_the_port_of_the_config_the_plugin_wrote() {
     let config = "## Settings file\n\n[General]\n\n## Port\n# Setting type: Int32\nPort = 7777\n\nFile Extensions = src,gs,ms\n";
 
-    let config_with_port = HookConfig::with_port(config, 7797);
+    let config_with_port = HookConfig::replace_port(config, 7797);
 
     assert_eq!(
         config_with_port,
@@ -98,7 +125,7 @@ fn should_change_only_the_port_of_the_config_the_plugin_wrote() {
 
 #[test]
 fn should_add_the_port_to_the_general_section_without_it() {
-    let config_with_port = HookConfig::with_port("[General]\nFile Extensions = src\n", 7797);
+    let config_with_port = HookConfig::replace_port("[General]\nFile Extensions = src\n", 7797);
 
     assert_eq!(
         config_with_port,
@@ -108,11 +135,67 @@ fn should_add_the_port_to_the_general_section_without_it() {
 
 #[test]
 fn should_add_the_general_section_to_a_config_without_it() {
-    let config_with_port = HookConfig::with_port("[Other]\nValue = 1\n", 7797);
+    let config_with_port = HookConfig::replace_port("[Other]\nValue = 1\n", 7797);
 
     assert_eq!(
         config_with_port,
         "[Other]\nValue = 1\n\n[General]\n\nPort = 7797\n"
+    );
+}
+
+#[test]
+fn should_write_feature_config() {
+    let folder = TemporaryFolder::new();
+    let game = folder.create_game();
+    let config = HookConfig::new(&game);
+
+    config
+        .set_features(&[Feature::TerminalExtension])
+        .expect("set");
+
+    assert_eq!(
+        std::fs::read_to_string(config.path()).expect("the config"),
+        "[General]\n\nFeatures = terminal-extension\n"
+    );
+    assert_eq!(
+        config.features().as_deref(),
+        Some([Feature::TerminalExtension].as_slice())
+    );
+
+    config.set_features(&[]).expect("none");
+    assert_eq!(config.features().as_deref(), Some([].as_slice()));
+}
+
+#[test]
+fn should_skip_unknown_features_in_config() {
+    let folder = TemporaryFolder::new();
+    let game = folder.create_game();
+    let config = HookConfig::new(&game);
+
+    std::fs::create_dir_all(game.config_folder()).expect("the config folder");
+    std::fs::write(
+        config.path(),
+        "[General]\n\nFeatures = other, terminal-extension, ,\n",
+    )
+    .expect("the config");
+
+    assert_eq!(
+        config.features().as_deref(),
+        Some([Feature::TerminalExtension].as_slice())
+    );
+}
+
+#[test]
+fn should_replace_features_in_config() {
+    let config = "[General]\n\nPort = 7777\nFeatures = terminal-extension\n";
+
+    assert_eq!(
+        HookConfig::replace_features(config, &[]),
+        "[General]\n\nPort = 7777\nFeatures = \n"
+    );
+    assert_eq!(
+        HookConfig::replace_port(config, 7797),
+        config.replace("7777", "7797")
     );
 }
 

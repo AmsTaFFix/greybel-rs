@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 
-/// What stops a setup step. Each message names the file, address or value it concerns.
 #[derive(Debug, thiserror::Error)]
 pub enum SetupError {
     #[error("This system isn't supported. Grey Hack runs on Windows, macOS and Linux.")]
@@ -23,6 +22,8 @@ pub enum SetupError {
         sha256: String,
         actual: String,
     },
+    #[error("Grey Hack is running. Close it before changing BepInEx or the message hook.")]
+    GameActive,
     #[error("BepInEx isn't installed. Install it first.")]
     BepInExMissing,
     #[error("{0} isn't a valid port. Use a number from 1 to 65535.")]
@@ -58,7 +59,6 @@ pub enum SetupError {
     ReleaseAssetMissing { tag: String, name: String },
     #[error("Release {tag} has no checksum for {name}, so it can't be verified.")]
     ReleaseChecksumMissing { tag: String, name: String },
-    /// A download without the user's consent.
     #[error("{0}")]
     Refusal(String),
     #[error("{}: {source}", path.display())]
@@ -69,7 +69,7 @@ pub enum SetupError {
 }
 
 impl SetupError {
-    pub(crate) fn io(path: impl Into<PathBuf>) -> impl FnOnce(std::io::Error) -> Self {
+    pub(crate) fn map_io(path: impl Into<PathBuf>) -> impl FnOnce(std::io::Error) -> Self {
         let path = path.into();
 
         move |source| Self::Io { path, source }

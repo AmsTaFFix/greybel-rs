@@ -1,9 +1,7 @@
-//! `aptclient` package-source and installation intrinsics (`AptClientIntrinsics`), one file per method.
-
 use greybel_interpreter::{Native, Value, Vm};
 
 use crate::game::client::receiver;
-use crate::game::client::receiver::receiver;
+use crate::game::client::receiver::find_receiver;
 use crate::runtime::Handle;
 
 mod add_repo;
@@ -24,6 +22,6 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ("check_upgrade", &check_upgrade::check_upgrade::NATIVE),
 ];
 
-pub(crate) fn access(vm: &Vm, this: &Value) -> Option<Handle> {
-    receiver::<receiver::AptClient>(vm, this).cloned()
+pub(crate) fn find_access(vm: &Vm, this: &Value) -> Option<Handle> {
+    find_receiver::<receiver::AptClient>(vm, this).cloned()
 }

@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Uploads the .wasm files of the built sites in the given dist folders to DigitalOcean Spaces, brotli-compressed, and
-# removes them from the folders, so Netlify doesn't serve them. Vite names them by content hash: an existing object
-# is the same file and is skipped, and old objects stay for pages built before.
-# Needs SPACES_BUCKET, SPACES_ENDPOINT, SPACES_FOLDER and AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY (the Spaces key).
 set -euo pipefail
 
 : "${SPACES_BUCKET:?}" "${SPACES_ENDPOINT:?}" "${SPACES_FOLDER:?}"
@@ -11,6 +7,7 @@ for dist in "$@"; do
   while IFS= read -r -d '' file; do
     key="$SPACES_FOLDER/$(basename "$file")"
 
+    # Vite names the files by content hash, so an existing object is the same file.
     if aws s3api head-object --bucket "$SPACES_BUCKET" --key "$key" --endpoint-url "$SPACES_ENDPOINT" > /dev/null 2>&1; then
       echo "present: $key"
     else
@@ -28,6 +25,7 @@ for dist in "$@"; do
       rm "$file.br"
     fi
 
+    # Spaces serves the .wasm files, not Netlify.
     rm "$file"
   done < <(find "$dist" -name '*.wasm' -print0)
 done

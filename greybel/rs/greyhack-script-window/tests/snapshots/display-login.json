@@ -1,0 +1,1066 @@
+{
+  "width": 400.0,
+  "height": 300.0,
+  "bounds": {
+    "x": -8.0,
+    "y": -8.0,
+    "width": 416.0,
+    "height": 316.0
+  },
+  "items": [
+    {
+      "type": "sprite",
+      "rect": {
+        "x": -8.0,
+        "y": -8.0,
+        "width": 416.0,
+        "height": 316.0
+      },
+      "sprite": "uDialog_kOS_Outline",
+      "is_sliced": true,
+      "padding": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "border": [
+        18.75,
+        18.75,
+        18.75,
+        18.75
+      ],
+      "has_fill_center": true,
+      "color": "#222222FF",
+      "clip": null
+    },
+    {
+      "type": "sprite",
+      "rect": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 400.0,
+        "height": 300.0
+      },
+      "sprite": "uDialog_kOS_Base",
+      "is_sliced": true,
+      "padding": [
+        2.3734846,
+        2.3734846,
+        2.3734891,
+        2.3734891
+      ],
+      "border": [
+        18.75,
+        18.75,
+        18.75,
+        18.75
+      ],
+      "has_fill_center": true,
+      "color": "#363636FF",
+      "clip": null
+    },
+    {
+      "type": "sprite",
+      "rect": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 400.0,
+        "height": 35.0
+      },
+      "sprite": "uDialog_kOS_Title",
+      "is_sliced": true,
+      "padding": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "border": [
+        12.5,
+        12.5,
+        12.5,
+        12.5
+      ],
+      "has_fill_center": true,
+      "color": "#1A1A1AFF",
+      "clip": null
+    },
+    {
+      "type": "text",
+      "rect": {
+        "x": 38.24991,
+        "y": 8.0,
+        "width": 313.75,
+        "height": 19.0
+      },
+      "text": "Login",
+      "style": {
+        "font": "Rubik-Regular SDF",
+        "size": 16.0,
+        "color": "#FFFFFFFF",
+        "isBold": false,
+        "isItalic": false,
+        "alignment": "left",
+        "verticalAlignment": "middle",
+        "isWrapping": true,
+        "overflow": "overflow",
+        "isRichText": true,
+        "margin": {
+          "left": 0.0,
+          "right": 0.0,
+          "top": 0.0,
+          "bottom": 0.0
+        },
+        "autoSize": null,
+        "characterSpacing": 0.0,
+        "wordSpacing": 0.0,
+        "lineSpacing": 0.0,
+        "paragraphSpacing": 0.0,
+        "bitmapFont": "Rubik-Regular"
+      },
+      "clip": null
+    },
+    {
+      "type": "sprite",
+      "rect": {
+        "x": 8.200012,
+        "y": 6.5,
+        "width": 22.0,
+        "height": 22.0
+      },
+      "sprite": "warning",
+      "is_sliced": false,
+      "padding": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "border": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "has_fill_center": true,
+      "color": "#FFBA42FF",
+      "clip": null
+    },
+    {
+      "type": "text",
+      "rect": {
+        "x": 307.4048,
+        "y": 3.5,
+        "width": 28.0,
+        "height": 28.0
+      },
+      "text": "_",
+      "style": {
+        "font": "LiberationSans SDF",
+        "size": 14.0,
+        "color": "#E9E9E9FF",
+        "isBold": false,
+        "isItalic": false,
+        "alignment": "center",
+        "verticalAlignment": "middle",
+        "isWrapping": true,
+        "overflow": "overflow",
+        "isRichText": true,
+        "margin": {
+          "left": 0.0,
+          "right": 0.0,
+          "top": 0.0,
+          "bottom": 6.534761
+        },
+        "autoSize": null,
+        "characterSpacing": 0.0,
+        "wordSpacing": 0.0,
+        "lineSpacing": 0.0,
+        "paragraphSpacing": 0.0
+      },
+      "clip": null
+    },
+    {
+      "type": "sprite",
+      "rect": {
+        "x": 346.55478,
+        "y": 12.700016,
+        "width": 9.300018,
+        "height": 9.599999
+      },
+      "sprite": "CornerPanelRadius_0px_Fill",
+      "is_sliced": true,
+      "padding": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "border": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "has_fill_center": false,
+      "color": "#E9E9E9FF",
+      "clip": null
+    },
+    {
+      "type": "text",
+      "rect": {
+        "x": 367.4048,
+        "y": 3.5,
+        "width": 28.0,
+        "height": 28.0
+      },
+      "text": "X",
+      "style": {
+        "font": "LiberationSans SDF",
+        "size": 14.0,
+        "color": "#E9E9E9FF",
+        "isBold": false,
+        "isItalic": false,
+        "alignment": "center",
+        "verticalAlignment": "middle",
+        "isWrapping": true,
+        "overflow": "overflow",
+        "isRichText": true,
+        "margin": {
+          "left": 0.0,
+          "right": 0.0,
+          "top": 0.0,
+          "bottom": 0.0
+        },
+        "autoSize": null,
+        "characterSpacing": 0.0,
+        "wordSpacing": 0.0,
+        "lineSpacing": 0.0,
+        "paragraphSpacing": 0.0
+      },
+      "clip": null
+    },
+    {
+      "type": "sprite",
+      "rect": {
+        "x": 0.0,
+        "y": 35.0,
+        "width": 400.0,
+        "height": 265.0
+      },
+      "sprite": "uDialog_kOS_Viewport",
+      "is_sliced": true,
+      "padding": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "border": [
+        12.5,
+        12.5,
+        12.5,
+        12.5
+      ],
+      "has_fill_center": true,
+      "color": "#363636FF",
+      "clip": null
+    },
+    {
+      "type": "text",
+      "rect": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 18.96
+      },
+      "text": "Welcome <b>back</b>",
+      "style": {
+        "font": "Rubik-Regular SDF",
+        "size": 16.0,
+        "color": "#F0F0F0FF",
+        "isBold": false,
+        "isItalic": false,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "isWrapping": true,
+        "overflow": "overflow",
+        "isRichText": true,
+        "margin": {
+          "left": 0.0,
+          "right": 0.0,
+          "top": 0.0,
+          "bottom": 0.0
+        },
+        "autoSize": null,
+        "characterSpacing": 0.0,
+        "wordSpacing": 0.0,
+        "lineSpacing": 0.0,
+        "paragraphSpacing": 0.0
+      },
+      "clip": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 233.0
+      }
+    },
+    {
+      "type": "sprite",
+      "rect": {
+        "x": 16.0,
+        "y": 77.96,
+        "width": 368.0,
+        "height": 30.0
+      },
+      "sprite": "InputFieldBackground",
+      "is_sliced": true,
+      "padding": [
+        0.013375491,
+        0.02565834,
+        0.013375074,
+        0.025658876
+      ],
+      "border": [
+        5.0,
+        5.0,
+        5.0,
+        5.0
+      ],
+      "has_fill_center": true,
+      "color": "#FFFFFFFF",
+      "clip": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 233.0
+      }
+    },
+    {
+      "type": "text",
+      "rect": {
+        "x": 26.0,
+        "y": 82.96,
+        "width": 348.0,
+        "height": 20.0
+      },
+      "text": "bob",
+      "style": {
+        "font": "Rubik-Regular SDF",
+        "size": 16.0,
+        "color": "#323232FF",
+        "isBold": false,
+        "isItalic": false,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "isWrapping": false,
+        "overflow": "overflow",
+        "isRichText": false,
+        "margin": {
+          "left": 0.0,
+          "right": 0.0,
+          "top": 0.0,
+          "bottom": 0.0
+        },
+        "autoSize": null,
+        "characterSpacing": 0.0,
+        "wordSpacing": 0.0,
+        "lineSpacing": 0.0,
+        "paragraphSpacing": 0.0
+      },
+      "clip": {
+        "x": 18.0,
+        "y": 77.96,
+        "width": 364.0,
+        "height": 30.0
+      }
+    },
+    {
+      "type": "sprite",
+      "rect": {
+        "x": 16.0,
+        "y": 115.96,
+        "width": 368.0,
+        "height": 30.0
+      },
+      "sprite": "InputFieldBackground",
+      "is_sliced": true,
+      "padding": [
+        0.013375491,
+        0.02565834,
+        0.013375074,
+        0.025658876
+      ],
+      "border": [
+        5.0,
+        5.0,
+        5.0,
+        5.0
+      ],
+      "has_fill_center": true,
+      "color": "#FFFFFFFF",
+      "clip": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 233.0
+      }
+    },
+    {
+      "type": "text",
+      "rect": {
+        "x": 26.0,
+        "y": 120.95999,
+        "width": 348.0,
+        "height": 20.0
+      },
+      "text": "******",
+      "style": {
+        "font": "Rubik-Regular SDF",
+        "size": 16.0,
+        "color": "#323232FF",
+        "isBold": false,
+        "isItalic": false,
+        "alignment": "left",
+        "verticalAlignment": "top",
+        "isWrapping": false,
+        "overflow": "overflow",
+        "isRichText": false,
+        "margin": {
+          "left": 0.0,
+          "right": 0.0,
+          "top": 0.0,
+          "bottom": 0.0
+        },
+        "autoSize": null,
+        "characterSpacing": 0.0,
+        "wordSpacing": 0.0,
+        "lineSpacing": 0.0,
+        "paragraphSpacing": 0.0
+      },
+      "clip": {
+        "x": 18.0,
+        "y": 115.95999,
+        "width": 364.0,
+        "height": 30.0
+      }
+    },
+    {
+      "type": "sprite",
+      "rect": {
+        "x": 16.0,
+        "y": 157.95999,
+        "width": 20.0,
+        "height": 20.0
+      },
+      "sprite": "UISprite",
+      "is_sliced": true,
+      "padding": [
+        0.013375491,
+        0.02565834,
+        0.013375074,
+        0.025658876
+      ],
+      "border": [
+        5.0,
+        5.0,
+        5.0,
+        5.0
+      ],
+      "has_fill_center": true,
+      "color": "#FFFFFFFF",
+      "clip": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 233.0
+      }
+    },
+    {
+      "type": "sprite",
+      "rect": {
+        "x": 16.0,
+        "y": 157.95999,
+        "width": 20.0,
+        "height": 20.0
+      },
+      "sprite": "Checkmark",
+      "is_sliced": false,
+      "padding": [
+        3.5380602,
+        4.03806,
+        3.0310574,
+        4.53806
+      ],
+      "border": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "has_fill_center": true,
+      "color": "#FFFFFFFF",
+      "clip": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 233.0
+      }
+    },
+    {
+      "type": "text",
+      "rect": {
+        "x": 16.0,
+        "y": 157.95999,
+        "width": 231.0,
+        "height": 22.0
+      },
+      "text": "Remember me",
+      "style": {
+        "font": "Rubik-Regular SDF",
+        "size": 16.0,
+        "color": "#FFFFFFFF",
+        "isBold": false,
+        "isItalic": false,
+        "alignment": "left",
+        "verticalAlignment": "middle",
+        "isWrapping": true,
+        "overflow": "overflow",
+        "isRichText": true,
+        "margin": {
+          "left": 24.265217,
+          "right": 0.0,
+          "top": 0.0,
+          "bottom": 0.0
+        },
+        "autoSize": null,
+        "characterSpacing": 0.0,
+        "wordSpacing": 0.0,
+        "lineSpacing": 0.0,
+        "paragraphSpacing": 0.0
+      },
+      "clip": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 233.0
+      }
+    },
+    {
+      "type": "sprite",
+      "rect": {
+        "x": 199.0,
+        "y": 153.95999,
+        "width": 185.0,
+        "height": 30.0
+      },
+      "sprite": "UISprite",
+      "is_sliced": true,
+      "padding": [
+        0.013375491,
+        0.02565834,
+        0.013375074,
+        0.025658876
+      ],
+      "border": [
+        5.0,
+        5.0,
+        5.0,
+        5.0
+      ],
+      "has_fill_center": true,
+      "color": "#F6F6F6FF",
+      "clip": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 233.0
+      }
+    },
+    {
+      "type": "text",
+      "rect": {
+        "x": 209.0,
+        "y": 157.95999,
+        "width": 150.0,
+        "height": 22.0
+      },
+      "text": "fast",
+      "style": {
+        "font": "Rubik-Regular SDF",
+        "size": 16.0,
+        "color": "#000000FF",
+        "isBold": false,
+        "isItalic": false,
+        "alignment": "left",
+        "verticalAlignment": "middle",
+        "isWrapping": false,
+        "overflow": "ellipsis",
+        "isRichText": true,
+        "margin": {
+          "left": 0.0,
+          "right": 0.0,
+          "top": 0.0,
+          "bottom": 0.0
+        },
+        "autoSize": [
+          12.0,
+          16.0
+        ],
+        "characterSpacing": 0.0,
+        "wordSpacing": 0.0,
+        "lineSpacing": 0.0,
+        "paragraphSpacing": 0.0
+      },
+      "clip": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 233.0
+      }
+    },
+    {
+      "type": "sprite",
+      "rect": {
+        "x": 359.0,
+        "y": 158.95999,
+        "width": 20.0,
+        "height": 20.0
+      },
+      "sprite": "DropdownArrow",
+      "is_sliced": false,
+      "padding": [
+        4.03806,
+        5.53806,
+        4.03806,
+        6.53806
+      ],
+      "border": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "has_fill_center": true,
+      "color": "#FFFFFFFF",
+      "clip": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 233.0
+      }
+    },
+    {
+      "type": "sprite",
+      "rect": {
+        "x": 16.0,
+        "y": 191.95999,
+        "width": 368.0,
+        "height": 30.0
+      },
+      "sprite": "uDialog_kOS_Button",
+      "is_sliced": true,
+      "padding": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "border": [
+        3.125,
+        3.125,
+        3.125,
+        3.125
+      ],
+      "has_fill_center": true,
+      "color": "#151515FF",
+      "clip": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 233.0
+      }
+    },
+    {
+      "type": "text",
+      "rect": {
+        "x": 24.0,
+        "y": 193.95999,
+        "width": 352.0,
+        "height": 26.0
+      },
+      "text": "OK",
+      "style": {
+        "font": "Rubik-Regular SDF",
+        "size": 16.0,
+        "color": "#FFFFFFFF",
+        "isBold": false,
+        "isItalic": false,
+        "alignment": "center",
+        "verticalAlignment": "middle",
+        "isWrapping": false,
+        "overflow": "ellipsis",
+        "isRichText": true,
+        "margin": {
+          "left": 0.0,
+          "right": 0.0,
+          "top": 0.0,
+          "bottom": 0.0
+        },
+        "autoSize": null,
+        "characterSpacing": 0.0,
+        "wordSpacing": 0.0,
+        "lineSpacing": 0.0,
+        "paragraphSpacing": 0.0
+      },
+      "clip": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 233.0
+      }
+    }
+  ],
+  "regions": [
+    {
+      "rect": {
+        "x": -8.0,
+        "y": -8.0,
+        "width": 416.0,
+        "height": 316.0
+      },
+      "part": {
+        "kind": "body"
+      }
+    },
+    {
+      "rect": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 400.0,
+        "height": 300.0
+      },
+      "part": {
+        "kind": "body"
+      }
+    },
+    {
+      "rect": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 400.0,
+        "height": 35.0
+      },
+      "part": {
+        "kind": "title"
+      }
+    },
+    {
+      "rect": {
+        "x": 38.24991,
+        "y": 8.0,
+        "width": 313.75,
+        "height": 19.0
+      },
+      "part": {
+        "kind": "title"
+      }
+    },
+    {
+      "rect": {
+        "x": 8.200012,
+        "y": 6.5,
+        "width": 22.0,
+        "height": 22.0
+      },
+      "part": {
+        "kind": "title"
+      }
+    },
+    {
+      "rect": {
+        "x": 307.4048,
+        "y": 3.5,
+        "width": 28.0,
+        "height": 28.0
+      },
+      "part": {
+        "kind": "minimize"
+      }
+    },
+    {
+      "rect": {
+        "x": 307.4048,
+        "y": 3.5,
+        "width": 28.0,
+        "height": 28.0
+      },
+      "part": {
+        "kind": "minimize"
+      }
+    },
+    {
+      "rect": {
+        "x": 337.4048,
+        "y": 3.5,
+        "width": 28.0,
+        "height": 28.0
+      },
+      "part": {
+        "kind": "maximize"
+      }
+    },
+    {
+      "rect": {
+        "x": 346.55478,
+        "y": 12.700016,
+        "width": 9.300018,
+        "height": 9.599999
+      },
+      "part": {
+        "kind": "maximize"
+      }
+    },
+    {
+      "rect": {
+        "x": 367.4048,
+        "y": 3.5,
+        "width": 28.0,
+        "height": 28.0
+      },
+      "part": {
+        "kind": "close"
+      }
+    },
+    {
+      "rect": {
+        "x": 367.4048,
+        "y": 3.5,
+        "width": 28.0,
+        "height": 28.0
+      },
+      "part": {
+        "kind": "close"
+      }
+    },
+    {
+      "rect": {
+        "x": 0.0,
+        "y": 35.0,
+        "width": 400.0,
+        "height": 265.0
+      },
+      "part": {
+        "kind": "body"
+      }
+    },
+    {
+      "rect": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 233.0
+      },
+      "part": {
+        "kind": "body"
+      }
+    },
+    {
+      "rect": {
+        "x": 16.0,
+        "y": 77.96,
+        "width": 368.0,
+        "height": 30.0
+      },
+      "part": {
+        "kind": "widget",
+        "id": "user"
+      }
+    },
+    {
+      "rect": {
+        "x": 26.0,
+        "y": 82.96,
+        "width": 348.0,
+        "height": 20.0
+      },
+      "part": {
+        "kind": "widget",
+        "id": "user"
+      }
+    },
+    {
+      "rect": {
+        "x": 16.0,
+        "y": 115.96,
+        "width": 368.0,
+        "height": 29.999992
+      },
+      "part": {
+        "kind": "widget",
+        "id": "pass"
+      }
+    },
+    {
+      "rect": {
+        "x": 26.0,
+        "y": 120.95999,
+        "width": 348.0,
+        "height": 20.0
+      },
+      "part": {
+        "kind": "widget",
+        "id": "pass"
+      }
+    },
+    {
+      "rect": {
+        "x": 16.0,
+        "y": 157.95999,
+        "width": 20.0,
+        "height": 20.0
+      },
+      "part": {
+        "kind": "widget",
+        "id": "remember"
+      }
+    },
+    {
+      "rect": {
+        "x": 16.0,
+        "y": 157.95999,
+        "width": 20.0,
+        "height": 20.0
+      },
+      "part": {
+        "kind": "widget",
+        "id": "remember"
+      }
+    },
+    {
+      "rect": {
+        "x": 16.0,
+        "y": 157.95999,
+        "width": 231.0,
+        "height": 22.0
+      },
+      "part": {
+        "kind": "widget",
+        "id": "remember"
+      }
+    },
+    {
+      "rect": {
+        "x": 199.0,
+        "y": 153.95999,
+        "width": 185.0,
+        "height": 30.0
+      },
+      "part": {
+        "kind": "widget",
+        "id": "mode"
+      }
+    },
+    {
+      "rect": {
+        "x": 209.0,
+        "y": 157.95999,
+        "width": 150.0,
+        "height": 22.0
+      },
+      "part": {
+        "kind": "widget",
+        "id": "mode"
+      }
+    },
+    {
+      "rect": {
+        "x": 359.0,
+        "y": 158.95999,
+        "width": 20.0,
+        "height": 20.0
+      },
+      "part": {
+        "kind": "widget",
+        "id": "mode"
+      }
+    },
+    {
+      "rect": {
+        "x": 16.0,
+        "y": 191.95999,
+        "width": 368.0,
+        "height": 30.0
+      },
+      "part": {
+        "kind": "widget",
+        "id": "ok"
+      }
+    },
+    {
+      "rect": {
+        "x": 384.0,
+        "y": 35.0,
+        "width": 16.0,
+        "height": 265.0
+      },
+      "part": {
+        "kind": "body"
+      }
+    },
+    {
+      "rect": {
+        "x": 0.0,
+        "y": 35.0,
+        "width": 16.0,
+        "height": 265.0
+      },
+      "part": {
+        "kind": "body"
+      }
+    },
+    {
+      "rect": {
+        "x": 16.0,
+        "y": 284.0,
+        "width": 368.0,
+        "height": 16.0
+      },
+      "part": {
+        "kind": "body"
+      }
+    },
+    {
+      "rect": {
+        "x": 384.0,
+        "y": 284.0,
+        "width": 16.0,
+        "height": 16.0
+      },
+      "part": {
+        "kind": "body"
+      }
+    },
+    {
+      "rect": {
+        "x": 0.0,
+        "y": 284.0,
+        "width": 16.0,
+        "height": 16.0
+      },
+      "part": {
+        "kind": "body"
+      }
+    }
+  ],
+  "focus": [
+    "user",
+    "pass",
+    "remember",
+    "mode",
+    "ok"
+  ],
+  "selection": null,
+  "editor": null
+}

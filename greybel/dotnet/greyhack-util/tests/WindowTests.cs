@@ -8,15 +8,15 @@ namespace GreyHackUtil.Tests;
 public class WindowTests
 {
     [Theory]
-    [InlineData("Finder", "SendsItsOwnPid")]
-    [InlineData("Finder", "SendsItsOwnPidField")]
-    [InlineData("Finder", "SendsItsOwnPidThroughALocal")]
-    [InlineData("Finder", "SendsAnotherWindowPid")]
-    [InlineData("Finder", "SendsAPassedPid")]
-    [InlineData("Panel", "SendsAPidOfAWindowFromAField")]
+    [InlineData("Finder", "SendOwnPid")]
+    [InlineData("Finder", "SendOwnPidField")]
+    [InlineData("Finder", "SendOwnPidLocal")]
+    [InlineData("Finder", "SendOtherWindowPid")]
+    [InlineData("Finder", "SendPidParameter")]
+    [InlineData("Panel", "SendWindowPidField")]
     public void ShouldFollowAPidOfAWindowToGetPid(string type, string method)
     {
-        var (reader, value, scope) = WindowGame.FindSent(type, method);
+        var (reader, value, scope) = WindowGame.FindSentValue(type, method);
 
         bool pid = reader.HasPid(value, scope);
 
@@ -24,13 +24,13 @@ public class WindowTests
     }
 
     [Theory]
-    [InlineData("Finder", "SendsANumber")]
-    [InlineData("Finder", "SendsAPassedNumber")]
-    [InlineData("Finder", "SendsADelegatesPid")]
-    [InlineData("Panel", "SendsANumberFromAField")]
+    [InlineData("Finder", "SendNumber")]
+    [InlineData("Finder", "SendNumberParameter")]
+    [InlineData("Finder", "SendCallbackPid")]
+    [InlineData("Panel", "SendNumberField")]
     public void ShouldTakeNoOtherValueForAWindowPid(string type, string method)
     {
-        var (reader, value, scope) = WindowGame.FindSent(type, method);
+        var (reader, value, scope) = WindowGame.FindSentValue(type, method);
 
         bool pid = reader.HasPid(value, scope);
 
@@ -38,18 +38,21 @@ public class WindowTests
     }
 
     [Theory]
-    [InlineData("SendsItsOwnPid", true)]
-    [InlineData("SendsItsOwnPidField", true)]
-    [InlineData("SendsItsOwnPidThroughALocal", true)]
-    [InlineData("SendsAnotherWindowPid", false)]
-    [InlineData("SendsANumber", false)]
-    public void ShouldDistinguishAWindowOwnPidFromAnotherWindowPid(string method, bool expected)
+    [InlineData("SendOwnPid", true)]
+    [InlineData("SendOwnPidField", true)]
+    [InlineData("SendOwnPidLocal", true)]
+    [InlineData("SendOtherWindowPid", false)]
+    [InlineData("SendNumber", false)]
+    public void ShouldDistinguishAWindowOwnPidFromAnotherWindowPid(
+        string method,
+        bool expectedOwnPid
+    )
     {
-        var (reader, value, scope) = WindowGame.FindSent("Finder", method);
+        var (reader, value, scope) = WindowGame.FindSentValue("Finder", method);
 
         bool own = reader.HasOwnPid(value, scope);
 
-        Assert.Equal(expected, own);
+        Assert.Equal(expectedOwnPid, own);
     }
 
     [Fact]
@@ -62,14 +65,14 @@ public class WindowTests
             CreateIntField("parentPID"),
             CreateIntField("windowPID"),
         ];
-        SentLayout layout = CreateSent(
+        SentLayout layout = CreateSentLayout(
             CreateValue(),
             CreateValue(window: true),
             CreateValue(window: true, own: true)
         );
         var warnings = new List<string>();
 
-        string? window = WindowReader.FromSenders(message, fields, [layout], warnings);
+        string? window = WindowReader.FindSenderWindow(message, fields, [layout], warnings);
 
         Assert.Equal("windowPID", window);
         Assert.Empty(warnings);
@@ -80,9 +83,9 @@ public class WindowTests
     {
         var message = new MessageContract { Name = "JoinGuildServerRpc" };
         FieldContract[] fields = [CreateIntField("guildId"), CreateIntField("chatPID")];
-        SentLayout layout = CreateSent(CreateValue(), CreateValue(window: true));
+        SentLayout layout = CreateSentLayout(CreateValue(), CreateValue(window: true));
 
-        string? window = WindowReader.FromSenders(message, fields, [layout], []);
+        string? window = WindowReader.FindSenderWindow(message, fields, [layout], []);
 
         Assert.Equal("chatPID", window);
     }
@@ -93,10 +96,10 @@ public class WindowTests
         var message = new MessageContract { Name = "RemoveSellHardwareServerRpc" };
         FieldContract[] fields = [CreateIntField("storageWindowPID")];
 
-        string? window = WindowReader.FromSenders(
+        string? window = WindowReader.FindSenderWindow(
             message,
             fields,
-            [CreateSent(CreateValue(window: true)), CreateSent(CreateValue())],
+            [CreateSentLayout(CreateValue(window: true)), CreateSentLayout(CreateValue())],
             []
         );
 
@@ -108,13 +111,13 @@ public class WindowTests
     {
         var message = new MessageContract { Name = "TwoWindowsServerRpc" };
         FieldContract[] fields = [CreateIntField("windowPID"), CreateIntField("otherPID")];
-        SentLayout layout = CreateSent(
+        SentLayout layout = CreateSentLayout(
             CreateValue(window: true, own: true),
             CreateValue(window: true, own: true)
         );
         var warnings = new List<string>();
 
-        string? window = WindowReader.FromSenders(message, fields, [layout], warnings);
+        string? window = WindowReader.FindSenderWindow(message, fields, [layout], warnings);
 
         Assert.Null(window);
         Assert.Single(warnings);

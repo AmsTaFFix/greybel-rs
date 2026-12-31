@@ -1,27 +1,21 @@
-//! Camera web access (`NetworkHelperServer.AccessWebServerRpc`).
-
 use greyhack_behaviour::ROOT_USER;
 use greyhack_world_core::{ComputerId, Result};
 
 use crate::{CameraFeed, CameraNpc};
 
-/// Camera web-access errors (`NetworkHelperServer.AccessWebServerRpc`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CctvFailure {
-    /// The password is invalid or the computer is not a camera.
     WrongPassword,
-    /// A broken network appliance has disabled external camera access.
     NoExternalAccess,
 }
 
 impl Cctv {
-    /// Returns a camera feed, a password prompt, or the reason access was refused.
     pub async fn access_cctv(
         &self,
         computer: ComputerId,
         password: Option<&str>,
     ) -> Result<Result<Option<CameraFeed>, CctvFailure>> {
-        let Some(camera) = self.networks.topology.computer(computer).await? else {
+        let Some(camera) = self.networks.topology.find_computer(computer).await? else {
             return Ok(Err(CctvFailure::WrongPassword));
         };
 
@@ -32,7 +26,7 @@ impl Cctv {
         let Some(password) = password else {
             return Ok(Ok(None));
         };
-        let users = self.computers.users.users(computer).await?;
+        let users = self.computers.users.list_users(computer).await?;
         let user = users
             .iter()
             .find(|user| user.name == "cctv")
@@ -47,8 +41,8 @@ impl Cctv {
 
         let mut npcs = Vec::new();
 
-        if let Some(router) = self.networks.topology.router_of(computer).await? {
-            for device in self.networks.topology.devices(router.id).await? {
+        if let Some(router) = self.networks.topology.find_router_of(computer).await? {
+            for device in self.networks.topology.list_devices(router.id).await? {
                 for npc in self.npcs.npcs_on(device).await? {
                     let name = self
                         .npcs
@@ -65,9 +59,9 @@ impl Cctv {
 
                 if self
                     .smart_devices
-                    .smart(device)
+                    .smart_settings(device)
                     .await?
-                    .is_some_and(|smart| smart.is_broken(self.world.time_seconds()))
+                    .is_some_and(|settings| settings.is_in_recovery(self.world.time_seconds()))
                 {
                     return Ok(Err(CctvFailure::NoExternalAccess));
                 }
@@ -81,7 +75,6 @@ impl Cctv {
     }
 }
 
-/// Camera web access and the people visible on a camera's network.
 pub struct Cctv {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) smart_devices: std::rc::Rc<crate::storage::SmartDeviceRepository>,

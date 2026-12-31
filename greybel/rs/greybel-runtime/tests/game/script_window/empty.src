@@ -1,0 +1,5 @@
+window = create_window("empty", 300, 200)
+window.show
+while true
+	window.wait_event
+end while

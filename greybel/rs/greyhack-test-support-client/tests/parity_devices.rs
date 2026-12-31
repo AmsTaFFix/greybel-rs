@@ -1,31 +1,27 @@
-//! Smart appliances and traffic: their rewards, settings, cameras and accidents.
-
 use std::fmt::Write as _;
 
-use greybel_test_support::game::Game;
-use greyhack_behaviour::{Reward, WorldSeed, license_plate};
+use greybel_test_support::game::headless::Game;
+use greyhack_behaviour::{Reward, WorldSeed, generate_license_plate};
 use greyhack_test_support_client::protocol::test_support::{LanNodeKind, NetworkSnapshot};
 
 use crate::support::game::{
-    adminless_fridge_network, empty_network, fixture_target, fridge_network, join_fixture,
-    police_workstation, setup_player, test_client,
+    connect_test_client, create_adminless_fridge_network, create_empty_network,
+    create_fridge_network, create_police_workstation, find_fixture_target, join_fixture,
+    setup_player,
 };
 use crate::support::metaxploit::{
-    computer_library, fixture_reply_weakness, fixture_weakness, overflow_script, player_libraries,
-    weakness,
+    build_fixture_weakness, build_overflow_script, collect_player_libraries, find_computer_library,
+    find_weakness, resolve_fixture_reply_weakness,
 };
 use crate::support::parity::{
-    assert_succeeded, compare_in, compare_in_on_waiting_clock, compare_labeled,
+    assert_success, compare_in_snapshot, compare_with_label, compare_with_wait_clock,
 };
-use crate::support::remote::{fixture_account, script_string};
+use crate::support::remote::{build_fixture_account, format_script_string};
 
-/// The rewards only the smart-appliance and traffic libraries have: on the player's computer of the fixture network,
-/// where neither target qualifies; on a police network for the traffic lights; on a fridge of another network for the
-/// override settings.
 #[tokio::test]
 async fn should_match_intrinsics_for_appliance_and_traffic_rewards() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let rewards = [
         ("libsmartappliance.so", Reward::OverrideSettings),
@@ -39,44 +35,50 @@ async fn should_match_intrinsics_for_appliance_and_traffic_rewards() {
             .unwrap();
     }
 
-    let local_scripts = |snapshot: &NetworkSnapshot| -> Vec<String> {
+    let build_local_scripts = |snapshot: &NetworkSnapshot| -> Vec<String> {
         rewards
             .iter()
             .map(|(name, reward)| {
                 let path = format!("/lib/{name}");
-                let library = player_libraries(snapshot)
+                let library = collect_player_libraries(snapshot)
                     .into_iter()
                     .find(|(file, _)| *file == path)
                     .map(|(_, library)| library)
                     .expect("the installed library");
-                let (address, weakness) = weakness(&library, |weakness| weakness.reward == *reward)
-                    .expect("the library has the reward");
+                let (address, weakness) =
+                    find_weakness(&library, |weakness| weakness.reward == *reward)
+                        .expect("the library has the reward");
 
-                overflow_script(&path, None, address, weakness, "")
+                build_overflow_script(&path, None, address, weakness, "")
             })
             .collect()
     };
     let snapshot = client.network_state().await.unwrap();
 
-    compare_in(&client, &user, &snapshot, &local_scripts(&snapshot)).await;
+    compare_in_snapshot(&client, &user, &snapshot, &build_local_scripts(&snapshot)).await;
 
-    let police = empty_network(&client, "Comisaria").await;
-    let snapshot = join_fixture(&client, &police).await;
+    let police_network = create_empty_network(&client, "Comisaria").await;
+    let snapshot = join_fixture(&client, &police_network).await;
 
-    compare_in(&client, &user, &snapshot, &local_scripts(&snapshot)).await;
+    compare_in_snapshot(&client, &user, &snapshot, &build_local_scripts(&snapshot)).await;
 
-    let appliances = fridge_network(&client).await;
-    let target = fixture_target(&appliances, "fridge");
+    let appliances = create_fridge_network(&client).await;
+    let target = find_fixture_target(&appliances, "fridge");
     let fridge = target.local_ip.clone();
     let port = target.services[0].internal_port;
 
     join_fixture(&client, &appliances).await;
 
-    let installed = client
+    let install_reply = client
         .install_fixture_library(
             &fridge,
             "libsmartappliance.so",
-            vec![fixture_weakness(Reward::OverrideSettings, &[], "guest", "")],
+            vec![build_fixture_weakness(
+                Reward::OverrideSettings,
+                &[],
+                "guest",
+                "",
+            )],
             false,
         )
         .await
@@ -85,34 +87,33 @@ async fn should_match_intrinsics_for_appliance_and_traffic_rewards() {
     client.lock_appliance(&fridge).await.unwrap();
 
     let snapshot = client.network_state().await.unwrap();
-    let library = computer_library(&snapshot, &fridge, "libsmartappliance.so");
-    let (address, weakness) = fixture_reply_weakness(&library, &installed.weaknesses[0]);
-    // Twice in one run: enabling the override, then finding it enabled.
-    let script = overflow_script("", Some((&fridge, port)), address, weakness, "");
+    let library = find_computer_library(&snapshot, &fridge, "libsmartappliance.so");
+    let (address, weakness) =
+        resolve_fixture_reply_weakness(&library, &install_reply.weaknesses[0]);
+    let script = build_overflow_script("", Some((&fridge, port)), address, weakness, "");
 
-    compare_in(&client, &user, &snapshot, &[format!("{script}; {script}")]).await;
+    compare_in_snapshot(&client, &user, &snapshot, &[format!("{script}; {script}")]).await;
     client.shutdown();
 }
 
-/// A traffic-light overflow on a police computer, through SSH, SCP and a source program launched there.
 #[tokio::test]
 async fn should_match_intrinsics_for_traffic_lights_over_a_remote_shell() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let police = police_workstation(&client).await;
-    let account = fixture_account(&police, "workstation", "ssh", false);
+    let police_network = create_police_workstation(&client).await;
+    let account = build_fixture_account(&police_network, "workstation", "ssh", false);
     let local_ip = account.address;
     let port = account.port;
     let password = account.root_password;
 
-    join_fixture(&client, &police).await;
+    join_fixture(&client, &police_network).await;
 
-    let installed = client
+    let install_reply = client
         .install_fixture_library(
             &local_ip,
             "libtrafficnet.so",
-            vec![fixture_weakness(
+            vec![build_fixture_weakness(
                 Reward::TrafficLightControl,
                 &[],
                 "guest",
@@ -123,19 +124,20 @@ async fn should_match_intrinsics_for_traffic_lights_over_a_remote_shell() {
         .await
         .unwrap();
     let snapshot = client.network_state().await.unwrap();
-    let library = computer_library(&snapshot, &local_ip, "libtrafficnet.so");
-    let (address, weakness) = fixture_reply_weakness(&library, &installed.weaknesses[0]);
+    let library = find_computer_library(&snapshot, &local_ip, "libtrafficnet.so");
+    let (address, weakness) =
+        resolve_fixture_reply_weakness(&library, &install_reply.weaknesses[0]);
     let source = format!(
         "mx = include_lib(\"/root/metaxploit.so\"); lib = mx.load(\"/lib/libtrafficnet.so\"); result = lib.overflow(\"{address}\", \"{}\", \"\"); print typeof(result)",
         weakness.unsec_value
     );
-    let source = script_string(&source);
+    let source = format_script_string(&source);
     let script = format!(
         "remote = get_shell.connect_service(\"{local_ip}\", {port}, \"root\", \"{password}\"); print typeof(remote); print remote.scp(\"/lib/metaxploit.so\", \"/root\", get_shell, 1); pc = remote.host_computer; pc.touch(\"/root\", \"traffic.src\"); print pc.File(\"/root/traffic.src\").set_content({source}); print remote.build(\"/root/traffic.src\", \"/root\"); print remote.launch(\"/root/traffic\")"
     );
-    let outcomes = compare_in(&client, &user, &snapshot, &[script]).await;
+    let outcomes = compare_in_snapshot(&client, &user, &snapshot, &[script]).await;
 
-    assert_succeeded(&outcomes);
+    assert_success(&outcomes);
     assert!(
         outcomes[0]
             .output
@@ -146,29 +148,25 @@ async fn should_match_intrinsics_for_traffic_lights_over_a_remote_shell() {
     client.shutdown();
 }
 
-/// The appliance methods on a fridge, before and after the override reward. `include_lib` only gives the appliance
-/// object to a program running on the appliance itself (`PlayerIntrinsics.include_lib` reads the host computer's
-/// `/lib`), and the override reward only returns 1 (`MetaLibIntrinsics.overflow`), so each script takes a shell on the
-/// fridge through its service library, builds a program there and launches it.
 #[tokio::test]
 async fn should_match_intrinsics_for_smart_appliance_settings() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = adminless_fridge_network(&client).await;
-    let target = fixture_target(&network, "fridge");
+    let network = create_adminless_fridge_network(&client).await;
+    let target = find_fixture_target(&network, "fridge");
     let fridge = target.local_ip.clone();
     let port = target.services[0].internal_port;
 
     join_fixture(&client, &network).await;
 
-    let installed = client
+    let install_reply = client
         .install_fixture_library(
             &fridge,
             "libsmartappliance.so",
             vec![
-                fixture_weakness(Reward::OverrideSettings, &[], "guest", ""),
-                fixture_weakness(Reward::Shell, &[], "normal_user", ""),
+                build_fixture_weakness(Reward::OverrideSettings, &[], "guest", ""),
+                build_fixture_weakness(Reward::Shell, &[], "normal_user", ""),
             ],
             false,
         )
@@ -178,11 +176,12 @@ async fn should_match_intrinsics_for_smart_appliance_settings() {
 
     assert!(snapshot.admin.is_none(), "smart-appliance-settings");
 
-    let library = computer_library(&snapshot, &fridge, "libsmartappliance.so");
-    let (unlock_zone, unlock_weakness) = fixture_reply_weakness(&library, &installed.weaknesses[0]);
-    let (shell_zone, shell_weakness) = fixture_reply_weakness(&library, &installed.weaknesses[1]);
-    // The shell's user decides where it may write: root and guest have fixed homes, and for a normal user the game
-    // picks one at random (`ScriptsUtil.GetShellUser`), so the script takes the first home it can write in.
+    let library = find_computer_library(&snapshot, &fridge, "libsmartappliance.so");
+    let (unlock_zone, unlock_weakness) =
+        resolve_fixture_reply_weakness(&library, &install_reply.weaknesses[0]);
+    let (shell_zone, shell_weakness) =
+        resolve_fixture_reply_weakness(&library, &install_reply.weaknesses[1]);
+    // Normal-user homes are random, so use the first writable home.
     let folder = match shell_weakness.user.as_str() {
         "root" => "folder = \"/root\"".to_owned(),
         "guest" => "folder = \"/home/guest\"".to_owned(),
@@ -195,7 +194,7 @@ end if
 end for"
             .to_owned(),
     };
-    let program = script_string(
+    let program = format_script_string(
         "app = include_lib(\"/lib/libsmartappliance.so\")
 print typeof(app)
 print app.model
@@ -205,7 +204,7 @@ print app.set_alarm(0)
 print app.override_settings(0, 0)
 print app.override_settings(900, 200)",
     );
-    let on_fridge = |source: &str| {
+    let build_fridge_script = |source: &str| {
         let binary = source.strip_suffix(".src").expect("the source suffix");
 
         format!(
@@ -220,22 +219,23 @@ print shell.launch(folder + \"/{binary}\")",
             shell_weakness.unsec_value
         )
     };
-    let locked = format!(
+    let locked_script = format!(
         "mx = include_lib(\"/lib/metaxploit.so\")\n{}",
-        on_fridge("app.src")
+        build_fridge_script("app.src")
     );
-    let unlock = overflow_script("", Some((&fridge, port)), unlock_zone, unlock_weakness, "");
-    let unlocked = format!("{unlock}\n{}", on_fridge("app2.src"));
-    let outcomes = compare_labeled(
+    let unlock_script =
+        build_overflow_script("", Some((&fridge, port)), unlock_zone, unlock_weakness, "");
+    let unlocked_script = format!("{unlock_script}\n{}", build_fridge_script("app2.src"));
+    let outcomes = compare_with_label(
         &client,
         &user,
         &snapshot,
         "smart-appliance-settings",
-        &[locked, unlocked],
+        &[locked_script, unlocked_script],
     )
     .await;
 
-    assert_succeeded(&outcomes);
+    assert_success(&outcomes);
     assert!(
         outcomes.iter().all(|outcome| outcome
             .output
@@ -246,27 +246,26 @@ print shell.launch(folder + \"/{binary}\")",
     client.shutdown();
 }
 
-/// A guest shell on a smart appliance sees the same home folders and write permissions in both worlds.
 #[tokio::test]
 async fn should_match_intrinsics_for_guest_home_permissions_on_a_fridge() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = fridge_network(&client).await;
-    let target = fixture_target(&network, "fridge");
+    let network = create_fridge_network(&client).await;
+    let target = find_fixture_target(&network, "fridge");
     let fridge = target.local_ip.clone();
     let port = target.services[0].internal_port;
 
     join_fixture(&client, &network).await;
     client.promote_admin(&network.public_ip).await.unwrap();
 
-    let installed = client
+    let install_reply = client
         .install_fixture_library(
             &fridge,
             "libsmartappliance.so",
             vec![
-                fixture_weakness(Reward::OverrideSettings, &[], "guest", ""),
-                fixture_weakness(Reward::Shell, &[], "normal_user", ""),
+                build_fixture_weakness(Reward::OverrideSettings, &[], "guest", ""),
+                build_fixture_weakness(Reward::Shell, &[], "normal_user", ""),
             ],
             false,
         )
@@ -276,17 +275,19 @@ async fn should_match_intrinsics_for_guest_home_permissions_on_a_fridge() {
 
     assert!(snapshot.admin.is_some(), "fridge-guest-home-permissions");
 
-    let library = computer_library(&snapshot, &fridge, "libsmartappliance.so");
-    let (unlock_zone, unlock_weakness) = fixture_reply_weakness(&library, &installed.weaknesses[0]);
-    let (zone, weakness) = fixture_reply_weakness(&library, &installed.weaknesses[1]);
+    let library = find_computer_library(&snapshot, &fridge, "libsmartappliance.so");
+    let (unlock_zone, unlock_weakness) =
+        resolve_fixture_reply_weakness(&library, &install_reply.weaknesses[0]);
+    let (zone, weakness) = resolve_fixture_reply_weakness(&library, &install_reply.weaknesses[1]);
     let script = format!(
         "mx = include_lib(\"/lib/metaxploit.so\"); shell = mx.net_use(\"{fridge}\", {port}).dump_lib.overflow(\"{zone}\", \"{}\"); pc = shell.host_computer; for home in pc.File(\"/home\").get_folders; print [home.path, home.owner, home.group, home.permissions, pc.touch(home.path, \"x.src\")]; end for",
         weakness.unsec_value
     );
-    let unlock = overflow_script("", Some((&fridge, port)), unlock_zone, unlock_weakness, "");
-    let scripts = [script.clone(), format!("{unlock}\n{script}")];
+    let unlock_script =
+        build_overflow_script("", Some((&fridge, port)), unlock_zone, unlock_weakness, "");
+    let scripts = [script.clone(), format!("{unlock_script}\n{script}")];
 
-    let outcomes = compare_labeled(
+    let outcomes = compare_with_label(
         &client,
         &user,
         &snapshot,
@@ -305,16 +306,13 @@ async fn should_match_intrinsics_for_guest_home_permissions_on_a_fridge() {
     client.shutdown();
 }
 
-/// Police traffic cameras: registration, throttling, credential/plate failures, a commuting driver, the real accident,
-/// its cooldown, the used override after cooldown expiry, and a disabled police network.
 #[tokio::test]
 async fn should_match_intrinsics_for_traffic_cameras_and_accidents() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
-    // The player's computer has no traffic library of its own (the game makes `libtrafficnet.so` only on police
-    // workstations, `Router.PostGenComputer`), so `include_lib` would return null and every script would fail alike.
+    // Only police workstations normally have `libtrafficnet.so`.
     client
         .install_library(
             "",
@@ -324,33 +322,32 @@ async fn should_match_intrinsics_for_traffic_cameras_and_accidents() {
         .await
         .unwrap();
 
-    let initial = client.network_state().await.unwrap();
-    let non_police = r#"traffic = include_lib("/lib/libtrafficnet.so")
+    let initial_snapshot = client.network_state().await.unwrap();
+    let non_police_script = r#"traffic = include_lib("/lib/libtrafficnet.so")
 print traffic.get_credentials_info
 print traffic.camera_link_system
 print traffic.locate_vehicle("bad", "bad")"#
         .to_owned();
 
-    assert_succeeded(&compare_in(&client, &user, &initial, &[non_police]).await);
+    assert_success(
+        &compare_in_snapshot(&client, &user, &initial_snapshot, &[non_police_script]).await,
+    );
 
-    // `TrafficNetIntrinsics.CheckStatus` reads the network of the computer the library is on, and only a police
-    // workstation has `libtrafficnet.so` (`Router.PostGenComputer`): the police steps run as a program there, which the
-    // player's script builds through the workstation's SSH service.
-    let police = police_workstation(&client).await;
-    let account = fixture_account(&police, "workstation", "ssh", false);
+    // Traffic intrinsics require a police computer, so run these steps there through SSH.
+    let police_network = create_police_workstation(&client).await;
+    let account = build_fixture_account(&police_network, "workstation", "ssh", false);
     let address = account.address;
     let port = account.port;
     let root_password = account.root_password;
 
-    join_fixture(&client, &police).await;
+    join_fixture(&client, &police_network).await;
 
     let plate = client.setup_traffic().await.unwrap().plate.clone();
     let snapshot = client.network_state().await.unwrap();
-    let on_police = |name: &str, source: &str| {
-        let source = script_string(source);
+    let build_police_script = |name: &str, source: &str| {
+        let source = format_script_string(source);
 
-        // Print the login result and skip the remote program on failure: a failed comparison then shows why
-        // `connect_service` refused the login instead of only the later `host_computer` lookup error.
+        // Print login failures before the remote lookup to make connection errors visible.
         format!(
             "remote = get_shell.connect_service(\"{address}\", {port}, \"root\", \"{root_password}\")
 print remote
@@ -383,13 +380,15 @@ end if"
             _ => None,
         })
         .expect("the traffic account password");
-    let out_of_sight = snapshot
+    let out_of_sight_plate = snapshot
         .npcs
         .iter()
-        .find(|npc| !npc.commuting && !npc.license_plate.is_empty() && npc.license_plate != plate)
+        .find(|npc| {
+            !npc.is_commuting && !npc.license_plate.is_empty() && npc.license_plate != plate
+        })
         .map(|npc| npc.license_plate.clone())
         .expect("a second police NPC with a plate is not commuting");
-    let unknown = license_plate(
+    let unknown_plate = generate_license_plate(
         &WorldSeed::new(snapshot.world_secret.to_vec()),
         &snapshot.public_ip,
         "NoSuchNpc",
@@ -402,12 +401,12 @@ print traffic.camera_link_system
 print traffic.camera_link_system
 print traffic.locate_vehicle("bad", {plate:?})
 print traffic.locate_vehicle("bad", {password:?})
-print traffic.locate_vehicle({unknown:?}, {password:?})"#
+print traffic.locate_vehicle({unknown_plate:?}, {password:?})"#
     );
 
     let _ = write!(
         source,
-        "\nprint traffic.locate_vehicle({out_of_sight:?}, {password:?})"
+        "\nprint traffic.locate_vehicle({out_of_sight_plate:?}, {password:?})"
     );
 
     let _ = write!(
@@ -415,15 +414,18 @@ print traffic.locate_vehicle({unknown:?}, {password:?})"#
         "\nwait(1.1)\nprint traffic.locate_vehicle({plate:?}, {password:?})"
     );
 
-    // `camera_link_system` and `locate_vehicle` share a one-second throttle (`TrafficNetIntrinsics`), which the
-    // script's `wait` must pass.
-    let registered =
-        compare_in_on_waiting_clock(&client, &user, &snapshot, &[on_police("cameras", &source)])
-            .await;
+    // `camera_link_system` and `locate_vehicle` share a one-second throttle.
+    let registered_outcomes = compare_with_wait_clock(
+        &client,
+        &user,
+        &snapshot,
+        &[build_police_script("cameras", &source)],
+    )
+    .await;
 
-    assert_succeeded(&registered);
+    assert_success(&registered_outcomes);
 
-    let mut police_outcomes = registered;
+    let mut police_outcomes = registered_outcomes;
 
     let driver = snapshot
         .npcs
@@ -432,40 +434,40 @@ print traffic.locate_vehicle({unknown:?}, {password:?})"#
         .expect("the located driver");
 
     client
-        .traffic_accident(&driver.user, &snapshot.public_ip, &snapshot.public_ip)
+        .trigger_traffic_accident(&driver.user, &snapshot.public_ip, &snapshot.public_ip)
         .await
         .unwrap();
 
-    let after = client.network_state().await.unwrap();
-    let during_cooldown = format!(
+    let after_snapshot = client.network_state().await.unwrap();
+    let cooldown_script = format!(
         "traffic = include_lib(\"/lib/libtrafficnet.so\"); print traffic.camera_link_system; print traffic.locate_vehicle({plate:?}, {password:?})"
     );
-    let cooldown = compare_in(
+    let cooldown_outcomes = compare_in_snapshot(
         &client,
         &user,
-        &after,
-        &[on_police("cooldown", &during_cooldown)],
+        &after_snapshot,
+        &[build_police_script("cooldown", &cooldown_script)],
     )
     .await;
 
-    assert_succeeded(&cooldown);
-    police_outcomes.extend(cooldown);
+    assert_success(&cooldown_outcomes);
+    police_outcomes.extend(cooldown_outcomes);
     client.reset_traffic_cooldown().await.unwrap();
 
-    let expired = client.network_state().await.unwrap();
-    let cameras_off = format!(
+    let expired_snapshot = client.network_state().await.unwrap();
+    let cameras_off_script = format!(
         "traffic = include_lib(\"/lib/libtrafficnet.so\"); wait(1.1); print traffic.camera_link_system; print traffic.locate_vehicle({plate:?}, {password:?})"
     );
-    let off = compare_in_on_waiting_clock(
+    let cameras_off_outcomes = compare_with_wait_clock(
         &client,
         &user,
-        &expired,
-        &[on_police("cameras_off", &cameras_off)],
+        &expired_snapshot,
+        &[build_police_script("cameras_off", &cameras_off_script)],
     )
     .await;
 
-    assert_succeeded(&off);
-    police_outcomes.extend(off);
+    assert_success(&cameras_off_outcomes);
+    police_outcomes.extend(cameras_off_outcomes);
     assert!(
         police_outcomes.iter().all(|outcome| {
             let output = outcome.output.as_deref().unwrap_or_default();
@@ -481,11 +483,13 @@ print traffic.locate_vehicle({unknown:?}, {password:?})"#
         .await
         .unwrap();
 
-    let disabled = client.network_state().await.unwrap();
-    let offline = format!(
+    let disabled_snapshot = client.network_state().await.unwrap();
+    let offline_script = format!(
         "traffic = include_lib(\"/lib/libtrafficnet.so\"); print traffic.get_credentials_info; print traffic.camera_link_system; print traffic.locate_vehicle({plate:?}, {password:?})"
     );
 
-    assert_succeeded(&compare_in(&client, &user, &disabled, &[offline]).await);
+    assert_success(
+        &compare_in_snapshot(&client, &user, &disabled_snapshot, &[offline_script]).await,
+    );
     client.shutdown();
 }

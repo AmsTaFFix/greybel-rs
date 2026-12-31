@@ -2,6 +2,7 @@
 source: greyscript-meta/tests/dump.rs
 expression: part
 ---
+classID: debugLibrary
 definitionOrder:
   - scan
   - apply_patch
@@ -178,7 +179,7 @@ descriptionOrder:
   - payload
 descriptions:
   $meta:
-    description: "A `debugLibrary` object can be acquired by using [debug_tools](#METALIB_DEBUG_TOOLS). The `classID` used for this object is `\"debugLibrary\"`."
+    description: "A `debugLibrary` object can be acquired by using [debug_tools](#METALIB_DEBUG_TOOLS)."
     example: ~
   apply_patch:
     description: "Applies a patch containing corrected code to the specified text file at the provided path. Returns a `string` with the result of the operation. If the path argument is not a `string` this method will return `null`."

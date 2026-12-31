@@ -1,5 +1,5 @@
 {
-  "game": "0.9.7373 Nightly",
+  "game": "0.9.7449",
   "files": {
     "config/base_file_system.json": "5f13a210d3c7242690d169408a4759603c273f1f65a78e09481f79a3f619015c",
     "config/decode.bin": "a0ec8efacb156fcff73732a79e8232d2987a552b83dee4411155bb3309532ed8",
@@ -9,7 +9,7 @@
     "config/mission_karma.json": "c89ca38c8cfbb1c18f4d7da653970290c6fa5e2ac3649718257baa4511ecfdee",
     "config/mission_karma_black.json": "d6c2d0673df867c8b6f9e4d8170a69cc78c34bcbccbb555016f284cec497faa7",
     "config/mission_karma_white.json": "f1061c04ec865e2a68a1513e47f33006554c685e67943c7f52195d28dbf60146",
-    "config/mission_procedural.json": "1c32a6fa2c5153c818553dc404fd7512d0270f98773934b06dcf7f5083acc45d",
+    "config/mission_procedural.json": "924aa3d6ec140aa9c70cbf7cee135a23540ace44a021b55c2a06f80430702257",
     "config/mission_zero_day.json": "7b19b521fc444f4c8a8322379ef4bc7d8058ac8aabf952887937e3894fa9b699",
     "config/public_services.json": "8b48cd2b84e3c556f094005ad3336865c842733ad218667b484c47db45cc3994",
     "config/reserved_ips.json": "0a28cc29907ec0c491cbc3535aba34fe1546314216267ed506735c293986f75f",
@@ -98,7 +98,7 @@
     "scripts/wallet.src": "5ea3d56902c6b6cd596db2f5c98187c7eb3289707b7501f3ed354932dd0897e8",
     "scripts/whoami.src": "25d106ca639a7eb3de5b7a0e243f7ac9b9e277165d546827f88cf2eab431b377",
     "scripts/whois.src": "23dbb7bef916ae5b0c4e95eb92a900aa58601d5b4bff242ebee6b948ff55ef0b",
-    "texts/en.json": "62a1973c5c53897e54e2f62e61a4634e96078085ba94a89bed1307bc480e2c25",
+    "texts/en.json": "92b70881a7593e515aa6dc4774295a713e166efc314f6da78d13d063f61495eb",
     "texts/files/Bancos.txt": "72beaaf50f1841d1f506b78fe911a4df77bfeabaaf9e0f3fd8c95a6bab36ffee",
     "texts/files/BlankPage.txt": "64175de8030ee2e99e8e423717e261c74bd29c3e1bc5722166aeded6aee54e0a",
     "texts/files/BlogClosed.txt": "eef5c6c9d5c2f6617810790469d068a65eb141642a0aa7a5b74e390f24f66e58",

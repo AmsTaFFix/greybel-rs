@@ -1,21 +1,21 @@
-//! Game objects: methods called detached, shared method names, and object identity.
-
-use greybel_test_support::game::Game;
+use greybel_test_support::game::headless::Game;
 use greyhack_behaviour::Reward;
 
-use crate::support::game::{ftp_network, join_fixture, setup_player, smtp_network, test_client};
-use crate::support::parity::{
-    assert_succeeded, compare_in, compare_pair_in, game_outcomes, snapshot_outcomes,
+use crate::support::game::{
+    connect_test_client, create_ftp_network, create_smtp_network, join_fixture, setup_player,
 };
-use crate::support::remote::{fixture_account, rshell_server_network, script_string};
+use crate::support::parity::{
+    assert_success, collect_game_outcomes, collect_snapshot_outcomes, compare_in_snapshot,
+    compare_pair_in_snapshot,
+};
+use crate::support::remote::{
+    build_fixture_account, create_rshell_server_network, format_script_string,
+};
 
-/// Game methods are also globals taking the object first. Their `self` checks accept any game map, or only an object
-/// whose type has the method key where the game requests it; a missing helper then returns null or text, or crashes, in
-/// the game's check order.
 #[tokio::test]
 async fn should_match_intrinsics_for_detached_methods() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let snapshot = client.network_state().await.unwrap();
     let scripts = vec![
@@ -38,17 +38,16 @@ async fn should_match_intrinsics_for_detached_methods() {
         "print [port_info(get_shell, get_shell), scan(get_shell, get_shell)]; print net_use(get_shell, \"bad\", 22)".to_owned(),
     ];
 
-    assert_succeeded(&compare_in(&client, &user, &snapshot, &scripts).await);
+    assert_success(&compare_in_snapshot(&client, &user, &snapshot, &scripts).await);
     client.shutdown();
 }
 
-/// Every shared type-map key accepts the other class's object before the called intrinsic resolves its own helper.
 #[tokio::test]
 async fn should_match_intrinsics_for_detached_shared_keys() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let mail_network = smtp_network(&client).await;
+    let mail_network = create_smtp_network(&client).await;
 
     join_fixture(&client, &mail_network).await;
     client.setup_mail("parity", "mailpass1").await.unwrap();
@@ -64,8 +63,8 @@ async fn should_match_intrinsics_for_detached_shared_keys() {
     let suffix = std::process::id() % 10000;
     let coin = format!("Gb{suffix}");
     let wallet = format!("n{suffix}");
-    let ftp_network = ftp_network(&client).await;
-    let ftp_account = fixture_account(&ftp_network, "ftp", "ftp", true);
+    let ftp_network = create_ftp_network(&client).await;
+    let ftp_account = build_fixture_account(&ftp_network, "ftp", "ftp", true);
 
     join_fixture(&client, &ftp_network).await;
     client.setup_blockchain(&coin, &wallet).await.unwrap();
@@ -90,18 +89,16 @@ async fn should_match_intrinsics_for_detached_shared_keys() {
         ),
     ];
 
-    compare_in(&client, &user, &snapshot, &scripts).await;
+    compare_in_snapshot(&client, &user, &snapshot, &scripts).await;
     client.shutdown();
 }
 
-/// A wrong game map crashes only when the intrinsic dereferences its missing helper. Each crash is a separate script;
-/// an unknown scan address returns before that dereference.
 #[tokio::test]
 async fn should_match_intrinsics_for_detached_method_crashes() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let mail_network = smtp_network(&client).await;
+    let mail_network = create_smtp_network(&client).await;
 
     join_fixture(&client, &mail_network).await;
     client.setup_mail("parity", "mailpass1").await.unwrap();
@@ -111,8 +108,8 @@ async fn should_match_intrinsics_for_detached_method_crashes() {
     let snapshot = client.network_state().await.unwrap();
     let mail = snapshot.player_mail.as_ref().unwrap().address.clone();
     let debug = snapshot.debug.as_ref().unwrap();
-    let debug_user = script_string(&debug.user);
-    let debug_password = script_string(&debug.password);
+    let debug_user = format_script_string(&debug.user);
+    let debug_password = format_script_string(&debug.password);
     let mail_login = format!("mail_login(\"{mail}\", \"mailpass1\")");
     let valid_library =
         "meta = include_lib(\"/lib/metaxploit.so\"); lib = load(meta, \"/lib/init.so\")";
@@ -135,32 +132,30 @@ async fn should_match_intrinsics_for_detached_method_crashes() {
         format!("{mail_login}; wait(2.1); delete_all(get_shell)"),
     ];
 
-    compare_in(&client, &user, &snapshot, &scripts).await;
+    compare_in_snapshot(&client, &user, &snapshot, &scripts).await;
 
     client
         .disable_network(&snapshot.public_ip, true)
         .await
         .unwrap();
 
-    let offline = client.network_state().await.unwrap();
+    let offline_snapshot = client.network_state().await.unwrap();
     let scripts = vec![
         "mx = include_lib(\"/lib/metaxploit.so\"); print mx.rshell_remove(1)".to_owned(),
         "net_use(get_shell, \"8.8.8.8\", 22)".to_owned(),
         "net_use(get_shell, \"bad\", 22)".to_owned(),
     ];
 
-    compare_in(&client, &user, &offline, &scripts).await;
+    compare_in_snapshot(&client, &user, &offline_snapshot, &scripts).await;
     client.shutdown();
 }
 
-/// Reverse shells of one computer are separate objects, one per client process, and the same ones each time the server
-/// lists them; their `host_computer` is one object (`HelperScript.AddShell`, `HelperScript.AddComputer`).
 #[tokio::test]
 async fn should_match_intrinsics_for_reverse_shell_identities() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let snapshot = rshell_server_network(&client, "RentServer").await;
+    let snapshot = create_rshell_server_network(&client, "RentServer").await;
     let server = r#"mx = include_lib("/lib/metaxploit.so")
 wait(3)
 a = mx.rshell_server
@@ -169,7 +164,7 @@ print a.len
 print a[0] == b[0]
 print a[0] == a[1]
 print a[0].host_computer == a[1].host_computer"#;
-    let connecting = format!(
+    let connecting_script = format!(
         r#"wait(0.5)
 mx = include_lib("/lib/metaxploit.so")
 print mx.rshell_client("{0}", 1222, "client")
@@ -178,16 +173,14 @@ wait(5)"#,
         snapshot.public_ip
     );
 
-    compare_pair_in(&client, &user, &snapshot, [server, &connecting]).await;
+    compare_pair_in_snapshot(&client, &user, &snapshot, [server, &connecting_script]).await;
     client.shutdown();
 }
 
-/// Objects the game gives again for the same thing are one object: ports by their values (`Puerto.Equals`), routers,
-/// shells, computers and files by what they reach (`HelperScript`'s `Add*` methods).
 #[tokio::test]
 async fn should_match_intrinsics_for_object_identities() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let snapshot = client.network_state().await.unwrap();
     let scripts = [
@@ -197,26 +190,24 @@ async fn should_match_intrinsics_for_object_identities() {
         "r = get_router; a = r.used_ports; m = {}; m[a[0]] = 1; m[r.used_ports[0]] = 2; print m.len",
         "print get_shell == get_shell; print get_shell.host_computer == get_shell.host_computer; print get_shell.host_computer.File(\"/bin\") == get_shell.host_computer.File(\"/bin\")",
     ];
-    let expected = snapshot_outcomes(&scripts, &user, &snapshot);
+    let expected_outcomes = collect_snapshot_outcomes(&scripts, &user, &snapshot);
 
-    let actual = game_outcomes(&client, &scripts).await;
+    let actual_outcomes = collect_game_outcomes(&client, &scripts).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
     client.shutdown();
 }
 
-/// `include_lib` takes a library's kind from its content, not its file name, and gives services only for the SSH,
-/// FTP, HTTP, rshell and repository libraries (`PlayerIntrinsics.include_lib`).
 #[tokio::test]
 async fn should_match_intrinsics_for_including_a_library_by_its_content() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let snapshot = client.network_state().await.unwrap();
     let scripts = vec![
         "root = get_shell(\"root\", \"test\"); print root.host_computer.File(\"/lib/metaxploit.so\").rename(\"tools.so\"); print [typeof(include_lib(\"/lib/tools.so\")), typeof(include_lib(\"/lib/metaxploit.so\")), typeof(include_lib(\"/lib/init.so\")), typeof(include_lib(\"/lib/kernel_module.so\")), typeof(include_lib(\"/bin/ls\"))]".to_owned(),
     ];
 
-    compare_in(&client, &user, &snapshot, &scripts).await;
+    compare_in_snapshot(&client, &user, &snapshot, &scripts).await;
     client.shutdown();
 }

@@ -30,7 +30,7 @@ namespace TextMeshReference
             return setup;
         }
 
-        public static Setup FromCommandLine()
+        public static Setup LoadFromCommandLine()
         {
             return Load(CommandLine.GetRequiredArgument("-setup"));
         }
@@ -65,7 +65,7 @@ namespace TextMeshReference
         public KerningSpec[] kerning;
         public string[] atlases;
 
-        public bool IsGiven => atlases != null && atlases.Length > 0;
+        public bool HasAtlases => atlases != null && atlases.Length > 0;
 
         public uint[] GetUnicodes()
         {
@@ -220,6 +220,7 @@ namespace TextMeshReference
         public float padding;
         public float itemGap;
         public float itemMinHeight;
+        public float viewportInset;
     }
 
     [Serializable]

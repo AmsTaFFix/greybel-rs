@@ -37,7 +37,7 @@ export class ShaderProgram {
     this.program = program;
   }
 
-  uniformLocation(name: string): WebGLUniformLocation | null {
+  getUniformLocation(name: string): WebGLUniformLocation | null {
     let location = this.#uniforms.get(name);
 
     if (location === undefined) {

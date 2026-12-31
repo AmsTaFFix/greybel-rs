@@ -1,23 +1,15 @@
 using GreyHackTestSupport.Plugin.Bridge.Game;
 using GreyHackTestSupport.Plugin.Bridge.Setup;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Fixtures;
 
-/// <summary>
-/// Replaces kernels on routers in the player's network. <see cref="WorldRestore"/> saves each original kernel for
-/// restoration during the next player setup.
-/// </summary>
 internal sealed class KernelFixture(
     RouterKernel kernels,
     WorldRestore restore,
     NetworkFixture networks
 )
 {
-    /// <summary>
-    /// Selects a game-generated kernel version (<c>VersionsControl.GetAllLibs</c>) with the requested requirement,
-    /// or generates one with <c>Library.Configure</c> if none matches. Returns the original content for restoration.
-    /// </summary>
     public Reply SetRequirement(SetRouterKernelRequirementRpc request)
     {
         string original = kernels.Read(request.LocalIp);
@@ -42,15 +34,14 @@ internal sealed class KernelFixture(
                 false
             )
         );
-        return new Reply.KernelReplaced(new KernelReplacedReply(original));
+        return new Reply.KernelReplacement(new KernelReplacementReply(original));
     }
 
-    /// <summary>Writes test-supplied kernel content, including an original returned by <see cref="SetRequirement"/>.</summary>
     public Reply Write(WriteRouterKernelRpc request)
     {
         restore.RecordKernel(request.LocalIp);
         kernels.Write(request.LocalIp, request.Content);
         restore.RemoveRestoredKernel(request.LocalIp, request.Content);
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 }

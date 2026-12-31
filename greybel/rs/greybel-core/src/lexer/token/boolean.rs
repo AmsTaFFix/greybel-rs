@@ -9,7 +9,7 @@ use crate::position::Span;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BooleanLiteral {
     pub(super) span: Span,
-    pub(super) after_space: bool,
+    pub(super) has_whitespace_before: bool,
     pub(super) value: bool,
 }
 
@@ -50,7 +50,7 @@ impl Token for BooleanLiteral {
     }
 
     fn has_whitespace_before(&self) -> bool {
-        self.after_space
+        self.has_whitespace_before
     }
 
     fn value<'s>(&self, _source: &'s str) -> Cow<'s, str> {

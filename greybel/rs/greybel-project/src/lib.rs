@@ -1,16 +1,23 @@
-//! Reads a GreyScript project's `greybel.json`: defaulted settings ([`Manifest`]), manifest discovery
-//! ([`Project::discover`]), and JSON Schema ([`Manifest::schema`]). The `builder` and `runtime` features construct
-//! its builds and runs. All front-ends use this crate, giving the CLI, MCP server, language server, and greybel-vs
-//! consistent behavior.
-
 mod manifest;
 mod project;
+#[allow(
+    clippy::all,
+    clippy::pedantic,
+    clippy::nursery,
+    reason = "the modules of `typeport generate`, from typeport.toml"
+)]
+#[rustfmt::skip]
+mod bindings {
+    pub mod greybel;
+}
 
 pub use manifest::{
-    BuildMode, BuildSettings, DeploySettings, DiagnosticLevel, DiagnosticSettings, Format,
-    Indentation, InstallerSettings, LineLimits, Manifest, MultilineStringStyle, Profile,
-    ProfileError, RunSettings, RunUser, SyntaxSettings, VariableFile, VariableSettings,
+    BaseManifest, BuildMode, BuildSettings, BuildSettingsOverlay, DeploySettings, DiagnosticCode,
+    DiagnosticLevel, DiagnosticSettings, Feature, Format, Indentation, InstallerSettings,
+    LineLimits, ListFormat, Manifest, ManifestOverlay, ManifestPathError, MultilineStringStyle,
+    Profile, ProfileError, RunSettings, RunSettingsOverlay, RunUser, SourceSettings,
+    SourceSettingsOverlay, SyntaxFeature, SyntaxSettings, VariableFile, VariableSettings,
 };
 #[cfg(feature = "runtime")]
-pub use project::Place;
-pub use project::{Project, ProjectError};
+pub use project::LaunchTarget;
+pub use project::{OpenOptions, Project, ProjectError};

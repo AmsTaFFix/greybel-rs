@@ -1,5 +1,3 @@
-//! Reference `tests/utils/api.js` test API and helpers for running programs against it.
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -13,16 +11,16 @@ use greybel_interpreter::{
 };
 
 use super::{
-    CodeInterpreter, INLINE, constant_clock, inline, interpreter_with_api, run_to_end,
-    runtime_error_of, with_captured_stdout,
+    CodeInterpreter, INLINE, capture_stdout, create_constant_clock, create_inline_provider,
+    create_interpreter_with_api, extract_runtime_error_from_result, run_to_end,
 };
-use crate::io::PrintLog;
+use crate::editor::io::PrintLog;
 
-fn environment() -> HashMap<String, String> {
+fn create_environment() -> HashMap<String, String> {
     HashMap::from([("test".to_owned(), "123".to_owned())])
 }
 
-fn error(message: &str) -> RuntimeError {
+fn create_error(message: &str) -> RuntimeError {
     RuntimeError::new(message)
 }
 
@@ -79,7 +77,7 @@ fn range(
     step: Option<i32>,
 ) -> Result<Vec<Value>, RuntimeError> {
     let Some(end) = to.as_number() else {
-        return Err(error("range() \"to\" parameter not a number"));
+        return Err(create_error("range() \"to\" parameter not a number"));
     };
     let step = match step.unwrap_or(0) {
         0 if end >= from => 1.0,
@@ -136,8 +134,8 @@ fn remove(
     #[name = "keyValue"] key: &Value,
 ) -> Result<Value, RuntimeError> {
     match this {
-        Value::Null => Err(error("argument to 'remove' must not be null")),
-        _ if key.is_null() => Err(error("argument to 'remove' must not be null")),
+        Value::Null => Err(create_error("argument to 'remove' must not be null")),
+        _ if key.is_null() => Err(create_error("argument to 'remove' must not be null")),
         Value::Map(id) => Ok(id.remove(vm.heap_mut(), key).is_some().into()),
         Value::List(id) => {
             let mut items = id.items_mut(vm.heap_mut());
@@ -157,7 +155,9 @@ fn remove(
         Value::String(text) => Ok(text
             .replacen(&*vm.heap().display(key).to_string(), "", 1)
             .into()),
-        _ => Err(error("Type Error: 'remove' requires map, list, or string")),
+        _ => Err(create_error(
+            "Type Error: 'remove' requires map, list, or string",
+        )),
     }
 }
 
@@ -171,8 +171,7 @@ fn values(vm: &mut Vm, this: &Value) -> Option<Vec<Value>> {
     }
 }
 
-/// Uses one untyped method across receiver types to match the reference's `@len == @[].len`. Typed natives may
-/// receive collection contents directly, as shown by `push`.
+/// Untyped to match the reference's `@len == @[].len`.
 #[native(method)]
 fn len(vm: &mut Vm, this: &Value) -> Option<usize> {
     match this {
@@ -208,10 +207,10 @@ fn has_index(vm: &mut Vm, this: &Value, value: &Value) -> Result<bool, IsaDepthL
         return Ok(false);
     };
 
-    Ok(vm.map_lookup(*id, value)?.is_some())
+    Ok(vm.lookup_in_map(*id, value)?.is_some())
 }
 
-/// Natives from reference `tests/utils/api.js`; `print` and `exit` use the VM's [`Stdout`].
+/// Mirrors the reference `tests/utils/api.js`.
 pub const TEST_API: Api = Api::new()
     .set_globals(natives![
         exit,
@@ -235,13 +234,12 @@ pub const TEST_API: Api = Api::new()
         natives!["hasIndex" => has_index, values, pop],
     );
 
-/// Creates a disk-backed `target` interpreter in `dialect` with the test API and captured output.
-pub fn interpreter(target: &str, dialect: Dialect) -> (Interpreter<FsProvider>, PrintLog) {
-    let (print_log, options) = with_captured_stdout(InterpreterOptions {
+pub fn create_interpreter(target: &str, dialect: Dialect) -> (Interpreter<FsProvider>, PrintLog) {
+    let (print_log, options) = capture_stdout(InterpreterOptions {
         dialect,
         target: target.to_owned(),
-        environment: environment(),
-        ..InterpreterOptions::new(constant_clock())
+        environment: create_environment(),
+        ..InterpreterOptions::new(create_constant_clock())
     });
 
     (
@@ -250,29 +248,33 @@ pub fn interpreter(target: &str, dialect: Dialect) -> (Interpreter<FsProvider>, 
     )
 }
 
-/// Creates an inline test-API interpreter matching the reference `customCode` setup.
-pub fn interpreter_for_code(code: &str) -> (CodeInterpreter, PrintLog) {
-    interpreter_with(code, InterpreterOptions::new(constant_clock()))
+pub fn create_interpreter_for_code(code: &str) -> (CodeInterpreter, PrintLog) {
+    create_interpreter_with_options(code, InterpreterOptions::new(create_constant_clock()))
 }
 
-/// Creates an inline interpreter using `options` with the test environment and API.
-pub fn interpreter_with(code: &str, options: InterpreterOptions) -> (CodeInterpreter, PrintLog) {
+pub fn create_interpreter_with_options(
+    code: &str,
+    options: InterpreterOptions,
+) -> (CodeInterpreter, PrintLog) {
     let options = InterpreterOptions {
-        environment: environment(),
+        environment: create_environment(),
         ..options
     };
 
-    interpreter_with_api(code, options, TEST_API)
+    create_interpreter_with_api(code, options, TEST_API)
 }
 
-/// Compiles inline Greybel `code` to inspect its bytecode.
-pub fn program_for_code(code: &str) -> Program {
+pub fn compile_program(code: &str) -> Program {
     let options = DocumentOptions {
         parser: ParserOptions::new(Dialect::Greybel),
         ..DocumentOptions::default()
     };
-    let graph =
-        ModuleGraph::load(&MemoryProvider::uri(INLINE), &options, &inline(code)).expect("loads");
+    let graph = ModuleGraph::load(
+        &MemoryProvider::create_uri(INLINE),
+        &options,
+        &create_inline_provider(code),
+    )
+    .expect("loads");
 
     let options = CompileOptions {
         dialect: Dialect::Greybel,
@@ -282,70 +284,67 @@ pub fn program_for_code(code: &str) -> Program {
     Program::compile(&graph, &options).expect("compiles")
 }
 
-/// Extracts cloned print_log lines and an optional runtime error from an interpreter result.
-fn outcome(
+fn collect_outcome(
     result: Result<(), InterpreterError>,
     print_log: &PrintLog,
 ) -> (Vec<String>, Option<RuntimeError>) {
-    (print_log.borrow().clone(), runtime_error_of(result))
+    (
+        print_log.borrow().clone(),
+        extract_runtime_error_from_result(result),
+    )
 }
 
-/// Runs Greybel program `entry` and returns print_log lines plus an optional runtime error.
 pub fn run(entry: &Path) -> (Vec<String>, Option<RuntimeError>) {
     run_as(entry, Dialect::Greybel)
 }
 
-/// Runs `entry` in `dialect` and returns print_log lines plus an optional runtime error.
 pub fn run_as(entry: &Path, dialect: Dialect) -> (Vec<String>, Option<RuntimeError>) {
-    let (mut interpreter, print_log) = interpreter(entry.to_str().expect("utf-8 path"), dialect);
+    let (mut interpreter, print_log) =
+        create_interpreter(entry.to_str().expect("utf-8 path"), dialect);
 
-    outcome(run_to_end(&mut interpreter), &print_log)
+    collect_outcome(run_to_end(&mut interpreter), &print_log)
 }
 
-/// Scheduler that runs one instruction per batch and requests garbage collection before every instruction.
-struct CollectEveryInstruction;
+struct EveryInstructionCollector;
 
-impl Scheduler for CollectEveryInstruction {
+impl Scheduler for EveryInstructionCollector {
     fn batch_size(&self) -> usize {
         1
     }
 
-    fn should_yield(&mut self, _: usize) -> bool {
+    fn check_yield(&mut self, _: usize) -> bool {
         false
     }
 
     async fn yield_now(&mut self) {}
 
-    fn should_collect(&mut self) -> bool {
+    fn check_collection(&mut self) -> bool {
         true
     }
 }
 
-/// Runs `entry` while requesting garbage collection before every instruction.
 pub fn run_with_eager_collection(
     entry: &Path,
     dialect: Dialect,
 ) -> (Vec<String>, Option<RuntimeError>) {
-    let (interpreter, print_log) = interpreter(entry.to_str().expect("utf-8 path"), dialect);
-    let mut interpreter = interpreter.with_scheduler(CollectEveryInstruction);
+    let (interpreter, print_log) = create_interpreter(entry.to_str().expect("utf-8 path"), dialect);
+    let mut interpreter = interpreter.with_scheduler(EveryInstructionCollector);
 
-    outcome(run_to_end(&mut interpreter), &print_log)
+    collect_outcome(run_to_end(&mut interpreter), &print_log)
 }
 
-/// Runs inline `code` and returns print_log lines plus an optional runtime error.
 pub fn run_code(code: &str) -> (Vec<String>, Option<RuntimeError>) {
-    let (mut interpreter, print_log) = interpreter_for_code(code);
+    let (mut interpreter, print_log) = create_interpreter_for_code(code);
 
-    outcome(run_to_end(&mut interpreter), &print_log)
+    collect_outcome(run_to_end(&mut interpreter), &print_log)
 }
 
-/// Runs inline `code` in `dialect` and returns printed lines plus an optional runtime error.
 pub fn run_code_as(code: &str, dialect: Dialect) -> (Vec<String>, Option<RuntimeError>) {
     let options = InterpreterOptions {
         dialect,
-        ..InterpreterOptions::new(constant_clock())
+        ..InterpreterOptions::new(create_constant_clock())
     };
-    let (mut interpreter, print_log) = interpreter_with(code, options);
+    let (mut interpreter, print_log) = create_interpreter_with_options(code, options);
 
-    outcome(run_to_end(&mut interpreter), &print_log)
+    collect_outcome(run_to_end(&mut interpreter), &print_log)
 }

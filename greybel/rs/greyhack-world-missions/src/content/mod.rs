@@ -1,5 +1,5 @@
-//! What a computer of a mission is given (`Router.PostGenMission`, `Router.PrepareProceduralObjective`, and the text
-//! resolution of `FileItem`, `HelperConversation`, `HelperPDF` and `MissionTextReplacer`).
+//! Grey Hack `Router.PostGenMission`, `Router.PrepareProceduralObjective`, and the text resolution of
+//! `FileItem`, `HelperConversation`, `HelperPDF` and `MissionTextReplacer`.
 
 mod computer;
 mod context;
@@ -9,7 +9,7 @@ mod mission_mail;
 mod resolver;
 
 pub use computer::ComputerContent;
-pub use context::Context;
-pub use functions::{computer_content, router_log, seed_from_ip};
+pub use context::MissionContext;
+pub use functions::{build_computer_content, build_router_log, derive_seed_from_ip};
 pub use mission_file::MissionFile;
 pub use mission_mail::MissionMail;

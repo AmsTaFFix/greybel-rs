@@ -1,9 +1,9 @@
 use crate::ast::{AstNode, DumpContext, NodeFieldContainer, NodeId};
 use crate::error::ParseResult;
 use crate::lexer::{Punct, TokenKind};
-use crate::parser::{Expect, ExprContext, InfixRule, Parser, Precedence, Trigger};
+use crate::parser::{Expectation, ExprContext, InfixRule, Parser, Precedence, Trigger};
 use crate::position::Span;
-use crate::syntax::Empty;
+use crate::syntax::EmptyExpression;
 
 #[derive(Debug, Clone, PartialEq, NodeFieldContainer)]
 pub struct Index {
@@ -107,12 +107,12 @@ impl Index {
         parser.consume_noop()?;
 
         let left = if parser.token().kind() == TokenKind::SliceOperator {
-            empty_at_prev(parser)
+            EmptyExpression::alloc_at_prev(parser)
         } else {
             let index = parser.parse_expr(None)?;
 
             if parser.token().kind() != TokenKind::SliceOperator {
-                let span = start.to(&parser.token().span());
+                let span = start.extend_to(&parser.token().span());
                 let node = parser.alloc(
                     Index {
                         base,
@@ -123,7 +123,7 @@ impl Index {
                     span,
                 );
 
-                parser.require(Expect::Punct(Punct::RBracket), Some(start.start))?;
+                parser.require(Expectation::Punct(Punct::RBracket), Some(start.start))?;
 
                 return Ok(node);
             }
@@ -135,11 +135,11 @@ impl Index {
         parser.consume_noop()?;
 
         let right = if parser.token().is_punct(Punct::RBracket) {
-            empty_at_prev(parser)
+            EmptyExpression::alloc_at_prev(parser)
         } else {
             parser.parse_expr(None)?
         };
-        let span = start.to(&parser.token().span());
+        let span = start.extend_to(&parser.token().span());
         let node = parser.alloc(
             Slice {
                 base,
@@ -150,14 +150,8 @@ impl Index {
             span,
         );
 
-        parser.require(Expect::Punct(Punct::RBracket), Some(start.start))?;
+        parser.require(Expectation::Punct(Punct::RBracket), Some(start.start))?;
 
         Ok(node)
     }
-}
-
-fn empty_at_prev(parser: &mut Parser<'_>) -> NodeId {
-    let span = parser.prev().span();
-
-    parser.alloc(Empty, span)
 }

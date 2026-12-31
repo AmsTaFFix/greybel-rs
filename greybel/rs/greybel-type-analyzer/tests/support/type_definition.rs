@@ -3,7 +3,6 @@ use greybel_type_analyzer::{Analyzer, Dialect};
 
 use super::{PATH, uri, with_document};
 
-/// `(start line, start character, end line, end character)` of each type definition at `position` of `source`.
 pub fn type_definitions(source: &str, position: Position) -> Vec<(u32, u32, u32, u32)> {
     let workspace = with_document(Dialect::Greybel, source);
 

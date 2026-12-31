@@ -1,5 +1,3 @@
-//! People (`Persona`) and their base identity. Mail and bank links belong to their domains.
-
 use greyhack_behaviour::Gender;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

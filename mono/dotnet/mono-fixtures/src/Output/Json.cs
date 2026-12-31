@@ -11,9 +11,9 @@ internal static class Json
             return Null;
         }
         var text = new StringBuilder("\"");
-        foreach (char c in value)
+        foreach (char character in value)
         {
-            switch (c)
+            switch (character)
             {
                 case '"':
                     text.Append("\\\"");
@@ -23,10 +23,10 @@ internal static class Json
                     break;
                 case < (char)0x20 or > (char)0x7E:
                     text.Append("\\u")
-                        .Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        .Append(((int)character).ToString("x4", CultureInfo.InvariantCulture));
                     break;
                 default:
-                    text.Append(c);
+                    text.Append(character);
                     break;
             }
         }

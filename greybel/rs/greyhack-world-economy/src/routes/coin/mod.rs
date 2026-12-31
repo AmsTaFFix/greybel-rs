@@ -1,5 +1,3 @@
-//! Coin operations (`CoinIntrinsics`) with per-call coin lookup.
-
 use greyhack_world_core::ObjectTableExt as _;
 use greyhack_world_router::RouteTable;
 
@@ -11,7 +9,7 @@ use crate::routes::protocol::{
 };
 
 mod access;
-use self::access::{on_coin, online_coin, setting_result, transaction};
+use self::access::{map_setting_result, read_coin_value, require_online_coin, transfer};
 
 pub(crate) fn register<
     W: greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId> + 'static,
@@ -34,7 +32,7 @@ fn register_coin_address<
                     call,
                     message: CoinGetAddress| {
             let world = &*ctx.modules;
-            let coin = online_coin(
+            let coin = require_online_coin(
                 world,
                 &ctx.trees.objects(call.tree),
                 &ctx.terminal_computers(call),
@@ -42,7 +40,7 @@ fn register_coin_address<
             )
             .await?;
 
-            on_coin(world, coin, |coin| coin.address.clone()).await
+            read_coin_value(world, coin, |coin| coin.address.clone()).await
         },
     );
     routes.change::<_, _, W, greyhack_world_core::WorldError>(
@@ -50,7 +48,7 @@ fn register_coin_address<
                     call,
                     message: CoinSetAddress<'static>| {
             let world = &*ctx.modules;
-            let coin = online_coin(
+            let coin = require_online_coin(
                 world,
                 &ctx.trees.objects(call.tree),
                 &ctx.terminal_computers(call),
@@ -58,7 +56,7 @@ fn register_coin_address<
             )
             .await?;
 
-            setting_result(
+            map_setting_result(
                 world
                     .module::<crate::EconomyModule>()
                     .coins
@@ -79,7 +77,7 @@ fn register_coin_cycle<
                     call,
                     message: CoinGetMinedCoins| {
             let world = &*ctx.modules;
-            let coin = online_coin(
+            let coin = require_online_coin(
                 world,
                 &ctx.trees.objects(call.tree),
                 &ctx.terminal_computers(call),
@@ -87,7 +85,7 @@ fn register_coin_cycle<
             )
             .await?;
 
-            on_coin(world, coin, |coin| coin.mined_coins).await
+            read_coin_value(world, coin, |coin| coin.mined_coins).await
         },
     );
     routes.read::<_, _, W, greyhack_world_core::WorldError>(
@@ -95,7 +93,7 @@ fn register_coin_cycle<
                     call,
                     message: CoinGetReward| {
             let world = &*ctx.modules;
-            let coin = online_coin(
+            let coin = require_online_coin(
                 world,
                 &ctx.trees.objects(call.tree),
                 &ctx.terminal_computers(call),
@@ -103,7 +101,7 @@ fn register_coin_cycle<
             )
             .await?;
 
-            on_coin(world, coin, |coin| coin.reward).await
+            read_coin_value(world, coin, |coin| coin.reward).await
         },
     );
     routes.change::<_, _, W, greyhack_world_core::WorldError>(
@@ -111,7 +109,7 @@ fn register_coin_cycle<
                     call,
                     message: CoinSetReward| {
             let world = &*ctx.modules;
-            let coin = online_coin(
+            let coin = require_online_coin(
                 world,
                 &ctx.trees.objects(call.tree),
                 &ctx.terminal_computers(call),
@@ -119,7 +117,7 @@ fn register_coin_cycle<
             )
             .await?;
 
-            setting_result(
+            map_setting_result(
                 world
                     .module::<crate::EconomyModule>()
                     .coins
@@ -133,7 +131,7 @@ fn register_coin_cycle<
                     call,
                     message: CoinGetCycleMining| {
             let world = &*ctx.modules;
-            let coin = online_coin(
+            let coin = require_online_coin(
                 world,
                 &ctx.trees.objects(call.tree),
                 &ctx.terminal_computers(call),
@@ -141,7 +139,7 @@ fn register_coin_cycle<
             )
             .await?;
 
-            on_coin(world, coin, |coin| coin.cycle_hours).await
+            read_coin_value(world, coin, |coin| coin.cycle_hours).await
         },
     );
     routes.change::<_, _, W, greyhack_world_core::WorldError>(
@@ -149,7 +147,7 @@ fn register_coin_cycle<
                     call,
                     message: CoinSetCycleMining| {
             let world = &*ctx.modules;
-            let coin = online_coin(
+            let coin = require_online_coin(
                 world,
                 &ctx.trees.objects(call.tree),
                 &ctx.terminal_computers(call),
@@ -157,7 +155,7 @@ fn register_coin_cycle<
             )
             .await?;
 
-            setting_result(
+            map_setting_result(
                 world
                     .module::<crate::EconomyModule>()
                     .coins
@@ -178,7 +176,7 @@ fn register_coin_subwallets<
                     call,
                     message: CoinCreateSubwallet<'static>| {
             let world = &*ctx.modules;
-            let coin = online_coin(
+            let coin = require_online_coin(
                 world,
                 &ctx.trees.objects(call.tree),
                 &ctx.terminal_computers(call),
@@ -211,7 +209,7 @@ fn register_coin_subwallets<
                     call,
                     message: CoinGetSubwallet<'static>| {
             let world = &*ctx.modules;
-            let coin = online_coin(
+            let coin = require_online_coin(
                 world,
                 &ctx.trees.objects(call.tree),
                 &ctx.terminal_computers(call),
@@ -238,7 +236,7 @@ fn register_coin_subwallets<
                     call,
                     message: CoinGetSubwallets| {
             let world = &*ctx.modules;
-            let coin = online_coin(
+            let coin = require_online_coin(
                 world,
                 &ctx.trees.objects(call.tree),
                 &ctx.terminal_computers(call),
@@ -273,7 +271,7 @@ fn register_coin_transactions<
                     call,
                     message: CoinTransaction<'static>| {
             let world = &*ctx.modules;
-            let coin = online_coin(
+            let coin = require_online_coin(
                 world,
                 &ctx.trees.objects(call.tree),
                 &ctx.terminal_computers(call),
@@ -281,7 +279,7 @@ fn register_coin_transactions<
             )
             .await?;
 
-            transaction(
+            transfer(
                 world,
                 coin,
                 &message.origin,
@@ -296,7 +294,7 @@ fn register_coin_transactions<
                     call,
                     message: CoinResetPasswordCoin<'static>| {
             let world = &*ctx.modules;
-            let coin = online_coin(
+            let coin = require_online_coin(
                 world,
                 &ctx.trees.objects(call.tree),
                 &ctx.terminal_computers(call),

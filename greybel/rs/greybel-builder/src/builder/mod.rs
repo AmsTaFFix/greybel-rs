@@ -1,5 +1,4 @@
-//! Builder request routing and the sequential build/import service loop.
-
+mod error;
 mod router;
 mod state;
 mod task;
@@ -7,59 +6,60 @@ mod task;
 use std::pin::pin;
 use std::rc::Rc;
 
-use duplex_core::{Driver, Transport};
-use futures_util::future::{Either, select};
+use duplex_channel::ChannelOptions;
+use duplex_provider::Provider;
+use duplex_transport::{Driver, Transport};
+pub use error::SetupError;
+use futures_util::future::select;
 use router::BuilderHandler;
 pub(crate) use state::BuilderState;
-use task::{Settle as _, Task};
+use task::{ResultResponder as _, Task};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::protocol::BuilderRouter as _;
 
-/// Serves one duplex editor and processes its builds and imports sequentially.
 pub struct Builder<D: Driver> {
     state: Rc<BuilderState<D>>,
     tasks: UnboundedReceiver<Task>,
 }
 
 impl<D: Driver> Builder<D> {
-    /// Creates a builder provider on `transport` with builder and documents channels.
-    #[must_use]
-    pub fn new(transport: &Transport<D>) -> Self {
-        let (sender, tasks) = mpsc::unbounded_channel();
-        let state = Rc::new(BuilderState::new(transport));
+    pub fn new(transport: &Transport<D>) -> Result<Self, SetupError> {
+        let (task_sender, tasks) = mpsc::unbounded_channel();
+        let mut provider = Provider::new(transport, ChannelOptions::default());
 
-        BuilderHandler(sender).attach(&state.builder);
+        BuilderHandler { tasks: task_sender }.attach(&mut provider);
 
-        Self { state, tasks }
+        Ok(Self {
+            state: Rc::new(BuilderState::new(transport, provider)?),
+            tasks,
+        })
     }
 
-    /// Processes queued builds and imports until the builder protocol or task queue closes.
-    pub async fn serve(mut self) {
-        let mut close_event = pin!(self.state.builder.close_event());
-
-        loop {
-            let task = {
-                let next = pin!(self.tasks.recv());
-
-                match select(next, close_event.as_mut()).await {
-                    Either::Left((Some(task), _)) => task,
-                    Either::Left((None, _)) | Either::Right(_) => return,
-                }
-            };
-
-            match task {
-                Task::Build(build, responder) => {
-                    responder.settle(
-                        crate::build(&build, |resolution| self.state.provider(resolution)).await,
-                    );
-                }
-                Task::Import(import, responder) => {
-                    responder.settle(
-                        crate::import(&import, |resolution| self.state.provider(resolution)).await,
-                    );
+    pub async fn serve(self) {
+        let Self { state, mut tasks } = self;
+        let close_event = pin!(state.builder.close_event());
+        let builds = async {
+            while let Some(task) = tasks.recv().await {
+                match task {
+                    Task::Build(build, responder) => {
+                        responder.settle(
+                            crate::BuildRun::new(&build, &*state)
+                                .run(|resolution| state.provider(resolution))
+                                .await,
+                        );
+                    }
+                    Task::Import(import, responder) => {
+                        responder.settle(
+                            crate::ImportRun::new(&import, &*state)
+                                .run(|resolution| state.provider(resolution))
+                                .await,
+                        );
+                    }
                 }
             }
-        }
+        };
+
+        select(pin!(builds), close_event).await;
     }
 }

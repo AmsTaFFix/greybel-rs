@@ -4,7 +4,7 @@ use crate::ast::{AstNode, DumpContext, NodeFieldContainer, NodeId, TextSpan};
 use crate::diagnostics::GreybelDiagnostic;
 use crate::error::ParseResult;
 use crate::lexer::{Keyword, Punct, TokenKind};
-use crate::parser::{Expect, Parser};
+use crate::parser::{Expectation, Parser};
 use crate::position::Span;
 
 #[derive(Debug, Clone, PartialEq, NodeFieldContainer)]
@@ -18,7 +18,7 @@ pub struct TypeStatement {
 pub enum TypeBody {
     Alias(Span),
     Members {
-        extends: Option<Span>,
+        base: Option<Span>,
         members: Vec<TypeMember>,
     },
 }
@@ -29,7 +29,14 @@ pub struct TypeMember {
     pub ty: Option<Span>,
     pub optional: bool,
     pub readonly: bool,
-    pub parameters: Option<Vec<(Span, Option<Span>)>>,
+    pub parameters: Option<Vec<MethodParameter>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MethodParameter {
+    pub name: Span,
+    pub ty: Option<Span>,
+    pub optional: bool,
 }
 
 impl AstNode for TypeStatement {
@@ -99,7 +106,7 @@ impl TypeStatement {
     fn parse_type_parameters(parser: &mut Parser<'_>) -> ParseResult<Vec<Span>> {
         let mut names = Vec::new();
 
-        if !parser.consume(Expect::Punct(Punct::Less))? {
+        if !parser.consume(Expectation::Punct(Punct::Less))? {
             return Ok(names);
         }
 
@@ -115,18 +122,18 @@ impl TypeStatement {
             names.push(parser.token().span());
             parser.advance()?;
 
-            if !parser.consume(Expect::Punct(Punct::Comma))? {
+            if !parser.consume(Expectation::Punct(Punct::Comma))? {
                 break;
             }
         }
 
-        parser.require(Expect::Punct(Punct::Greater), None)?;
+        parser.require(Expectation::Punct(Punct::Greater), None)?;
 
         Ok(names)
     }
 
     fn parse_members(parser: &mut Parser<'_>, start: Span) -> ParseResult<TypeBody> {
-        let extends = if Self::is_at_word(parser, EXTENDS) {
+        let base = if Self::is_at_word(parser, EXTENDS) {
             let type_start = parser.token().span().end;
 
             parser.parse_type_text(type_start)?
@@ -137,6 +144,10 @@ impl TypeStatement {
 
         loop {
             while parser.token().is_eol() || parser.token().is_comment() {
+                if parser.token().is_comment() {
+                    parser.register_comment();
+                }
+
                 parser.advance()?;
             }
 
@@ -158,11 +169,11 @@ impl TypeStatement {
             }
         }
 
-        Ok(TypeBody::Members { extends, members })
+        Ok(TypeBody::Members { base, members })
     }
 
     fn parse_member(parser: &mut Parser<'_>) -> ParseResult<Option<TypeMember>> {
-        let readonly = Self::is_at_word(parser, READONLY) && Self::is_followed_by_name(parser);
+        let readonly = Self::is_at_word(parser, READONLY) && Self::has_following_name(parser);
 
         if readonly {
             parser.advance()?;
@@ -171,16 +182,19 @@ impl TypeStatement {
         let name = parser.token().span();
 
         if parser.token().as_identifier().is_none() {
-            parser.raise_at(GreybelDiagnostic::TypeMember, name)?;
+            parser.report_at(GreybelDiagnostic::TypeMember, name)?;
 
             return Ok(None);
         }
 
         parser.advance()?;
 
-        let optional = parser.consume(Expect::Punct(Punct::Conditional))?;
+        let optional = parser.consume(Expectation::Punct(Punct::Conditional))?;
         let parameters = if parser.token().is_punct(Punct::LParen) {
-            Some(Self::parse_parameters(parser)?)
+            match Self::parse_parameters(parser)? {
+                Some(parameters) => Some(parameters),
+                None => return Ok(None),
+            }
         } else {
             None
         };
@@ -192,7 +206,7 @@ impl TypeStatement {
             if parameters.is_none() {
                 let span = parser.token().span();
 
-                parser.raise_at(GreybelDiagnostic::TypeMember, span)?;
+                parser.report_at(GreybelDiagnostic::TypeMember, span)?;
 
                 return Ok(None);
             }
@@ -209,7 +223,7 @@ impl TypeStatement {
         }))
     }
 
-    fn parse_parameters(parser: &mut Parser<'_>) -> ParseResult<Vec<(Span, Option<Span>)>> {
+    fn parse_parameters(parser: &mut Parser<'_>) -> ParseResult<Option<Vec<MethodParameter>>> {
         parser.advance()?;
 
         let mut parameters = Vec::new();
@@ -218,13 +232,14 @@ impl TypeStatement {
             let name = parser.token().span();
 
             if parser.token().as_identifier().is_none() {
-                parser.raise_at(GreybelDiagnostic::TypeMember, name)?;
+                parser.report_at(GreybelDiagnostic::TypeMember, name)?;
 
-                return Ok(parameters);
+                return Ok(None);
             }
 
             parser.advance()?;
 
+            let optional = parser.consume(Expectation::Punct(Punct::Conditional))?;
             let ty = if parser.token().kind() == TokenKind::SliceOperator {
                 let type_start = parser.token().span().end;
 
@@ -233,16 +248,18 @@ impl TypeStatement {
                 None
             };
 
-            parameters.push((name, ty));
+            parameters.push(MethodParameter { name, ty, optional });
 
-            if !parser.consume(Expect::Punct(Punct::Comma))? {
+            if !parser.consume(Expectation::Punct(Punct::Comma))? {
                 break;
             }
         }
 
-        parser.require(Expect::Punct(Punct::RParen), None)?;
+        if !parser.require_without_recovery(Expectation::Punct(Punct::RParen))? {
+            return Ok(None);
+        }
 
-        Ok(parameters)
+        Ok(Some(parameters))
     }
 
     fn skip_line(parser: &mut Parser<'_>) -> ParseResult<()> {
@@ -260,7 +277,7 @@ impl TypeStatement {
             .is_some_and(|identifier| identifier.name(parser.source()) == word)
     }
 
-    fn is_followed_by_name(parser: &Parser<'_>) -> bool {
+    fn has_following_name(parser: &Parser<'_>) -> bool {
         let span = parser.token().span();
         let after = parser.source()[span.end as usize..].trim_start_matches([' ', '\t']);
 

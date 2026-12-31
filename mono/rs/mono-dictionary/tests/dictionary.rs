@@ -1,35 +1,37 @@
 use mono_dictionary::Dictionary;
-use support::{dictionary, grown, hash, keys, remove, without_b_and_d};
+use support::{
+    collect_keys, create_dictionary, create_grown_dictionary, hash, remove, without_b_and_d,
+};
 
 use crate::support;
 
 #[test]
 fn should_return_the_value_of_a_removed_key() {
-    let mut map = dictionary(&["a", "b", "c", "d"]);
-    let removed = remove(&mut map, "b");
+    let mut map = create_dictionary(&["a", "b", "c", "d"]);
+    let removed_value = remove(&mut map, "b");
 
-    assert_eq!(removed, Some(1));
+    assert_eq!(removed_value, Some(1));
 }
 
 #[test]
 fn should_return_the_value_of_a_removed_last_key() {
-    let mut map = dictionary(&["a", "b", "c", "d"]);
+    let mut map = create_dictionary(&["a", "b", "c", "d"]);
 
     remove(&mut map, "b");
 
-    let removed = remove(&mut map, "d");
+    let removed_value = remove(&mut map, "d");
 
-    assert_eq!(removed, Some(3));
+    assert_eq!(removed_value, Some(3));
 }
 
 #[test]
 fn should_vacate_the_slots_of_removed_keys() {
-    let (mut map, b) = without_b_and_d();
-    let removed_again = remove(&mut map, "d");
+    let (mut map, b_slot) = without_b_and_d();
+    let second_removal = remove(&mut map, "d");
 
-    assert_eq!(removed_again, None);
-    assert_eq!(keys(&map), ["a", "c"]);
-    assert_eq!(map.get_at(b), None);
+    assert_eq!(second_removal, None);
+    assert_eq!(collect_keys(&map), ["a", "c"]);
+    assert_eq!(map.get_at(b_slot), None);
     assert_eq!(map.get_index(1), Some((&"c", &2)));
     assert_eq!(map.iter().len(), 2);
 }
@@ -47,19 +49,19 @@ fn should_add_a_new_key_into_the_slot_vacated_last() {
 
 #[test]
 fn should_add_the_next_key_into_the_slot_vacated_before() {
-    let (mut map, b) = without_b_and_d();
+    let (mut map, b_slot) = without_b_and_d();
 
     remove(&mut map, "d");
     map.insert_unique(hash("e"), "e", 4);
 
     let slot = map.insert_unique(hash("f"), "f", 5);
 
-    assert_eq!(slot, b);
+    assert_eq!(slot, b_slot);
 }
 
 #[test]
 fn should_append_a_key_once_no_slot_is_vacant() {
-    let (mut map, b) = without_b_and_d();
+    let (mut map, b_slot) = without_b_and_d();
 
     remove(&mut map, "d");
     map.insert_unique(hash("e"), "e", 4);
@@ -68,13 +70,13 @@ fn should_append_a_key_once_no_slot_is_vacant() {
     let slot = map.insert_unique(hash("g"), "g", 6);
 
     assert_eq!(slot, 4);
-    assert_eq!(keys(&map), ["a", "f", "c", "e", "g"]);
-    assert_eq!(map.get_at(b), Some((&"f", &5)));
+    assert_eq!(collect_keys(&map), ["a", "f", "c", "e", "g"]);
+    assert_eq!(map.get_at(b_slot), Some((&"f", &5)));
 }
 
 #[test]
 fn should_empty_a_cleared_dictionary() {
-    let mut map = dictionary(&["a", "b", "c"]);
+    let mut map = create_dictionary(&["a", "b", "c"]);
 
     remove(&mut map, "a");
     map.clear();
@@ -83,7 +85,7 @@ fn should_empty_a_cleared_dictionary() {
 
 #[test]
 fn should_start_over_at_the_first_slot_after_clearing() {
-    let mut map = dictionary(&["a", "b", "c"]);
+    let mut map = create_dictionary(&["a", "b", "c"]);
 
     remove(&mut map, "a");
     map.clear();
@@ -95,7 +97,7 @@ fn should_start_over_at_the_first_slot_after_clearing() {
 
 #[test]
 fn should_continue_at_the_next_slot_after_clearing() {
-    let mut map = dictionary(&["a", "b", "c"]);
+    let mut map = create_dictionary(&["a", "b", "c"]);
 
     remove(&mut map, "a");
     map.clear();
@@ -104,12 +106,12 @@ fn should_continue_at_the_next_slot_after_clearing() {
     let slot = map.insert_unique(hash("y"), "y", 1);
 
     assert_eq!(slot, 1);
-    assert_eq!(keys(&map), ["x", "y"]);
+    assert_eq!(collect_keys(&map), ["x", "y"]);
 }
 
 #[test]
 fn should_not_write_a_vacant_slot() {
-    let mut map = dictionary(&["a", "b"]);
+    let mut map = create_dictionary(&["a", "b"]);
 
     remove(&mut map, "a");
 
@@ -120,7 +122,7 @@ fn should_not_write_a_vacant_slot() {
 
 #[test]
 fn should_not_read_a_slot_past_the_last() {
-    let mut map = dictionary(&["a", "b"]);
+    let mut map = create_dictionary(&["a", "b"]);
 
     remove(&mut map, "a");
 
@@ -131,18 +133,18 @@ fn should_not_read_a_slot_past_the_last() {
 
 #[test]
 fn should_not_remove_a_vacant_slot() {
-    let mut map = dictionary(&["a", "b"]);
+    let mut map = create_dictionary(&["a", "b"]);
 
     remove(&mut map, "a");
 
-    let removed = map.remove_at(0);
+    let removed_entry = map.remove_at(0);
 
-    assert!(removed.is_none());
+    assert!(removed_entry.is_none());
 }
 
 #[test]
 fn should_not_find_a_removed_key() {
-    let mut map = dictionary(&["a", "b"]);
+    let mut map = create_dictionary(&["a", "b"]);
 
     remove(&mut map, "a");
 
@@ -153,7 +155,7 @@ fn should_not_find_a_removed_key() {
 
 #[test]
 fn should_write_an_occupied_slot_after_a_vacant_one() {
-    let mut map = dictionary(&["a", "b"]);
+    let mut map = create_dictionary(&["a", "b"]);
 
     remove(&mut map, "a");
     *map.get_at_mut(1).expect("b").1 = 9;
@@ -205,9 +207,9 @@ fn should_remove_the_slot_found_for_the_greatest_hash() {
     map.insert_unique(u64::MAX - 1, "below", 2);
 
     let slot = map.find(u64::MAX, |key| *key == "max").expect("max");
-    let removed = map.remove_at(slot);
+    let removed_entry = map.remove_at(slot);
 
-    assert_eq!(removed, Some(("max", 1)));
+    assert_eq!(removed_entry, Some(("max", 1)));
     assert_eq!(map.keys().copied().collect::<Vec<_>>(), ["below"]);
 }
 
@@ -222,17 +224,17 @@ fn should_fit_a_cache_line() {
 
 #[test]
 fn should_remove_a_key_from_a_small_dictionary() {
-    let mut map = dictionary(&support::KEYS[..4]);
-    let removed = remove(&mut map, "c");
+    let mut map = create_dictionary(&support::KEYS[..4]);
+    let removed_value = remove(&mut map, "c");
 
-    assert_eq!(removed, Some(2));
+    assert_eq!(removed_value, Some(2));
     assert_eq!(map.len(), 3);
     assert_eq!(map.find(hash("c"), |key| *key == "c"), None);
 }
 
 #[test]
 fn should_reuse_the_vacated_slot_of_a_small_dictionary() {
-    let mut map = dictionary(&support::KEYS[..4]);
+    let mut map = create_dictionary(&support::KEYS[..4]);
 
     remove(&mut map, "c");
 
@@ -243,7 +245,7 @@ fn should_reuse_the_vacated_slot_of_a_small_dictionary() {
 
 #[test]
 fn should_keep_the_order_when_a_small_dictionary_grows() {
-    let mut map = dictionary(&support::KEYS[..4]);
+    let mut map = create_dictionary(&support::KEYS[..4]);
 
     remove(&mut map, "c");
     map.insert_unique(hash("x"), "x", 20);
@@ -253,41 +255,41 @@ fn should_keep_the_order_when_a_small_dictionary_grows() {
 
     assert_eq!(map.len(), 12);
     assert_eq!(
-        keys(&map),
+        collect_keys(&map),
         ["a", "b", "x", "d", "e", "f", "g", "h", "i", "j", "k", "l"]
     );
 }
 
 #[test]
 fn should_find_the_keys_of_a_grown_dictionary() {
-    let map = grown();
-    let wanted = ["a", "x", "h", "l"];
-    let found: Vec<_> = wanted
+    let map = create_grown_dictionary();
+    let wanted_keys = ["a", "x", "h", "l"];
+    let found_entries: Vec<_> = wanted_keys
         .iter()
         .map(|&key| {
             let slot = map.find(hash(key), |other| *other == key).expect(key);
 
-            (key, map.get_at(slot).map(|(k, _)| *k))
+            (key, map.get_at(slot).map(|(entry_key, _)| *entry_key))
         })
         .collect();
 
-    for (key, found) in found {
-        assert_eq!(found, Some(key));
+    for (key, found_key) in found_entries {
+        assert_eq!(found_key, Some(key));
     }
 }
 
 #[test]
 fn should_remove_a_key_from_a_grown_dictionary() {
-    let mut map = grown();
-    let removed = remove(&mut map, "a");
+    let mut map = create_grown_dictionary();
+    let removed_value = remove(&mut map, "a");
 
-    assert_eq!(removed, Some(0));
+    assert_eq!(removed_value, Some(0));
     assert_eq!(map.find(hash("a"), |key| *key == "a"), None);
 }
 
 #[test]
 fn should_start_over_after_clearing_a_grown_dictionary() {
-    let mut map = grown();
+    let mut map = create_grown_dictionary();
 
     remove(&mut map, "a");
     map.clear();
@@ -308,17 +310,18 @@ fn should_allocate_nothing_while_empty() {
 
 #[test]
 fn should_count_the_index_once_a_dictionary_outgrows_small() {
-    let small = dictionary(&support::KEYS[..4]);
-    let indexed = dictionary(&support::KEYS[..5]);
-    let entries = indexed.capacity() * small.allocation_size() / small.capacity();
+    let small_dictionary = create_dictionary(&support::KEYS[..4]);
+    let indexed_dictionary = create_dictionary(&support::KEYS[..5]);
+    let entries_size = indexed_dictionary.capacity() * small_dictionary.allocation_size()
+        / small_dictionary.capacity();
 
-    assert!(indexed.allocation_size() > entries);
+    assert!(indexed_dictionary.allocation_size() > entries_size);
 }
 
 #[test]
 fn should_grow_the_allocation_with_the_entries() {
-    let few = dictionary(&support::KEYS[..6]);
-    let many = dictionary(&support::KEYS);
+    let small_dictionary = create_dictionary(&support::KEYS[..6]);
+    let large_dictionary = create_dictionary(&support::KEYS);
 
-    assert!(many.allocation_size() > few.allocation_size());
+    assert!(large_dictionary.allocation_size() > small_dictionary.allocation_size());
 }

@@ -7,19 +7,17 @@ export const WRITE = 'world/write.src';
 
 const READ = 'world/read.src';
 
-/** Runs `path` to its end in a debug session of its own. */
 export async function run(path: string): Promise<void> {
   const recorder = new DebugRecorder();
 
   try {
     await recorder.start(fixture(path), false);
-    await recorder.terminated();
+    await recorder.awaitEnd();
   } finally {
     recorder.dispose();
   }
 }
 
-/** The value of `content` where the reader stops, before printing it. */
 export async function readContent(): Promise<string> {
   const program = fixture(READ);
   const recorder = new DebugRecorder();
@@ -29,7 +27,7 @@ export async function readContent(): Promise<string> {
   try {
     await recorder.start(program, true);
 
-    const stop = await recorder.stopped();
+    const stop = await recorder.awaitStop();
     const session = recorder.session();
     const { stackFrames } = await session.customRequest('stackTrace', { threadId: stop.threadId });
     const { scopes } = await session.customRequest('scopes', { frameId: stackFrames[0].id });
@@ -38,7 +36,7 @@ export async function readContent(): Promise<string> {
     });
 
     await session.customRequest('continue', { threadId: stop.threadId });
-    await recorder.terminated();
+    await recorder.awaitEnd();
 
     return variables.find((variable: { name: string }) => variable.name === 'content').value;
   } finally {

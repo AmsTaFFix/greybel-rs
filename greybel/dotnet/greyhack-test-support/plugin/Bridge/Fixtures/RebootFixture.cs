@@ -3,24 +3,20 @@ using System.Threading.Tasks;
 using GreyHackTestSupport.Plugin.Bridge.Connection;
 using GreyHackTestSupport.Plugin.Bridge.Game;
 using GreyHackTestSupport.Plugin.Patches;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Fixtures;
 
 /// <summary>
-/// Restarts the player's computer as <c>ComputerIntrinsics.reboot</c> does from a terminal connected to it, so a test
-/// can read what the client's start does (the saved Wi-Fi network connected again, the safe-mode terminal) from the
-/// scripts that follow.
+/// Restarts the computer as the game's <c>ComputerIntrinsics.reboot</c> does from a connected terminal.
 /// </summary>
 internal sealed class RebootFixture(MainThread main, Player player)
 {
-    /// <summary>Timeout for the client to start the computer again: closing windows, boot animation and desktop.</summary>
     private static readonly TimeSpan RestartTime = TimeSpan.FromSeconds(120);
 
     /// <summary>
-    /// Restarts the computer on the server (<c>PlayerComputer.Reboot</c>) and has the client's terminal restart it
-    /// (<c>PlayerClientMethods.SendRebootClientRpc</c> for a terminal: <c>Terminal.RebootSystem</c>), which requests how the
-    /// computer starts from the server (<c>PlayerHelperServer.CheckIniErrorServerRpc</c>). Replies once it has started.
+    /// The client's terminal restart requests the computer's start mode from the server
+    /// (<c>PlayerHelperServer.CheckIniErrorServerRpc</c>).
     /// </summary>
     public void Restart(Requester requester, RebootPlayerRpc request)
     {
@@ -31,15 +27,15 @@ internal sealed class RebootFixture(MainThread main, Player player)
                 TaskCompletionSource<bool> completion = new TaskCompletionSource<bool>(
                     TaskCreationOptions.RunContinuationsAsynchronously
                 );
-                Action onReady = () => completion.TrySetResult(true);
+                Action signalReady = () => completion.TrySetResult(true);
 
                 if (request.SafeMode)
                 {
-                    RebootPatch.SafeModeReady += onReady;
+                    RebootPatch.NotifySafeModeReady += signalReady;
                 }
                 else
                 {
-                    RebootPatch.DesktopReady += onReady;
+                    RebootPatch.NotifyDesktopReady += signalReady;
                 }
 
                 try
@@ -60,14 +56,25 @@ internal sealed class RebootFixture(MainThread main, Player player)
                         );
                     }
 
-                    requester.Reply(new Reply.Applied());
+                    requester.Reply(new Reply.Application());
                 }
                 finally
                 {
-                    RebootPatch.SafeModeReady -= onReady;
-                    RebootPatch.DesktopReady -= onReady;
+                    RebootPatch.NotifySafeModeReady -= signalReady;
+                    RebootPatch.NotifyDesktopReady -= signalReady;
                 }
             }
         );
     }
+
+    /// <summary>The message hook reports the disconnection with <c>SessionChangeRpc</c>.</summary>
+    public void ReturnToBios(Requester requester) =>
+        main.Post(
+            requester,
+            () =>
+            {
+                PlayerClient.Singleton.Disconnect();
+                requester.Reply(new Reply.Application());
+            }
+        );
 }

@@ -9,7 +9,7 @@ fn main() {
     let component = setup.component();
     let renderer = AnsiRenderer::new(component, setup.background).with_cells(setup.cells());
     let background_renderer = renderer.with_painted_background();
-    let laid_out = background_renderer.laid_out(setup.text_layout(), COLUMNS);
+    let layout_renderer = background_renderer.with_layout(setup.text_layout(), COLUMNS);
 
     for source in SAMPLE.trim_end().lines() {
         println!("\x1b[2m{source}\x1b[0m");
@@ -28,7 +28,9 @@ fn main() {
             );
             println!(
                 "  {}",
-                laid_out.render(&component_text).replace('\n', "\n  ")
+                layout_renderer
+                    .render(&component_text)
+                    .replace('\n', "\n  ")
             );
         }
 

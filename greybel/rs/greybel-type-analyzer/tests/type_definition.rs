@@ -1,5 +1,3 @@
-//! Tests go to type definition.
-
 use greybel_core::Position;
 
 use crate::support::type_definition::type_definitions;

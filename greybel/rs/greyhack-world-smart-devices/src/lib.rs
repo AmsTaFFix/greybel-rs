@@ -1,13 +1,5 @@
 #![deny(clippy::await_holding_refcell_ref)]
 
-//! The Grey Hack smart-devices domain: network appliances and their accidents, police traffic
-//! cameras and vehicle accidents, and browser CCTV feeds.
-//!
-//! [`SmartDevicesModule`] registers the domain schema, services, and persisted traffic state. The
-//! composition root registers [`routes::register`] for its concrete world. Public entities, object
-//! handles, failures, and services are re-exported at the crate root; repositories remain private
-//! to the domain.
-
 pub mod model;
 pub mod objects;
 pub mod routes;
@@ -26,14 +18,10 @@ pub use services::{
 };
 use storage::SmartDeviceRepository;
 
-/// Services and smart-device storage of this domain.
 #[derive(Clone)]
 pub struct SmartDevicesModule {
-    /// Appliance settings, overrides, alarms, and accidents.
     pub appliances: Rc<ApplianceService>,
-    /// Police camera credentials, vehicle lookup, and traffic accidents.
     pub traffic: Rc<Traffic>,
-    /// Browser camera feeds and external-access rules.
     pub cctv: Rc<Cctv>,
 }
 
@@ -44,16 +32,16 @@ impl SmartDevicesModule {
         let appliances = Rc::new(ApplianceService::new(
             world,
             smart_devices.clone(),
-            registry.get(),
-            registry.get(),
+            registry.request(),
+            registry.request(),
         ));
         let traffic = Rc::new(Traffic::new(registry, smart_devices.clone()));
         let cctv = Rc::new(Cctv::new(
             world,
             smart_devices,
-            registry.get(),
-            registry.get(),
-            registry.get(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
         ));
 
         Self {
@@ -63,7 +51,6 @@ impl SmartDevicesModule {
         }
     }
 
-    /// Returns the smart-devices schema in creation order.
     #[must_use]
     pub fn schema() -> DomainSchema {
         DomainSchema::new(<Self as Module>::NAME, [storage::schema::GROUP])

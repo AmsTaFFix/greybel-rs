@@ -1,8 +1,9 @@
 use greybel_documents::SourceFile;
+use salsa::Database as _;
 
 use crate::analysis::Analysis;
 use crate::annotation::CommentTable;
-use crate::program::Program;
+use crate::program::{Program, RootKind};
 
 #[salsa::db]
 pub trait Db: greybel_documents::Db {}
@@ -20,6 +21,24 @@ impl Database {
             storage: salsa::Storage::new(Some(Box::new(callback))),
         }
     }
+
+    /// Retains the syntax of `files` and the `analysis_capacity` most recently used analyses, and frees every other
+    /// cached result, including those replaced in the current revision.
+    pub fn retain(&mut self, files: &[SourceFile], analysis_capacity: usize) {
+        let file_count = files.len().max(1);
+
+        SourceFile::set_parse_capacity(self, file_count);
+        comments::set_lru_capacity(self, file_count);
+        analysis::set_lru_capacity(self, analysis_capacity.max(1));
+        module_analysis::set_lru_capacity(self, analysis_capacity.max(1));
+
+        for &file in files {
+            file.parse(self);
+            comments(self, file);
+        }
+
+        self.trigger_lru_eviction();
+    }
 }
 
 #[salsa::db]
@@ -31,29 +50,46 @@ impl greybel_documents::Db for Database {}
 #[salsa::db]
 impl Db for Database {}
 
-pub trait Analyze {
+pub trait AnalysisSource {
     fn analysis(self, db: &dyn Db) -> &Option<Analysis>;
+
+    fn module_analysis(self, db: &dyn Db) -> &Option<Analysis>;
 }
 
-pub(crate) trait Annotate {
+pub(crate) trait CommentSource {
     fn comments(self, db: &dyn Db) -> &CommentTable;
 }
 
-#[salsa::tracked]
-impl Annotate for SourceFile {
-    #[salsa::tracked(returns(ref))]
-    fn comments(self, db: &dyn Db) -> CommentTable {
-        self.parse(db)
-            .ast()
-            .map(|ast| CommentTable::new(ast))
-            .unwrap_or_default()
+impl CommentSource for SourceFile {
+    fn comments(self, db: &dyn Db) -> &CommentTable {
+        comments(db, self)
     }
 }
 
-#[salsa::tracked]
-impl Analyze for SourceFile {
-    #[salsa::tracked(returns(ref))]
-    fn analysis(self, db: &dyn Db) -> Option<Analysis> {
-        Program::new(db, self).analyze(db)
+impl AnalysisSource for SourceFile {
+    fn analysis(self, db: &dyn Db) -> &Option<Analysis> {
+        analysis(db, self)
     }
+
+    fn module_analysis(self, db: &dyn Db) -> &Option<Analysis> {
+        module_analysis(db, self)
+    }
+}
+
+#[salsa::tracked(returns(ref), lru = 0)]
+fn comments(db: &dyn Db, file: SourceFile) -> CommentTable {
+    file.parse(db)
+        .ast()
+        .map(|ast| CommentTable::new(ast))
+        .unwrap_or_default()
+}
+
+#[salsa::tracked(returns(ref), lru = 0)]
+fn analysis(db: &dyn Db, file: SourceFile) -> Option<Analysis> {
+    Program::new(db, file).analyze(db, RootKind::Program)
+}
+
+#[salsa::tracked(returns(ref), lru = 0)]
+fn module_analysis(db: &dyn Db, file: SourceFile) -> Option<Analysis> {
+    Program::new(db, file).analyze(db, RootKind::Module)
 }

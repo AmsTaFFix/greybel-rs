@@ -2,10 +2,9 @@ using System.Diagnostics;
 
 namespace GreyHackTestSupport.Platform;
 
-/// <summary>Executes a program to completion while capturing standard output and standard error.</summary>
-internal sealed record ExternalProcess(int ExitCode, string Output)
+internal sealed record ExternalProcess(int ExitCode, string Output, string Error)
 {
-    public bool Succeeded => ExitCode == 0;
+    public bool IsSuccess => ExitCode == 0;
 
     public static ExternalProcess Run(string program, params IEnumerable<string> arguments)
     {
@@ -23,6 +22,6 @@ internal sealed record ExternalProcess(int ExitCode, string Output)
         Task<string> error = process.StandardError.ReadToEndAsync();
         string output = process.StandardOutput.ReadToEnd();
         process.WaitForExit();
-        return new ExternalProcess(process.ExitCode, output + error.GetAwaiter().GetResult());
+        return new ExternalProcess(process.ExitCode, output, error.GetAwaiter().GetResult());
     }
 }

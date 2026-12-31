@@ -1,5 +1,4 @@
-//! The templates procedural missions are built from (`MissionConfig.ProcMissionsConfig` and the classes it contains),
-//! read from the game's `MissionProcedural` text. A missing field has the value its class gives it.
+//! Grey Hack `MissionConfig.ProcMissionsConfig`; a missing field takes its class default.
 
 use serde::Deserialize;
 

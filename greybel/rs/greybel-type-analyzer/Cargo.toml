@@ -1,7 +1,7 @@
 [package]
 name = "greybel-type-analyzer"
 description = "Static type analysis of MiniScript, Greybel and GreyScript for the language server and the web"
-version = "0.1.1"
+version = "1.0.2"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,7 @@ doctest = false
 [dependencies]
 greybel-documents.workspace = true
 greybel-core.workspace = true
+greybel-library.workspace = true
 greybel-symbols.workspace = true
 meta-utils.workspace = true
 miniscript-meta.workspace = true

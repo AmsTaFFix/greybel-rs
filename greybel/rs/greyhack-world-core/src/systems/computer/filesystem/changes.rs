@@ -1,34 +1,25 @@
-//! Node creation, updates, deletion, and moves.
-
 use std::rc::Rc;
 
+use greyhack_behaviour::PermissionSet;
 use greyhack_world_modules::Dep;
 
 use crate::storage::nodes::NodeSpec;
 use crate::storage::{ComputerRepository, LibraryIdentityRepository, NodeRepository};
 use crate::systems::{
-    FileChangeService as FileChangesService, FileLookup, FilePermissionService, FileSizeService,
-    LibraryFileService, UserService,
+    FileLookup, FilePermissionService, FileSizeService, LibraryFileService, UserService,
 };
 use crate::{LibraryId, Node, NodeDraft, Result, WorldRef};
 
-impl FileChangesService {
-    /// Adds `node` to `folder`, replacing a same-named entry and storing its library. Returns the
-    /// stored node.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
+impl FileChangeService {
     pub async fn add_node(&self, folder: &Node, node: &NodeDraft) -> Result<Node> {
         let db = self.library_rows.clone();
 
         self.add_node_with(folder, node, async move |library| {
-            db.library_identity_id(library).await
+            db.resolve_library_identity_id(library).await
         })
         .await
     }
 
-    /// Adds `node`, resolving a full library through `library_id` before linking it to the new row.
     pub async fn add_node_with<L>(
         &self,
         folder: &Node,
@@ -38,7 +29,7 @@ impl FileChangesService {
     where
         L: Clone,
     {
-        if let Some(same_name) = self.lookup.child(folder, &node.name).await? {
+        if let Some(same_name) = self.lookup.find_child(folder, &node.name).await? {
             self.node_rows
                 .remove_node(folder.computer, same_name.id)
                 .await?;
@@ -46,8 +37,7 @@ impl FileChangesService {
 
         let mut node = node.clone();
 
-        // Player-created files and folders use the world clock (`PlayerUtils.CrearArchivo`,
-        // `CrearCarpeta`).
+        // Player-created nodes use the world clock (`PlayerUtils.CrearArchivo`).
         node.timestamp = self.world.time_seconds();
 
         let id = self
@@ -56,12 +46,12 @@ impl FileChangesService {
                 folder.computer,
                 Some((folder.id, &folder.path)),
                 &node.name,
-                &NodeSpec::of_draft(&node),
+                &NodeSpec::from_draft(&node),
             )
             .await?;
         let new_node = self
             .node_rows
-            .node(folder.computer, id)
+            .find_node(folder.computer, id)
             .await?
             .expect("the node just inserted");
 
@@ -76,20 +66,22 @@ impl FileChangesService {
         Ok(new_node)
     }
 
-    /// Updates node owner, group, permissions, symlink, protection, and file data.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database write error.
     pub async fn save_node(&self, node: &Node) -> Result<()> {
         self.node_rows.save_node(node).await
     }
 
-    /// Deletes `node` and its descendants. Returns false for the root folder.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database write error.
+    /// No owner or protection check (`Fichero.SetPermisos`).
+    pub async fn set_permissions(&self, nodes: &[&Node], permissions: PermissionSet) -> Result<()> {
+        for node in nodes {
+            let mut node = (*node).clone();
+
+            node.permissions = permissions;
+            self.node_rows.save_node(&node).await?;
+        }
+
+        Ok(())
+    }
+
     pub async fn remove_node(&self, node: &Node) -> Result<bool> {
         if node.parent.is_none() {
             return Ok(false);
@@ -100,16 +92,16 @@ impl FileChangesService {
         Ok(true)
     }
 
-    /// Moves `node` and descendants into `folder` as `name`, replacing a same-named entry. Matches
-    /// Grey Hack copy-then-delete behavior, so new rows are created. Returns the moved node.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
+    /// Copy-then-delete creates new rows.
     pub async fn move_node(&self, node: &Node, folder: &Node, name: &str) -> Result<Node> {
         let copy = self.copy_node(node, folder, name).await?;
 
-        if self.node_rows.node(node.computer, node.id).await?.is_some() {
+        if self
+            .node_rows
+            .find_node(node.computer, node.id)
+            .await?
+            .is_some()
+        {
             self.node_rows.remove_node(node.computer, node.id).await?;
         }
 
@@ -117,7 +109,6 @@ impl FileChangesService {
     }
 }
 
-/// File creation, writing, copying, moving, and deletion.
 pub struct FileChangeService {
     pub(crate) world: WorldRef,
     pub(crate) node_rows: Rc<NodeRepository>,
@@ -141,12 +132,12 @@ impl FileChangeService {
             world: registry.world::<WorldRef>().clone(),
             node_rows,
             library_rows,
-            lookup: registry.get(),
-            permissions: registry.get(),
-            sizes: registry.get(),
-            library_files: registry.get(),
+            lookup: registry.request(),
+            permissions: registry.request(),
+            sizes: registry.request(),
+            library_files: registry.request(),
             computer_rows,
-            users: registry.get(),
+            users: registry.request(),
         }
     }
 }

@@ -1,13 +1,9 @@
-//! A local HTTP server for downloads.
-
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
-/// Serves one HTTP request with a file.
 pub struct FileServer;
 
 impl FileServer {
-    /// Serves one request with `body` on a dedicated port and returns the file URL.
     pub fn serve(body: &'static str) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
         let address = format!(

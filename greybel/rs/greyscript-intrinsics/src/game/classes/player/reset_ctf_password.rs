@@ -28,6 +28,6 @@ pub fn reset_ctf_password(
     Ok(respond(
         vm,
         server(vm)?.send_player_reset_ctf_password(&message),
-        |_, outcome| outcome.response("reset_ctf_password"),
+        |_, outcome| outcome.into_value("reset_ctf_password"),
     ))
 }

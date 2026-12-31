@@ -12,7 +12,6 @@ autotests = false
 doctest = false
 
 [features]
-## Enables `Bundle::fingerprint` and `Fingerprint` for SHA-256 hashes of decompressed file contents.
 fingerprint = ["dep:serde", "dep:serde_json", "dep:sha2"]
 
 [dependencies]

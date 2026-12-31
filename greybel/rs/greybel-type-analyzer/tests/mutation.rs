@@ -1,8 +1,9 @@
-//! Tests mutations through API functions, `@mutates` annotations, and index assignment.
-
 use greybel_type_analyzer::{Analyzer, DiagnosticKind, Dialect};
 
-use crate::support::{PATH, greyscript, marked, miniscript, uri, with_document};
+use crate::support::diagnostics::messages_of_kind;
+use crate::support::{
+    PATH, greyscript_globals, miniscript_globals, parse_markers, uri, with_document,
+};
 
 #[test]
 fn should_widen_a_list_on_push() {
@@ -16,7 +17,7 @@ fn should_widen_a_list_on_push() {
         empty = []
         nothing = empty.pop";
 
-    let types = miniscript(
+    let types = miniscript_globals(
         source,
         &[
             "items", "first", "again", "popped", "values", "empty", "nothing",
@@ -41,7 +42,7 @@ fn should_widen_a_list_on_push() {
 fn should_widen_a_list_on_index_assignment() {
     let source = "xs = []\nxs[0] = \"a\"\nys = [1]\nys[ys.len - 1] = \"b\"";
 
-    let types = miniscript(source, &["xs", "ys"]);
+    let types = miniscript_globals(source, &["xs", "ys"]);
 
     assert_eq!(types, ["list<string>", "list<number or string>"]);
 }
@@ -58,7 +59,7 @@ fn should_widen_members_and_self() {
         Bag.add(\"x\")
         all = Bag.all";
 
-    let types = miniscript(source, &["n", "all"]);
+    let types = miniscript_globals(source, &["n", "all"]);
 
     assert_eq!(types, ["list<number>", "list<any>"]);
 }
@@ -72,7 +73,7 @@ fn should_add_keys_when_pushing_onto_a_map() {
         key = seen.pop
         same = seen.push(\"b\")";
 
-    let types = greyscript(source, &["keys", "values", "key", "same"]);
+    let types = greyscript_globals(source, &["keys", "values", "key", "same"]);
 
     assert_eq!(
         types,
@@ -84,7 +85,7 @@ fn should_add_keys_when_pushing_onto_a_map() {
 fn should_not_widen_aliases() {
     let source = "a = []\nb = a\nb.push(1)";
 
-    let types = miniscript(source, &["a", "b"]);
+    let types = miniscript_globals(source, &["a", "b"]);
 
     assert_eq!(types, ["list<unknown>", "list<number>"]);
 }
@@ -101,7 +102,7 @@ fn should_widen_the_argument_a_mutates_tag_names() {
         add(names, \"x\")
         add(names, 1)";
 
-    let types = miniscript(source, &["names"]);
+    let types = miniscript_globals(source, &["names"]);
 
     assert_eq!(types, ["list<number or string>"]);
 }
@@ -121,7 +122,7 @@ fn should_widen_a_generic_custom_type_by_mutates() {
         again = stack.push(1)
         top = stack.pop";
 
-    let types = miniscript(source, &["stack", "again", "top"]);
+    let types = miniscript_globals(source, &["stack", "again", "top"]);
 
     assert_eq!(
         types,
@@ -157,7 +158,7 @@ fn should_report_a_mutates_tag_naming_no_parameter() {
 fn should_widen_an_entry_reached_by_index_on_push() {
     let source = "m = {\"k\": []}\nm[\"k\"].push(1)\nf = function\n  m[\"k\"].push(\"a\")\nend function\nf\nx = m[\"k\"]";
 
-    let types = miniscript(source, &["x"]);
+    let types = miniscript_globals(source, &["x"]);
 
     assert_eq!(types, ["list<number or string>"]);
 }
@@ -187,7 +188,7 @@ fn should_widen_an_argument_a_function_adds_to() {
         put(m, \"a\")
         keys = m.indexes";
 
-    let types = miniscript(source, &["filled", "passed", "replaced", "keys"]);
+    let types = miniscript_globals(source, &["filled", "passed", "replaced", "keys"]);
 
     assert_eq!(
         types,
@@ -202,7 +203,7 @@ fn should_widen_an_argument_a_function_adds_to() {
 
 #[test]
 fn should_type_self_in_functions_stored_on_a_value_type() {
-    let (source, positions) = marked(
+    let (source, positions) = parse_markers(
         "list.append = function(v)\n  |self.push(v)\nend function\nstring.shout = function\n  return |self.upper\nend function\nitems = []\nitems.append(3)\n|items",
     );
     let workspace = with_document(Dialect::MiniScript, &source);
@@ -221,5 +222,109 @@ fn should_type_self_in_functions_stored_on_a_value_type() {
             Some("self: string".to_owned()),
             Some("items: list<number>".to_owned()),
         ]
+    );
+}
+
+#[test]
+fn should_widen_an_outer_list_a_called_function_pushes_onto() {
+    let source = "queue = []
+        add = function(x)
+          queue.push(x)
+        end function
+        add([1, 2])
+        item = queue.pop
+        print(item[0])";
+
+    assert_eq!(
+        messages_of_kind(
+            &with_document(Dialect::MiniScript, source),
+            DiagnosticKind::IndexOfNonIndexable
+        ),
+        []
+    );
+}
+
+#[test]
+fn should_widen_outer_containers_a_called_function_mutates() {
+    let source = "insertions = []
+        insert = function
+          insertions.insert(0, 1)
+        end function
+        insert
+        first = insertions.pop
+        assignments = []
+        assign = function(value)
+          assignments[0] = value
+        end function
+        assign(\"a\")
+        second = assignments.pop
+        entries = {}
+        see = function
+          entries.push(\"a\")
+        end function
+        see
+        key = entries.pop
+        nested = []
+        fill = function
+          nested.push(1)
+        end function
+        wrap = function
+          fill
+        end function
+        wrap
+        third = nested.pop";
+
+    let types = miniscript_globals(source, &["first", "second", "key", "third"]);
+
+    assert_eq!(
+        types,
+        ["null or number", "any", "null or string", "null or number"]
+    );
+}
+
+#[test]
+fn should_keep_an_outer_list_empty_while_a_function_that_pushes_onto_it_is_not_called() {
+    let source = "queue = []
+        add = function
+          queue.push([1])
+        end function
+        item = queue.pop
+        print(item[0])";
+
+    let types = miniscript_globals(source, &["queue", "item"]);
+
+    assert_eq!(types, ["list<list<number>>", "null"]);
+    assert_eq!(
+        messages_of_kind(
+            &with_document(Dialect::MiniScript, source),
+            DiagnosticKind::IndexOfNonIndexable
+        ),
+        [(6, "Cannot index a value of type null.".to_owned())]
+    );
+}
+
+#[test]
+fn should_keep_an_outer_list_empty_before_a_function_that_pushes_onto_it_runs() {
+    let source = "queue = []
+        add = function
+          queue.push([1])
+        end function
+        before = queue.pop
+        print(before[0])
+        add
+        after = queue.pop";
+
+    let types = miniscript_globals(source, &["queue", "before", "after"]);
+
+    assert_eq!(
+        types,
+        ["list<list<number>>", "null", "list<number> or null"]
+    );
+    assert_eq!(
+        messages_of_kind(
+            &with_document(Dialect::MiniScript, source),
+            DiagnosticKind::IndexOfNonIndexable
+        ),
+        [(6, "Cannot index a value of type null.".to_owned())]
     );
 }

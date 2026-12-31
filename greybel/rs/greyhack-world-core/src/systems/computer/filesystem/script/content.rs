@@ -1,18 +1,11 @@
-//! File reads and writes by scripts (`FileIntrinsics`).
-
 use greyhack_behaviour::{FileData, Permission, check_content};
 
 use super::failure::ScriptFileFailure;
-use crate::systems::ScriptFileService as ScriptFilesService;
+use crate::systems::ScriptFileService;
 use crate::{FileFailure, Node, Result};
 
-impl ScriptFilesService {
-    /// Lists the subfolders or files of folder `node` for `user` (`FileIntrinsics.get_folders`,
-    /// `get_files`). `path` is the path the script used.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error; the inner error reports a folder `user` cannot read.
+impl ScriptFileService {
+    /// Grey Hack `FileIntrinsics.get_folders` / `get_files`.
     pub async fn list_entries(
         &self,
         node: &Node,
@@ -20,7 +13,7 @@ impl ScriptFilesService {
         path: &str,
         folders: bool,
     ) -> Result<Result<Vec<Node>, FileFailure>> {
-        let account = self.users.user(node.computer, user).await?;
+        let account = self.users.find_user(node.computer, user).await?;
 
         if !self
             .permissions
@@ -31,18 +24,13 @@ impl ScriptFilesService {
         }
 
         Ok(Ok(if folders {
-            self.lookup.folders(node).await?
+            self.lookup.list_folders(node).await?
         } else {
-            self.lookup.files(node).await?
+            self.lookup.list_files(node).await?
         }))
     }
 
-    /// Returns the text of file `node` for `user` (`FileIntrinsics.get_content`). `path` is the path
-    /// the script used.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error; the inner error reports why the file cannot be read.
+    /// Grey Hack `FileIntrinsics.get_content`.
     pub async fn read_content(
         &self,
         node: &Node,
@@ -52,7 +40,7 @@ impl ScriptFilesService {
         let Some(data) = node.data().filter(|data| !data.is_binary()) else {
             return Ok(Err(ScriptFileFailure::Binary(path.to_owned())));
         };
-        let account = self.users.user(node.computer, user).await?;
+        let account = self.users.find_user(node.computer, user).await?;
 
         if !node.can_read(account.as_ref()) {
             return Ok(Err(ScriptFileFailure::NoReadPermission(path.to_owned())));
@@ -61,14 +49,7 @@ impl ScriptFilesService {
         Ok(Ok(data.content.clone()))
     }
 
-    /// Replaces the text of file `node` as `user` and updates its timestamp
-    /// (`FileIntrinsics.set_content`). `path` is the path the script used. Returns whether `user` may
-    /// write.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error; the inner error reports invalid content or a binary
-    /// file.
+    /// Grey Hack `FileIntrinsics.set_content`.
     pub async fn write_content(
         &self,
         node: &Node,
@@ -86,7 +67,7 @@ impl ScriptFilesService {
             return Ok(Err(ScriptFileFailure::Binary(path.to_owned())));
         }
 
-        let account = self.users.user(node.computer, user).await?;
+        let account = self.users.find_user(node.computer, user).await?;
 
         if !self
             .permissions

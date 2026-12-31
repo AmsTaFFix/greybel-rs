@@ -1,12 +1,11 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::address;
+use super::find_address;
 use crate::error::IntrinsicError;
 use crate::game::client::object::ComputerAddress;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminAddNpc;
 
-/// Adds an offline NPC who logs into this computer as `user`, with the first login after `delay` seconds.
 #[native(method)]
 pub fn add_npc(
     vm: &mut Vm,
@@ -17,7 +16,7 @@ pub fn add_npc(
 ) -> Result<NativeFuture, IntrinsicError> {
     const NAME: &str = "add_npc";
 
-    let Some(ComputerAddress { public_ip, lan_ip }) = address(vm, this, NAME) else {
+    let Some(ComputerAddress { public_ip, lan_ip }) = find_address(vm, this, NAME) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let (Some(user), Some(delay), Some(name)) = (user.as_str(), delay.as_int(), name.as_str())

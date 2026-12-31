@@ -3,12 +3,12 @@ use greybel_symbols::contextual_keywords::AS;
 use crate::ast::{AstNode, DumpContext, NodeFieldContainer, NodeId, NodeKind, NodeList, TextSpan};
 use crate::error::ParseResult;
 use crate::lexer::Punct;
-use crate::parser::{Expect, Parser};
+use crate::parser::{Expectation, Parser};
 use crate::position::Span;
 use crate::syntax::{
-    Assignment, Binary, BinaryOp, Call, ElseClause, Empty, Identifier, IdentifierKind, If,
-    IfClause, IfClauseKind, Index, Literal, LiteralValue, Logical, LogicalOp, Member, Slice, Unary,
-    UnaryOp,
+    Assignment, Binary, BinaryOp, Call, ElseClause, EmptyExpression, Identifier, IdentifierKind,
+    If, IfClause, IfClauseKind, Index, Literal, LiteralValue, Logical, LogicalOp, Member, Slice,
+    Unary, UnaryOp,
 };
 
 #[derive(Debug, Clone, PartialEq, NodeFieldContainer)]
@@ -36,13 +36,13 @@ pub(crate) enum DestructuringTarget {
     Map(Vec<MapElement>),
 }
 
-pub(crate) enum Target {
+pub(crate) enum ElementTarget {
     Name(NodeId),
-    Inner(DestructuringTarget),
+    Pattern(DestructuringTarget),
 }
 
 pub(crate) struct ListElement {
-    target: Target,
+    target: ElementTarget,
     default: Option<NodeId>,
     remainder: bool,
     span: Span,
@@ -50,7 +50,7 @@ pub(crate) struct ListElement {
 
 pub(crate) struct MapElement {
     key: NodeId,
-    target: Target,
+    target: ElementTarget,
     default: Option<NodeId>,
     span: Span,
 }
@@ -97,7 +97,7 @@ impl DestructuringAssignment {
         let start = parser.token().span();
         let target = Self::parse_target(parser)?;
 
-        parser.require(Expect::Punct(Punct::Assign), Some(start.start))?;
+        parser.require(Expectation::Punct(Punct::Assign), Some(start.start))?;
 
         let value = parser.parse_expr(None)?;
         let span = parser.span_from(&start);
@@ -115,11 +115,11 @@ impl DestructuringAssignment {
         let start = parser.token().span();
         let mut elements = Vec::new();
 
-        parser.require(Expect::Punct(Punct::LBracket), Some(start.start))?;
+        parser.require(Expectation::Punct(Punct::LBracket), Some(start.start))?;
 
         while !parser.token().is_punct(Punct::RBracket) && !parser.token().is_eol() {
             let element_start = parser.token().span();
-            let remainder = parser.consume(Expect::Punct(Punct::Ellipsis))?;
+            let remainder = parser.consume(Expectation::Punct(Punct::Ellipsis))?;
             let target = Self::parse_element_target(parser)?;
             let default = Self::parse_default(parser)?;
 
@@ -130,12 +130,12 @@ impl DestructuringAssignment {
                 span: parser.span_from(&element_start),
             });
 
-            if !parser.consume(Expect::Punct(Punct::Comma))? {
+            if !parser.consume(Expectation::Punct(Punct::Comma))? {
                 break;
             }
         }
 
-        parser.require(Expect::Punct(Punct::RBracket), Some(start.start))?;
+        parser.require(Expectation::Punct(Punct::RBracket), Some(start.start))?;
 
         Ok(DestructuringTarget::List(elements))
     }
@@ -144,13 +144,13 @@ impl DestructuringAssignment {
         let start = parser.token().span();
         let mut elements = Vec::new();
 
-        parser.require(Expect::Punct(Punct::LBrace), Some(start.start))?;
+        parser.require(Expectation::Punct(Punct::LBrace), Some(start.start))?;
 
         while !parser.token().is_punct(Punct::RBrace) && !parser.token().is_eol() {
             let element_start = parser.token().span();
-            let renamed =
+            let has_alias =
                 parser.token().as_identifier().is_some() && Self::is_word_after(parser, AS);
-            let (key, target) = if renamed {
+            let (key, target) = if has_alias {
                 let key = Identifier::parse(parser, IdentifierKind::Property)?;
 
                 parser.advance()?;
@@ -165,7 +165,7 @@ impl DestructuringAssignment {
                     identifier.kind = IdentifierKind::Property;
                 }
 
-                (key, Target::Name(target))
+                (key, ElementTarget::Name(target))
             };
             let default = Self::parse_default(parser)?;
 
@@ -176,29 +176,29 @@ impl DestructuringAssignment {
                 span: parser.span_from(&element_start),
             });
 
-            if !parser.consume(Expect::Punct(Punct::Comma))? {
+            if !parser.consume(Expectation::Punct(Punct::Comma))? {
                 break;
             }
         }
 
-        parser.require(Expect::Punct(Punct::RBrace), Some(start.start))?;
+        parser.require(Expectation::Punct(Punct::RBrace), Some(start.start))?;
 
         Ok(DestructuringTarget::Map(elements))
     }
 
-    fn parse_element_target(parser: &mut Parser<'_>) -> ParseResult<Target> {
+    fn parse_element_target(parser: &mut Parser<'_>) -> ParseResult<ElementTarget> {
         if parser.token().is_punct(Punct::LBracket) || parser.token().is_punct(Punct::LBrace) {
-            return Ok(Target::Inner(Self::parse_target(parser)?));
+            return Ok(ElementTarget::Pattern(Self::parse_target(parser)?));
         }
 
-        Ok(Target::Name(Identifier::parse(
+        Ok(ElementTarget::Name(Identifier::parse(
             parser,
             IdentifierKind::Variable,
         )?))
     }
 
     fn parse_default(parser: &mut Parser<'_>) -> ParseResult<Option<NodeId>> {
-        if !parser.consume(Expect::Punct(Punct::Assign))? {
+        if !parser.consume(Expectation::Punct(Punct::Assign))? {
             return Ok(None);
         }
 
@@ -261,7 +261,7 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
             DestructuringTarget::List(elements) => {
                 for (position, element) in elements.iter().enumerate() {
                     let value = self.list_element(base, position, element);
-                    let present = element.default.map(|_| {
+                    let presence_check = element.default.map(|_| {
                         let base = self.copy(base);
                         let length = self.member(base, "len");
                         let index = self.number(position);
@@ -280,7 +280,7 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
                         &element.target,
                         value,
                         element.default,
-                        present,
+                        presence_check,
                         element.span,
                     )?;
                 }
@@ -298,14 +298,14 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
                         element.span,
                     );
                     let value = self.reference(entry, element.span);
-                    let present = element.default.map(|_| {
+                    let presence_check = element.default.map(|_| {
                         let base = self.copy(base);
                         let has_index = self.member(base, "hasIndex");
                         let key_span = self.parser.stream.nodes.get(element.key).span;
                         let name = self.parser.alloc(
                             Literal {
                                 value: LiteralValue::String(TextSpan::new(key_span)),
-                                negated: false,
+                                has_negation: false,
                             },
                             key_span,
                         );
@@ -325,7 +325,7 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
                         &element.target,
                         value,
                         element.default,
-                        present,
+                        presence_check,
                         element.span,
                     )?;
                 }
@@ -337,15 +337,15 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
 
     fn bind(
         &mut self,
-        target: &Target,
+        target: &ElementTarget,
         value: NodeId,
         default: Option<NodeId>,
-        present: Option<NodeId>,
+        presence_check: Option<NodeId>,
         span: Span,
     ) -> ParseResult<()> {
         let name = match target {
-            Target::Name(name) => *name,
-            Target::Inner(target) => {
+            ElementTarget::Name(name) => *name,
+            ElementTarget::Pattern(target) => {
                 self.depth += 1;
                 self.eval(target, value)?;
                 self.depth -= 1;
@@ -354,7 +354,7 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
             }
         };
 
-        let (Some(default), Some(present)) = (default, present) else {
+        let (Some(default), Some(presence_check)) = (default, presence_check) else {
             let assignment = self.assignment(name, value, span);
 
             self.statements.push(assignment);
@@ -366,9 +366,9 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
         let null = self.parser.alloc(
             Literal {
                 value: LiteralValue::Nil,
-                negated: false,
+                has_negation: false,
             },
-            self.at(),
+            self.origin_span(),
         );
         let not_null = self.parser.alloc(
             Binary {
@@ -381,20 +381,20 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
         let condition = self.parser.alloc(
             Logical {
                 operator: LogicalOp::And,
-                left: present,
+                left: presence_check,
                 right: not_null,
             },
             span,
         );
         let fallback_name = self.parser.stream.nodes.clone_subtree(name);
-        let assign_value = self.assignment(name, value, span);
-        let assign_default = self.assignment(fallback_name, default, span);
-        let then_body = self.parser.stream.nodes.push_list(&[assign_value]);
-        let else_body = self.parser.stream.nodes.push_list(&[assign_default]);
+        let value_assignment = self.assignment(name, value, span);
+        let default_assignment = self.assignment(fallback_name, default, span);
+        let then_body = self.parser.stream.nodes.push_list(&[value_assignment]);
+        let else_body = self.parser.stream.nodes.push_list(&[default_assignment]);
         let clause = self.parser.alloc(
             IfClause {
                 kind: IfClauseKind::If,
-                shortcut: true,
+                shorthand: true,
                 condition,
                 body: then_body,
             },
@@ -402,7 +402,7 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
         );
         let fallback = self.parser.alloc(
             ElseClause {
-                shortcut: true,
+                shorthand: true,
                 body: else_body,
             },
             span,
@@ -410,7 +410,7 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
         let clauses = self.parser.stream.nodes.push_list(&[clause, fallback]);
         let statement = self.parser.alloc(
             If {
-                shortcut: true,
+                shorthand: true,
                 clauses,
             },
             span,
@@ -454,13 +454,13 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
             self.depth
         );
         let name = self.parser.stream.nodes.insert_atom(&text);
-        let at = self.at();
+        let origin_span = self.origin_span();
         let identifier = self.parser.alloc(
             Identifier {
                 name,
                 kind: IdentifierKind::Variable,
             },
-            at,
+            origin_span,
         );
 
         self.parser.scope_data_mut().namespaces.push(identifier);
@@ -473,7 +473,7 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
         let left = self.number(position);
 
         if element.remainder {
-            let right = self.parser.alloc(Empty, self.at());
+            let right = self.parser.alloc(EmptyExpression, self.origin_span());
 
             return self.parser.alloc(
                 Slice {
@@ -505,13 +505,13 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
 
     fn member(&mut self, base: NodeId, name: &str) -> NodeId {
         let name = self.parser.stream.nodes.insert_atom(name);
-        let at = self.at();
+        let origin_span = self.origin_span();
         let identifier = self.parser.alloc(
             Identifier {
                 name,
                 kind: IdentifierKind::Property,
             },
-            at,
+            origin_span,
         );
 
         self.parser.alloc(
@@ -520,23 +520,23 @@ impl<'p, 'src> DestructuringExpansion<'p, 'src> {
                 identifier,
                 optional: false,
             },
-            at,
+            origin_span,
         )
     }
 
     fn number(&mut self, value: usize) -> NodeId {
-        let at = self.at();
+        let origin_span = self.origin_span();
 
         self.parser.alloc(
             Literal {
                 value: LiteralValue::Number(f64::from(u32::try_from(value).unwrap_or(u32::MAX))),
-                negated: false,
+                has_negation: false,
             },
-            at,
+            origin_span,
         )
     }
 
-    fn at(&self) -> Span {
+    fn origin_span(&self) -> Span {
         Span::empty(self.origin)
     }
 }

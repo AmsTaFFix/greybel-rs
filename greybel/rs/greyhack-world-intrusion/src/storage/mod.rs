@@ -1,5 +1,3 @@
-//! Persistence of sniffer and flood subscribers.
-
 pub(crate) mod schema;
 mod subscribers;
 

@@ -3,12 +3,12 @@ use greyhack_setup::bepinex::{
 };
 use greyhack_setup::{Platform, SetupError};
 
-use crate::support::TemporaryFolder;
+use crate::support::{TemporaryFolder, TestGameProcess};
 
 #[test]
 fn should_replace_the_loader_and_core_but_not_the_plugins_and_config() {
     let folder = TemporaryFolder::new();
-    let game = folder.game();
+    let game = folder.create_game();
 
     folder.write("BepInEx/core/BepInEx.dll", "");
     folder.write("BepInEx/core/Old.dll", "");
@@ -17,7 +17,7 @@ fn should_replace_the_loader_and_core_but_not_the_plugins_and_config() {
     folder.write("BepInEx/config/Mine.cfg", "");
     folder.write("BepInEx/LogOutput.log", "");
 
-    let archive = folder.archive(
+    let archive = folder.create_archive(
         "beta.zip",
         &[
             ("run_bepinex.sh", "run_bepinex.sh"),
@@ -48,8 +48,8 @@ fn should_make_the_launcher_executable() {
     use std::os::unix::fs::PermissionsExt;
 
     let folder = TemporaryFolder::new();
-    let game = folder.game();
-    let archive = folder.archive(
+    let game = folder.create_game();
+    let archive = folder.create_archive(
         "stable.zip",
         &[("run_bepinex.sh", ""), ("BepInEx/core/BepInEx.dll", "")],
     );
@@ -69,8 +69,8 @@ fn should_make_the_launcher_executable() {
 #[test]
 fn should_run_the_beta_as_x64_on_macos() {
     let folder = TemporaryFolder::new();
-    let game = folder.game();
-    let archive = folder.archive(
+    let game = folder.create_game();
+    let archive = folder.create_archive(
         "beta.zip",
         &[
             (
@@ -98,8 +98,8 @@ fn should_run_the_beta_as_x64_on_macos() {
 #[test]
 fn should_run_the_stable_as_the_launcher_prefers() {
     let folder = TemporaryFolder::new();
-    let game = folder.game();
-    let archive = folder.archive(
+    let game = folder.create_game();
+    let archive = folder.create_archive(
         "stable.zip",
         &[
             (
@@ -123,8 +123,8 @@ fn should_run_the_stable_as_the_launcher_prefers() {
 #[test]
 fn should_reject_an_archive_without_bepinexs_core() {
     let folder = TemporaryFolder::new();
-    let game = folder.game();
-    let archive = folder.archive("other.zip", &[("readme.txt", "")]);
+    let game = folder.create_game();
+    let archive = folder.create_archive("other.zip", &[("readme.txt", "")]);
 
     let error = BepInExInstaller::new(&game)
         .install(&archive)
@@ -140,7 +140,7 @@ fn should_reject_an_archive_without_bepinexs_core() {
 #[test]
 fn should_remove_the_loader_and_core_but_not_the_plugins_and_config() {
     let folder = TemporaryFolder::new();
-    let game = folder.game();
+    let game = folder.create_game();
 
     folder.write("BepInEx/core/BepInEx.dll", "");
     folder.write("winhttp.dll", "");
@@ -156,16 +156,54 @@ fn should_remove_the_loader_and_core_but_not_the_plugins_and_config() {
 }
 
 #[test]
+fn should_refuse_to_install_while_grey_hack_runs() {
+    let folder = TemporaryFolder::new();
+    let game = folder.create_game();
+
+    folder.write("BepInEx/core/Old.dll", "old");
+
+    let archive = folder.create_archive("stable.zip", &[("BepInEx/core/BepInEx.dll", "new")]);
+
+    let error = BepInExInstaller::with_process(&game, &TestGameProcess(true))
+        .install(&archive)
+        .expect_err("Grey Hack is running");
+
+    assert!(matches!(error, SetupError::GameActive));
+    assert_eq!(
+        std::fs::read_to_string(folder.join("BepInEx/core/Old.dll")).expect("the old assembly"),
+        "old"
+    );
+    assert!(!folder.join("BepInEx/core/BepInEx.dll").exists());
+}
+
+#[test]
+fn should_refuse_to_remove_while_grey_hack_runs() {
+    let folder = TemporaryFolder::new();
+    let game = folder.create_game();
+
+    folder.write("BepInEx/core/BepInEx.dll", "old");
+    folder.write("winhttp.dll", "old");
+
+    let error = BepInExInstaller::with_process(&game, &TestGameProcess(true))
+        .remove()
+        .expect_err("Grey Hack is running");
+
+    assert!(matches!(error, SetupError::GameActive));
+    assert!(folder.join("BepInEx/core/BepInEx.dll").exists());
+    assert!(folder.join("winhttp.dll").exists());
+}
+
+#[test]
 fn should_detect_no_bepinex_in_a_game_without() {
     let folder = TemporaryFolder::new();
 
-    assert_eq!(BepInExInstallation::detect(&folder.game()), None);
+    assert_eq!(BepInExInstallation::detect(&folder.create_game()), None);
 }
 
 #[test]
 fn should_detect_bepinex_without_a_readable_version() {
     let folder = TemporaryFolder::new();
-    let game = folder.game();
+    let game = folder.create_game();
 
     folder.write("BepInEx/core/BepInEx.dll", "not an assembly");
 
@@ -176,7 +214,7 @@ fn should_detect_bepinex_without_a_readable_version() {
 
 #[test]
 fn should_escape_the_build_metadata_of_the_beta_address() {
-    let release = BepInExRelease::of(BepInExMajor::Beta, Platform::Linux);
+    let release = BepInExRelease::select(BepInExMajor::Beta, Platform::Linux);
 
     assert_eq!(
         release.url,
@@ -186,15 +224,18 @@ fn should_escape_the_build_metadata_of_the_beta_address() {
 
 #[test]
 fn should_reject_a_bepinex_version_other_than_5_or_6() {
-    assert_eq!("5".parse::<BepInExMajor>(), Ok(BepInExMajor::Stable));
-    assert_eq!("6".parse::<BepInExMajor>(), Ok(BepInExMajor::Beta));
-    assert!("7".parse::<BepInExMajor>().is_err());
+    assert_eq!(BepInExMajor::parse_number("5"), Ok(BepInExMajor::Stable));
+    assert_eq!(BepInExMajor::parse_number("6"), Ok(BepInExMajor::Beta));
+    assert_eq!(
+        BepInExMajor::parse_number("7"),
+        Err("must be 5 or 6".to_owned())
+    );
 }
 
 #[test]
 fn should_report_a_launcher_without_an_architecture_preference() {
     let folder = TemporaryFolder::new();
-    let game = folder.game();
+    let game = folder.create_game();
 
     folder.write("run_bepinex.sh", "#!/bin/sh\n");
 

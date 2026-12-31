@@ -7,7 +7,7 @@ internal sealed class DictionaryFixtureBuilder : IFixtureBuilder
     private static readonly int[] KeyRanges = [4, 16, 64, 512];
 
     private const int SeriesPerRange = 4;
-    private const int Steps = 150;
+    private const int StepCount = 150;
 
     public string CrateName => "mono-dictionary";
 
@@ -27,27 +27,27 @@ internal sealed class DictionaryFixtureBuilder : IFixtureBuilder
         json.Save(crate.GetFixturePath("dictionary.json"));
     }
 
-    private static IEnumerable<string> FormatSteps(int seed, int keys)
+    private static IEnumerable<string> FormatSteps(int seed, int keyCount)
     {
         var random = new Random(seed);
         var dictionary = new Dictionary<int, int>();
-        for (int step = 0; step < Steps; step++)
+        for (int step = 0; step < StepCount; step++)
         {
-            int roll = random.Next(100);
-            int key = random.Next(keys);
+            int percentile = random.Next(100);
+            int key = random.Next(keyCount);
             string change;
-            if (roll < 2)
+            if (percentile < 2)
             {
                 dictionary.Clear();
                 change = Json.FormatArray([Json.FormatString("clear")]);
             }
-            else if (roll < 40)
+            else if (percentile < 40)
             {
-                bool hadKey = dictionary.Remove(key);
+                bool isRemoved = dictionary.Remove(key);
                 change = Json.FormatArray([
                     Json.FormatString("remove"),
                     Json.FormatInt(key),
-                    Json.FormatBool(hadKey),
+                    Json.FormatBool(isRemoved),
                 ]);
             }
             else

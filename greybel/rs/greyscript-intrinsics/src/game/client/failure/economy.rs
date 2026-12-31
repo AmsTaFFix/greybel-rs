@@ -1,12 +1,9 @@
-//! Grey Hack failure text for blockchains, coins, wallets, sub-wallets, and market operations.
-
 use super::computer::COMPUTER_UNAVAILABLE;
-use super::refusal::protocol_refusal_text;
+use super::refusal::format_protocol_refusal;
 use crate::error::IntrinsicError;
 use crate::protocol::{EconomyFailure, MarketFailure, MineJobFailure, Side, TransferFailure};
 
-/// Formats `failure` for `intrinsic` using `BlockchainIntrinsics`, `CoinIntrinsics`, `WalletIntrinsics`, or `SubWalletIntrinsics` messages.
-pub(in crate::game) fn economy_text(intrinsic: &str, failure: &EconomyFailure) -> String {
+pub(in crate::game) fn format_economy_failure(intrinsic: &str, failure: &EconomyFailure) -> String {
     match failure {
         EconomyFailure::NoInternet => format!("{intrinsic}: No internet access."),
         EconomyFailure::ComputerUnavailable => COMPUTER_UNAVAILABLE.to_owned(),
@@ -66,21 +63,19 @@ pub(in crate::game) fn economy_text(intrinsic: &str, failure: &EconomyFailure) -
         EconomyFailure::UnknownAddress(address) => {
             format!("set_address: address {address}not found")
         }
-        EconomyFailure::Transfer(failure) => transfer_text(failure),
-        EconomyFailure::MineJob(failure) => mine_job_text(failure),
+        EconomyFailure::Transfer(failure) => format_transfer_failure(failure),
+        EconomyFailure::MineJob(failure) => format_mine_job_failure(failure),
     }
 }
 
-/// Returns a coin method's precondition-failure status (`CoinIntrinsics.CheckStatus`).
-pub(in crate::game) fn coin_status_text(failure: &EconomyFailure) -> String {
+pub(in crate::game) fn format_coin_status(failure: &EconomyFailure) -> String {
     match failure {
         EconomyFailure::NoInternet => "error: No internet access.".to_owned(),
-        failure => economy_text("set_address", failure),
+        failure => format_economy_failure("set_address", failure),
     }
 }
 
-/// Formats `CoinIntrinsics.transaction` failures.
-fn transfer_text(failure: &TransferFailure) -> String {
+fn format_transfer_failure(failure: &TransferFailure) -> String {
     match failure {
         TransferFailure::UnknownCoin => "Error: coin does not exist".to_owned(),
         TransferFailure::MissingSubwallet(subwallet) => format!("Error: {subwallet} not found"),
@@ -97,8 +92,7 @@ fn transfer_text(failure: &TransferFailure) -> String {
     }
 }
 
-/// Formats `SubWalletIntrinsics.mining` failures.
-fn mine_job_text(failure: &MineJobFailure) -> String {
+fn format_mine_job_failure(failure: &MineJobFailure) -> String {
     match failure {
         MineJobFailure::ComputerUnavailable => "mining: computer not found".to_owned(),
         MineJobFailure::CoinMissing => "Error: coin does not exist".to_owned(),
@@ -112,14 +106,13 @@ fn mine_job_text(failure: &MineJobFailure) -> String {
     }
 }
 
-/// Formats `buy_coin` or `sell_coin` failures for `intrinsic` (`BlockchainSystem.BuyCoin`, `SellCoin`).
-pub(in crate::game) fn market_text(
+pub(in crate::game) fn format_market_failure(
     intrinsic: &'static str,
     failure: &MarketFailure,
 ) -> Result<String, IntrinsicError> {
     Ok(match failure {
         MarketFailure::UnknownCoin(coin) => format!("Error: Coin {coin} does not exist"),
-        MarketFailure::Refusal(refusal) => protocol_refusal_text(intrinsic, refusal)?,
+        MarketFailure::Refusal(refusal) => format_protocol_refusal(intrinsic, refusal)?,
         MarketFailure::MissingRegistration { coin, address } => format!(
             "You need to be registered in {coin} to be able to buy this coin.\nVisit this address for more information: {address}"
         ),

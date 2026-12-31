@@ -2,8 +2,8 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 
-import { Transport } from 'duplex-core';
-import { StreamDriver } from 'duplex-driver-stdio';
+import { ClientStreamDriver } from '@typeport/duplex-client-driver-stream';
+import { providerStreamAttachment } from '@typeport/duplex-provider-driver-stream';
 import { EditorChannel as DocumentsChannel, MemoryEditor } from 'greybel-documents-host-provider';
 import { inject } from 'vitest';
 
@@ -21,27 +21,28 @@ export type Child = ChildProcessByStdio<Writable, Readable, null>;
 
 class SilentEditor extends EditorRouter {}
 
-export function settings(mode: TranspileMode): TranspileSettings {
-  return new TranspileSettings({ mode, obfuscation: false, strictMode: false, variables: {}, excludedNames: [] });
+export function createSettings(mode: TranspileMode): TranspileSettings {
+  return new TranspileSettings({ mode, obfuscation: false, strictMode: false, variables: {}, nameExclusions: [] });
 }
 
 export const children: Child[] = [];
 
-export function binaryPath(): string {
+export function getBinaryPath(): string {
   const target = process.env.CARGO_TARGET_DIR ?? inject('target');
 
   return join(target, 'debug', 'examples', EXAMPLE);
 }
 
 export function start(files: Array<[string, string]>): EditorChannel {
-  const child = spawn(binaryPath(), [], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(getBinaryPath(), [], { stdio: ['pipe', 'pipe', 'inherit'] });
 
   children.push(child);
 
-  const transport = Transport.of(StreamDriver.child(child));
-  const editor = new EditorChannel(transport).use(new SilentEditor());
+  const owner = ClientStreamDriver.adoptChild(child, { additionalAttachments: [providerStreamAttachment] });
+  const editor = new EditorChannel(owner.transport, { routers: [new SilentEditor()] });
 
-  new DocumentsChannel(transport).use(new MemoryEditor(files));
+  new DocumentsChannel(owner.transport, { routers: [new MemoryEditor(files)] });
+  owner.start();
 
   return editor;
 }

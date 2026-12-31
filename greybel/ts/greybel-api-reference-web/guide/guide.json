@@ -12,9 +12,12 @@
     "chapters/classes.md",
     "chapters/errors.md",
     "chapters/greybel.md",
+    "chapters/terminal-extension.md",
+    "chapters/greybel-libraries.md",
     "chapters/syntax-features.md",
     "chapters/documentation-comments.md",
     "chapters/greyscript.md",
+    "chapters/script-windows.md",
     "chapters/exploits.md",
     "chapters/tools.md"
   ]

@@ -1,6 +1,6 @@
 {
   "name": "greybel-builder",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "The editor side of the greybel-builder crate: its protocol, for building projects, importing files into Grey Hack and transforming code",
   "license": "MIT",
   "type": "module",
@@ -22,10 +22,17 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "duplex-core": "^0.1.0"
+    "@typeport/duplex-channel": "^1.0.1",
+    "@typeport/duplex-client": "^1.0.1",
+    "@typeport/duplex-core": "^1.0.1",
+    "@typeport/duplex-transport": "^1.0.1",
+    "@typeport/typecast-binary": "^1.0.1",
+    "@typeport/typecast-json": "^1.0.1",
+    "@typeport/typedef-core": "^1.0.1"
   },
   "devDependencies": {
-    "duplex-driver-stdio": "^0.1.0",
+    "@typeport/duplex-client-driver-stream": "^1.0.1",
+    "@typeport/duplex-provider-driver-stream": "^1.0.1",
     "greybel-documents-host-provider": "workspace:*"
   }
 }

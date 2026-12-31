@@ -1,20 +1,16 @@
-//! Grey Hack game intrinsics backed by world-protocol operations ([`crate::protocol`]).
-//! Object methods are also registered as globals under their C# names.
-//!
-//! Hosts register [`GAME_API`] and install the server-created program session as [`Game`] host data.
-//! [`crate::GreyHackInterpreter::start`] performs both steps.
-
 mod classes;
 mod client;
 
-pub(crate) use classes::shell::{CachedCode, LaunchCache, launch_key};
+pub(crate) use classes::shell::{CachedCode, LaunchCache, create_launch_key};
 use classes::{
-    apt_client, blockchain, coin, computer, crypto, ctf, debug_library, file, meta_lib, meta_mail,
-    metaxploit, net_session, player, port, router, service, shell, smart_appliance, sub_wallet,
-    traffic, wallet,
+    apt_client, blockchain, coin, computer, crypto, ctf, debug_library, file, gui, meta_lib,
+    meta_mail, metaxploit, net_session, player, port, router, service, shell, smart_appliance,
+    sub_wallet, traffic, wallet,
 };
-pub(crate) use client::failure::failure_text;
+pub(crate) use client::crash_report::CrashReport;
+pub(crate) use client::failure::format_failure;
 pub use client::game::Game;
+pub use client::gui::GuiError;
 pub(crate) use client::login_encryption::LoginEncryption;
 pub(crate) use client::print::print_line;
 pub use client::session::Session;
@@ -23,14 +19,13 @@ pub(super) use client::state::session_mut;
 pub(crate) use client::terminal::{Terminal, TerminalOutput, send_output};
 use greybel_interpreter::{NativeWithName, Register, Vm, natives};
 
-/// Player game globals such as `get_shell` and `current_path`.
 const PLAYER_GLOBALS: &[NativeWithName] = natives![
     player::get_shell::get_shell,
     player::get_router::get_router,
     player::get_switch::get_switch,
     player::include_lib::include_lib,
     player::get_custom_object::get_custom_object,
-    player::get_greybel_util::get_greybel_util,
+    "__get_internal_greybel" => player::get_internal_greybel::get_internal_greybel,
     player::nslookup::nslookup,
     player::whois::whois,
     player::active_user::active_user,
@@ -55,9 +50,9 @@ const PLAYER_GLOBALS: &[NativeWithName] = natives![
     player::poll_input,
     player::clear_screen::clear_screen,
     player::exit::exit,
+    gui::create_window::create_window,
 ];
 
-/// Object method tables and global-name overrides.
 type ClassDefinition = (
     &'static [NativeWithName],
     &'static [(&'static str, &'static str)],
@@ -93,21 +88,26 @@ const CLASSES: &[ClassDefinition] = &[
     (smart_appliance::METHODS, &[]),
     (traffic::METHODS, &[]),
     (debug_library::METHODS, &[("scan", "scan_debuglib")]),
+    (
+        gui::WINDOW_METHODS,
+        &[("show", "show_window"), ("close", "close_window")],
+    ),
+    (gui::CONTAINER_METHODS, &[("remove", "remove_widget")]),
+    (gui::WIDGET_METHODS, &[("remove", "remove_widget")]),
 ];
 
-/// Returns a method's global-name override, or its type-map key when no override exists.
-fn global_name(key: &'static str, overrides: &[(&'static str, &'static str)]) -> &'static str {
+fn resolve_global_name(
+    key: &'static str,
+    overrides: &[(&'static str, &'static str)],
+) -> &'static str {
     overrides
         .iter()
         .find(|(from, _)| *from == key)
         .map_or(key, |(_, to)| *to)
 }
 
-/// Extends [`crate::API`] with player globals and all object methods as globals.
-/// Aliased names share one native function.
 pub const GAME_API: GameApi = GameApi;
 
-/// Returns the game API as a [`Register`]; see [`GAME_API`].
 #[derive(Debug, Clone, Copy)]
 pub struct GameApi;
 
@@ -116,14 +116,15 @@ impl Register for GameApi {
         crate::API.register(vm);
         for (table, overrides) in CLASSES {
             for &(key, native) in *table {
-                let value = vm.native_function(native);
+                let name = resolve_global_name(key, overrides);
+                let value = vm.resolve_native_function_with_name(native, name);
 
-                vm.define(global_name(key, overrides), value);
+                vm.define(name, value);
             }
         }
 
         for &(name, native) in PLAYER_GLOBALS {
-            let value = vm.native_function(native);
+            let value = vm.resolve_native_function_with_name(native, name);
 
             vm.define(name, value);
         }

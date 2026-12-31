@@ -1,17 +1,12 @@
-//! What the game compiles: syntax it accepts, compiler errors and the imports of a build.
+use greybel_test_support::game::headless::Game;
 
-use greybel_test_support::game::Game;
+use crate::support::game::{connect_test_client, setup_player};
+use crate::support::parity::{Outcome, collect_game_outcomes, collect_intrinsics_outcomes};
 
-use crate::support::game::{setup_player, test_client};
-use crate::support::parity::{Outcome, game_outcomes, intrinsics_outcomes};
-
-/// How `build` puts the files `import_code` names in place (`PlayerUtils.ImportCode`): a call right after `//` stays a
-/// comment, one later in a comment is still imported, and an imported file's own `import_code` stays in the built code,
-/// where it is an unknown name. The failure's own lines are left out: their text differs.
 #[tokio::test]
 async fn should_match_intrinsics_for_the_imports_of_a_build() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let script = [
         "sh = get_shell; pc = sh.host_computer",
@@ -30,7 +25,7 @@ async fn should_match_intrinsics_for_the_imports_of_a_build() {
         "print \"ran=\" + get_custom_object.hasIndex(\"ran\")",
     ]
     .join("\n");
-    let printed = |outcome: &Outcome| {
+    let extract_printed_text = |outcome: &Outcome| {
         outcome.output.as_deref().map(|output| {
             output
                 .lines()
@@ -39,13 +34,16 @@ async fn should_match_intrinsics_for_the_imports_of_a_build() {
                 .join("\n")
         })
     };
-    let expected = intrinsics_outcomes(&[script.as_str()], &user);
+    let expected_outcomes = collect_intrinsics_outcomes(&[script.as_str()], &user);
 
-    let actual = game_outcomes(&client, &[script.as_str()]).await;
+    let actual_outcomes = collect_game_outcomes(&client, &[script.as_str()]).await;
 
-    assert_eq!(printed(&actual[0]), printed(&expected[0]));
     assert_eq!(
-        printed(&expected[0]).as_deref(),
+        extract_printed_text(&actual_outcomes[0]),
+        extract_printed_text(&expected_outcomes[0])
+    );
+    assert_eq!(
+        extract_printed_text(&expected_outcomes[0]).as_deref(),
         Some(
             "spaced build=\n1\nspaced launch=1\nskipped build=\n2\nskipped launch=1\nouter build=\nouter launch=1\nran=0"
         )
@@ -53,12 +51,10 @@ async fn should_match_intrinsics_for_the_imports_of_a_build() {
     client.shutdown();
 }
 
-/// What the game's own compiler accepts: Greybel's additions (bitwise operators, compound assignment, block comments,
-/// `#envar`, `#line`, `#filename`) fail to build, and `debugger` is an ordinary name, as for code a player writes.
 #[tokio::test]
 async fn should_match_intrinsics_for_code_the_game_compiles() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let sources = [
         "x = 5 & 3",
@@ -90,18 +86,18 @@ async fn should_match_intrinsics_for_code_the_game_compiles() {
         "end for".to_owned(),
     ]
     .join("\n");
-    let expected = intrinsics_outcomes(&[script.as_str()], &user);
+    let expected_outcomes = collect_intrinsics_outcomes(&[script.as_str()], &user);
 
-    let actual = game_outcomes(&client, &[script.as_str()]).await;
+    let actual_outcomes = collect_game_outcomes(&client, &[script.as_str()]).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
     client.shutdown();
 }
 
 #[tokio::test]
 async fn should_match_intrinsics_for_the_errors_of_a_build() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let sources = [
         "x = (1",
@@ -145,10 +141,10 @@ async fn should_match_intrinsics_for_the_errors_of_a_build() {
         "end for".to_owned(),
     ]
     .join("\n");
-    let expected = intrinsics_outcomes(&[script.as_str()], &user);
+    let expected_outcomes = collect_intrinsics_outcomes(&[script.as_str()], &user);
 
-    let actual = game_outcomes(&client, &[script.as_str()]).await;
+    let actual_outcomes = collect_game_outcomes(&client, &[script.as_str()]).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
     client.shutdown();
 }

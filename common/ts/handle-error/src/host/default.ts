@@ -2,7 +2,7 @@ import { add } from "../utils/methods.js";
 import {
   ERROR_HANDLER_CALLBACK,
   type HostCallback,
-  type Ctx
+  type ErrorHandlerContext
 } from "../types.js";
 
 enum Mode {
@@ -58,7 +58,7 @@ function createCallback(host: Host, mode: number): HostCallback {
   }
 }
 
-function buildCallback(this: Ctx): Ctx {
+function buildCallback(this: ErrorHandlerContext): ErrorHandlerContext {
   const self = this;
   const host = globalThis as Host;
 
@@ -72,5 +72,5 @@ function buildCallback(this: Ctx): Ctx {
   return self;
 }
 
-export const provider = () => buildCallback.call({});
-export const reporter = provider();
+export const createReporter = () => buildCallback.call({});
+export const reporter = createReporter();

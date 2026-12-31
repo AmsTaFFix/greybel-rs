@@ -9,17 +9,17 @@ impl Declarations {
 
     pub(crate) fn new(style: &Style, component: &TextComponent) -> Self {
         let mut declarations = Self(String::new());
-        let em = |value: f32| value / component.size;
+        let to_component_em = |value: f32| value / component.size;
 
         if style.color != component.color {
-            declarations.push("color", &Self::color(style.color));
+            declarations.push("color", &Self::format_color(style.color));
         }
 
         if let Some(font) = style
             .font
             .and_then(|font| component.assets.fonts.get(usize::from(font)))
         {
-            declarations.push("font-family", &Self::string(font));
+            declarations.push("font-family", &Self::quote_string(font));
         }
 
         if style.weight != FontWeight::REGULAR {
@@ -43,11 +43,11 @@ impl Declarations {
         }
 
         if let Some(color) = style.underline.or(style.strikethrough) {
-            declarations.push("text-decoration-color", &Self::color(color));
+            declarations.push("text-decoration-color", &Self::format_color(color));
         }
 
         if let Some(color) = style.highlight {
-            declarations.push("background-color", &Self::color(color));
+            declarations.push("background-color", &Self::format_color(color));
         }
 
         let scale = if style.small_caps {
@@ -58,15 +58,21 @@ impl Declarations {
         let size = style.size * scale;
 
         if size != component.size {
-            declarations.push("font-size", &format!("{}em", Self::number(em(size))));
+            declarations.push(
+                "font-size",
+                &format!("{}em", Self::format_number(to_component_em(size))),
+            );
         }
 
-        let own_em = |value: f32| value / size;
+        let to_style_em = |value: f32| value / size;
 
         if style.vertical_offset != 0.0 {
             declarations.push(
                 "vertical-align",
-                &format!("{}em", Self::number(own_em(style.vertical_offset))),
+                &format!(
+                    "{}em",
+                    Self::format_number(to_style_em(style.vertical_offset))
+                ),
             );
         } else if style.subscript {
             declarations.push("vertical-align", "sub");
@@ -77,7 +83,10 @@ impl Declarations {
         if style.character_spacing != 0.0 {
             declarations.push(
                 "letter-spacing",
-                &format!("{}em", Self::number(own_em(style.character_spacing))),
+                &format!(
+                    "{}em",
+                    Self::format_number(to_style_em(style.character_spacing))
+                ),
             );
         }
 
@@ -88,7 +97,7 @@ impl Declarations {
         if style.mono_spacing != 0.0 {
             let width = format!(
                 "display:inline-block;width:{}em;text-align:center",
-                Self::number(style.mono_spacing / style.size)
+                Self::format_number(style.mono_spacing / style.size)
             );
 
             return Some(
@@ -107,7 +116,7 @@ impl Declarations {
                 None,
                 format!(
                     "display:inline-block;transform:rotate({}deg)",
-                    Self::number(-style.rotation)
+                    Self::format_number(-style.rotation)
                 ),
             ))
         } else if style.scale == 1.0 {
@@ -116,36 +125,39 @@ impl Declarations {
             Some((
                 Some(format!(
                     "display:inline-block;width:{}ch",
-                    Self::number(style.scale)
+                    Self::format_number(style.scale)
                 )),
                 format!(
                     "display:inline-block;transform:scaleX({});transform-origin:left",
-                    Self::number(style.scale)
+                    Self::format_number(style.scale)
                 ),
             ))
         }
     }
 
-    pub(crate) fn sprite(color: Color, style: &Style, component: &TextComponent) -> Self {
+    pub(crate) fn from_sprite(color: Color, style: &Style, component: &TextComponent) -> Self {
         let mut declarations = Self(String::new());
 
-        declarations.push("color", &Self::color(color));
+        declarations.push("color", &Self::format_color(color));
         if style.size != component.size {
-            declarations.push("font-size", &Self::em(style.size, component));
+            declarations.push("font-size", &Self::format_em(style.size, component));
         }
 
         if style.vertical_offset != 0.0 {
             declarations.push(
                 "vertical-align",
-                &format!("{}em", Self::number(style.vertical_offset / style.size)),
+                &format!(
+                    "{}em",
+                    Self::format_number(style.vertical_offset / style.size)
+                ),
             );
         }
 
         declarations
     }
 
-    pub(crate) fn em(value: f32, component: &TextComponent) -> String {
-        format!("{}em", Self::number(value / component.size))
+    pub(crate) fn format_em(value: f32, component: &TextComponent) -> String {
+        format!("{}em", Self::format_number(value / component.size))
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -164,7 +176,7 @@ impl Declarations {
         let _ = write!(self.0, "{property}:{value}");
     }
 
-    fn string(text: &str) -> String {
+    fn quote_string(text: &str) -> String {
         let mut string_literal = String::with_capacity(text.len() + 2);
 
         string_literal.push('\'');
@@ -186,15 +198,18 @@ impl Declarations {
         string_literal
     }
 
-    pub(crate) fn color(Color { r, g, b, a }: Color) -> String {
+    pub(crate) fn format_color(Color { r, g, b, a }: Color) -> String {
         if a == 255 {
             format!("rgb({r},{g},{b})")
         } else {
-            format!("rgba({r},{g},{b},{})", Self::number(f32::from(a) / 255.0))
+            format!(
+                "rgba({r},{g},{b},{})",
+                Self::format_number(f32::from(a) / 255.0)
+            )
         }
     }
 
-    fn number(value: f32) -> String {
+    fn format_number(value: f32) -> String {
         let decimal_value = (value * 1000.0).round() / 1000.0;
 
         format!("{decimal_value}")

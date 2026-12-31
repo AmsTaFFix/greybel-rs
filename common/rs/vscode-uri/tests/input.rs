@@ -1,5 +1,3 @@
-//! Rust-only tests for parsing document input as a URI or path; one-letter schemes are treated as Windows drives.
-
 use vscode_uri::Uri;
 
 #[test]

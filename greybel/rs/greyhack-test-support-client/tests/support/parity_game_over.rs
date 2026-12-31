@@ -1,43 +1,40 @@
-//! What the game-over, last-shell and payment-timing comparisons share: the traces and payments of the game and of the
-//! copy of its network while a script waits, and what the world has of the player after the game ended.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use greybel_interpreter::{InterpreterOptions, Stdout};
+use greybel_test_support::editor::io::MarkedStdout;
 use greybel_test_support::future::block_on;
-use greybel_test_support::game::Game;
-use greybel_test_support::greyhack::run_in_at;
-use greybel_test_support::interpreter::constant_clock;
-use greybel_test_support::io::MarkedStdout;
+use greybel_test_support::game::headless::Game;
+use greybel_test_support::greyhack::run_in_server_at_path;
+use greybel_test_support::interpreter::create_constant_clock;
 use greyhack_test_support_client::protocol::test_support::{
-    GameEndedReply, GuildsReply, LanNodeKind, NetworkSnapshot,
+    GameEndReply, GuildsReply, LanNodeKind, NetworkSnapshot,
 };
 use greyhack_test_support_client::{ExecutionStep, GuildSetup, TestClient};
-use greyhack_world::{DatabaseOpen, World};
+use greyhack_world::{World, WorldDatabase};
 use greyhack_world_core::{ComputerId, Database, TraceKind};
 use greyhack_world_operations::WorldServer;
 use tokio::sync::mpsc;
 
-use super::game::{empty_network, join_fixture, join_network, setup_player, test_client};
+use super::game::{
+    connect_test_client, create_empty_network, join_fixture, join_network, setup_player,
+};
 use super::intrinsics::PROGRAM_NAME;
 use super::parity_bank_payments::RENTAL_AMOUNT;
-use super::parity_guilds::mirrored_world;
-use super::parity_traces::{LEVEL_FIVE, TraceService, game_traces, world_traces};
+use super::parity_guilds::build_mirrored_world;
+use super::parity_traces::{LEVEL_FIVE, TraceState, collect_game_traces, collect_world_traces};
 use super::steps::SteppedStdin;
 
-/// The traces of the game and of the copy of its network at the first input `script` waits for: the active traces
-/// run for seconds of real time, so only a script that waits sees them.
-pub async fn traces_while_waiting(
+pub async fn collect_traces_while_waiting(
     client: &TestClient,
     user: &str,
     snapshot: &NetworkSnapshot,
     guilds: &GuildsReply,
     script: &str,
-) -> (TraceService, TraceService) {
-    let expected = std::thread::scope(|scope| {
+) -> (TraceState, TraceState) {
+    let expected_traces = std::thread::scope(|scope| {
         scope
-            .spawn(|| world_traces_while_waiting(script, user, snapshot, guilds))
+            .spawn(|| collect_world_traces_while_waiting(script, user, snapshot, guilds))
             .join()
             .expect("the stepped intrinsics run")
     });
@@ -45,70 +42,75 @@ pub async fn traces_while_waiting(
         .execute_until_input(script, "/project/test.src", "/project", PROGRAM_NAME)
         .await
         .expect("the script starts");
-    let mut actual = None;
+    let mut actual_traces = None;
 
     while let ExecutionStep::Input = step {
         // The game starts a trace in a task of its own.
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
 
-        actual = Some(game_traces(
+        actual_traces = Some(collect_game_traces(
             &client.query_traces().await.expect("the traces are read"),
         ));
         step = client.type_input("").await.expect("the input is typed");
     }
 
-    (actual.expect("the script waited for input"), expected)
+    (
+        actual_traces.expect("the script waited for input"),
+        expected_traces,
+    )
 }
 
-fn world_traces_while_waiting(
+fn collect_world_traces_while_waiting(
     script: &str,
     user: &str,
     snapshot: &NetworkSnapshot,
     guilds: &GuildsReply,
-) -> TraceService {
-    let world = mirrored_world(user, snapshot, guilds);
+) -> TraceState {
+    let world = build_mirrored_world(user, snapshot, guilds);
 
-    duplex_test_support::local::run_local(async move {
+    greybel_test_support::local::run_local(async move {
         let server = WorldServer::with_database(
             world,
-            Database::in_memory().await.expect("an in-memory database"),
-            constant_clock(),
+            Database::open_in_memory()
+                .await
+                .expect("an in-memory database"),
+            create_constant_clock(),
         )
         .await
         .expect("the world is written to the database");
         let stdout = Rc::new(MarkedStdout::default());
-        let (requests, mut pending) = mpsc::unbounded_channel();
+        let (requests, mut input_requests) = mpsc::unbounded_channel();
         let options = InterpreterOptions {
             stdout: Rc::clone(&stdout) as Rc<dyn Stdout>,
             stdin: Rc::new(SteppedStdin { requests }),
-            ..InterpreterOptions::new(Rc::new(scheduler::TokioScheduler::new()))
+            ..InterpreterOptions::new(Rc::new(duplex_scheduler::TokioScheduler::new()))
         };
         let path = format!("/home/{user}/{PROGRAM_NAME}");
-        let observed = RefCell::new(None);
+        let observed_traces = RefCell::new(None);
         let driver = async {
-            while let Some(reply) = pending.recv().await {
-                let traces = server.change_world(async |world| world_traces(world)).await;
+            while let Some(reply) = input_requests.recv().await {
+                let traces = server
+                    .change_world(async |world| collect_world_traces(world))
+                    .await;
 
-                observed.replace(Some(traces));
+                observed_traces.replace(Some(traces));
 
                 let _ = reply.send(String::new());
             }
         };
         let (_, ()) = tokio::join!(
-            run_in_at(&server, script, user, true, &path, options),
+            run_in_server_at_path(&server, script, user, true, &path, options),
             driver
         );
 
-        observed
+        observed_traces
             .take()
             .expect("the script waited for input in the copy")
     })
 }
 
-/// What the game has of the player after the game ended: whether their computer exists, and their payments as
-/// (kind, amount, listed networks) of the account `number`.
 #[derive(Debug, PartialEq)]
-pub struct Ended {
+pub struct GameOverState {
     pub computer_exists: bool,
     pub payments: Vec<(&'static str, i64, Vec<String>)>,
     pub network_disabled: bool,
@@ -116,9 +118,12 @@ pub struct Ended {
     pub rentals: Vec<(String, bool)>,
 }
 
-/// [`Ended`] as the game reports it for the account `number`.
-pub fn ended_game(reply: &GameEndedReply, number: &str, network_address: &str) -> Ended {
-    Ended {
+pub fn observe_ended_game(
+    reply: &GameEndReply,
+    number: &str,
+    network_address: &str,
+) -> GameOverState {
+    GameOverState {
         computer_exists: reply.computer_exists,
         payments: reply
             .subscriptions
@@ -137,7 +142,7 @@ pub fn ended_game(reply: &GameEndedReply, number: &str, network_address: &str) -
                 )
             })
             .collect(),
-        network_disabled: reply.network_disabled,
+        network_disabled: reply.is_network_disabled,
         network_home: reply.network_home,
         rentals: reply
             .rentals
@@ -148,14 +153,13 @@ pub fn ended_game(reply: &GameEndedReply, number: &str, network_address: &str) -
     }
 }
 
-/// [`Ended`] as the world has it for the account `number`, whose computer was `computer`.
-pub fn ended_world(
+pub fn observe_ended_world(
     world: &World,
     computer: greyhack_world_core::ComputerId,
     number: &str,
     network_address: &str,
-) -> Ended {
-    let computer_row = block_on(world.modules.core.networks.topology.computer(computer))
+) -> GameOverState {
+    let computer_row = block_on(world.modules.core.networks.topology.find_computer(computer))
         .expect("the computer is read");
     let rental_home = computer_row
         .as_ref()
@@ -182,7 +186,7 @@ pub fn ended_world(
             .core
             .networks
             .routers
-            .router_at(network_address),
+            .find_router_at(network_address),
     )
     .expect("the network is read");
     let network_disabled = router.as_ref().is_some_and(|router| {
@@ -192,7 +196,7 @@ pub fn ended_world(
                 .core
                 .networks
                 .settings
-                .is_disabled(router.id.computer()),
+                .is_inactive(router.id.computer()),
         )
         .expect("the disabled state is read")
     });
@@ -222,7 +226,7 @@ pub fn ended_world(
         })
         .collect();
 
-    Ended {
+    GameOverState {
         computer_exists: computer_row.is_some(),
         payments,
         network_disabled,
@@ -231,11 +235,9 @@ pub fn ended_world(
     }
 }
 
-/// The player has a guild that owns shares of the company they are on, and rents that network; strike `strikes` is
-/// given for the company in both worlds, which are compared by what they have of the player afterwards.
 pub async fn strike(strikes: u32) {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let home = client.network_state().await.unwrap().public_ip;
     let suffix = std::process::id() % 10000;
@@ -245,10 +247,8 @@ pub async fn strike(strikes: u32) {
         .unwrap()
         .bank_number
         .clone();
-    // A newly generated, listed company: only listed kinds issue shares and persist their return
-    // (`StocksCompany.IsListedOnStockMarket`, `StocksCompany.SyncMarketData`), and the game copies keep the shares an
-    // earlier run's guild bought.
-    let network = empty_network(&client, "Supermercados").await;
+    // Use a fresh listed company because reused game worlds retain previously purchased shares.
+    let network = create_empty_network(&client, "Supermercados").await;
     let snapshot = join_fixture(&client, &network).await;
     let address = snapshot.public_ip.clone();
 
@@ -276,8 +276,8 @@ pub async fn strike(strikes: u32) {
         .query_guilds(std::slice::from_ref(&address))
         .await
         .expect("the guilds are read");
-    let before = client.network_state().await.expect("the network is read");
-    let mirrored_home = before
+    let before_snapshot = client.network_state().await.expect("the network is read");
+    let mirrored_home = before_snapshot
         .nodes
         .iter()
         .find_map(|node| match &node.node {
@@ -287,32 +287,38 @@ pub async fn strike(strikes: u32) {
         .expect("the player is in the snapshot")
         .rental_home_ip
         .clone();
+
     assert_eq!(
         mirrored_home, address,
         "the home rental is visible in the snapshot before mirroring"
     );
-    assert!(before.home, "the router's home marker is in the snapshot");
-    let world = mirrored_world(&user, &before, &guilds);
+    assert!(
+        before_snapshot.home,
+        "the router's home marker is in the snapshot"
+    );
+
+    let world = build_mirrored_world(&user, &before_snapshot, &guilds);
+
     block_on(
         world
             .modules
             .core
             .networks
             .settings
-            .set_home_network(&address, before.home),
+            .set_home_network(&address, before_snapshot.home),
     )
     .expect("the snapshot's home marker is mirrored");
 
     assert!(
-        game_holders(&guilds)
+        collect_game_holders(&guilds)
             .iter()
             .any(|(account, _)| *account == bank),
         "the guild's shares are in the game before the strike: {:?}",
-        game_holders(&guilds)
+        collect_game_holders(&guilds)
     );
 
     let player = world.handle.player();
-    let router = block_on(world.modules.core.networks.routers.router_at(&address))
+    let router = block_on(world.modules.core.networks.routers.find_router_at(&address))
         .expect("the router is read")
         .expect("the company's router")
         .id
@@ -334,39 +340,48 @@ pub async fn strike(strikes: u32) {
             .strike_player(router, TraceKind::Active),
     )
     .expect("the strike is given");
-    // The strike is an event the player domain ends the game on; the world server delivers events at the end of each
-    // cycle, so the test does the same.
+    // Dispatch explicitly because the world server delivers game-over events at the end of each cycle.
     block_on(world.registry.events().dispatch_async()).expect("the strike is dispatched");
     if strikes == 3 {
-        // Leave the rented company before game over. RemovePayments disables rentals, then GameOver removes the player
-        // from the network they currently occupy; keeping those as different networks avoids the same-network reset.
+        // Move to the home network before game over to avoid the same-network reset.
         join_network(&client, &home).await;
     }
 
-    let ended = client
+    let ended_reply = client
         .end_game(strikes, &address)
         .await
         .expect("the game gives the strike");
-    let after = client
+    let after_guilds = client
         .query_guilds(std::slice::from_ref(&address))
         .await
         .expect("the guilds are read");
 
-    let observed = ended_game(&ended, &bank, &address);
-    assert_eq!(ended_world(&world, player, &bank, &address), observed);
-    assert_eq!(world_guild_exp(&world), game_guild_exp(&after));
+    let observed_state = observe_ended_game(&ended_reply, &bank, &address);
+
+    assert_eq!(
+        observe_ended_world(&world, player, &bank, &address),
+        observed_state
+    );
+    assert_eq!(
+        collect_world_guild_exp(&world),
+        collect_game_guild_exp(&after_guilds)
+    );
     if strikes == 3 {
         assert!(
-            ended.rentals.iter().all(|rental| !rental.home),
+            ended_reply.rentals.iter().all(|rental| !rental.home),
             "game over clears every rental's home flag"
         );
     }
-    assert_eq!(world_holders(&world, router), game_holders(&after));
-    assert_eq!(ended.computer_exists, strikes < 3);
-    assert_eq!(ended.network_disabled, strikes == 3);
-    assert_eq!(ended.network_home, strikes < 3);
+
+    assert_eq!(
+        collect_world_holders(&world, router),
+        collect_game_holders(&after_guilds)
+    );
+    assert_eq!(ended_reply.computer_exists, strikes < 3);
+    assert_eq!(ended_reply.is_network_disabled, strikes == 3);
+    assert_eq!(ended_reply.network_home, strikes < 3);
     assert!(
-        observed
+        observed_state
             .payments
             .iter()
             .any(|(kind, _, ips)| { *kind == "Rented" && ips.contains(&address) }),
@@ -374,10 +389,14 @@ pub async fn strike(strikes: u32) {
     );
     if strikes == 3 {
         assert!(
-            observed.payments.iter().all(|(kind, _, _)| *kind != "Bank"),
+            observed_state
+                .payments
+                .iter()
+                .all(|(kind, _, _)| *kind != "Bank"),
             "RemovePayments stops and removes BANK"
         );
     }
+
     assert_eq!(
         block_on(world.modules.traces.traces.strikes()).unwrap(),
         if strikes < 3 {
@@ -390,15 +409,15 @@ pub async fn strike(strikes: u32) {
     client.shutdown();
 }
 
-fn world_guild_exp(world: &greyhack_world::World) -> Vec<(String, u32, bool)> {
+fn collect_world_guild_exp(world: &greyhack_world::World) -> Vec<(String, u32, bool)> {
     block_on(world.modules.guilds.guilds.guilds())
         .expect("the guilds are read")
         .into_iter()
-        .map(|guild| (guild.name, guild.total_exp, guild.player_member))
+        .map(|guild| (guild.name, guild.total_exp, guild.is_player_member))
         .collect()
 }
 
-fn game_guild_exp(
+fn collect_game_guild_exp(
     reply: &greyhack_test_support_client::protocol::test_support::GuildsReply,
 ) -> Vec<(String, u32, bool)> {
     reply
@@ -408,9 +427,8 @@ fn game_guild_exp(
         .collect()
 }
 
-/// The shareholders of the company `router` is the router of, with their shares.
-fn world_holders(world: &greyhack_world::World, router: ComputerId) -> Vec<(String, u32)> {
-    let network = block_on(world.modules.core.networks.topology.computer(router))
+fn collect_world_holders(world: &greyhack_world::World, router: ComputerId) -> Vec<(String, u32)> {
+    let network = block_on(world.modules.core.networks.topology.find_computer(router))
         .expect("the router is read")
         .expect("the company's router")
         .network;
@@ -422,7 +440,7 @@ fn world_holders(world: &greyhack_world::World, router: ComputerId) -> Vec<(Stri
         .collect()
 }
 
-fn game_holders(
+fn collect_game_holders(
     reply: &greyhack_test_support_client::protocol::test_support::GuildsReply,
 ) -> Vec<(String, u32)> {
     reply

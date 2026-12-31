@@ -1,17 +1,10 @@
-//! File metadata operations (`FileIntrinsics`): paths, names, types, sizes, dates, permissions, and owners.
-
 use greyhack_behaviour::{FileData, Permission};
 
-use super::{accessible_resolve, resolve};
+use super::{resolve, resolve_accessible_node};
 use crate::Node;
 use crate::objects::FileRef;
-use crate::routes::{Result, node};
+use crate::routes::{Result, find_node};
 
-/// Returns the current path, or the symlink target when `original` is true.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn path(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -21,7 +14,7 @@ pub async fn path(
         .module::<crate::CoreModule>()
         .networks
         .topology
-        .computer(file.access.computer)
+        .find_computer(file.access.computer)
         .await?
         .is_none()
     {
@@ -32,8 +25,7 @@ pub async fn path(
         return Ok(Some(file.path.clone()));
     }
 
-    // Return symlink targets and null for removed files (`FileIntrinsics.path`).
-    Ok(node(world, file).await?.map(|node| {
+    Ok(find_node(world, file).await?.map(|node| {
         if node.is_symlink() {
             node.symlink
         } else {
@@ -42,11 +34,6 @@ pub async fn path(
     }))
 }
 
-/// Looks up the parent directory node.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn parent(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -62,15 +49,10 @@ pub async fn parent(
         .module::<crate::CoreModule>()
         .files
         .lookup
-        .node(node.computer, parent)
+        .find_node(node.computer, parent)
         .await?)
 }
 
-/// Looks up the filename without resolving its final symlink.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn name(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -80,11 +62,6 @@ pub async fn name(
         .map(|node| node.name().to_owned()))
 }
 
-/// Checks the resolved node for directory type.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn is_folder(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -94,11 +71,6 @@ pub async fn is_folder(
         .map(|node| node.is_folder()))
 }
 
-/// Checks the unresolved node for symlink type.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn is_symlink(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -108,11 +80,6 @@ pub async fn is_symlink(
         .map(|node| node.is_symlink()))
 }
 
-/// Formats the file size in bytes as text.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn size(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -126,17 +93,12 @@ pub async fn size(
             .module::<crate::CoreModule>()
             .files
             .sizes
-            .size(&node, false)
+            .calculate_size(&node, false)
             .await?
             .to_string(),
     ))
 }
 
-/// Formats the unresolved node timestamp for `file.date` (`FileIntrinsics.date`).
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn date(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -146,11 +108,6 @@ pub async fn date(
         .map(|node| greyhack_behaviour::format_file_date(node.timestamp)))
 }
 
-/// Checks whether the resolved file contains binary data.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn is_binary(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -160,11 +117,6 @@ pub async fn is_binary(
         .map(|node| node.data().is_none_or(FileData::is_binary)))
 }
 
-/// Checks whether the resolved file permits import.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn allow_import(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -175,11 +127,6 @@ pub async fn allow_import(
         .is_some_and(|data| data.allow_import))
 }
 
-/// Formats resolved file permissions as an `ls` mode string.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn permissions(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -189,11 +136,6 @@ pub async fn permissions(
         .map(|node| node.permissions.to_string()))
 }
 
-/// Looks up the resolved file owner.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn owner(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -201,11 +143,6 @@ pub async fn owner(
     Ok(resolve(world, file, true).await?.map(|node| node.owner))
 }
 
-/// Looks up the resolved file group.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn group(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -213,17 +150,12 @@ pub async fn group(
     Ok(resolve(world, file, true).await?.map(|node| node.group))
 }
 
-/// Checks `r`, `w`, or `x` permission for the file user; other mode letters return `None`.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn has_permission(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
     permission: &str,
 ) -> Result<Option<bool>> {
-    let Some(node) = accessible_resolve(world, file, true).await? else {
+    let Some(node) = resolve_accessible_node(world, file, true).await? else {
         return Ok(None);
     };
     let Some(permission) = Permission::from_mode(permission) else {
@@ -235,7 +167,7 @@ pub async fn has_permission(
             .module::<crate::CoreModule>()
             .files
             .permissions
-            .user_has_permission(node.computer, &file.access.user, &node, permission)
+            .has_user_permission(node.computer, &file.access.user, &node, permission)
             .await?,
     ))
 }

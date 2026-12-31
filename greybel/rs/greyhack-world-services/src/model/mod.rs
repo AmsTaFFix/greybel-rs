@@ -1,5 +1,3 @@
-//! Package, service-configuration, and SQL-service record entities.
-
 pub(crate) mod apt;
 pub(crate) mod records;
 pub(crate) mod service_config;

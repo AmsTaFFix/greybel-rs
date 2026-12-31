@@ -1,9 +1,7 @@
-//! Compares `CompareTo` and `EndsWith` against Grey Hack's runtime in the invariant culture, recorded by `make fixtures` in `mono/dotnet/`.
-
 use std::cmp::Ordering;
 
 use mono_string::collation::{compare_units, ends_with_units};
-use support::{check_of, load_collation_fixtures, units};
+use support::{check_with_total, load_collation_fixtures, parse_units};
 
 use crate::support;
 
@@ -14,35 +12,35 @@ fn should_compare_like_the_game() {
         .as_array()
         .expect("texts")
         .iter()
-        .map(units)
+        .map(parse_units)
         .collect();
-    let expected = fixtures["compare"].as_str().expect("results").as_bytes();
+    let expected_results = fixtures["compare"].as_str().expect("results").as_bytes();
     let outcomes: Vec<Ordering> = texts
         .iter()
-        .flat_map(|a| texts.iter().map(|b| compare_units(a, b)))
+        .flat_map(|left| texts.iter().map(|right| compare_units(left, right)))
         .collect();
     let mut differences = Vec::new();
 
-    for (i, a) in texts.iter().enumerate() {
-        for (j, b) in texts.iter().enumerate() {
-            let game = match expected[i * texts.len() + j] {
+    for (left_index, left) in texts.iter().enumerate() {
+        for (right_index, right) in texts.iter().enumerate() {
+            let game_ordering = match expected_results[left_index * texts.len() + right_index] {
                 b'-' => Ordering::Less,
                 b'0' => Ordering::Equal,
                 _ => Ordering::Greater,
             };
-            let ours = outcomes[i * texts.len() + j];
+            let actual_ordering = outcomes[left_index * texts.len() + right_index];
 
-            if ours != game {
+            if actual_ordering != game_ordering {
                 differences.push(format!(
-                    "{:?}.CompareTo({:?}): game {game:?}, ours {ours:?}",
-                    String::from_utf16_lossy(a),
-                    String::from_utf16_lossy(b)
+                    "{:?}.CompareTo({:?}): game {game_ordering:?}, ours {actual_ordering:?}",
+                    String::from_utf16_lossy(left),
+                    String::from_utf16_lossy(right)
                 ));
             }
         }
     }
 
-    check_of(&differences, expected.len());
+    check_with_total(&differences, expected_results.len());
 }
 
 #[test]
@@ -54,8 +52,8 @@ fn should_end_with_like_the_game() {
         .iter()
         .map(|row| {
             (
-                units(&row[0]),
-                units(&row[1]),
+                parse_units(&row[0]),
+                parse_units(&row[1]),
                 row[2].as_bool().expect("a result"),
             )
         })
@@ -67,15 +65,15 @@ fn should_end_with_like_the_game() {
     let differences: Vec<String> = cases
         .iter()
         .zip(&outcomes)
-        .filter(|((_, _, game), ours)| *ours != game)
-        .map(|((text, suffix, game), ours)| {
+        .filter(|((_, _, game_result), actual_result)| *actual_result != game_result)
+        .map(|((text, suffix, game_result), actual_result)| {
             format!(
-                "{:?}.EndsWith({:?}): game {game}, ours {ours}",
+                "{:?}.EndsWith({:?}): game {game_result}, ours {actual_result}",
                 String::from_utf16_lossy(text),
                 String::from_utf16_lossy(suffix)
             )
         })
         .collect();
 
-    check_of(&differences, cases.len());
+    check_with_total(&differences, cases.len());
 }

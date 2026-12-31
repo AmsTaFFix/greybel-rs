@@ -17,33 +17,33 @@ pub fn compare_ordinal(a: &str, b: &str) -> Ordering {
         start -= 1;
     }
 
-    let units = |text: &str| {
+    let encode_units = |text: &str| {
         let mut units = [0u16; 2];
-        let c = text[start..].chars().next().expect("a character");
-        let len = c.encode_utf16(&mut units).len();
+        let character = text[start..].chars().next().expect("a character");
+        let unit_count = character.encode_utf16(&mut units).len();
 
-        (units, len)
+        (units, unit_count)
     };
-    let (x, x_len) = units(a);
-    let (y, y_len) = units(b);
+    let (left_units, left_count) = encode_units(a);
+    let (right_units, right_count) = encode_units(b);
 
-    x[..x_len].cmp(&y[..y_len])
+    left_units[..left_count].cmp(&right_units[..right_count])
 }
 
 #[must_use]
 pub fn hash_code(text: &str) -> i32 {
     const MULTIPLIER: i32 = 1_566_083_941;
-    let step = |hash: i32, unit: u16| ((hash << 5).wrapping_add(hash)) ^ i32::from(unit);
+    let update_hash = |hash: i32, unit: u16| ((hash << 5).wrapping_add(hash)) ^ i32::from(unit);
     let mut units = text.encode_utf16().take_while(|&unit| unit != 0);
-    let (mut first, mut second) = (5381_i32, 5381_i32);
+    let (mut first_hash, mut second_hash) = (5381_i32, 5381_i32);
 
     while let Some(unit) = units.next() {
-        first = step(first, unit);
+        first_hash = update_hash(first_hash, unit);
 
         let Some(unit) = units.next() else { break };
 
-        second = step(second, unit);
+        second_hash = update_hash(second_hash, unit);
     }
 
-    first.wrapping_add(second.wrapping_mul(MULTIPLIER))
+    first_hash.wrapping_add(second_hash.wrapping_mul(MULTIPLIER))
 }

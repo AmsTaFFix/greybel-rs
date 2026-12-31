@@ -1,5 +1,3 @@
-//! Tests `self` in the methods of maps with instances: the entries those methods set on instances.
-
 use crate::support::instances::hovers;
 
 #[test]

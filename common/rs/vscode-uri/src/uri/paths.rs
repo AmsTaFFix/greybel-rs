@@ -12,8 +12,8 @@ impl Uri {
     }
 
     pub fn resolve_path(&self, paths: &[&str]) -> Result<Self> {
-        let slash_added = !self.components.path.starts_with('/');
-        let base = if slash_added {
+        let is_relative_path = !self.components.path.starts_with('/');
+        let base = if is_relative_path {
             format!("/{}", self.components.path)
         } else {
             self.components.path.clone()
@@ -24,7 +24,10 @@ impl Uri {
 
         let mut resolved_path = PosixPath::resolve(&segments);
 
-        if slash_added && resolved_path.starts_with('/') && self.components.authority.is_empty() {
+        if is_relative_path
+            && resolved_path.starts_with('/')
+            && self.components.authority.is_empty()
+        {
             resolved_path.remove(0);
         }
 

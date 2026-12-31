@@ -1,5 +1,3 @@
-//! Tests rich-text tags rendered as ANSI with terminal-column layout.
-
 use crate::support::Harness;
 use crate::support::terminal::LineLimits;
 
@@ -57,7 +55,7 @@ fn should_split_long_lines_by_the_line_limits_given() {
     let text = "<b>x</b>".repeat(300);
 
     let game = harness.render(&[(&text, 0)]);
-    let limited = harness.render_with_limits(
+    let limited_text = harness.render_with_limits(
         &[(&text, 0)],
         Some(LineLimits {
             text_per_line: 500,
@@ -66,5 +64,5 @@ fn should_split_long_lines_by_the_line_limits_given() {
     );
 
     assert_eq!(game[0].lines().count(), 14);
-    assert_eq!(limited[0].lines().count(), 1);
+    assert_eq!(limited_text[0].lines().count(), 1);
 }

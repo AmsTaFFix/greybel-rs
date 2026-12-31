@@ -1,5 +1,3 @@
-//! Computer hardware, ports, and library versions.
-
 use std::rc::Rc;
 
 use greyhack_world_modules::Dep;
@@ -11,8 +9,7 @@ use crate::storage::{
 use crate::systems::UserService;
 use crate::{ComputerDraft, ComputerId, LanPlace, NetworkId, Port, Result, WorldRef};
 
-impl Hardware {
-    /// Inserts a complete computer draft, composing the core repositories in write order.
+impl HardwareService {
     pub async fn insert_computer_at_with<L, S>(
         &self,
         draft: &ComputerDraft<L, S>,
@@ -44,7 +41,7 @@ impl Hardware {
         for port in &draft.ports {
             let library = self
                 .library_rows
-                .library_row(port.service.library_kind(), &port.version)
+                .resolve_library_row(port.service.library_kind(), &port.version)
                 .await?;
 
             self.computer_rows.insert_port(id, port, library).await?;
@@ -65,31 +62,15 @@ impl Hardware {
         Ok(id)
     }
 
-    /// Returns every part installed in `computer`.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn hardware(&self, computer: ComputerId) -> Result<crate::model::Hardware> {
-        self.device_rows.hardware(computer).await
+    pub async fn read_hardware(&self, computer: ComputerId) -> Result<crate::model::Hardware> {
+        self.device_rows.read_hardware(computer).await
     }
 
-    /// Returns `computer` port `number`.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn port(&self, computer: ComputerId, number: u16) -> Result<Option<Port>> {
-        self.computer_rows.port(computer, number).await
+    pub async fn find_port(&self, computer: ComputerId, number: u16) -> Result<Option<Port>> {
+        self.computer_rows.find_port(computer, number).await
     }
 
-    /// Changes library file `path` on `computer` to `version`, preserving kind and weaknesses, and
-    /// returns whether it was a library. Service files and versions correspond to
-    /// `LanPcInfo.libVersions` (`RedGlobal.ShouldRestore`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
+    /// Preserves kind and weaknesses (`RedGlobal.ShouldRestore`).
     pub async fn set_library_version(
         &self,
         computer: ComputerId,
@@ -103,25 +84,19 @@ impl Hardware {
             .await
     }
 
-    /// Changes `computer` port `number` to its service library at `version` and returns whether the
-    /// port exists. Grey Hack associates each service with a versioned client library
-    /// (`RedGlobal.ShouldRestore`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
+    /// Each service has a versioned client library (`RedGlobal.ShouldRestore`).
     pub async fn set_port_library_version(
         &self,
         computer: ComputerId,
         number: u16,
         version: &str,
     ) -> Result<bool> {
-        let Some(port) = self.port(computer, number).await? else {
+        let Some(port) = self.find_port(computer, number).await? else {
             return Ok(false);
         };
         let library = self
             .library_rows
-            .library_row(port.service.library_kind(), version)
+            .resolve_library_row(port.service.library_kind(), version)
             .await?;
 
         self.computer_rows
@@ -130,8 +105,7 @@ impl Hardware {
     }
 }
 
-/// Computer hardware and library-port rules.
-pub struct Hardware {
+pub struct HardwareService {
     pub(crate) world: WorldRef,
     pub(crate) computer_rows: Rc<ComputerRepository>,
     pub(crate) device_rows: Rc<HardwareRepository>,
@@ -142,7 +116,7 @@ pub struct Hardware {
     pub libraries: Dep<dyn crate::LibraryVersionService>,
 }
 
-impl Hardware {
+impl HardwareService {
     pub(crate) fn new(
         registry: &Rc<greyhack_world_modules::Registry>,
         computer_rows: Rc<ComputerRepository>,
@@ -153,13 +127,13 @@ impl Hardware {
     ) -> Self {
         Self {
             world: registry.world::<WorldRef>().clone(),
-            libraries: registry.get(),
+            libraries: registry.request(),
             computer_rows,
             device_rows,
             node_rows,
             user_rows,
             library_rows,
-            users: registry.get(),
+            users: registry.request(),
         }
     }
 }

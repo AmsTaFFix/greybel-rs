@@ -7,7 +7,6 @@ use uuid::Uuid;
 use super::{SaveReport, StoreError, WorkspaceRecord, WorkspaceStore};
 use crate::workspace::{LegacyContent, Workspace};
 
-/// Workspaces in memory, for running without `DATABASE_URL` and for tests; lost on exit.
 #[derive(Clone, Default)]
 pub struct MemoryStore {
     table: Arc<Mutex<MemoryTable>>,
@@ -21,7 +20,6 @@ struct MemoryTable {
 }
 
 impl MemoryStore {
-    /// Adds a project of the legacy `"Code"` table.
     pub fn insert_legacy(&self, id: Uuid, content: &str) {
         self.lock().legacy.insert(id, content.to_owned());
     }
@@ -75,7 +73,7 @@ impl WorkspaceStore for MemoryStore {
 
         Ok(table.legacy.get(&id).map(|content| WorkspaceRecord {
             id,
-            workspace: LegacyContent::decode(content),
+            workspace: LegacyContent::read_legacy(content),
             creation_time: Utc::now(),
         }))
     }

@@ -1,6 +1,3 @@
-//! Network creation: lazy creation on first address access, explicit options, and the shared
-//! hub, forward, and content-seed helpers.
-
 use greyhack_behaviour::{
     DeviceKind, Gender, NetworkKind, Rng, Word, is_lan_ip, is_rumor_time, is_valid_unreserved_ip,
 };
@@ -11,14 +8,11 @@ use greyhack_world_libraries::{ComputerDraft, RouterDraft};
 
 use crate::ForwardLayout;
 use crate::generation::{
-    ComputerOptions, NetworkOptions, computer, kernel_router, network, random_content,
+    ComputerOptions, NetworkOptions, computer, generate_kernel_router, network, random_content,
 };
 
-/// Database name for hubs, which are not computers in Grey Hack (`HubNet`).
 const HUB_NAME: &str = "hub";
 
-/// Network lookup, creation, and shared generation helpers.
-/// Network names and contact generated before its records are stored.
 struct NetworkIdentity {
     public_ip: String,
     bssid: String,
@@ -27,20 +21,19 @@ struct NetworkIdentity {
     contact: Contact,
 }
 
-/// Values shared by the final content-generation steps.
 struct NetworkContent<'a> {
     public_ip: &'a str,
     kind: NetworkKind,
     domain: &'a str,
 }
 
-impl NetworkGeneration {
+impl NetworkGenerationService {
     pub async fn router_or_generate(&self, public_ip: &str) -> Result<Option<RouterId>> {
         if !is_valid_unreserved_ip(public_ip) {
             return Ok(None);
         }
 
-        if let Some(router) = self.networks.routers.router_at(public_ip).await? {
+        if let Some(router) = self.networks.routers.find_router_at(public_ip).await? {
             return Ok(Some(router.id));
         }
 
@@ -61,29 +54,29 @@ impl NetworkGeneration {
         &self,
         network_id: NetworkId,
         computers: &[ComputerId],
-        details: NetworkContent<'_>,
+        content: NetworkContent<'_>,
         rng: &mut Rng,
         plan: Option<&crate::generation::lan::LanPlan>,
     ) -> Result<()> {
-        self.configure_record_service(details.kind, computers, details.domain, rng)
+        self.configure_record_service(content.kind, computers, content.domain, rng)
             .await?;
         self.add_network_npcs(computers, rng).await?;
         self.resolve_zero_day_files(computers).await?;
-        self.add_random_mails(computers, details.public_ip, details.kind)
+        self.add_random_mails(computers, content.public_ip, content.kind)
             .await?;
 
         if let Some(plan) = plan
             && let Some(mission) = &plan.mission
         {
             self.mission_placement
-                .finish_mission(network_id, details.public_ip, plan, mission)
+                .finish_mission(network_id, content.public_ip, plan, mission)
                 .await?;
         }
 
         Ok(())
     }
 
-    async fn network_identity(
+    async fn generate_network_identity(
         &self,
         options: &NetworkOptions,
         rng: &mut Rng,
@@ -91,25 +84,34 @@ impl NetworkGeneration {
         let public_ip = match &options.public_ip {
             Some(address) => address.clone(),
             None => loop {
-                let address = rng.public_ip();
+                let address = rng.draw_public_ip();
 
-                if self.networks.routers.router_at(&address).await?.is_none() {
+                if self
+                    .networks
+                    .routers
+                    .find_router_at(&address)
+                    .await?
+                    .is_none()
+                {
                     break address;
                 }
             },
         };
-        let (bssid, generated_essid) = network::wifi(&self.world.world_seed(), &[&public_ip]);
+        let (bssid, generated_essid) =
+            network::generate_wifi_names(&self.world.world_seed(), &[&public_ip]);
         let essid = options.essid.clone().unwrap_or(generated_essid);
         let domain = match &options.domain {
             Some(domain) => domain.clone(),
-            None => greyhack_behaviour::network_domain(&self.world.world_seed(), &public_ip),
+            None => {
+                greyhack_behaviour::generate_network_domain(&self.world.world_seed(), &public_ip)
+            }
         };
         let surname = Word::Surname.generate(rng);
-        let first_name = Gender::pick(rng).first_name(rng);
+        let first_name = Gender::pick(rng).draw_first_name(rng);
         let contact = Contact {
             mail: format!("{surname}@{domain}"),
             name: format!("{first_name} {surname}"),
-            phone: rng.phone(),
+            phone: rng.draw_phone(),
         };
         let contact_password = Word::Password.generate(rng);
 
@@ -138,26 +140,28 @@ impl NetworkGeneration {
             essid,
             domain,
             contact,
-        } = self.network_identity(options, &mut rng).await?;
+        } = self.generate_network_identity(options, &mut rng).await?;
 
-        let kernel_router = kernel_router(&mut rng);
+        let kernel_router = generate_kernel_router(&mut rng);
         let position = options
             .position
-            .unwrap_or_else(|| greyhack_behaviour::position_for_ip(&public_ip));
+            .unwrap_or_else(|| greyhack_behaviour::calculate_position_for_ip(&public_ip));
         let kind = options.kind.unwrap_or_else(|| {
-            greyhack_behaviour::kind_for_ip(&self.world.world_seed(), &public_ip)
+            greyhack_behaviour::derive_kind_for_ip(&self.world.world_seed(), &public_ip)
         });
-        let (local_ip, mut plan) = self.lan_plan(
+        let (local_ip, mut plan) = self.generate_lan_plan(
             &public_ip,
             kind,
             options.computers.is_none(),
             is_rumor_time(self.world.time_seconds()),
         );
+
         if !options.allow_missions
             && let Some(plan) = &mut plan
         {
             plan.mission = None;
         }
+
         let network_id = self
             .networks
             .insert_network(&NetworkDraft {
@@ -174,9 +178,10 @@ impl NetworkGeneration {
             .ensure_network_library_choices(network_id, &public_ip)
             .await?;
 
-        // All routers and switches in a network share the main router root password (`LanRouter`).
-        let root_password =
-            Word::Password.generate(&mut Rng::root_password(self.world.seed(), &public_ip));
+        let root_password = Word::Password.generate(&mut Rng::derive_root_password_rng(
+            self.world.seed(),
+            &public_ip,
+        ));
         let router = self
             .insert_router(
                 &RouterDraft {
@@ -192,7 +197,7 @@ impl NetworkGeneration {
                         .unwrap_or_default(),
                     firewall_active: true,
                     computer: {
-                        let mut computer = self.router_computer(
+                        let mut computer = self.generate_router_computer(
                             &public_ip,
                             DeviceKind::Router,
                             &local_ip,
@@ -204,7 +209,7 @@ impl NetworkGeneration {
                         {
                             self.mission_placement.add_router_log(
                                 &mut computer,
-                                self.mission_placement.mission_router_log(mission),
+                                self.mission_placement.build_mission_router_log(mission),
                             );
                         }
 
@@ -232,7 +237,7 @@ impl NetworkGeneration {
             }
         };
 
-        let details = NetworkContent {
+        let content = NetworkContent {
             public_ip: &public_ip,
             kind,
             domain: &domain,
@@ -241,7 +246,7 @@ impl NetworkGeneration {
         self.finish_network(
             network_id,
             &network_computers,
-            details,
+            content,
             &mut rng,
             plan.as_ref(),
         )
@@ -258,9 +263,9 @@ impl NetworkGeneration {
         kind: NetworkKind,
         with_random_files: bool,
     ) -> (ComputerDraft, Vec<Port>) {
-        let mut rng = Rng::stable(self.world.seed(), &[public_ip, local_ip]);
+        let mut rng = Rng::from_parts(self.world.seed(), &[public_ip, local_ip]);
         let (mut draft, port_forwards) =
-            computer::computer(&mut rng, local_ip, options, device_kind);
+            computer::generate_computer(&mut rng, local_ip, options, device_kind);
 
         if with_random_files {
             random_content::add_to_draft(
@@ -313,12 +318,11 @@ impl NetworkGeneration {
         reason = "The deterministic content seed uses the low 32 bits to initialize System.Random"
     )]
     pub fn content_seed(&self, public_ip: &str, lan_ip: &str) -> i32 {
-        Rng::stable(self.world.seed(), &[public_ip, lan_ip, "random content"]).next_u64() as i32
+        Rng::from_parts(self.world.seed(), &[public_ip, lan_ip, "random content"]).next_u64() as i32
     }
 }
 
-/// A world service with only its declared dependencies.
-pub struct NetworkGeneration {
+pub struct NetworkGenerationService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
     pub(crate) files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
@@ -329,30 +333,30 @@ pub struct NetworkGeneration {
     pub(crate) npcs: greyhack_world_modules::Dep<greyhack_world_npcs::NpcService>,
     pub(crate) libraries: greyhack_world_modules::Dep<greyhack_world_libraries::LibraryService>,
     pub(crate) updates: greyhack_world_modules::Dep<greyhack_world_libraries::UpdateService>,
-    pub(crate) debug: greyhack_world_modules::Dep<greyhack_world_libraries::services::Debug>,
+    pub(crate) debug: greyhack_world_modules::Dep<greyhack_world_libraries::services::DebugService>,
     pub(crate) traffic: greyhack_world_modules::Dep<greyhack_world_smart_devices::Traffic>,
     pub(crate) appliances:
         greyhack_world_modules::Dep<greyhack_world_smart_devices::ApplianceService>,
-    pub(crate) mission_placement: greyhack_world_modules::Dep<crate::MissionPlacement>,
+    pub(crate) mission_placement: greyhack_world_modules::Dep<crate::MissionPlacementService>,
 }
 
-impl NetworkGeneration {
+impl NetworkGenerationService {
     pub(crate) fn new(registry: &std::rc::Rc<greyhack_world_modules::Registry>) -> Self {
         Self {
             world: registry.world::<greyhack_world_core::WorldRef>().clone(),
-            computers: registry.get(),
-            files: registry.get(),
-            networks: registry.get(),
-            installs: registry.get(),
-            jobs: registry.get(),
-            mail: registry.get(),
-            npcs: registry.get(),
-            libraries: registry.get(),
-            updates: registry.get(),
-            debug: registry.get(),
-            traffic: registry.get(),
-            appliances: registry.get(),
-            mission_placement: registry.get(),
+            computers: registry.request(),
+            files: registry.request(),
+            networks: registry.request(),
+            installs: registry.request(),
+            jobs: registry.request(),
+            mail: registry.request(),
+            npcs: registry.request(),
+            libraries: registry.request(),
+            updates: registry.request(),
+            debug: registry.request(),
+            traffic: registry.request(),
+            appliances: registry.request(),
+            mission_placement: registry.request(),
         }
     }
 }

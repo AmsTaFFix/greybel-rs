@@ -11,28 +11,26 @@ use crate::{
     NpcStatus, PersistentState, Person, PersonId, PlayerTraceService, Result, RouterId, WorldRef,
 };
 
-/// Services of a world without higher domains: nothing is generated, no NPC exists, and the calls
-/// to `router_or_generate` are counted.
+/// Generates nothing and counts `find_or_generate_router` calls.
 #[derive(Debug, Default)]
 pub struct TestServices {
-    /// How often `router_or_generate` was called.
-    pub generated: AtomicUsize,
+    pub generation_count: AtomicUsize,
 }
 
 impl NetworkGeneration for TestServices {
-    fn router_or_generate<'a>(
+    fn find_or_generate_router<'a>(
         &'a self,
         _world: &'a WorldRef,
         _public_ip: &'a str,
     ) -> BoxFuture<'a, Result<Option<RouterId>>> {
-        self.generated.fetch_add(1, Ordering::Relaxed);
+        self.generation_count.fetch_add(1, Ordering::Relaxed);
 
         Box::pin(async { Ok(None) })
     }
 }
 
 impl NpcState for TestServices {
-    fn npc_state<'a>(
+    fn find_npc_state<'a>(
         &'a self,
         _world: &'a WorldRef,
         _lookup: NpcLookup<'a>,
@@ -42,7 +40,10 @@ impl NpcState for TestServices {
 }
 
 impl PlayerTraceService for TestServices {
-    fn player_token_trace<'a>(&'a self, _world: &'a WorldRef) -> BoxFuture<'a, Result<String>> {
+    fn read_player_token_trace<'a>(
+        &'a self,
+        _world: &'a WorldRef,
+    ) -> BoxFuture<'a, Result<String>> {
         Box::pin(async { Ok(String::new()) })
     }
 }
@@ -60,16 +61,16 @@ pub fn bind(registry: &Rc<greyhack_world_modules::Registry>, services: &Rc<TestS
     registry.register_capability::<dyn PersistentState>(services.clone());
 }
 
-pub async fn database() -> Database {
+pub async fn create_database() -> Database {
     let schema = CORE_TABLES
         .into_iter()
         .fold(Schema::new(), |schema, set| schema.with(set))
         .with(WORLD_META_TABLES);
 
-    Database::in_memory_with(&schema).await.unwrap()
+    Database::open_in_memory_with(&schema).await.unwrap()
 }
 
-pub async fn player(database: &Database) -> PersonId {
+pub async fn insert_player(database: &Database) -> PersonId {
     crate::storage::PersonRepository::new(database.clone())
         .insert_person(&Person {
             id: PersonId(0),

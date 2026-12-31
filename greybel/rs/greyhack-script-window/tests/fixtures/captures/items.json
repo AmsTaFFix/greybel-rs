@@ -1,0 +1,71 @@
+{
+  "content": [
+    24,
+    59,
+    328,
+    353
+  ],
+  "dialog": [
+    8,
+    8,
+    360,
+    420
+  ],
+  "fixture": "items",
+  "focus": "",
+  "screen": [
+    655,
+    433,
+    376,
+    436
+  ],
+  "size": [
+    360,
+    420
+  ],
+  "title": "items",
+  "widgets": [
+    {
+      "area": [
+        24,
+        59,
+        328,
+        30
+      ],
+      "id": "dropdown",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Dropdown",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        97,
+        328,
+        66
+      ],
+      "id": "list",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "List",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        171,
+        328,
+        66
+      ],
+      "id": "unselected",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "List",
+      "parent": ""
+    }
+  ]
+}

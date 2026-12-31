@@ -1,11 +1,8 @@
-//! World clock: advancing it by seconds, ticks, or budgeted steps, and setting its date.
-
 use greyhack_world_core::Result;
 
 use super::TickReport;
 use crate::routines::RoutineService;
 
-/// Methods of [`World`] for routines clock.
 impl RoutineService {
     pub fn advance_clock(&self, seconds: u64) {
         let now = self.world.time_seconds();
@@ -28,7 +25,7 @@ impl RoutineService {
             .await?;
         self.advance_clock(seconds);
 
-        let report = self.run_due(usize::MAX).await?;
+        let report = self.run_due_routines(usize::MAX).await?;
 
         self.world
             .events()
@@ -50,22 +47,22 @@ impl RoutineService {
 
         let now = self.world.time_seconds();
         let step = self
-            .next_due_at()
+            .next_due_time()
             .await?
             .filter(|&at| at <= target)
             .map_or(target, |at| at.max(now));
-        let mut report = self.report();
+        let mut report = self.create_report();
 
         self.advance_clock(step.saturating_sub(now));
 
         for _ in 0..budget {
-            if !self.run_next_due(&mut report).await? {
+            if !self.run_next_due_routine(&mut report).await? {
                 break;
             }
         }
 
         let complete = self.world.time_seconds() >= target
-            && self.next_due_at().await?.is_none_or(|at| at > target);
+            && self.next_due_time().await?.is_none_or(|at| at > target);
 
         self.world
             .events()
@@ -88,12 +85,10 @@ impl RoutineService {
 }
 
 impl crate::World {
-    /// Advances world time and routines.
     pub async fn tick(&self, seconds: u64) -> Result<TickReport> {
         self.modules.routines.tick(seconds).await
     }
 
-    /// Advances to the next due routine or target with a bounded routine budget.
     pub async fn advance_step(&self, target: u64, budget: usize) -> Result<bool> {
         self.modules.routines.advance_step(target, budget).await
     }

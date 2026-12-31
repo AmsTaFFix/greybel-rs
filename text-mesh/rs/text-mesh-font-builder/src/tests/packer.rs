@@ -4,10 +4,10 @@ use super::{AtlasPacker, PackedRect};
 fn should_place_the_first_rectangle_at_the_origin() {
     let mut packer = AtlasPacker::new(100, 100);
 
-    let placed = packer.insert(10, 20);
+    let result = packer.insert(10, 20);
 
     assert_eq!(
-        placed,
+        result,
         Some(PackedRect {
             x: 0,
             y: 0,
@@ -24,11 +24,7 @@ fn should_place_like_unitys_best_short_side_fit() {
 
     let positions: Vec<Option<(u32, u32)>> = sizes
         .iter()
-        .map(|&(width, height)| {
-            packer
-                .insert(width, height)
-                .map(|placed| (placed.x, placed.y))
-        })
+        .map(|&(width, height)| packer.insert(width, height).map(|rect| (rect.x, rect.y)))
         .collect();
 
     assert_eq!(
@@ -43,9 +39,9 @@ fn should_refuse_a_rectangle_no_free_space_contains() {
 
     packer.insert(50, 30);
 
-    let placed = packer.insert(30, 30);
+    let result = packer.insert(30, 30);
 
-    assert_eq!(placed, None);
+    assert_eq!(result, None);
 }
 
 #[test]
@@ -55,15 +51,15 @@ fn should_never_overlap_placed_rectangles() {
         .map(|index| (5 + (index * 37) % 23, 5 + (index * 53) % 29))
         .collect();
 
-    let placed: Vec<PackedRect> = sizes
+    let rects: Vec<PackedRect> = sizes
         .iter()
         .filter_map(|&(width, height)| packer.insert(width, height))
         .collect();
 
-    assert!(placed.len() > 50);
-    for (index, first) in placed.iter().enumerate() {
+    assert!(rects.len() > 50);
+    for (index, first) in rects.iter().enumerate() {
         assert!(first.right() <= 256 && first.top() <= 256, "{first:?}");
-        for second in &placed[index + 1..] {
+        for second in &rects[index + 1..] {
             assert!(!first.intersects(*second), "{first:?} {second:?}");
         }
     }

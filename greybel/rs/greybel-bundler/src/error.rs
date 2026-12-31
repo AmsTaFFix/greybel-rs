@@ -16,6 +16,25 @@ pub enum BuildError {
         max_chars: usize,
         required_chars: usize,
     },
+    #[error(
+        "Splitting {path}: expanded source has {chars} characters; Grey Hack compiles at most 4,000,000."
+    )]
+    SplitProgramLengthLimit { path: String, chars: usize },
+    #[error(
+        "Splitting {path}: line {line} has {chars} characters, over the configured maximum of {max_chars}; move a line break into it."
+    )]
+    SplitLineLengthLimit {
+        path: String,
+        line: usize,
+        chars: usize,
+        max_chars: usize,
+    },
+    #[error(
+        "Splitting {path}: it imports oversized {dependency}; only entry files can import split output because Grey Hack expands imports once."
+    )]
+    SplitImportDepth { path: String, dependency: String },
+    #[error("Splitting {file}: part {path} already exists in the build output.")]
+    SplitPartCollision { file: String, path: String },
     #[error(transparent)]
     Transpile(#[from] TranspileError),
 }

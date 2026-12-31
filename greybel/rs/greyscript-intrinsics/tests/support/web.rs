@@ -9,7 +9,6 @@ shell.launch("/bin/ls", "/home")
 print command_info("ls_usage")
 "#;
 
-/// The lines a program printed.
 #[derive(Default)]
 pub struct Lines(pub RefCell<Vec<String>>);
 

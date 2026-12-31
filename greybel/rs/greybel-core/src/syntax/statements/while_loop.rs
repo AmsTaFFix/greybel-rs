@@ -1,5 +1,4 @@
 use super::loop_block::{LoopNode, PendingLoop};
-use super::shortcut::parse_shortcut_statement;
 use crate::ast::{AstNode, DumpContext, NodeFieldContainer, NodeId, NodeList};
 use crate::error::ParseResult;
 use crate::lexer::Keyword;
@@ -54,9 +53,9 @@ impl KeywordStatement for WhileRule {
         let start = parser.prev().span();
         let condition = parser.parse_expr(None)?;
 
-        if parser.grammar().single_line_loops && !parser.is_at_any(groups::BLOCK_END_OF_LINE) {
+        if parser.grammar().shorthand_loops && !parser.is_at_any(groups::BLOCK_END_OF_LINE) {
             let depth = parser.stream.blocks.depth();
-            let item = parse_shortcut_statement(parser)?;
+            let item = parser.parse_shorthand_statement()?;
             let body = parser.stream.nodes.push_list(&[item]);
             let node = parser.alloc(While { condition, body }, parser.span_from(&start));
 

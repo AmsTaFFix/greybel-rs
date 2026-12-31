@@ -1,10 +1,8 @@
-//! Router address, settings, port, and device intrinsics (`RouterIntrinsics`), one file per method.
-
 use greybel_interpreter::{Native, Value, Vm};
 
 use crate::error::IntrinsicError;
 use crate::game::client::object::{GameObject, Kind};
-use crate::game::client::receiver::receiver;
+use crate::game::client::receiver::find_receiver;
 use crate::game::client::{object, receiver};
 use crate::protocol::ObjectId;
 
@@ -36,12 +34,10 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ("firewall_rules", &firewall_rules::firewall_rules::NATIVE),
 ];
 
-/// Returns the server identity of router object `this`.
-fn router_id(vm: &Vm, this: &Value) -> Option<ObjectId> {
-    receiver::<receiver::Router>(vm, this).map(|router| router.reference())
+fn find_router_id(vm: &Vm, this: &Value) -> Option<ObjectId> {
+    find_receiver::<receiver::Router>(vm, this).map(|router| router.reference())
 }
 
-/// Constructs the router object for server-issued `id`.
 pub(crate) fn create(vm: &mut Vm, id: ObjectId) -> Result<Value, IntrinsicError> {
-    object::create_of(vm, Kind::Router, GameObject::Router, id)
+    object::create_from_id(vm, Kind::Router, GameObject::Router, id)
 }

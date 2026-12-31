@@ -1,5 +1,3 @@
-//! Runtime state, controller commands, and service loop for one active program.
-
 mod command;
 mod controller;
 mod host;
@@ -12,24 +10,25 @@ use std::rc::Rc;
 pub(crate) use command::{Command, CommandQueue, Reply};
 pub use controller::Controller;
 use futures_util::future::{Either, select};
-pub use host::{Host, Io};
+pub use host::Host;
 pub(crate) use state::RuntimeState;
 use tokio::sync::mpsc;
+use typedef_core::Bytes;
 pub use yielder::Yielder;
 
 #[cfg(feature = "game")]
 use crate::program::GameProgram;
 use crate::program::MockProgram;
-use crate::protocol::{Environment, Exit, Launch, LaunchFailure, RunUser};
+use crate::protocol::{
+    Environment, Exit, GameCaptureFailure, GameImage, Launch, LaunchFailure, RunUser,
+};
 
-/// Executes one program at a time with host resources and controller commands.
 pub struct Runtime<H: Host> {
     state: Rc<RuntimeState<H>>,
     commands: CommandQueue,
 }
 
 impl<H: Host> Runtime<H> {
-    /// Creates a runtime/controller pair sharing state and a command queue for `host`.
     #[must_use]
     pub fn with_host(host: H) -> (Self, Controller<H>) {
         let (sender, commands) = mpsc::unbounded_channel();
@@ -45,8 +44,6 @@ impl<H: Host> Runtime<H> {
         )
     }
 
-    /// Sets the host event `yielder` invoked on program self-yields so messages such as pause can be processed between
-    /// program tasks.
     #[must_use]
     pub fn with_yielder(self, yielder: Yielder) -> Self {
         self.state.yielder.replace(Some(yielder));
@@ -54,13 +51,11 @@ impl<H: Host> Runtime<H> {
         self
     }
 
-    /// Returns this runtime's host.
     #[must_use]
     pub fn host(&self) -> &H {
         &self.state.host
     }
 
-    /// Processes launches until all controllers drop or the host close event completes.
     pub async fn serve(mut self) {
         let mut close_event = pin!(self.state.host.close_event());
 
@@ -75,15 +70,30 @@ impl<H: Host> Runtime<H> {
             };
 
             match command {
-                Command::Launch(launch, reply) => reply(self.launch(launch).await),
+                Command::Launch(launch, reply) => reply(self.launch(*launch).await),
+                Command::CaptureGameTerminal(width, height, reply) => {
+                    let result = if width == 0 || height == 0 {
+                        Err("Terminal image width and height must be positive.".to_owned())
+                    } else {
+                        self.state.game_image.borrow().clone().unwrap_or_else(|| {
+                            Err("No game terminal image is available.".to_owned())
+                        })
+                    };
+
+                    reply(
+                        result
+                            .map(|png| GameImage { png: Bytes(png) })
+                            .map_err(|message| GameCaptureFailure::Unavailable { message }),
+                    );
+                }
                 command => command.refuse(),
             }
         }
     }
 
-    /// Executes the launch in its selected environment until exit.
     async fn launch(&mut self, launch: Launch<'static>) -> Result<Exit, LaunchFailure> {
         self.state.breakpoints.borrow_mut().reset_hits();
+        self.state.game_image.replace(None);
 
         match &launch.environment {
             Environment::Mock {

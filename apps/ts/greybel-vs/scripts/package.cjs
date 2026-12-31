@@ -1,20 +1,15 @@
-// Packages the extension once per VS Code platform given (`node scripts/package.cjs web darwin-arm64 ...`): the `web`
-// package carries the workers the browser entry runs, each native package the binaries of its platform. Both entries
-// go into every package, as vsce requires each entry package.json declares. What goes in is listed here, handed to
-// vsce as its ignore file.
+// No native programs: the desktop extension downloads greybel into the toolchain store when the user agrees.
 const { execFileSync } = require('node:child_process');
-const { mkdirSync, writeFileSync } = require('node:fs');
+const { mkdtempSync, readdirSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
-
-const { RUST_TARGETS, buildBinaries, copyBinaries } = require('./build-binaries.cjs');
+const { REPOSITORY } = require('greybel-endpoints');
 
 const ROOT = resolve(__dirname, '..');
 const VSCE = require.resolve('@vscode/vsce/vsce');
-/** Where README.md's relative links point on the Marketplace and Open VSX pages. */
-const CONTENT_URL = 'https://github.com/ayecue/greybel-rs/blob/main/apps/ts/greybel-vs';
-const IMAGES_URL = 'https://github.com/ayecue/greybel-rs/raw/main/apps/ts/greybel-vs';
+const CONTENT_URL = `${REPOSITORY}/blob/main/apps/ts/greybel-vs`;
+const IMAGES_URL = `${REPOSITORY}/raw/main/apps/ts/greybel-vs`;
 
-/** Files every package carries; vsce adds package.json itself. */
 const SHARED = [
   'README.md',
   'CHANGELOG.md',
@@ -23,7 +18,6 @@ const SHARED = [
   'icons/**',
   'snippets.json',
   'themes/grey-hack-color-theme.json',
-  'schemas/greybel.schema.json',
   'dist/extension.js',
   'dist/extension.browser.js',
   'dist/greyscript.tmLanguage.json',
@@ -32,10 +26,19 @@ const SHARED = [
   'dist/api-reference.js',
   'dist/api-reference.wasm',
   'dist/preview.js',
-  'dist/preview.wasm'
+  'dist/preview.wasm',
+  'dist/preview.css',
+  'dist/script-window.js',
+  'dist/script-window.wasm',
+  'dist/overview.js',
+  'dist/overview.css',
+  'dist/setup.js',
+  'dist/setup.css',
+  'dist/codicon.ttf'
 ];
-const NATIVE = ['dist/bin/**'];
 const WEB = [
+  'dist/daemon-web.js',
+  'dist/daemon-web.wasm',
   'dist/lsp-web.js',
   'dist/lsp-web.wasm',
   'dist/runtime-web.js',
@@ -45,48 +48,36 @@ const WEB = [
   'dist/builder-web.js',
   'dist/builder-web.wasm'
 ];
+const DESKTOP = ['dist/node-worker-scope.js'];
 
-const PLATFORMS = ['web', ...Object.keys(RUST_TARGETS)];
-// `--binaries <folder>` takes each native platform's programs from `<folder>/<platform>` instead of building them.
-const args = process.argv.slice(2);
-const binariesIndex = args.indexOf('--binaries');
-const binaries = binariesIndex === -1 ? undefined : args[binariesIndex + 1];
-const targets =
-  binariesIndex === -1 ? args : args.filter((_, index) => index !== binariesIndex && index !== binariesIndex + 1);
-if (targets.length === 0 || targets.some((target) => !PLATFORMS.includes(target))) {
-  throw new Error(`Name the platforms to package: ${PLATFORMS.join(', ')}`);
+const packageFiles = new Set([...SHARED, ...WEB, ...DESKTOP]);
+const extraFiles = readdirSync(join(ROOT, 'dist'))
+  .map((file) => `dist/${file}`)
+  .filter((file) => !packageFiles.has(file) && !file.endsWith('.map'));
+
+if (extraFiles.length > 0) {
+  throw new Error(`dist has files no list of scripts/package.cjs names: ${extraFiles.join(', ')}`);
 }
 
-for (const target of targets) {
-  const web = target === 'web';
-  if (!web && binaries !== undefined) {
-    copyBinaries(resolve(binaries, target), target);
-  } else if (!web) {
-    buildBinaries({ target });
+// The prepublish compile deletes out, so the ignore file lives outside the package.
+const ignoreFile = join(mkdtempSync(join(tmpdir(), 'greybel-vs-package-')), 'universal.vscodeignore');
+writeFileSync(ignoreFile, ['**', ...[...SHARED, ...WEB, ...DESKTOP].map((file) => `!${file}`)].join('\n'));
+
+execFileSync(
+  process.execPath,
+  [
+    VSCE,
+    'package',
+    '--no-dependencies',
+    '--ignoreFile',
+    ignoreFile,
+    '--baseContentUrl',
+    CONTENT_URL,
+    '--baseImagesUrl',
+    IMAGES_URL
+  ],
+  {
+    cwd: ROOT,
+    stdio: 'inherit'
   }
-
-  const ignoreFile = join(ROOT, 'out', 'package', `${target}.vscodeignore`);
-  mkdirSync(join(ROOT, 'out', 'package'), { recursive: true });
-  writeFileSync(ignoreFile, ['**', ...[...SHARED, ...(web ? WEB : NATIVE)].map((file) => `!${file}`)].join('\n'));
-
-  execFileSync(
-    process.execPath,
-    [
-      VSCE,
-      'package',
-      '--no-dependencies',
-      '--target',
-      target,
-      '--ignoreFile',
-      ignoreFile,
-      '--baseContentUrl',
-      CONTENT_URL,
-      '--baseImagesUrl',
-      IMAGES_URL
-    ],
-    {
-      cwd: ROOT,
-      stdio: 'inherit'
-    }
-  );
-}
+);

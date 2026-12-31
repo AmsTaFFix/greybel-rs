@@ -3,9 +3,8 @@ import { StopReason, type Evaluation, type SourceLocation } from 'greybel-runtim
 export interface ConsoleEntry {
   readonly kind: 'input' | 'output' | 'error' | 'log';
   readonly text: string;
-  /** An expandable result while `stop` is the current stop. */
   readonly evaluation?: Evaluation;
-  readonly stop: number;
+  readonly stopNumber: number;
 }
 
 const STOP_REASONS: Readonly<Record<StopReason, string>> = {
@@ -16,14 +15,12 @@ const STOP_REASONS: Readonly<Record<StopReason, string>> = {
   [StopReason.Pause]: 'Paused'
 };
 
-/** A terminal's debugger state for one debug run: the last stop, the open variables and the console. */
 export class DebugState {
   isActive = false;
   stopReason: StopReason | undefined;
   stopLocation: SourceLocation | undefined;
   /** Incremented on each stop; variable and evaluation references are valid only until the next one. */
-  stop = 0;
-  /** Paths of the open variable nodes, retained across stops. */
+  stopNumber = 0;
   readonly openPaths = new Set<string>();
   /** Inputs, oldest first. */
   readonly history: string[] = [];
@@ -48,11 +45,11 @@ export class DebugState {
   recordStop(reason: StopReason, location: SourceLocation | undefined): void {
     this.stopReason = reason;
     this.stopLocation = location;
-    this.stop += 1;
+    this.stopNumber += 1;
   }
 
   addEntry(kind: ConsoleEntry['kind'], text: string, evaluation?: Evaluation): void {
-    this.entries = [...this.entries, { kind, text, evaluation, stop: this.stop }];
+    this.entries = [...this.entries, { kind, text, evaluation, stopNumber: this.stopNumber }];
   }
 
   addInput(code: string): void {
@@ -60,12 +57,11 @@ export class DebugState {
     this.addEntry('input', code);
   }
 
-  /** Undefined while the program runs. */
   describeStop(describeLocation: (location: SourceLocation) => string): string | undefined {
     if (this.stopReason === undefined) return undefined;
 
-    const at = this.stopLocation === undefined ? '' : ` at ${describeLocation(this.stopLocation)}`;
+    const locationSuffix = this.stopLocation === undefined ? '' : ` at ${describeLocation(this.stopLocation)}`;
 
-    return `${STOP_REASONS[this.stopReason]}${at}`;
+    return `${STOP_REASONS[this.stopReason]}${locationSuffix}`;
   }
 }

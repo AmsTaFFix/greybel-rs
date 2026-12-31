@@ -1,12 +1,10 @@
-//! Implements .NET group numbering, including forward references.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::FxHashMap;
 
 use super::ast::Node;
 use super::class;
-use super::cursor::{Cursor, is_word_char};
+use super::cursor::{Cursor, is_word_character};
 use super::error::Reason;
 use super::options::Options;
 
@@ -22,49 +20,53 @@ impl SlotTable {
         let mut slots = Self::default();
         let mut names = Vec::new();
         let mut group_stack = Vec::new();
-        let mut autocap = 1;
-        let mut condition_next = false;
+        let mut next_capture_number = 1;
+        let mut expects_condition = false;
 
         loop {
-            let start = cursor.position();
-            let Some(c) = cursor.bump() else { break };
+            let start_position = cursor.position();
+            let Some(character) = cursor.advance() else {
+                break;
+            };
 
-            match c {
+            match character {
                 '\\' if cursor.peek().is_some() => skip_escape(&mut cursor)?,
-                '#' if options.ignore_whitespace => {
-                    cursor.reset(start);
-                    cursor.skip_blank(true)?;
+                '#' if options.ignores_whitespace => {
+                    cursor.reset(start_position);
+                    cursor.skip_trivia(true)?;
                 }
                 '[' => class::skip(&mut cursor)?,
                 ')' => {
-                    if let Some(outer) = group_stack.pop() {
-                        options = outer;
+                    if let Some(outer_options) = group_stack.pop() {
+                        options = outer_options;
                     }
                 }
                 '(' if cursor.remainder().starts_with("?#") => {
-                    cursor.reset(start);
-                    cursor.skip_blank(options.ignore_whitespace)?;
+                    cursor.reset(start_position);
+                    cursor.skip_trivia(options.ignores_whitespace)?;
                 }
                 '(' => {
                     group_stack.push(options);
 
-                    let condition = std::mem::take(&mut condition_next);
+                    let condition = std::mem::take(&mut expects_condition);
 
                     if !cursor.consume('?') {
-                        if !(options.explicit_capture || condition) {
-                            slots.numbers.insert(autocap);
-                            autocap += 1;
+                        if !(options.is_explicit_capture || condition) {
+                            slots.numbers.insert(next_capture_number);
+                            next_capture_number += 1;
                         }
                     } else if matches!(cursor.peek(), Some('<' | '\''))
                         && cursor.peek_nth(1).is_some()
                     {
-                        cursor.bump();
+                        cursor.advance();
 
                         match cursor.peek() {
                             Some('1'..='9') => {
-                                slots.numbers.insert(cursor.decimal()?);
+                                slots.numbers.insert(cursor.parse_decimal()?);
                             }
-                            Some(c) if c != '0' && is_word_char(c) => names.push(cursor.name()),
+                            Some(character) if character != '0' && is_word_character(character) => {
+                                names.push(cursor.take_name())
+                            }
                             _ => {}
                         }
                     } else {
@@ -72,10 +74,10 @@ impl SlotTable {
 
                         match cursor.peek() {
                             Some(')') => {
-                                cursor.bump();
+                                cursor.advance();
                                 group_stack.pop();
                             }
-                            Some('(') => condition_next = true,
+                            Some('(') => expects_condition = true,
                             _ => {}
                         }
                     }
@@ -84,20 +86,20 @@ impl SlotTable {
             }
         }
 
-        let mut next = autocap;
+        let mut next_number = next_capture_number;
 
         for name in names {
             if slots.names.contains_key(name) {
                 continue;
             }
 
-            while slots.numbers.contains(&next) {
-                next += 1;
+            while slots.numbers.contains(&next_number) {
+                next_number += 1;
             }
 
-            slots.numbers.insert(next);
-            slots.names.insert(name.to_owned(), next);
-            next += 1;
+            slots.numbers.insert(next_number);
+            slots.names.insert(name.to_owned(), next_number);
+            next_number += 1;
         }
 
         Ok(slots)
@@ -107,23 +109,26 @@ impl SlotTable {
         number == 0 || self.numbers.contains(&number)
     }
 
-    pub fn number(&self, name: &str) -> Option<u32> {
+    pub fn find_number(&self, name: &str) -> Option<u32> {
         self.names.get(name).copied()
     }
 }
 
 fn skip_escape(cursor: &mut Cursor<'_>) -> Result<(), Reason> {
-    if cursor.peek().is_some_and(|c| "bBAGZzwWsSdDpP".contains(c)) {
-        cursor.bump();
+    if cursor
+        .peek()
+        .is_some_and(|character| "bBAGZzwWsSdDpP".contains(character))
+    {
+        cursor.advance();
 
         return Ok(());
     }
 
-    let start = cursor.position();
+    let start_position = cursor.position();
 
-    if cursor.backreference()?.is_none() {
-        cursor.reset(start);
-        cursor.char_escape()?;
+    if cursor.parse_backreference()?.is_none() {
+        cursor.reset(start_position);
+        cursor.parse_character_escape()?;
     }
 
     Ok(())
@@ -157,18 +162,18 @@ impl GroupTable {
         })
     }
 
-    pub fn index(&self, number: u32) -> Option<usize> {
+    pub fn find_index(&self, number: u32) -> Option<usize> {
         match number {
             0 => Some(0),
             number => self.indices.get(&number).copied(),
         }
     }
 
-    pub fn number(&self, name: &str) -> Option<u32> {
+    pub fn find_number(&self, name: &str) -> Option<u32> {
         self.names.get(name).copied()
     }
 
-    pub fn last(&self) -> u32 {
+    pub fn last_number(&self) -> u32 {
         self.indices.keys().next_back().copied().unwrap_or(0)
     }
 

@@ -1,0 +1,12 @@
+// `toolchains.json` in the toolchains folder of the data folder; Unix times are u32 seconds, as i64 would be JSON
+// strings.
+
+struct ToolchainIndex {
+    toolchains: record<ToolchainRecord> = {},
+}
+
+struct ToolchainRecord {
+    /// Absent for versions another program installed.
+    sha256?: string(64..=64, match "[0-9a-f]*"),
+    last_use: u32,
+}

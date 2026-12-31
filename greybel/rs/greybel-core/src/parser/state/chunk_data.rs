@@ -1,4 +1,4 @@
-use crate::ast::{Comment, NodeId};
+use crate::ast::{Comment, EnvConditionSite, NodeId};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChunkData {
@@ -8,9 +8,10 @@ pub struct ChunkData {
     pub line_items: Vec<NodeId>,
     pub imports: Vec<NodeId>,
     pub includes: Vec<NodeId>,
-    pub injects: Vec<NodeId>,
+    pub inject_directives: Vec<NodeId>,
     pub native_imports: Vec<NodeId>,
-    pub debuggers: Vec<NodeId>,
+    pub debugger_statements: Vec<NodeId>,
+    pub env_conditions: Vec<EnvConditionSite>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -21,9 +22,10 @@ pub struct ChunkDataSnapshot {
     line_items: usize,
     imports: usize,
     includes: usize,
-    injects: usize,
+    inject_directives: usize,
     native_imports: usize,
-    debuggers: usize,
+    debugger_statements: usize,
+    env_conditions: usize,
 }
 
 impl ChunkData {
@@ -36,9 +38,10 @@ impl ChunkData {
             line_items: self.line_items.len(),
             imports: self.imports.len(),
             includes: self.includes.len(),
-            injects: self.injects.len(),
+            inject_directives: self.inject_directives.len(),
             native_imports: self.native_imports.len(),
-            debuggers: self.debuggers.len(),
+            debugger_statements: self.debugger_statements.len(),
+            env_conditions: self.env_conditions.len(),
         }
     }
 
@@ -49,9 +52,11 @@ impl ChunkData {
         self.line_items.truncate(snapshot.line_items);
         self.imports.truncate(snapshot.imports);
         self.includes.truncate(snapshot.includes);
-        self.injects.truncate(snapshot.injects);
+        self.inject_directives.truncate(snapshot.inject_directives);
         self.native_imports.truncate(snapshot.native_imports);
-        self.debuggers.truncate(snapshot.debuggers);
+        self.debugger_statements
+            .truncate(snapshot.debugger_statements);
+        self.env_conditions.truncate(snapshot.env_conditions);
     }
 
     pub fn merge(&mut self, other: Self) {
@@ -61,9 +66,10 @@ impl ChunkData {
         self.line_items.extend(other.line_items);
         self.imports.extend(other.imports);
         self.includes.extend(other.includes);
-        self.injects.extend(other.injects);
+        self.inject_directives.extend(other.inject_directives);
         self.native_imports.extend(other.native_imports);
-        self.debuggers.extend(other.debuggers);
+        self.debugger_statements.extend(other.debugger_statements);
+        self.env_conditions.extend(other.env_conditions);
     }
 }
 

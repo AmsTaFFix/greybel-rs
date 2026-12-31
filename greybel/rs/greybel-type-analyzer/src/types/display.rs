@@ -5,7 +5,8 @@ use greybel_symbols::types;
 
 use super::{FunctionRef, LiteralType, Type, TypeId, TypeTable};
 use crate::model::{
-    FunctionSignature, Key, MapId, MapOrigin, SemanticModel, SignatureParameter, SignatureType,
+    DocumentIndex, FunctionSignature, Key, MapId, MapOrigin, SemanticModel, SignatureParameter,
+    SignatureType, TypeNameId,
 };
 
 const MAX_ENTRIES: usize = 16;
@@ -14,11 +15,24 @@ const MAX_ENTRIES: usize = 16;
 pub(crate) struct TypeNotation<'a> {
     model: &'a SemanticModel,
     types: &'a TypeTable,
+    viewer: Option<DocumentIndex>,
 }
 
 impl<'a> TypeNotation<'a> {
     pub(crate) fn new(model: &'a SemanticModel, types: &'a TypeTable) -> Self {
-        Self { model, types }
+        Self {
+            model,
+            types,
+            viewer: None,
+        }
+    }
+
+    /// Qualifies duplicate type names from other documents.
+    pub(crate) fn qualify_for_document(self, document: DocumentIndex) -> Self {
+        Self {
+            viewer: Some(document),
+            ..self
+        }
     }
 
     pub(crate) fn display(self, ty: TypeId) -> TypeDisplay<'a> {
@@ -93,7 +107,6 @@ impl<'a> TypeNotation<'a> {
         self.format_entries(&entries)
     }
 
-    /// The entries of a custom type's map and of the types it extends, as hovers show them.
     pub(crate) fn custom_type_content(self, map: MapId) -> Option<String> {
         let mut entries: Vec<(String, Vec<TypeId>)> = Vec::new();
 
@@ -138,7 +151,7 @@ impl<'a> TypeNotation<'a> {
 
             if matches!(
                 data.origin,
-                MapOrigin::Custom(_)
+                MapOrigin::Custom { .. }
                     | MapOrigin::GenericInstance(_)
                     | MapOrigin::NestedKey { .. }
                     | MapOrigin::Prototype(_)
@@ -187,9 +200,56 @@ impl<'a> TypeNotation<'a> {
         }
     }
 
-    fn write_object(self, f: &mut fmt::Formatter<'_>, map: MapId) -> fmt::Result {
+    fn class_declaration(self, map: MapId) -> Option<TypeNameId> {
+        if let Some(id) = self.own_class_declaration(map) {
+            return Some(id);
+        }
+
+        let data = self.model.map(map);
+
+        if !matches!(data.origin, MapOrigin::New(_)) {
+            return None;
+        }
+
+        let mut ids = self
+            .types
+            .object_maps(self.model.slot_type(data.isa))
+            .map(|class| self.own_class_declaration(class));
+        let id = ids.next()??;
+
+        ids.all(|other| other == Some(id)).then_some(id)
+    }
+
+    fn own_class_declaration(self, map: MapId) -> Option<TypeNameId> {
         match self.model.map(map).origin {
-            MapOrigin::Custom(name) => f.write_str(self.model.name(name)),
+            MapOrigin::Instance(class) => self.model.class_declaration(class),
+            _ => self.model.class_declaration(map),
+        }
+    }
+
+    fn write_type_name(self, f: &mut fmt::Formatter<'_>, id: TypeNameId) -> fmt::Result {
+        let scope = self.model.type_scope();
+
+        match self.viewer {
+            Some(viewer) => f.write_str(&scope.display_name(viewer, id)),
+            None => f.write_str(&scope.get(id).name),
+        }
+    }
+
+    fn write_object(self, f: &mut fmt::Formatter<'_>, map: MapId) -> fmt::Result {
+        if let Some(id) = self.class_declaration(map) {
+            return self.write_type_name(f, id);
+        }
+
+        match self.model.map(map).origin {
+            MapOrigin::Custom { name, .. } => {
+                let name = self.model.name(name);
+
+                match self.model.type_scope().custom_declaration(name, map) {
+                    Some(id) => self.write_type_name(f, id),
+                    None => f.write_str(name),
+                }
+            }
             MapOrigin::GenericInstance(id) => {
                 let specialization = self.model.generic_instance(id);
 

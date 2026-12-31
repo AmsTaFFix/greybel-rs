@@ -1,5 +1,3 @@
-//! `metaMail` inbox and sending intrinsics (`MetaMailIntrinsics`), one file per method.
-
 use greybel_interpreter::{Native, Value, Vm};
 use greyhack_behaviour::META_MAIL_COOLDOWN;
 
@@ -24,36 +22,31 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ("delete_all", &delete_all::delete_all::NATIVE),
 ];
 
-pub(super) use target::{MailTarget, account_after_cooldown, mail_target};
+pub(super) use target::{MailTarget, resolve_account_after_cooldown, resolve_mail_target};
 
-/// Returns the text produced by every MetaMail method during cooldown (`HelperScript.UseMetaMailCooldownOrError`).
-fn cooldown_text() -> String {
+fn format_cooldown() -> String {
     format!(
         "MetaMail: Wait {} seconds before using mail again.",
         META_MAIL_COOLDOWN.as_secs()
     )
 }
 
-/// Program MetaMail stopwatch (`HelperScript.metaMailCooldownWatch`).
 struct MetaMailWatch;
 
-/// Applies the program MetaMail cooldown, then the player's (`HelperScript.UseMetaMailCooldownOrError`).
-/// Returns the common method response while either cooldown is active, otherwise none.
-fn cooldown(vm: &mut Vm) -> Result<Option<Value>, IntrinsicError> {
+fn check_cooldown(vm: &mut Vm) -> Result<Option<Value>, IntrinsicError> {
     if stopwatch::elapsed_ms::<MetaMailWatch>(vm)
         .is_some_and(|elapsed| elapsed < META_MAIL_COOLDOWN.as_millis())
     {
-        return Ok(Some(Value::from(cooldown_text())));
+        return Ok(Some(Value::from(format_cooldown())));
     }
 
     stopwatch::restart::<MetaMailWatch>(vm);
 
     let now = vm.clock().now();
 
-    Ok((!game(vm)?.server.use_mail_cooldown(now)).then(|| Value::from(cooldown_text())))
+    Ok((!game(vm)?.server.use_mail_cooldown(now)).then(|| Value::from(format_cooldown())))
 }
 
-/// Constructs the mail account object for server-issued `id`.
 pub(crate) fn create(vm: &mut Vm, id: ObjectId) -> Result<Value, IntrinsicError> {
-    object::create_of(vm, Kind::MetaMail, GameObject::MetaMail, id)
+    object::create_from_id(vm, Kind::MetaMail, GameObject::MetaMail, id)
 }

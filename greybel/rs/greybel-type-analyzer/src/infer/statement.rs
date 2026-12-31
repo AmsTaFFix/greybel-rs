@@ -1,5 +1,6 @@
 use std::{iter, mem};
 
+use greybel_core::syntax::greybel::Switch;
 use greybel_core::{NodeId, NodeKind};
 use greybel_symbols::Keyword;
 use greybel_symbols::annotations::Tag;
@@ -16,7 +17,7 @@ const MAX_LOOP_ITERATIONS: usize = 8;
 impl<'a> Inference<'a> {
     pub(crate) fn infer_block(&mut self, body: &[NodeId]) {
         let mut terminator = None;
-        let mut is_reported = false;
+        let mut has_dead_code_report = false;
 
         for &statement in body {
             if matches!(
@@ -27,7 +28,7 @@ impl<'a> Inference<'a> {
             }
 
             if let Some(terminator) = terminator
-                && !is_reported
+                && !has_dead_code_report
                 && !self.ast().span(statement).is_empty()
             {
                 self.report(
@@ -35,13 +36,13 @@ impl<'a> Inference<'a> {
                     statement,
                     format!("Unreachable code after {terminator}."),
                 );
-                is_reported = true;
+                has_dead_code_report = true;
             }
 
-            let was_reachable = self.flow.is_reachable();
+            let is_entry_reachable = self.flow.state.is_reachable();
 
             self.infer_statement(statement);
-            if was_reachable && !self.flow.is_reachable() {
+            if is_entry_reachable && !self.flow.state.is_reachable() {
                 terminator = Some(self.terminator_name(statement));
             }
         }
@@ -77,7 +78,7 @@ impl<'a> Inference<'a> {
         match ast.kind(node) {
             NodeKind::Enum(enumeration) => {
                 self.infer_statement(enumeration.assignment);
-                self.register_enum_type(enumeration);
+                self.register_enum_type(node, enumeration);
             }
             NodeKind::DestructuringAssignment(assignment) => {
                 for &statement in ast.list(assignment.statements) {
@@ -86,22 +87,33 @@ impl<'a> Inference<'a> {
             }
             NodeKind::Switch(switch) => {
                 for &statement in ast.list(switch.statements) {
-                    self.infer_statement(statement);
+                    match ast.kind(statement) {
+                        NodeKind::If(chain) => self.infer_if(ast.list(chain.clauses), Some(switch)),
+                        _ => self.infer_statement(statement),
+                    }
                 }
 
                 self.validate_switch_cases(node, switch);
             }
             NodeKind::Export(export) => {
+                self.validate_export(node);
+                self.insert_exports_map();
+
                 for &statement in ast.list(export.statements) {
                     self.infer_statement(statement);
                 }
             }
             NodeKind::Class(class) => {
+                if class.has_export {
+                    self.validate_export(node);
+                    self.insert_exports_map();
+                }
+
                 for &statement in ast.list(class.statements) {
                     self.infer_statement(statement);
                 }
 
-                self.register_class(class);
+                self.register_class(node, class);
             }
             NodeKind::Assert(assert) => {
                 self.infer_value(assert.condition);
@@ -112,7 +124,7 @@ impl<'a> Inference<'a> {
                     self.infer_value(message);
                 }
 
-                self.refine_flow(&guard.when_true);
+                self.flow.refine(&mut self.types, &guard.true_facts);
             }
             _ => {}
         }
@@ -124,11 +136,11 @@ impl<'a> Inference<'a> {
         match ast.kind(node) {
             NodeKind::Assignment(assignment) => {
                 self.validate_self_assignment(assignment.variable, assignment.init);
-                self.custom_map = self.custom_map_at(node, assignment.init);
+                self.position.custom_map = self.custom_map_at(node, assignment.init);
 
                 let mut value = self.infer_value(assignment.init);
 
-                self.custom_map = None;
+                self.position.custom_map = None;
                 if let Some(annotation_type) = self.annotated_type_at(node) {
                     self.validate_declared_type(assignment.variable, annotation_type, value);
                     value = annotation_type;
@@ -145,12 +157,12 @@ impl<'a> Inference<'a> {
                     None => TypeId::NULL,
                 };
 
-                if let ScopeId::Function(function) = self.current_scope {
+                if let ScopeId::Function(function) = self.position.scope {
                     let data = self.model.function(function);
-                    let is_annotated = data.doc.as_ref().is_some_and(|doc| doc.returns.is_some());
+                    let has_annotation = data.doc.as_ref().is_some_and(|doc| doc.returns.is_some());
                     let (slot, site) = (data.return_slot, data.site);
 
-                    if is_annotated {
+                    if has_annotation {
                         let name = self.function_name(site.node);
                         let annotation_type = self.model.slot_type(slot);
 
@@ -166,9 +178,9 @@ impl<'a> Inference<'a> {
                     }
                 }
 
-                self.flow.set_unreachable();
+                self.flow.state.set_unreachable();
             }
-            NodeKind::If(statement) => self.infer_if(ast.list(statement.clauses)),
+            NodeKind::If(statement) => self.infer_if(ast.list(statement.clauses), None),
             NodeKind::While(statement) => {
                 let condition = statement.condition;
 
@@ -187,7 +199,7 @@ impl<'a> Inference<'a> {
 
                 let index = self.identifier_name(statement.variable).map(|name| {
                     let index = self.model.insert_variable(
-                        self.current_scope,
+                        self.position.scope,
                         &format!("{LOOP_INDEX_PREFIX}{name}{LOOP_INDEX_SUFFIX}"),
                     );
 
@@ -199,8 +211,8 @@ impl<'a> Inference<'a> {
                 self.infer_loop(node, ast.list(statement.body), |this| {
                     this.assign(statement.variable, item, statement.sequence);
                     if let Some(index) = index {
-                        this.add_assignment(this.current_scope, index);
-                        this.flow.assign(index, TypeId::NUMBER);
+                        this.flow.add_assignment(this.position.scope, index);
+                        this.flow.state.assign(index, TypeId::NUMBER);
                     }
 
                     (Guard::default(), false)
@@ -214,9 +226,10 @@ impl<'a> Inference<'a> {
             | NodeKind::Assert(_) => {
                 self.infer_greybel_statement(node);
             }
-            NodeKind::Break(_) => self.exit_iteration(true),
-            NodeKind::Continue(_) => self.exit_iteration(false),
-            NodeKind::Noop(_) | NodeKind::Invalid(_) | NodeKind::TypeStatement(_) => {}
+            NodeKind::Break(_) => self.flow.exit_iteration(true),
+            NodeKind::Continue(_) => self.flow.exit_iteration(false),
+            NodeKind::Noop(_) | NodeKind::InvalidCodeExpression(_) | NodeKind::TypeStatement(_) => {
+            }
             NodeKind::Import(_)
             | NodeKind::Include(_)
             | NodeKind::ImportCode(_)
@@ -233,27 +246,34 @@ impl<'a> Inference<'a> {
         }
     }
 
-    fn infer_if(&mut self, clauses: &[NodeId]) {
+    fn infer_if(&mut self, clauses: &[NodeId], switch: Option<&Switch>) {
         let ast = self.ast();
-        let entry = self.flow.clone();
+        let entry = self.flow.state.clone();
         let mut previous_false = FactTable::default();
         let mut ends = Vec::new();
         let mut has_else = false;
 
-        for &clause in clauses {
-            self.flow = self.with_facts(&entry, &previous_false);
+        for (index, &clause) in clauses.iter().enumerate() {
+            self.flow.state = self
+                .flow
+                .clone_with_facts(&mut self.types, &entry, &previous_false);
 
             match ast.kind(clause) {
                 NodeKind::IfClause(clause) => {
                     self.infer_value(clause.condition);
                     self.validate_condition(clause.condition);
 
-                    let guard = self.condition_guard(clause.condition);
+                    let guard = match switch {
+                        Some(switch) => {
+                            self.switch_case_guard(switch.subject, &switch.cases[index])
+                        }
+                        None => self.condition_guard(clause.condition),
+                    };
 
-                    self.refine_flow(&guard.when_true);
+                    self.flow.refine(&mut self.types, &guard.true_facts);
                     self.infer_block(ast.list(clause.body));
                     previous_false =
-                        previous_false.intersection(&guard.when_false, &mut self.types);
+                        previous_false.intersection(&guard.false_facts, &mut self.types);
                 }
                 NodeKind::ElseClause(clause) => {
                     self.infer_block(ast.list(clause.body));
@@ -262,14 +282,17 @@ impl<'a> Inference<'a> {
                 _ => continue,
             }
 
-            ends.push(mem::take(&mut self.flow));
+            ends.push(mem::take(&mut self.flow.state));
         }
 
         if !has_else {
-            ends.push(self.with_facts(&entry, &previous_false));
+            ends.push(
+                self.flow
+                    .clone_with_facts(&mut self.types, &entry, &previous_false),
+            );
         }
 
-        self.flow = self.join_all_flows(ends);
+        self.flow.state = self.join_all_flows(ends);
     }
 
     fn infer_loop(
@@ -278,76 +301,71 @@ impl<'a> Inference<'a> {
         body: &[NodeId],
         mut start_iteration: impl FnMut(&mut Self) -> (Guard, bool),
     ) {
-        let key = (self.site(node), self.context.current);
-        let entry = mem::take(&mut self.flow);
-        let mut header = match self.previous.loop_back_states.get(&key).cloned() {
+        let key = (self.position.site(node), self.position.context.current);
+        let entry = mem::take(&mut self.flow.state);
+        let mut header = match self.flow.loop_back_state(&key).cloned() {
             Some(back) => self.join_flows(entry.clone(), &back),
             None => entry.clone(),
         };
-        let reports = (
-            self.pass.diagnostics.len(),
-            self.pass.deferred_diagnostics.len(),
-        );
-        let visited_documents = self.pass.visited_documents.len();
-        let node_types = self.node_type_log.len();
+        let report_counts = self.pass.report_counts();
+        let document_count = self.pass.visits.documents.len();
+        let rollback_point = self.node_types.rollback_point();
         let mut iteration = 1;
-        let max_iterations = if self.pass.number == 0 {
+        let max_iterations = if self.pass.index == 0 {
             1
         } else {
             MAX_LOOP_ITERATIONS
         };
 
         if max_iterations > 1 {
-            self.repeatable_loops += 1;
+            self.node_types.enter_repeatable_loop();
         }
 
         loop {
-            self.flow = header.clone();
+            self.flow.state = header.clone();
 
             let (guard, is_endless) = start_iteration(self);
 
-            self.enter_loop();
-            self.refine_flow(&guard.when_true);
+            self.flow.enter_loop();
+            self.flow.refine(&mut self.types, &guard.true_facts);
             self.infer_block(body);
 
-            let frame = self.exit_loop();
-            let end = mem::take(&mut self.flow);
-            let back = self.join_all_flows(iter::once(end).chain(frame.continues));
+            let frame = self.flow.exit_loop();
+            let end = mem::take(&mut self.flow.state);
+            let back = self.join_all_flows(iter::once(end).chain(frame.continue_states));
             let next_header = self.join_flows(entry.clone(), &back);
             let is_stable = next_header == header;
 
             if is_stable
                 || iteration == max_iterations
-                || self.pass.visited_documents.len() != visited_documents
+                || self.pass.visits.documents.len() != document_count
             {
                 if !is_stable {
                     self.pass.has_changes = true;
                 }
 
-                self.previous.loop_back_states.insert(key, back);
+                self.flow.insert_loop_back_state(key, back);
 
-                let mut exits = frame.breaks;
+                let mut exits = frame.break_states;
 
                 if !is_endless {
-                    exits.push(self.with_facts(&header, &guard.when_false));
+                    exits.push(self.flow.clone_with_facts(
+                        &mut self.types,
+                        &header,
+                        &guard.false_facts,
+                    ));
                 }
 
-                self.flow = self.join_all_flows(exits);
+                self.flow.state = self.join_all_flows(exits);
                 if max_iterations > 1 {
-                    self.repeatable_loops -= 1;
-                    if self.repeatable_loops == 0 {
-                        self.node_type_log.clear();
-                    }
+                    self.node_types.exit_repeatable_loop();
                 }
 
                 return;
             }
 
-            self.pass.diagnostics.truncate(reports.0);
-            self.pass.deferred_diagnostics.truncate(reports.1);
-            for (document, node, node_type) in self.node_type_log.drain(node_types..).rev() {
-                self.node_types[document as usize][node.index()] = node_type;
-            }
+            self.pass.truncate_reports(report_counts);
+            self.node_types.roll_back(rollback_point);
 
             header = next_header;
             iteration += 1;
@@ -380,9 +398,10 @@ impl<'a> Inference<'a> {
     }
 
     fn key_value_pair_type(&mut self, node: NodeId, key: TypeId, value: TypeId) -> TypeId {
-        let map = self
-            .model
-            .insert_map_in(MapOrigin::Iteration(self.site(node)), self.context.current);
+        let map = self.model.insert_map_in(
+            MapOrigin::Iteration(self.position.site(node)),
+            self.position.context.current,
+        );
         let object = self.object_type(map);
 
         self.assign_entry(object, KeyRef::String(ENTRY_KEY), key);

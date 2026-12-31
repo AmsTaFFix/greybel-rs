@@ -1,21 +1,27 @@
+import { ManifestText } from 'greybel-project';
+import picomatch from 'picomatch';
 import { URI } from 'vscode-uri';
 
 import { MANIFEST_PATH } from './content.js';
 
-/** Converts project paths such as `lib/util.src` to file URIs under `file:///` and back. */
+interface AssetPattern {
+  readonly includes: (path: string) => boolean;
+  readonly excludes: (path: string) => boolean;
+}
+
 export class PathResolver {
   readonly #root = URI.file('/');
+  readonly #assetPatterns = new Map<string, AssetPattern>();
 
   get rootUri(): string {
     return this.#root.toString();
   }
 
-  toUri(path: string): string {
+  resolveUri(path: string): string {
     return URI.file(`/${path}`).toString();
   }
 
-  /** Undefined outside the project. */
-  toPath(uri: string): string | undefined {
+  resolvePath(uri: string): string | undefined {
     let target: URI;
 
     try {
@@ -31,7 +37,6 @@ export class PathResolver {
     return target.path.slice(1);
   }
 
-  /** Returns an error message for an invalid path. */
   findProblem(path: string): string | undefined {
     if (path === '') return 'A file needs a name.';
     if (path.startsWith('/') || path.endsWith('/')) return 'A path neither starts nor ends with a slash.';
@@ -42,6 +47,10 @@ export class PathResolver {
       return 'A path has no empty, "." or ".." folder.';
     }
 
+    if (!this.isProjectFile(path)) {
+      return `${path} isn't a script: scripts end in .src, .gs or .ms; other files are ${MANIFEST_PATH}, .env files and assets matching build.assets.files of ${MANIFEST_PATH}.`;
+    }
+
     return undefined;
   }
 
@@ -49,7 +58,55 @@ export class PathResolver {
     return text.trim().replaceAll('\\', '/');
   }
 
-  /** Also matches the `greybel.json` of a nested folder. */
+  isProjectFile(path: string): boolean {
+    return /\.(src|gs|ms|env)$/.test(path) || this.isManifest(path) || this.isAsset(path);
+  }
+
+  isScript(path: string): boolean {
+    return /\.(src|gs|ms)$/.test(path);
+  }
+
+  isAsset(path: string): boolean {
+    for (const [folder, pattern] of this.#assetPatterns) {
+      if (!path.startsWith(folder)) continue;
+
+      const relative = path.slice(folder.length);
+
+      if (pattern.includes(relative) && !pattern.excludes(relative)) return true;
+    }
+
+    return false;
+  }
+
+  updateAssetPatterns(manifestPath: string, text: string | undefined): void {
+    const folder = manifestPath.slice(0, manifestPath.length - MANIFEST_PATH.length);
+
+    if (text === undefined) {
+      this.#assetPatterns.delete(folder);
+
+      return;
+    }
+
+    let assets;
+
+    try {
+      assets = new ManifestText(text).read().build.assets;
+    } catch {
+      return;
+    }
+
+    if (assets.files.length === 0) {
+      this.#assetPatterns.delete(folder);
+
+      return;
+    }
+
+    this.#assetPatterns.set(folder, {
+      includes: picomatch([...assets.files]),
+      excludes: assets.exclude.length === 0 ? () => false : picomatch([...assets.exclude])
+    });
+  }
+
   isManifest(path: string): boolean {
     return path === MANIFEST_PATH || path.endsWith(`/${MANIFEST_PATH}`);
   }

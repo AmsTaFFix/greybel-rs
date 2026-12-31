@@ -1,14 +1,14 @@
-//! Command reporting: progress on stdout unless silenced, and failures on stderr.
-
+use std::cell::Cell;
 use std::fmt::Display;
+use std::io::{IsTerminal as _, Write as _};
 
 use clap::Args;
-use greybel_builder::protocol::BuildFailure;
+use greybel_builder::protocol::{BuildFailure, DeployProgress, DeployStage, HookVersionNotice};
+use greybel_builder_client::DeployReport;
 use greybel_documents::Uri;
 use greybel_documents_fs_provider::FsProvider;
 use greybel_runtime::protocol::{Exit, LaunchFailure};
 
-/// Progress reporting enabled.
 #[derive(Debug, Clone, Copy, Args)]
 pub struct Report {
     /// Suppress progress output and report failures only.
@@ -17,15 +17,98 @@ pub struct Report {
 }
 
 impl Report {
-    /// Write `message` to stdout when progress reporting is enabled.
-    pub fn progress(self, message: impl Display) {
+    pub fn print_progress(self, message: impl Display) {
         if !self.silent {
             println!("{message}");
         }
     }
 }
 
-/// Command failure, printed to stderr as `label: message`.
+pub struct DeployLog {
+    report: Report,
+    is_terminal: bool,
+    stage: Cell<Option<DeployStage>>,
+}
+
+impl DeployLog {
+    pub fn new(report: Report) -> Self {
+        Self {
+            report,
+            is_terminal: std::io::stdout().is_terminal(),
+            stage: Cell::new(None),
+        }
+    }
+}
+
+impl DeployReport for DeployLog {
+    fn report_hook_version(&self, notice: &HookVersionNotice<'_>) {
+        if self.is_terminal && self.stage.get().is_some() {
+            print!("\r\x1b[2K");
+        }
+
+        HookVersionWarning {
+            version: &notice.version,
+            target_version: &notice.target_version,
+        }
+        .report();
+    }
+
+    fn report_progress(&self, progress: &DeployProgress<'_>) {
+        if self.report.silent {
+            return;
+        }
+
+        let is_new_stage = self.stage.replace(Some(progress.stage)) != Some(progress.stage);
+        let is_persistent = matches!(
+            progress.stage,
+            DeployStage::Check
+                | DeployStage::Deletion
+                | DeployStage::CompilationEnd
+                | DeployStage::Failure
+                | DeployStage::Completion
+        );
+
+        if is_persistent {
+            if self.is_terminal {
+                print!("\r\x1b[2K");
+            }
+
+            println!("{progress}");
+            self.stage.set(None);
+        } else if self.is_terminal {
+            print!("\r\x1b[2K{progress}");
+
+            let _ = std::io::stdout().flush();
+        } else if is_new_stage {
+            println!("{progress}");
+        }
+    }
+}
+
+impl Drop for DeployLog {
+    fn drop(&mut self) {
+        if self.is_terminal && self.stage.get().is_some() {
+            print!("\r\x1b[2K");
+
+            let _ = std::io::stdout().flush();
+        }
+    }
+}
+
+pub struct HookVersionWarning<'a> {
+    pub version: &'a str,
+    pub target_version: &'a str,
+}
+
+impl HookVersionWarning<'_> {
+    pub fn report(&self) {
+        eprintln!(
+            "Warning: Grey Hack's message hook is version {}, and this Greybel uses {}. Run `greybel game hook install` to update it.",
+            self.version, self.target_version
+        );
+    }
+}
+
 #[derive(Debug)]
 pub struct Failure {
     label: &'static str,
@@ -40,32 +123,33 @@ impl Failure {
         }
     }
 
-    /// Command given what it can't work with.
-    pub fn input(message: impl Display) -> Self {
+    pub fn from_input(message: impl Display) -> Self {
         Self::new("Invalid input", message)
     }
 
-    /// Failed build, import or transformation, at its location if it has one.
     pub fn build(failure: &BuildFailure) -> Self {
         let location = match failure {
             BuildFailure::Invalid {
                 location: Some(location),
                 ..
-            } => Some(place(&location.uri, location.line, location.character)),
+            } => Some(SourcePlace::new(
+                &location.uri,
+                location.line,
+                location.character,
+            )),
             _ => None,
         };
 
-        Self::new("Build error", with_place(failure, location))
+        Self::new("Build error", Self::format_with_place(failure, location))
     }
 
-    /// Program that couldn't start, at its location if it has one.
-    pub fn launch(failure: &LaunchFailure) -> Self {
+    pub fn from_launch_failure(failure: &LaunchFailure) -> Self {
         let (label, location) = match failure {
             LaunchFailure::Invalid { location, .. } => (
                 "Prepare error",
-                location
-                    .as_ref()
-                    .map(|location| place(&location.uri, location.line, location.character)),
+                location.as_ref().map(|location| {
+                    SourcePlace::new(&location.uri, location.line, location.character)
+                }),
             ),
             LaunchFailure::Unreachable { .. } | LaunchFailure::Unavailable => {
                 ("Grey Hack error", None)
@@ -73,49 +157,68 @@ impl Failure {
             LaunchFailure::Busy => ("Runtime error", None),
         };
 
-        Self::new(label, with_place(failure, location))
+        Self::new(label, Self::format_with_place(failure, location))
     }
 
-    /// Write the failure to stderr.
+    fn format_with_place(failure: impl Display, place: Option<SourcePlace<'_>>) -> String {
+        match place {
+            Some(place) => format!("{failure} at {place}"),
+            None => failure.to_string(),
+        }
+    }
+
     pub fn report(&self) {
         eprintln!("{}: {}", self.label, self.message);
     }
-}
 
-/// `None` for a completed program; otherwise, the crash, termination, or startup failure.
-pub fn exit(exit: Result<Exit, LaunchFailure>) -> Result<(), Failure> {
-    match exit {
-        Ok(Exit::Completion) => Ok(()),
-        Ok(Exit::Crash { message, stack }) => {
-            let mut text = message;
+    pub fn check_exit(exit: Result<Exit, LaunchFailure>) -> Result<(), Self> {
+        match exit {
+            Ok(Exit::Completion) => Ok(()),
+            Ok(Exit::Crash { message, stack }) => {
+                let mut text = message;
 
-            for location in stack {
-                text.push_str("\n  at ");
-                text.push_str(&place(&location.uri, location.line, location.character));
+                for location in stack {
+                    text.push_str("\n  at ");
+                    text.push_str(
+                        &SourcePlace::new(&location.uri, location.line, location.character)
+                            .to_string(),
+                    );
+                }
+
+                Err(Self::new("Runtime error", text))
             }
-
-            Err(Failure::new("Runtime error", text))
+            Ok(Exit::Termination) => Err(Self::new(
+                "Terminated",
+                "The program was terminated before completion.",
+            )),
+            Err(failure) => Err(Self::from_launch_failure(&failure)),
         }
-        Ok(Exit::Termination) => Err(Failure::new(
-            "Terminated",
-            "The program was ended before its end.",
-        )),
-        Err(failure) => Err(Failure::launch(&failure)),
     }
 }
 
-/// Source location as `path:line:character`, with the path `FsProvider::display_path` shows.
-pub fn place(uri: &str, line: u32, character: u32) -> String {
-    let path =
-        Uri::parse(uri).map_or_else(|_| uri.to_owned(), |uri| FsProvider::display_path(&uri));
-
-    format!("{path}:{line}:{character}")
+pub struct SourcePlace<'a> {
+    uri: &'a str,
+    line: u32,
+    character: u32,
 }
 
-/// Append ` at ` and the place to `failure` when a place is available.
-fn with_place(failure: impl Display, place: Option<String>) -> String {
-    match place {
-        Some(place) => format!("{failure} at {place}"),
-        None => failure.to_string(),
+impl<'a> SourcePlace<'a> {
+    pub const fn new(uri: &'a str, line: u32, character: u32) -> Self {
+        Self {
+            uri,
+            line,
+            character,
+        }
+    }
+}
+
+impl Display for SourcePlace<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let path = Uri::parse(self.uri).map_or_else(
+            |_| self.uri.to_owned(),
+            |uri| FsProvider::display_path(&uri),
+        );
+
+        write!(formatter, "{path}:{}:{}", self.line, self.character)
     }
 }

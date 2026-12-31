@@ -1,6 +1,5 @@
 use super::error::CliError;
 
-/// Ordered characters from literal text and hexadecimal ranges such as `20-7E` or `U+2500-U+257F`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CharacterList {
     characters: Vec<char>,
@@ -14,8 +13,6 @@ impl CharacterList {
         );
     }
 
-    /// # Errors
-    /// Returns an error for invalid hexadecimal code points or characters in the range.
     pub fn push_range(&mut self, range: &str) -> Result<(), CliError> {
         let range = range.trim();
 
@@ -24,7 +21,10 @@ impl CharacterList {
         }
 
         let (first, last) = range.split_once('-').unwrap_or((range, range));
-        let (first, last) = (Self::code_point(first)?, Self::code_point(last)?);
+        let (first, last) = (
+            Self::parse_code_point(first)?,
+            Self::parse_code_point(last)?,
+        );
 
         if first > last {
             return Err(CliError::Range(range.to_owned()));
@@ -36,7 +36,7 @@ impl CharacterList {
         Ok(())
     }
 
-    fn code_point(text: &str) -> Result<u32, CliError> {
+    fn parse_code_point(text: &str) -> Result<u32, CliError> {
         let text = text.trim();
         let digits = text
             .strip_prefix("U+")

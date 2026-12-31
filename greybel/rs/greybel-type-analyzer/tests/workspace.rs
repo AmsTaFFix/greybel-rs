@@ -1,26 +1,26 @@
-//! Tests multi-entry workspaces, shared libraries, edits, and cross-file IDE features.
-
 use greybel_core::Position;
+use greybel_documents::PathResolution;
 use greybel_documents_memory_provider::MemoryProvider;
 use greybel_test_support::future::block_on;
-use greybel_type_analyzer::{Analyzer, DiagnosticKind, Dialect};
+use greybel_type_analyzer::{Analyzer, CompletionItemKind, DiagnosticKind, Dialect};
 
 use crate::support::features::completion_labels;
 use crate::support::workspace::{
     Executions, IMPORT_PREFIX, INCLUDE_PREFIX, LOG, LOG_SOURCE, MAIN, MAIN_SOURCE, MATH, TOOL,
-    TOOL_SOURCE, TYPE_INCLUDE_PREFIX, UTIL, UTIL_SOURCE, analyze_all, analyzed_once, at, barrels,
-    created_later, describe_places, edited, exports_across_folders, extra_included, extra_removed,
-    file_completions, import_code_above_the_project, include_actions, included_by_a_root,
-    included_in_a_loop, kinds, kinds_and_messages, labels, load, loaded, log_restored,
-    message_texts, missing_later, opened_later, project, reference_places, renamed_files,
-    run_by_several_entries, sorted, typed_in_tool, without_log, workspace, workspace_edits,
+    TOOL_SOURCE, TYPE_INCLUDE_PREFIX, UTIL, UTIL_SOURCE, analyze_all, build_project,
+    describe_places, file_completions, find_position, include_actions, kinds, kinds_and_messages,
+    labels, load, load_entries, load_project, message_texts, reference_places, renamed_files,
+    sort_files, type_in_tool, with_barrels, with_created_include, with_cross_folder_exports,
+    with_edits, with_extra_include, with_import_above_project, with_loop_include,
+    with_missing_include, with_multiple_entries, with_opened_include, with_restored_log,
+    with_root_include, with_single_analysis, without_extra_include, without_log, workspace_edits,
     workspace_symbols,
 };
 use crate::support::{globals_in, new_workspace, uri};
 
 #[test]
 fn should_type_every_entry_through_its_whole_chain() {
-    let workspace = workspace();
+    let workspace = load_project();
 
     let main = globals_in(&workspace, MAIN, &["total", "label", "level"]);
     let tool = globals_in(&workspace, TOOL, &["name", "level"]);
@@ -37,7 +37,7 @@ fn should_type_every_entry_through_its_whole_chain() {
 
 #[test]
 fn should_report_nothing_in_any_file_of_the_workspace() {
-    let workspace = workspace();
+    let workspace = load_project();
 
     let reports: Vec<_> = [MAIN, TOOL, UTIL, MATH, LOG]
         .into_iter()
@@ -51,9 +51,9 @@ fn should_report_nothing_in_any_file_of_the_workspace() {
 
 #[test]
 fn should_load_asynchronously_like_synchronously() {
-    let provider = project();
+    let provider = build_project();
     let mut asynchronous = new_workspace(Dialect::Greybel);
-    let sync = workspace();
+    let sync = load_project();
     let cases = [
         (MAIN, &["total", "label", "items", "names", "picked"][..]),
         (TOOL, &["name", "level"][..]),
@@ -80,17 +80,17 @@ fn should_load_asynchronously_like_synchronously() {
 
 #[test]
 fn should_define_a_library_reached_twice_once() {
-    let workspace = workspace();
+    let workspace = load_project();
 
     let locations =
-        Analyzer::new(&workspace).definition(&uri(MAIN), at(MAIN_SOURCE, "describe", 0));
+        Analyzer::new(&workspace).definition(&uri(MAIN), find_position(MAIN_SOURCE, "describe", 0));
 
     let places: Vec<(&str, Position)> = locations
         .iter()
         .map(|location| (location.uri.path(), location.range.start))
         .collect();
 
-    assert_eq!(places, [(UTIL, at(UTIL_SOURCE, "describe", 0))]);
+    assert_eq!(places, [(UTIL, find_position(UTIL_SOURCE, "describe", 0))]);
 }
 
 #[test]
@@ -116,39 +116,53 @@ fn should_keep_diagnostics_with_their_document() {
 
 #[test]
 fn should_find_every_reference_from_the_definition() {
-    let workspace = workspace();
+    let workspace = load_project();
     let expected = describe_places();
 
-    let places = reference_places(&workspace, UTIL, at(UTIL_SOURCE, "describe", 0));
+    let places = reference_places(&workspace, UTIL, find_position(UTIL_SOURCE, "describe", 0));
 
     assert_eq!(places, expected, "references from {UTIL}");
 }
 
 #[test]
 fn should_rename_every_use_from_the_definition() {
-    let workspace = workspace();
+    let workspace = load_project();
 
-    let edited = renamed_files(&workspace, UTIL, at(UTIL_SOURCE, "describe", 0), "format");
+    let edited_files = renamed_files(
+        &workspace,
+        UTIL,
+        find_position(UTIL_SOURCE, "describe", 0),
+        "format",
+    );
 
-    assert_eq!(edited, sorted(vec![MAIN, TOOL, UTIL]), "rename from {UTIL}");
+    assert_eq!(
+        edited_files,
+        sort_files(vec![MAIN, TOOL, UTIL]),
+        "rename from {UTIL}"
+    );
 }
 
 #[test]
 fn should_rename_a_name_defined_two_includes_away() {
-    let workspace = workspace();
+    let workspace = load_project();
 
-    let edited = renamed_files(&workspace, LOG, at(LOG_SOURCE, "note", 0), "trace");
+    let edited_files = renamed_files(
+        &workspace,
+        LOG,
+        find_position(LOG_SOURCE, "note", 0),
+        "trace",
+    );
 
-    assert_eq!(edited, sorted(vec![LOG, UTIL, MAIN]));
+    assert_eq!(edited_files, sort_files(vec![LOG, UTIL, MAIN]));
 }
 
 #[test]
 fn should_find_every_reference_from_a_use() {
-    let workspace = workspace();
+    let workspace = load_project();
     let expected = describe_places();
 
-    let from_main = reference_places(&workspace, MAIN, at(MAIN_SOURCE, "describe", 0));
-    let from_tool = reference_places(&workspace, TOOL, at(TOOL_SOURCE, "describe", 0));
+    let from_main = reference_places(&workspace, MAIN, find_position(MAIN_SOURCE, "describe", 0));
+    let from_tool = reference_places(&workspace, TOOL, find_position(TOOL_SOURCE, "describe", 0));
 
     assert_eq!(from_main, expected, "references from {MAIN}");
     assert_eq!(from_tool, expected, "references from {TOOL}");
@@ -156,28 +170,39 @@ fn should_find_every_reference_from_a_use() {
 
 #[test]
 fn should_rename_every_use_from_a_use() {
-    let workspace = workspace();
+    let workspace = load_project();
 
-    let from_main = renamed_files(&workspace, MAIN, at(MAIN_SOURCE, "describe", 0), "format");
-    let from_tool = renamed_files(&workspace, TOOL, at(TOOL_SOURCE, "describe", 0), "format");
+    let from_main = renamed_files(
+        &workspace,
+        MAIN,
+        find_position(MAIN_SOURCE, "describe", 0),
+        "format",
+    );
+    let from_tool = renamed_files(
+        &workspace,
+        TOOL,
+        find_position(TOOL_SOURCE, "describe", 0),
+        "format",
+    );
 
     assert_eq!(
         from_main,
-        sorted(vec![MAIN, TOOL, UTIL]),
+        sort_files(vec![MAIN, TOOL, UTIL]),
         "rename from {MAIN}"
     );
     assert_eq!(
         from_tool,
-        sorted(vec![MAIN, TOOL, UTIL]),
+        sort_files(vec![MAIN, TOOL, UTIL]),
         "rename from {TOOL}"
     );
 }
 
 #[test]
 fn should_hover_a_function_of_another_file() {
-    let workspace = workspace();
+    let workspace = load_project();
 
-    let hover = Analyzer::new(&workspace).hover(&uri(MAIN), at(MAIN_SOURCE, "describe", 0));
+    let hover =
+        Analyzer::new(&workspace).hover(&uri(MAIN), find_position(MAIN_SOURCE, "describe", 0));
 
     let hover = hover.expect("a hover");
 
@@ -193,8 +218,8 @@ fn should_hover_a_function_of_another_file() {
 
 #[test]
 fn should_help_with_the_signature_of_another_files_function() {
-    let workspace = workspace();
-    let call = at(MAIN_SOURCE, "describe(", 0);
+    let workspace = load_project();
+    let call = find_position(MAIN_SOURCE, "describe(", 0);
     let inside = Position::new(
         call.line,
         call.character
@@ -203,7 +228,9 @@ fn should_help_with_the_signature_of_another_files_function() {
 
     let help = Analyzer::new(&workspace).signature_help(&uri(MAIN), inside);
 
-    let help = help.expect("signature help");
+    let [help] = help.as_slice() else {
+        panic!("one signature: {help:?}");
+    };
 
     assert!(help.label.contains("value: number"), "{}", help.label);
     assert_eq!(help.active_parameter, 0);
@@ -211,8 +238,8 @@ fn should_help_with_the_signature_of_another_files_function() {
 
 #[test]
 fn should_complete_globals_of_other_files() {
-    let workspace = workspace();
-    let line_end = at(MAIN_SOURCE, "\nnote(", 0);
+    let workspace = load_project();
+    let line_end = find_position(MAIN_SOURCE, "\nnote(", 0);
 
     let labels = completion_labels(&workspace, MAIN, line_end);
 
@@ -223,7 +250,7 @@ fn should_complete_globals_of_other_files() {
 
 #[test]
 fn should_flow_types_through_shared_globals() {
-    let workspace = workspace();
+    let workspace = load_project();
 
     let main = globals_in(&workspace, MAIN, &["items", "names", "picked"]);
     let util = globals_in(&workspace, UTIL, &["items"]);
@@ -245,16 +272,16 @@ fn should_see_globals_of_other_files_when_shadowing() {
 
     let kinds = kinds(&workspace, MAIN);
 
-    assert_eq!(kinds, [DiagnosticKind::Shadow]);
+    assert_eq!(kinds, [DiagnosticKind::CrossFileShadow]);
 }
 
 #[test]
 fn should_remove_a_library() {
-    let mut workspace = workspace();
+    let mut workspace = load_project();
 
-    let removed = workspace.remove_file(&uri(LOG));
+    let did_remove = workspace.remove_file(&uri(LOG));
 
-    assert!(removed);
+    assert!(did_remove);
 }
 
 #[test]
@@ -289,7 +316,7 @@ fn should_report_what_a_removed_library_provided() {
 
 #[test]
 fn should_clear_the_reports_when_a_removed_library_returns() {
-    let workspace = log_restored();
+    let workspace = with_restored_log();
 
     let reports: Vec<_> = [MAIN, TOOL, UTIL]
         .into_iter()
@@ -303,7 +330,7 @@ fn should_clear_the_reports_when_a_removed_library_returns() {
 
 #[test]
 fn should_type_what_a_returned_library_provides() {
-    let workspace = log_restored();
+    let workspace = with_restored_log();
 
     let main = globals_in(&workspace, MAIN, &["level"]);
 
@@ -312,8 +339,8 @@ fn should_type_what_a_returned_library_provides() {
 
 #[test]
 fn should_report_an_include_of_a_missing_file() {
-    let (without_extension, _) = missing_later("later");
-    let (with_extension, _) = missing_later("later.src");
+    let (without_extension, _) = with_missing_include("later");
+    let (with_extension, _) = with_missing_include("later.src");
 
     let without_extension = kinds(&without_extension, MAIN);
     let with_extension = kinds(&with_extension, MAIN);
@@ -331,7 +358,7 @@ fn should_report_an_include_of_a_missing_file() {
 
 #[test]
 fn should_clear_the_reports_when_a_missing_file_is_opened() {
-    let workspace = opened_later("later");
+    let workspace = with_opened_include("later");
 
     let messages = kinds_and_messages(&workspace, MAIN);
 
@@ -340,7 +367,7 @@ fn should_clear_the_reports_when_a_missing_file_is_opened() {
 
 #[test]
 fn should_type_from_a_missing_file_opened_later() {
-    let workspace = opened_later("later");
+    let workspace = with_opened_include("later");
 
     let main = globals_in(&workspace, MAIN, &["x"]);
 
@@ -349,7 +376,7 @@ fn should_type_from_a_missing_file_opened_later() {
 
 #[test]
 fn should_clear_the_reports_of_a_file_with_extension_opened_later() {
-    let workspace = opened_later("later.src");
+    let workspace = with_opened_include("later.src");
 
     let messages = kinds_and_messages(&workspace, MAIN);
 
@@ -358,7 +385,7 @@ fn should_clear_the_reports_of_a_file_with_extension_opened_later() {
 
 #[test]
 fn should_type_from_a_file_with_extension_opened_later() {
-    let workspace = opened_later("later.src");
+    let workspace = with_opened_include("later.src");
 
     let main = globals_in(&workspace, MAIN, &["x"]);
 
@@ -367,7 +394,7 @@ fn should_type_from_a_file_with_extension_opened_later() {
 
 #[test]
 fn should_clear_the_reports_of_a_missing_file_created_on_disk() {
-    let workspace = created_later();
+    let workspace = with_created_include();
 
     let messages = kinds_and_messages(&workspace, MAIN);
 
@@ -376,7 +403,7 @@ fn should_clear_the_reports_of_a_missing_file_created_on_disk() {
 
 #[test]
 fn should_read_a_missing_file_created_on_disk_on_reload() {
-    let workspace = created_later();
+    let workspace = with_created_include();
 
     let main = globals_in(&workspace, MAIN, &["x"]);
 
@@ -385,7 +412,7 @@ fn should_read_a_missing_file_created_on_disk_on_reload() {
 
 #[test]
 fn should_type_from_an_include_added_to_an_open_file() {
-    let workspace = extra_included();
+    let workspace = with_extra_include();
 
     let main = globals_in(&workspace, MAIN, &["got"]);
 
@@ -394,7 +421,7 @@ fn should_type_from_an_include_added_to_an_open_file() {
 
 #[test]
 fn should_resolve_names_of_an_include_added_to_an_open_file() {
-    let workspace = extra_included();
+    let workspace = with_extra_include();
 
     let messages = kinds_and_messages(&workspace, MAIN);
 
@@ -403,7 +430,7 @@ fn should_resolve_names_of_an_include_added_to_an_open_file() {
 
 #[test]
 fn should_report_names_of_an_include_removed_from_an_open_file() {
-    let workspace = extra_removed();
+    let workspace = without_extra_include();
 
     let messages = kinds_and_messages(&workspace, MAIN);
 
@@ -418,7 +445,7 @@ fn should_report_names_of_an_include_removed_from_an_open_file() {
 
 #[test]
 fn should_bind_the_exports_of_an_import_across_folders() {
-    let workspace = exports_across_folders();
+    let workspace = with_cross_folder_exports();
 
     let main = globals_in(&workspace, MAIN, &["x"]);
 
@@ -427,7 +454,7 @@ fn should_bind_the_exports_of_an_import_across_folders() {
 
 #[test]
 fn should_resolve_an_import_across_folders() {
-    let workspace = exports_across_folders();
+    let workspace = with_cross_folder_exports();
 
     let messages = kinds_and_messages(&workspace, MAIN);
 
@@ -436,94 +463,100 @@ fn should_resolve_an_import_across_folders() {
 
 #[test]
 fn should_analyze_every_file_on_the_first_query() {
-    let (mut workspace, executions) = Executions::workspace();
+    let (mut workspace, executions) = Executions::create_workspace();
 
-    loaded(&mut workspace, &project());
+    load_entries(&mut workspace, &build_project());
 
-    let analyzed = analyze_all(&workspace);
-    let ran = executions.take(&workspace);
+    let has_analyses = analyze_all(&workspace);
+    let execution_log = executions.take(&workspace);
 
-    assert!(analyzed);
+    assert!(has_analyses);
     assert_eq!(
-        ran.files("analysis"),
-        sorted(vec![MAIN, TOOL, UTIL, MATH, LOG])
+        execution_log.files("analysis"),
+        sort_files(vec![MAIN, TOOL, UTIL, MATH, LOG])
     );
 }
 
 #[test]
 fn should_rerun_nothing_without_an_edit() {
-    let (workspace, executions) = analyzed_once();
+    let (workspace, executions) = with_single_analysis();
 
-    let analyzed = analyze_all(&workspace);
-    let ran = executions.take(&workspace);
+    let has_analyses = analyze_all(&workspace);
+    let execution_log = executions.take(&workspace);
 
-    assert!(analyzed);
-    assert_eq!(ran.files("analysis"), [] as [&str; 0]);
+    assert!(has_analyses);
+    assert_eq!(execution_log.files("analysis"), [] as [&str; 0]);
 }
 
 #[test]
 fn should_rerun_only_an_edited_entry() {
-    let (mut workspace, executions) = edited(0);
+    let (mut workspace, executions) = with_edits(0);
     let [(path, source), ..] = workspace_edits();
 
     workspace.set_file(&uri(path), source.as_str());
 
-    let analyzed = analyze_all(&workspace);
-    let ran = executions.take(&workspace);
+    let has_analyses = analyze_all(&workspace);
+    let execution_log = executions.take(&workspace);
 
-    assert!(analyzed);
-    assert_eq!(ran.files("parse"), [TOOL]);
-    assert_eq!(ran.files("analysis"), [TOOL]);
+    assert!(has_analyses);
+    assert_eq!(execution_log.files("parse"), [TOOL]);
+    assert_eq!(execution_log.files("analysis"), [TOOL]);
 }
 
 #[test]
 fn should_rerun_the_entries_including_an_edited_library() {
-    let (mut workspace, executions) = edited(1);
+    let (mut workspace, executions) = with_edits(1);
     let [_, (path, source), _] = workspace_edits();
 
     workspace.set_file(&uri(path), source.as_str());
 
-    let analyzed = analyze_all(&workspace);
-    let ran = executions.take(&workspace);
+    let has_analyses = analyze_all(&workspace);
+    let execution_log = executions.take(&workspace);
 
-    assert!(analyzed);
-    assert_eq!(ran.files("analysis"), sorted(vec![MAIN, MATH]));
+    assert!(has_analyses);
+    assert_eq!(
+        execution_log.files("analysis"),
+        sort_files(vec![MAIN, MATH])
+    );
 }
 
 #[test]
 fn should_rerun_every_file_reaching_an_edited_shared_library() {
-    let (mut workspace, executions) = edited(2);
+    let (mut workspace, executions) = with_edits(2);
     let [.., (path, source)] = workspace_edits();
 
     workspace.set_file(&uri(path), source.as_str());
 
-    let analyzed = analyze_all(&workspace);
-    let ran = executions.take(&workspace);
+    let has_analyses = analyze_all(&workspace);
+    let execution_log = executions.take(&workspace);
 
-    assert!(analyzed);
+    assert!(has_analyses);
     assert_eq!(
-        ran.files("analysis"),
-        sorted(vec![MAIN, TOOL, UTIL, MATH, LOG])
+        execution_log.files("analysis"),
+        sort_files(vec![MAIN, TOOL, UTIL, MATH, LOG])
     );
 }
 
 #[test]
 fn should_match_workspace_symbols_by_subsequence() {
-    let workspace = workspace();
+    let workspace = load_project();
 
     let subsequence = workspace_symbols(&workspace, "DSC");
-    let unmatched = workspace_symbols(&workspace, "message");
+    let unmatched_symbols = workspace_symbols(&workspace, "message");
 
     assert_eq!(
         subsequence,
         [("describe".to_owned(), UTIL.to_owned(), None)]
     );
-    assert_eq!(unmatched, Vec::<(String, String, Option<String>)>::new());
+    assert_eq!(
+        unmatched_symbols,
+        Vec::<(String, String, Option<String>)>::new()
+    );
 }
 
 #[test]
 fn should_list_every_workspace_symbol_for_an_empty_query() {
-    let workspace = workspace();
+    let workspace = load_project();
 
     let names: Vec<String> = workspace_symbols(&workspace, "")
         .into_iter()
@@ -543,18 +576,21 @@ fn should_name_the_function_of_a_nested_workspace_symbol() {
 
     workspace.set_file(&uri(MAIN), "outer = function\n  inner = 1\nend function");
 
-    let nested: Vec<(String, Option<String>)> = Analyzer::new(&workspace)
+    let nested_symbols: Vec<(String, Option<String>)> = Analyzer::new(&workspace)
         .workspace_symbols("inner")
         .into_iter()
         .map(|symbol| (symbol.name, symbol.container))
         .collect();
 
-    assert_eq!(nested, [("inner".to_owned(), Some("outer".to_owned()))]);
+    assert_eq!(
+        nested_symbols,
+        [("inner".to_owned(), Some("outer".to_owned()))]
+    );
 }
 
 #[test]
 fn should_complete_type_include_paths_like_include_paths() {
-    let mut workspace = workspace();
+    let mut workspace = load_project();
 
     workspace.set_file(&uri(TOOL), TYPE_INCLUDE_PREFIX);
 
@@ -568,7 +604,7 @@ fn should_complete_type_include_paths_like_include_paths() {
 
 #[test]
 fn should_complete_include_paths_relative_to_the_document() {
-    let mut workspace = workspace();
+    let mut workspace = load_project();
 
     workspace.set_file(&uri(TOOL), INCLUDE_PREFIX);
 
@@ -594,12 +630,18 @@ fn should_complete_include_paths_relative_to_the_document() {
 
 #[test]
 fn should_complete_absolute_import_paths() {
-    let mut workspace = workspace();
+    let mut workspace = load_project();
+    let mut options = Analyzer::document_options(Dialect::Greybel);
 
-    typed_in_tool(&mut workspace, &[INCLUDE_PREFIX]);
-    workspace.set_file(&uri(TOOL), IMPORT_PREFIX);
+    options.resolution = PathResolution::default().with_folders([uri("/project")]);
+    workspace.set_options(options);
+    type_in_tool(&mut workspace, &[INCLUDE_PREFIX]);
 
-    let completions = file_completions(&workspace, IMPORT_PREFIX);
+    let source = "#import Log from \"/sh";
+
+    workspace.set_file(&uri(TOOL), source);
+
+    let completions = file_completions(&workspace, source);
 
     for (label, _, new_text) in &completions {
         assert_eq!(new_text, label);
@@ -610,14 +652,37 @@ fn should_complete_absolute_import_paths() {
         .map(|(label, detail, _)| (label, detail))
         .collect();
 
-    assert_eq!(paths, [(LOG.to_owned(), LOG.to_owned())]);
+    assert_eq!(paths, [("/shared/log.src".to_owned(), LOG.to_owned())]);
+}
+
+#[test]
+fn should_complete_absolute_imports_from_a_nested_document() {
+    let mut workspace = load_project();
+    let mut options = Analyzer::document_options(Dialect::Greybel);
+
+    options.resolution = PathResolution::default().with_folders([uri("/project")]);
+    workspace.set_options(options);
+
+    let document = uri("/project/src/editor/tool.src");
+    let source = "#include \"/sh";
+
+    workspace.set_file(&document, source);
+
+    let labels: Vec<String> = Analyzer::new(&workspace)
+        .completions(&document, Position::new(1, 14))
+        .into_iter()
+        .filter(|item| item.kind == CompletionItemKind::File)
+        .map(|item| item.label)
+        .collect();
+
+    assert_eq!(labels, ["/shared/log.src"]);
 }
 
 #[test]
 fn should_complete_no_paths_in_plain_strings() {
-    let mut workspace = workspace();
+    let mut workspace = load_project();
 
-    typed_in_tool(&mut workspace, &[INCLUDE_PREFIX, IMPORT_PREFIX]);
+    type_in_tool(&mut workspace, &[INCLUDE_PREFIX, IMPORT_PREFIX]);
 
     let source = "#include \"lib/util.src\"\nprint \"lib/";
 
@@ -630,7 +695,7 @@ fn should_complete_no_paths_in_plain_strings() {
 
 #[test]
 fn should_complete_import_code_paths_relative_to_the_project() {
-    let workspace = import_code_above_the_project();
+    let workspace = with_import_above_project();
 
     let paths = completion_labels(&workspace, TOOL, Position::new(2, 31));
 
@@ -639,7 +704,7 @@ fn should_complete_import_code_paths_relative_to_the_project() {
 
 #[test]
 fn should_replace_the_typed_prefix_of_an_import_code_path() {
-    let mut workspace = import_code_above_the_project();
+    let mut workspace = with_import_above_project();
     let _ = Analyzer::new(&workspace).completions(&uri(TOOL), Position::new(2, 31));
 
     workspace.set_file(&uri(TOOL), "x = 1\nimport_code(\"lib/m");
@@ -711,44 +776,44 @@ fn should_offer_include_and_import_code_in_greyscript() {
 
 #[test]
 fn should_offer_no_include_where_none_applies() {
-    let undefined = (Dialect::Greybel, 4);
-    let resolved = (Dialect::Greybel, 2);
+    let undefined_case = (Dialect::Greybel, 4);
+    let resolved_case = (Dialect::Greybel, 2);
     let miniscript = (Dialect::MiniScript, 3);
 
-    let undefined = include_actions(undefined.0, undefined.1);
-    let resolved = include_actions(resolved.0, resolved.1);
+    let undefined_case = include_actions(undefined_case.0, undefined_case.1);
+    let resolved_case = include_actions(resolved_case.0, resolved_case.1);
     let miniscript = include_actions(miniscript.0, miniscript.1);
 
-    assert!(undefined.is_empty(), "nothing defines it");
-    assert!(resolved.is_empty(), "add is resolved");
+    assert!(undefined_case.is_empty(), "nothing defines it");
+    assert!(resolved_case.is_empty(), "add is resolved");
     assert!(miniscript.is_empty(), "MiniScript has no includes");
 }
 
 #[test]
 fn should_run_a_file_included_by_a_root_from_the_root() {
-    let workspace = included_by_a_root();
+    let workspace = with_root_include();
 
-    let included = labels(&Analyzer::new(&workspace).entry_uris(&uri("/app/b.src")));
+    let included_entries = labels(&Analyzer::new(&workspace).entry_uris(&uri("/app/b.src")));
     let root = labels(&Analyzer::new(&workspace).entry_uris(&uri("/app/main.src")));
 
-    assert_eq!(included, ["/app/main.src"]);
+    assert_eq!(included_entries, ["/app/main.src"]);
     assert_eq!(root, ["/app/main.src"]);
 }
 
 #[test]
 fn should_check_a_file_included_by_a_root_where_it_runs() {
-    let workspace = included_by_a_root();
+    let workspace = with_root_include();
 
-    let included = message_texts(&workspace, "/app/b.src");
+    let included_messages = message_texts(&workspace, "/app/b.src");
     let root = Analyzer::new(&workspace).diagnostics(&uri("/app/main.src"));
 
-    assert_eq!(included, ["Cannot find \"missing\"."]);
+    assert_eq!(included_messages, ["Cannot find \"missing\"."]);
     assert!(root.is_empty());
 }
 
 #[test]
 fn should_hover_names_of_a_file_included_by_a_root() {
-    let workspace = included_by_a_root();
+    let workspace = with_root_include();
 
     let result = Analyzer::new(&workspace).hover(&uri("/app/b.src"), Position::new(2, 7));
     let helper = Analyzer::new(&workspace).hover(&uri("/app/b.src"), Position::new(1, 11));
@@ -765,7 +830,7 @@ fn should_hover_names_of_a_file_included_by_a_root() {
 
 #[test]
 fn should_define_a_name_of_a_sibling_include() {
-    let workspace = included_by_a_root();
+    let workspace = with_root_include();
 
     let definitions: Vec<String> = Analyzer::new(&workspace)
         .definition(&uri("/app/b.src"), Position::new(1, 11))
@@ -778,7 +843,7 @@ fn should_define_a_name_of_a_sibling_include() {
 
 #[test]
 fn should_complete_a_name_of_a_sibling_include() {
-    let workspace = included_by_a_root();
+    let workspace = with_root_include();
 
     let completions =
         Analyzer::new(&workspace).completions(&uri("/app/b.src"), Position::new(3, 7));
@@ -788,7 +853,7 @@ fn should_complete_a_name_of_a_sibling_include() {
 
 #[test]
 fn should_run_a_file_from_every_entry_reaching_it() {
-    let workspace = run_by_several_entries();
+    let workspace = with_multiple_entries();
 
     let entries = labels(&Analyzer::new(&workspace).entry_uris(&uri("/app/b.src")));
 
@@ -797,7 +862,7 @@ fn should_run_a_file_from_every_entry_reaching_it() {
 
 #[test]
 fn should_report_what_any_entry_running_a_file_finds() {
-    let workspace = run_by_several_entries();
+    let workspace = with_multiple_entries();
 
     let messages = message_texts(&workspace, "/app/b.src");
 
@@ -805,7 +870,7 @@ fn should_report_what_any_entry_running_a_file_finds() {
         messages,
         [
             "Cannot find \"helper\". (when run from /app/other.src)",
-            "Unused parameter \"unused\".",
+            "Unused parameter \"unused\"; name it \"_unused\" if callers need the parameter.",
         ],
         "an error of one entry names it; one found by every entry appears once, as is"
     );
@@ -813,7 +878,7 @@ fn should_report_what_any_entry_running_a_file_finds() {
 
 #[test]
 fn should_read_later_definitions_in_time_in_a_file_included_in_a_loop() {
-    let workspace = included_in_a_loop();
+    let workspace = with_loop_include();
 
     let step = Analyzer::new(&workspace).diagnostics(&uri("/app/step.src"));
 
@@ -822,7 +887,7 @@ fn should_read_later_definitions_in_time_in_a_file_included_in_a_loop() {
 
 #[test]
 fn should_report_a_read_before_definition_in_a_file_included_once() {
-    let workspace = included_in_a_loop();
+    let workspace = with_loop_include();
 
     let plain = kinds(&workspace, "/app/plain.src");
 
@@ -831,7 +896,7 @@ fn should_report_a_read_before_definition_in_a_file_included_once() {
 
 #[test]
 fn should_run_the_files_of_barrels_from_the_entry() {
-    let workspace = barrels();
+    let workspace = with_barrels();
 
     let entries = labels(&Analyzer::new(&workspace).entry_uris(&uri("/app/views/page.src")));
 
@@ -840,7 +905,7 @@ fn should_run_the_files_of_barrels_from_the_entry() {
 
 #[test]
 fn should_type_globals_of_files_another_barrel_includes() {
-    let workspace = barrels();
+    let workspace = with_barrels();
     let hover = |line: u32, column: u32| {
         Analyzer::new(&workspace)
             .hover(&uri("/app/views/page.src"), Position::new(line, column))
@@ -857,7 +922,7 @@ fn should_type_globals_of_files_another_barrel_includes() {
 
 #[test]
 fn should_resolve_names_of_files_another_barrel_includes() {
-    let workspace = barrels();
+    let workspace = with_barrels();
 
     let page = message_texts(&workspace, "/app/views/page.src");
     let stray = message_texts(&workspace, "/app/stray.src");

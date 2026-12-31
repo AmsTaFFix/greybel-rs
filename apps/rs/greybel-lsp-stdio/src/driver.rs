@@ -1,53 +1,90 @@
 use std::io::{self, BufRead, Write};
 use std::panic::{self, AssertUnwindSafe};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
 
 use greybel_lsp::types::ErrorCodes;
-use greybel_lsp::{Message, Response, ResponseError, Server};
+use greybel_lsp::{InputMonitor, Message, Response, ResponseError, Server};
 
-use crate::transport::Transport;
+use crate::transport::{MessageReader, MessageWriter};
 
-pub struct Driver<R, W> {
+/// Reads on a separate thread so cancellations arrive during request processing.
+pub struct Driver<W> {
     server: Server,
-    transport: Transport<R, W>,
+    input: Receiver<io::Result<Option<Message>>>,
+    writer: MessageWriter<W>,
 }
 
-impl<R: BufRead, W: Write> Driver<R, W> {
+impl<W: Write> Driver<W> {
     const END_OF_INPUT_EXIT_CODE: i32 = 1;
 
-    pub fn new(reader: R, writer: W) -> Self {
+    pub fn new<R: BufRead + Send + 'static>(reader: R, writer: W) -> Self {
+        let server = Server::with_local_files();
+
         Self {
-            server: Server::with_local_files(),
-            transport: Transport::new(reader, writer),
+            input: Self::spawn_reader(MessageReader::new(reader), server.input_monitor()),
+            server,
+            writer: MessageWriter::new(writer),
         }
     }
 
     pub fn run(&mut self) -> io::Result<i32> {
-        while let Some(message) = self.transport.read()? {
-            self.deliver(message)?;
+        loop {
+            if !self.server.has_queued_messages() {
+                match self.input.recv() {
+                    Ok(Ok(Some(message))) => self.server.push(message),
+                    Ok(Ok(None)) | Err(_) => return Ok(Self::END_OF_INPUT_EXIT_CODE),
+                    Ok(Err(error)) => return Err(error),
+                }
+            }
+
+            loop {
+                match self.input.try_recv() {
+                    Ok(Ok(Some(message))) => self.server.push(message),
+                    Ok(Err(error)) => return Err(error),
+                    Ok(Ok(None)) | Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
+                }
+            }
+
+            for output in self.process() {
+                self.writer.write(&output)?;
+            }
+
             if let Some(code) = self.server.exit_code() {
                 return Ok(code);
             }
         }
-
-        Ok(Self::END_OF_INPUT_EXIT_CODE)
     }
 
-    fn deliver(&mut self, message: Message) -> io::Result<()> {
-        for output in self.receive(message) {
-            self.transport.write(&output)?;
-        }
+    fn spawn_reader<R: BufRead + Send + 'static>(
+        mut reader: MessageReader<R>,
+        monitor: InputMonitor,
+    ) -> Receiver<io::Result<Option<Message>>> {
+        let (sender, receiver) = mpsc::channel();
 
-        Ok(())
+        thread::spawn(move || {
+            loop {
+                let message = reader.read();
+                let is_last = !matches!(message, Ok(Some(_)));
+
+                if let Ok(Some(message)) = &message {
+                    monitor.observe(message);
+                }
+
+                if sender.send(message).is_err() || is_last {
+                    return;
+                }
+            }
+        });
+
+        receiver
     }
 
-    fn receive(&mut self, message: Message) -> Vec<Message> {
-        let id = match &message {
-            Message::Request(request) => Some(request.id.clone()),
-            _ => None,
-        };
+    fn process(&mut self) -> Vec<Message> {
+        let id = self.server.front_request_id().cloned();
         let server = &mut self.server;
 
-        match panic::catch_unwind(AssertUnwindSafe(|| server.receive(message))) {
+        match panic::catch_unwind(AssertUnwindSafe(|| server.process())) {
             Ok(output) => output,
             Err(panic) => {
                 let reason = panic
@@ -59,7 +96,7 @@ impl<R: BufRead, W: Write> Driver<R, W> {
                 eprintln!("greybel-lsp: a message failed: {reason}");
 
                 id.map(|id| {
-                    Message::Response(Response::error(
+                    Message::Response(Response::from_error(
                         Some(id),
                         ResponseError::new(ErrorCodes::InternalError, reason),
                     ))

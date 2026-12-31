@@ -22,7 +22,7 @@ impl Access {
         optional: false,
     };
 
-    fn optional(optional: bool) -> Self {
+    fn from_optional(optional: bool) -> Self {
         Self {
             optional,
             ..Self::default()
@@ -31,71 +31,82 @@ impl Access {
 }
 
 impl Compiler<'_> {
-    pub fn expression(&mut self, id: NodeId) -> Result {
-        self.expression_with_capture(id, false)
+    pub fn compile_expression(&mut self, id: NodeId) -> Result {
+        self.compile_expression_with_capture(id, false)
     }
 
-    pub(crate) fn expression_with_capture(&mut self, id: NodeId, capture_outer: bool) -> Result {
-        if let Some(links) = self.chain_links(id) {
-            return self.optional_chain(links, |this| {
-                this.expression_with_capture(id, capture_outer)
+    pub(crate) fn compile_expression_with_capture(
+        &mut self,
+        id: NodeId,
+        capture_outer: bool,
+    ) -> Result {
+        if let Some(links) = self.find_chain_links(id) {
+            return self.compile_optional_chain(links, |this| {
+                this.compile_expression_with_capture(id, capture_outer)
             });
         }
 
         match self.kind(id) {
-            NodeKind::Member(node) => {
-                self.member(node.base, node.identifier, Access::optional(node.optional))
-            }
-            NodeKind::Index(node) => self.index(
+            NodeKind::Member(node) => self.compile_member(
+                node.base,
+                node.identifier,
+                Access::from_optional(node.optional),
+            ),
+            NodeKind::Index(node) => self.compile_index(
                 node.base,
                 node.index,
                 node.is_statement_start,
-                Access::optional(node.optional),
+                Access::from_optional(node.optional),
             ),
             NodeKind::Slice(node) => {
-                self.slice(id, node.base, node.left, node.right, node.optional)
+                self.compile_slice(id, node.base, node.left, node.right, node.optional)
             }
             NodeKind::Ternary(node) => {
-                self.ternary(id, node.condition, node.if_true, node.if_false)
+                self.compile_ternary(id, node.condition, node.then_branch, node.else_branch)
             }
-            NodeKind::Coalesce(node) => self.coalesce(id, node.left, node.right),
-            NodeKind::TypeAssertion(node) => self.expression(node.expression),
+            NodeKind::Coalesce(node) => self.compile_coalesce(id, node.left, node.right),
+            NodeKind::TypeAssertion(node) => self.compile_expression(node.expression),
             NodeKind::Identifier(_) => {
-                self.identifier(id, Access::default());
+                self.compile_identifier(id, Access::default());
 
                 Ok(())
             }
-            NodeKind::Isa(node) => self.operation(node.left, node.right, Operator::Isa, id),
-            NodeKind::Binary(_) | NodeKind::Logical(_) => self.operation_chain(id),
-            NodeKind::ComparisonGroup(node) => {
-                self.comparison_group(id, self.ast().list(node.expressions), &node.operators)
-            }
-            NodeKind::Map(node) => self.map(id, self.ast().list(node.fields), false),
-            NodeKind::List(node) => self.list(id, self.ast().list(node.fields), false),
-            NodeKind::Function(node) => self.function(
+            NodeKind::Isa(node) => self.compile_operation(node.left, node.right, Operator::Isa, id),
+            NodeKind::Binary(_) | NodeKind::Logical(_) => self.compile_operation_chain(id),
+            NodeKind::ComparisonGroup(node) => self.compile_comparison_group(
+                id,
+                self.ast().list(node.expressions),
+                &node.operators,
+            ),
+            NodeKind::Map(node) => self.compile_map(id, self.ast().list(node.fields), false),
+            NodeKind::List(node) => self.compile_list(id, self.ast().list(node.items), false),
+            NodeKind::Function(node) => self.compile_function(
                 id,
                 self.ast().list(node.parameters),
                 self.ast().list(node.body),
                 capture_outer,
             ),
-            NodeKind::Parenthesis(node) => match self.parenthesized_reference(node.expression) {
-                Some(target) => self.expression(target),
-                None => self.expression_with_capture(node.expression, capture_outer),
+            NodeKind::Parenthesis(node) => match self.find_parenthesized_reference(node.expression)
+            {
+                Some(target) => self.compile_expression(target),
+                None => self.compile_expression_with_capture(node.expression, capture_outer),
             },
-            NodeKind::Unary(node) => self.unary(id, node.operator, node.argument, Usage::Value),
-            NodeKind::Call(node) => self.call(
+            NodeKind::Unary(node) => {
+                self.compile_unary(id, node.operator, node.argument, Usage::Value)
+            }
+            NodeKind::Call(node) => self.compile_call(
                 node.base,
                 self.ast().list(node.arguments),
                 false,
                 node.optional,
             ),
             NodeKind::Bitwise(node) => {
-                self.operation(node.left, node.right, Operator::Bitwise(node.operator), id)
+                self.compile_operation(node.left, node.right, Operator::Bitwise(node.operator), id)
             }
-            NodeKind::ImportCode(node) => self.import_code(id, node.eval, false),
-            NodeKind::Template(node) => self.template(id, node),
+            NodeKind::ImportCode(node) => self.import_code(id, node.evaluation, false),
+            NodeKind::Template(node) => self.compile_template(id, node),
             NodeKind::Literal(_)
-            | NodeKind::Empty(_)
+            | NodeKind::EmptyExpression(_)
             | NodeKind::Inject(_)
             | NodeKind::Envar(_)
             | NodeKind::Line(_)
@@ -104,13 +115,15 @@ impl Compiler<'_> {
 
                 Ok(())
             }
-            _ => Err(Box::new(self.unexpected_node_error(id))),
+            _ => Err(Box::new(self.create_unexpected_node_error(id))),
         }
     }
 
     fn push_constant(&mut self, id: NodeId) {
         let value = match self.kind(id) {
-            NodeKind::Literal(node) => Value::from_literal(self.ast(), &node.value, node.negated),
+            NodeKind::Literal(node) => {
+                Value::from_literal(self.ast(), &node.value, node.has_negation)
+            }
             NodeKind::Inject(_) => self
                 .graph()
                 .module(self.module())
@@ -119,14 +132,14 @@ impl Compiler<'_> {
                 .into(),
             NodeKind::Envar(node) => self.environment(&self.ast().read(node.name)),
             NodeKind::Line(_) => Value::from(f64::from(self.location(id).line)),
-            NodeKind::File(node) => Value::from_string(Self::file_name(&node.filename)),
+            NodeKind::File(node) => Value::from_string(Self::extract_file_name(&node.filename)),
             _ => Value::Null,
         };
 
         self.push(value, id);
     }
 
-    fn template(&mut self, id: NodeId, node: &Template) -> Result {
+    fn compile_template(&mut self, id: NodeId, node: &Template) -> Result {
         let source = self.ast().source();
         let pieces: Vec<String> = node
             .texts
@@ -134,12 +147,12 @@ impl Compiler<'_> {
             .map(|&span| Template::text(source, span).into_owned())
             .collect();
         let expressions = self.ast().list(node.expressions).to_vec();
-        let add = Op::binary(BinaryOp::Add.into());
+        let add = Op::new_binary(BinaryOp::Add.into());
 
         self.push(Value::from_string(pieces[0].clone()), id);
 
         for (index, &expression) in expressions.iter().enumerate() {
-            self.expression(expression)?;
+            self.compile_expression(expression)?;
             self.emit(add.clone(), id);
 
             let piece = &pieces[index + 1];
@@ -153,7 +166,7 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    fn slice(
+    fn compile_slice(
         &mut self,
         id: NodeId,
         base: NodeId,
@@ -161,34 +174,34 @@ impl Compiler<'_> {
         right: NodeId,
         optional: bool,
     ) -> Result {
-        self.expression(base)?;
+        self.compile_expression(base)?;
         if optional {
-            self.optional_check(base);
+            self.emit_optional_check(base);
         }
 
-        self.expression(left)?;
-        self.expression(right)?;
+        self.compile_expression(left)?;
+        self.compile_expression(right)?;
         self.emit(Op::Slice, id);
 
         Ok(())
     }
 
-    fn operation_chain(&mut self, id: NodeId) -> Result {
+    fn compile_operation_chain(&mut self, id: NodeId) -> Result {
         let chain = self.ast().operator_chain(id);
-        let (constant_links, value) = self.constant_start(chain.first, &chain.links);
+        let (constant_links, value) = self.evaluate_constant_prefix(chain.first, &chain.links);
 
         match (constant_links.checked_sub(1), value) {
             (Some(last), Some(value)) => self.push(value, chain.links[last]),
-            _ => self.expression(chain.first)?,
+            _ => self.compile_expression(chain.first)?,
         }
 
         for &link in &chain.links[constant_links..] {
             match self.kind(link) {
                 NodeKind::Binary(node) => {
-                    self.expression(node.right)?;
-                    self.emit(Op::binary(node.operator.into()), link);
+                    self.compile_expression(node.right)?;
+                    self.emit(Op::new_binary(node.operator.into()), link);
                 }
-                NodeKind::Logical(node) => self.logical(link, node.right, node.operator)?,
+                NodeKind::Logical(node) => self.compile_logical(link, node.right, node.operator)?,
                 _ => {}
             }
         }
@@ -196,8 +209,8 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    fn logical(&mut self, id: NodeId, right: NodeId, operator: LogicalOp) -> Result {
-        let skip = self.label();
+    fn compile_logical(&mut self, id: NodeId, right: NodeId, operator: LogicalOp) -> Result {
+        let skip = self.create_label();
         let (when, operator) = match operator {
             LogicalOp::And => (Truthy::False, Operator::And),
             LogicalOp::Or => (Truthy::True, Operator::Or),
@@ -209,15 +222,15 @@ impl Compiler<'_> {
         };
 
         self.jump(jump, skip, id);
-        self.expression(right)?;
-        self.emit(Op::binary(operator), id);
+        self.compile_expression(right)?;
+        self.emit(Op::new_binary(operator), id);
         self.set_label(skip);
 
         Ok(())
     }
 
-    fn constant_start(&self, first: NodeId, links: &[NodeId]) -> (usize, Option<Value>) {
-        let Some(mut value) = self.constant_value(first) else {
+    fn evaluate_constant_prefix(&self, first: NodeId, links: &[NodeId]) -> (usize, Option<Value>) {
+        let Some(mut value) = self.evaluate_constant(first) else {
             return (0, None);
         };
         let mut constant_links = 0;
@@ -227,8 +240,8 @@ impl Compiler<'_> {
                 break;
             };
             let Some(next) = self
-                .constant_value(node.right)
-                .and_then(|right| Value::scalar_binary(node.operator, &value, &right))
+                .evaluate_constant(node.right)
+                .and_then(|right| Value::apply_scalar_binary(node.operator, &value, &right))
             else {
                 break;
             };
@@ -240,14 +253,14 @@ impl Compiler<'_> {
         (constant_links, Some(value))
     }
 
-    fn comparison_group(
+    fn compile_comparison_group(
         &mut self,
         id: NodeId,
         expressions: &[NodeId],
         operators: &[BinaryOp],
     ) -> Result {
         for &expression in expressions {
-            self.expression(expression)?;
+            self.compile_expression(expression)?;
         }
 
         self.emit(Op::Comparison(operators.into()), id);
@@ -255,17 +268,18 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    fn constant_value(&self, id: NodeId) -> Option<Value> {
+    fn evaluate_constant(&self, id: NodeId) -> Option<Value> {
         match self.kind(self.unwrap(id)) {
             NodeKind::Literal(node) => {
-                match Value::from_literal(self.ast(), &node.value, node.negated) {
+                match Value::from_literal(self.ast(), &node.value, node.has_negation) {
                     value @ (Value::Number(_) | Value::String(_)) => Some(value),
                     _ => None,
                 }
             }
             NodeKind::Binary(_) => {
                 let chain = self.ast().operator_chain(self.unwrap(id));
-                let (constant_links, value) = self.constant_start(chain.first, &chain.links);
+                let (constant_links, value) =
+                    self.evaluate_constant_prefix(chain.first, &chain.links);
 
                 value.filter(|_| constant_links == chain.links.len())
             }
@@ -273,10 +287,16 @@ impl Compiler<'_> {
         }
     }
 
-    fn operation(&mut self, left: NodeId, right: NodeId, operator: Operator, id: NodeId) -> Result {
-        self.expression(left)?;
-        self.expression(right)?;
-        self.emit(Op::binary(operator), id);
+    fn compile_operation(
+        &mut self,
+        left: NodeId,
+        right: NodeId,
+        operator: Operator,
+        id: NodeId,
+    ) -> Result {
+        self.compile_expression(left)?;
+        self.compile_expression(right)?;
+        self.emit(Op::new_binary(operator), id);
 
         Ok(())
     }
@@ -285,7 +305,7 @@ impl Compiler<'_> {
         self.name(self.unwrap(id)) == Some(SUPER)
     }
 
-    fn parenthesized_reference(&self, id: NodeId) -> Option<NodeId> {
+    fn find_parenthesized_reference(&self, id: NodeId) -> Option<NodeId> {
         if self.options.dialect == Dialect::MiniScript {
             return None;
         }
@@ -311,12 +331,17 @@ impl Compiler<'_> {
         )
     }
 
-    pub(crate) fn member(&mut self, base: NodeId, identifier: NodeId, access: Access) -> Result {
+    pub(crate) fn compile_member(
+        &mut self,
+        base: NodeId,
+        identifier: NodeId,
+        access: Access,
+    ) -> Result {
         let name = self.name(identifier).unwrap_or_default();
         let call = (!access.reference).then_some(0);
 
         if self.is_super(base) {
-            let key = Some(self.key(name));
+            let key = Some(self.insert_key(name));
 
             self.emit(
                 Op::GetSuperProperty {
@@ -327,7 +352,7 @@ impl Compiler<'_> {
                 identifier,
             );
         } else if self.is_self(base) {
-            let key = Some(self.key(name));
+            let key = Some(self.insert_key(name));
 
             self.emit(
                 Op::GetSelfProperty {
@@ -348,12 +373,12 @@ impl Compiler<'_> {
                 identifier,
             );
         } else {
-            self.expression(self.unwrap(base))?;
+            self.compile_expression(self.unwrap(base))?;
             if access.optional {
-                self.optional_check(base);
+                self.emit_optional_check(base);
             }
 
-            let key = self.key(name);
+            let key = self.insert_key(name);
 
             self.emit(
                 Op::GetMember {
@@ -368,7 +393,7 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    pub(crate) fn index(
+    pub(crate) fn compile_index(
         &mut self,
         base: NodeId,
         index: NodeId,
@@ -382,7 +407,7 @@ impl Compiler<'_> {
         };
 
         if self.is_super(base) {
-            self.expression(index)?;
+            self.compile_expression(index)?;
 
             let call = (access.discard && invoke).then_some(0);
 
@@ -395,7 +420,7 @@ impl Compiler<'_> {
                 index,
             );
         } else if self.is_self(base) {
-            self.expression(index)?;
+            self.compile_expression(index)?;
             self.emit(
                 Op::GetSelfProperty {
                     key: None,
@@ -405,12 +430,12 @@ impl Compiler<'_> {
                 index,
             );
         } else {
-            self.expression(self.unwrap(base))?;
+            self.compile_expression(self.unwrap(base))?;
             if access.optional {
-                self.optional_check(base);
+                self.emit_optional_check(base);
             }
 
-            self.expression(index)?;
+            self.compile_expression(index)?;
             self.emit(
                 Op::GetProperty {
                     call: invoke.then_some(0),
@@ -423,7 +448,7 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    pub(crate) fn identifier(&mut self, id: NodeId, access: Access) {
+    pub(crate) fn compile_identifier(&mut self, id: NodeId, access: Access) {
         let name = self.name(id).unwrap_or_default();
 
         if let Some(slot) = self.slot(name) {
@@ -433,7 +458,7 @@ impl Compiler<'_> {
                 return;
             }
 
-            let name = self.key(name);
+            let name = self.insert_key(name);
 
             self.emit(
                 Op::GetSlot {
@@ -466,7 +491,7 @@ impl Compiler<'_> {
             return;
         }
 
-        let name = self.key(name);
+        let name = self.insert_key(name);
 
         self.emit(
             Op::GetVariable {
@@ -479,18 +504,18 @@ impl Compiler<'_> {
         );
     }
 
-    pub(crate) fn map(&mut self, id: NodeId, fields: &[NodeId], discard: bool) -> Result {
+    pub(crate) fn compile_map(&mut self, id: NodeId, fields: &[NodeId], discard: bool) -> Result {
         if self.has_spread(fields) {
-            return self.spread_collection(id, fields, discard, true);
+            return self.compile_spread_collection(id, fields, discard, true);
         }
 
         for &field in fields {
             let NodeKind::MapEntry(entry) = self.kind(field) else {
-                return Err(Box::new(self.unexpected_node_error(field)));
+                return Err(Box::new(self.create_unexpected_node_error(field)));
             };
 
-            self.expression(entry.key)?;
-            self.expression(entry.value)?;
+            self.compile_expression(entry.key)?;
+            self.compile_expression(entry.value)?;
         }
 
         let entries = u32::try_from(fields.len()).expect("fewer than 2^32 entries");
@@ -500,17 +525,17 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    pub(crate) fn list(&mut self, id: NodeId, fields: &[NodeId], discard: bool) -> Result {
+    pub(crate) fn compile_list(&mut self, id: NodeId, fields: &[NodeId], discard: bool) -> Result {
         if self.has_spread(fields) {
-            return self.spread_collection(id, fields, discard, false);
+            return self.compile_spread_collection(id, fields, discard, false);
         }
 
         for &field in fields {
             let NodeKind::ListItem(item) = self.kind(field) else {
-                return Err(Box::new(self.unexpected_node_error(field)));
+                return Err(Box::new(self.create_unexpected_node_error(field)));
             };
 
-            self.expression(item.value)?;
+            self.compile_expression(item.value)?;
         }
 
         let items = u32::try_from(fields.len()).expect("fewer than 2^32 items");
@@ -526,19 +551,19 @@ impl Compiler<'_> {
             .any(|&field| matches!(self.kind(field), NodeKind::Spread(_)))
     }
 
-    fn spread_collection(
+    fn compile_spread_collection(
         &mut self,
         id: NodeId,
         fields: &[NodeId],
         discard: bool,
         map: bool,
     ) -> Result {
-        let add = Op::binary(BinaryOp::Add.into());
+        let add = Op::new_binary(BinaryOp::Add.into());
         let empty = |this: &mut Self, fields: &[NodeId]| {
             if map {
-                this.map(id, fields, false)
+                this.compile_map(id, fields, false)
             } else {
-                this.list(id, fields, false)
+                this.compile_list(id, fields, false)
             }
         };
 
@@ -555,7 +580,7 @@ impl Compiler<'_> {
 
         while index < fields.len() {
             if let Some(argument) = spreads[index] {
-                self.expression(argument)?;
+                self.compile_expression(argument)?;
                 index += 1;
             } else {
                 let end = spreads[index..]
@@ -577,7 +602,7 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    fn params(&mut self, parameters: &[NodeId]) -> Vec<Param> {
+    fn build_params(&mut self, parameters: &[NodeId]) -> Vec<Param> {
         parameters
             .iter()
             .map(|&parameter| match self.kind(parameter) {
@@ -585,38 +610,38 @@ impl Compiler<'_> {
                     let name = self.name(node.variable).unwrap_or_default();
                     let default = match self.kind(node.init) {
                         NodeKind::Literal(literal) => {
-                            Value::from_literal(self.ast(), &literal.value, literal.negated)
+                            Value::from_literal(self.ast(), &literal.value, literal.has_negation)
                         }
                         _ => Value::Null,
                     };
 
-                    Param::with_default(self.shared_str(name), default)
+                    Param::with_default(self.insert_str(name), default)
                 }
                 _ => {
                     let name = self.name(parameter).unwrap_or_default();
 
-                    Param::new(self.shared_str(name))
+                    Param::new(self.insert_str(name))
                 }
             })
             .collect()
     }
 
-    fn function(
+    fn compile_function(
         &mut self,
         id: NodeId,
         parameters: &[NodeId],
         body: &[NodeId],
         capture_outer: bool,
     ) -> Result {
-        let params = self.params(parameters);
-        let layout = self.slot_layout(id, &params);
+        let params = self.build_params(parameters);
+        let layout = self.build_slot_layout(id, &params);
         let code = self.add_code_builder(false, |c| {
             if let Some(layout) = layout {
                 c.use_slots(layout, &params);
             }
 
-            c.expression_defaults(parameters)?;
-            c.body(body)?;
+            c.compile_expression_defaults(parameters)?;
+            c.compile_body(body)?;
             c.emit_internal(Op::Return(Some(Value::Null)));
 
             Ok(())
@@ -634,7 +659,7 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    pub(crate) fn unary(
+    pub(crate) fn compile_unary(
         &mut self,
         id: NodeId,
         operator: UnaryOp,
@@ -652,7 +677,7 @@ impl Compiler<'_> {
                 };
 
                 return match self.kind(argument) {
-                    NodeKind::Member(node) => self.member(
+                    NodeKind::Member(node) => self.compile_member(
                         node.base,
                         node.identifier,
                         Access {
@@ -667,15 +692,15 @@ impl Compiler<'_> {
                             ..access
                         };
 
-                        self.index(node.base, node.index, node.is_statement_start, access)
+                        self.compile_index(node.base, node.index, node.is_statement_start, access)
                     }
                     NodeKind::Identifier(_) => {
-                        self.identifier(argument, access);
+                        self.compile_identifier(argument, access);
 
                         Ok(())
                     }
-                    _ if discard => self.statement(argument),
-                    _ => self.expression(argument),
+                    _ if discard => self.compile_statement(argument),
+                    _ => self.compile_expression(argument),
                 };
             }
             UnaryOp::Not => UnaryOperator::Not,
@@ -687,13 +712,13 @@ impl Compiler<'_> {
             discard,
         };
 
-        self.expression(argument)?;
+        self.compile_expression(argument)?;
         self.emit(op, id);
 
         Ok(())
     }
 
-    pub(crate) fn call(
+    pub(crate) fn compile_call(
         &mut self,
         base: NodeId,
         arguments: &[NodeId],
@@ -702,13 +727,13 @@ impl Compiler<'_> {
     ) -> Result {
         let count = u32::try_from(arguments.len()).expect("fewer than 2^32 arguments");
         let (op, at) = if optional {
-            self.optional_callee(base, count, discard)?
+            self.compile_optional_callee(base, count, discard)?
         } else {
-            self.callee(base, count, discard)?
+            self.compile_callee(base, count, discard)?
         };
 
         for &argument in arguments {
-            self.expression(argument)?;
+            self.compile_expression(argument)?;
         }
 
         self.emit(op, at);
@@ -716,34 +741,34 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    fn callee(&mut self, base: NodeId, count: u32, discard: bool) -> Result<(Op, NodeId)> {
+    fn compile_callee(&mut self, base: NodeId, count: u32, discard: bool) -> Result<(Op, NodeId)> {
         let callee = self.unwrap(base);
         let call = Some(count);
 
         match self.kind(callee) {
             NodeKind::Member(node) if node.optional => {
-                self.expression(self.unwrap(node.base))?;
-                self.optional_check(node.base);
+                self.compile_expression(self.unwrap(node.base))?;
+                self.emit_optional_check(node.base);
 
-                let key = self.key(self.name(node.identifier).unwrap_or_default());
+                let key = self.insert_key(self.name(node.identifier).unwrap_or_default());
 
                 Ok((Op::GetMember { key, call, discard }, node.identifier))
             }
             NodeKind::Index(node) if node.optional => {
-                self.expression(self.unwrap(node.base))?;
-                self.optional_check(node.base);
-                self.expression(node.index)?;
+                self.compile_expression(self.unwrap(node.base))?;
+                self.emit_optional_check(node.base);
+                self.compile_expression(node.index)?;
 
                 Ok((Op::GetProperty { call, discard }, node.index))
             }
             NodeKind::Member(node) if self.is_super(node.base) => {
-                let key = Some(self.key(self.name(node.identifier).unwrap_or_default()));
+                let key = Some(self.insert_key(self.name(node.identifier).unwrap_or_default()));
                 let op = Op::GetSuperProperty { key, call, discard };
 
                 Ok((op, base))
             }
             NodeKind::Member(node) if self.is_self(node.base) => {
-                let key = Some(self.key(self.name(node.identifier).unwrap_or_default()));
+                let key = Some(self.insert_key(self.name(node.identifier).unwrap_or_default()));
                 let op = Op::GetSelfProperty { key, call, discard };
 
                 Ok((op, node.identifier))
@@ -758,14 +783,14 @@ impl Compiler<'_> {
                 Ok((Op::GetProperty { call, discard }, node.identifier))
             }
             NodeKind::Member(node) => {
-                self.expression(self.unwrap(node.base))?;
+                self.compile_expression(self.unwrap(node.base))?;
 
-                let key = self.key(self.name(node.identifier).unwrap_or_default());
+                let key = self.insert_key(self.name(node.identifier).unwrap_or_default());
 
                 Ok((Op::GetMember { key, call, discard }, node.identifier))
             }
             NodeKind::Index(node) if self.is_super(node.base) => {
-                self.expression(node.index)?;
+                self.compile_expression(node.index)?;
 
                 let op = Op::GetSuperProperty {
                     key: None,
@@ -776,7 +801,7 @@ impl Compiler<'_> {
                 Ok((op, node.index))
             }
             NodeKind::Index(node) if self.is_self(node.base) => {
-                self.expression(node.index)?;
+                self.compile_expression(node.index)?;
 
                 let op = Op::GetSelfProperty {
                     key: None,
@@ -787,8 +812,8 @@ impl Compiler<'_> {
                 Ok((op, node.index))
             }
             NodeKind::Index(node) => {
-                self.expression(self.unwrap(node.base))?;
-                self.expression(node.index)?;
+                self.compile_expression(self.unwrap(node.base))?;
+                self.compile_expression(node.index)?;
 
                 Ok((Op::GetProperty { call, discard }, node.index))
             }
@@ -799,7 +824,7 @@ impl Compiler<'_> {
                     optional: false,
                 };
 
-                self.identifier(callee, access);
+                self.compile_identifier(callee, access);
 
                 let op = Op::Call {
                     arguments: count,
@@ -809,7 +834,7 @@ impl Compiler<'_> {
                 Ok((op, callee))
             }
             _ => {
-                self.expression(callee)?;
+                self.compile_expression(callee)?;
 
                 let op = Op::Call {
                     arguments: count,
@@ -821,13 +846,18 @@ impl Compiler<'_> {
         }
     }
 
-    fn optional_callee(&mut self, base: NodeId, count: u32, discard: bool) -> Result<(Op, NodeId)> {
+    fn compile_optional_callee(
+        &mut self,
+        base: NodeId,
+        count: u32,
+        discard: bool,
+    ) -> Result<(Op, NodeId)> {
         let callee = self.unwrap(base);
         let call = Some(count);
 
         match self.kind(callee) {
             NodeKind::Member(node) if self.is_self(node.base) || self.is_super(node.base) => {
-                let key = Some(self.key(self.name(node.identifier).unwrap_or_default()));
+                let key = Some(self.insert_key(self.name(node.identifier).unwrap_or_default()));
                 let receiver_property = |key, call, discard| {
                     if self.is_super(node.base) {
                         Op::GetSuperProperty { key, call, discard }
@@ -839,17 +869,17 @@ impl Compiler<'_> {
                 let op = receiver_property(key, call, discard);
 
                 self.emit(read, node.identifier);
-                self.optional_method_check(callee, 1);
+                self.emit_optional_method_check(callee, 1);
 
                 Ok((op, node.identifier))
             }
             NodeKind::Member(node) => {
-                self.expression(self.unwrap(node.base))?;
+                self.compile_expression(self.unwrap(node.base))?;
                 if node.optional {
-                    self.optional_check(node.base);
+                    self.emit_optional_check(node.base);
                 }
 
-                let key = self.key(self.name(node.identifier).unwrap_or_default());
+                let key = self.insert_key(self.name(node.identifier).unwrap_or_default());
 
                 self.emit(Op::Duplicate(1), node.identifier);
                 self.emit(
@@ -860,7 +890,7 @@ impl Compiler<'_> {
                     },
                     node.identifier,
                 );
-                self.optional_method_check(callee, 2);
+                self.emit_optional_method_check(callee, 2);
 
                 Ok((Op::GetMember { key, call, discard }, node.identifier))
             }
@@ -871,8 +901,8 @@ impl Compiler<'_> {
                     optional: node.optional,
                 };
 
-                self.index(node.base, node.index, false, reference)?;
-                self.optional_check(callee);
+                self.compile_index(node.base, node.index, false, reference)?;
+                self.emit_optional_check(callee);
 
                 Ok((
                     Op::Call {
@@ -888,8 +918,8 @@ impl Compiler<'_> {
                     ..Access::default()
                 };
 
-                self.identifier(callee, reference);
-                self.optional_check(callee);
+                self.compile_identifier(callee, reference);
+                self.emit_optional_check(callee);
 
                 Ok((
                     Op::Call {
@@ -900,8 +930,8 @@ impl Compiler<'_> {
                 ))
             }
             _ => {
-                self.expression(callee)?;
-                self.optional_check(callee);
+                self.compile_expression(callee)?;
+                self.emit_optional_check(callee);
 
                 Ok((
                     Op::Call {
@@ -914,16 +944,16 @@ impl Compiler<'_> {
         }
     }
 
-    fn optional_method_check(&mut self, at: NodeId, values: u8) {
+    fn emit_optional_method_check(&mut self, at: NodeId, values: u8) {
         let end = self
             .chains
             .last()
             .map(|chain| chain.end)
             .expect("a `?.` call is compiled in its chain");
-        let present = self.label();
+        let present = self.create_label();
 
-        self.null_check(at);
-        self.jump(Self::jump_if_false(), present, at);
+        self.emit_null_check(at);
+        self.jump(Self::create_jump_if_false(), present, at);
 
         for _ in 0..values {
             self.emit(Op::Pop, at);
@@ -935,47 +965,47 @@ impl Compiler<'_> {
         self.emit(Op::Pop, at);
     }
 
-    fn ternary(
+    fn compile_ternary(
         &mut self,
         id: NodeId,
         condition: NodeId,
-        if_true: NodeId,
-        if_false: NodeId,
+        then_branch: NodeId,
+        else_branch: NodeId,
     ) -> Result {
-        let otherwise = self.label();
-        let end = self.label();
+        let otherwise = self.create_label();
+        let end = self.create_label();
 
-        self.expression(condition)?;
-        self.jump(Self::jump_if_false(), otherwise, id);
-        self.expression(if_true)?;
+        self.compile_expression(condition)?;
+        self.jump(Self::create_jump_if_false(), otherwise, id);
+        self.compile_expression(then_branch)?;
         self.jump(Op::Jump(0), end, id);
         self.set_label(otherwise);
-        self.expression(if_false)?;
+        self.compile_expression(else_branch)?;
         self.set_label(end);
 
         Ok(())
     }
 
-    fn coalesce(&mut self, id: NodeId, left: NodeId, right: NodeId) -> Result {
-        let end = self.label();
+    fn compile_coalesce(&mut self, id: NodeId, left: NodeId, right: NodeId) -> Result {
+        let end = self.create_label();
 
-        self.expression(left)?;
-        self.null_check(id);
-        self.jump(Self::jump_if_false(), end, id);
+        self.compile_expression(left)?;
+        self.emit_null_check(id);
+        self.jump(Self::create_jump_if_false(), end, id);
         self.emit(Op::Pop, id);
-        self.expression(right)?;
+        self.compile_expression(right)?;
         self.set_label(end);
 
         Ok(())
     }
 
-    fn null_check(&mut self, at: NodeId) {
+    fn emit_null_check(&mut self, at: NodeId) {
         self.emit(Op::Duplicate(1), at);
         self.push(Value::Null, at);
-        self.emit(Op::binary(Operator::from(BinaryOp::Equal)), at);
+        self.emit(Op::new_binary(Operator::from(BinaryOp::Equal)), at);
     }
 
-    fn optional_check(&mut self, at: NodeId) {
+    fn emit_optional_check(&mut self, at: NodeId) {
         let end = self
             .chains
             .last()
@@ -987,11 +1017,11 @@ impl Compiler<'_> {
             push_condition: false,
         };
 
-        self.null_check(at);
+        self.emit_null_check(at);
         self.jump(jump, end, at);
     }
 
-    pub(crate) fn chain_links(&self, id: NodeId) -> Option<Vec<NodeId>> {
+    pub(crate) fn find_chain_links(&self, id: NodeId) -> Option<Vec<NodeId>> {
         if self
             .chains
             .last()
@@ -1024,12 +1054,12 @@ impl Compiler<'_> {
         optional.then_some(links)
     }
 
-    pub(crate) fn optional_chain(
+    pub(crate) fn compile_optional_chain(
         &mut self,
         links: Vec<NodeId>,
         compile: impl FnOnce(&mut Self) -> Result,
     ) -> Result {
-        let end = self.label();
+        let end = self.create_label();
 
         self.chains.push(OptionalChain { end, links });
 

@@ -1,13 +1,12 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::blockchain;
+use super::find_blockchain;
 use crate::error::IntrinsicError;
 use crate::game::classes::coin;
-use crate::game::client::failure::failure_value;
+use crate::game::client::failure::create_failure_value;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{BlockchainGetCoin, CoinLogin};
 
-/// Returns coin `coinName` when `user`/`password` authenticate its creator.
 #[native(method)]
 pub fn get_coin(
     vm: &mut Vm,
@@ -16,7 +15,7 @@ pub fn get_coin(
     user: &Value,
     password: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let Some(blockchain) = blockchain(vm, this) else {
+    let Some(blockchain) = find_blockchain(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = BlockchainGetCoin {
@@ -33,7 +32,7 @@ pub fn get_coin(
         |vm, login| match login {
             CoinLogin::Null => Ok(Value::Null),
             CoinLogin::Coin(id) => coin::create(vm, id),
-            CoinLogin::Failure(failure) => failure_value("get_coin", &failure),
+            CoinLogin::Failure(failure) => create_failure_value("get_coin", &failure),
         },
     ))
 }

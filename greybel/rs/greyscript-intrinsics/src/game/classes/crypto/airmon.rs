@@ -1,12 +1,11 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::access_or_crash;
+use super::resolve_access;
 use crate::error::IntrinsicError;
 use crate::game::client::object;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::CryptoAirmon;
 
-/// Enables or disables monitor mode on a Wi-Fi card (`airmon`).
 #[native(method)]
 pub fn airmon(
     vm: &mut Vm,
@@ -14,7 +13,7 @@ pub fn airmon(
     option: &Value,
     device: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(false));
     }
 
@@ -26,7 +25,7 @@ pub fn airmon(
         return Ok(NativeOutput::ready(false));
     }
 
-    let Some(access) = access_or_crash(vm, this)? else {
+    let Some(access) = resolve_access(vm, this)? else {
         return Ok(NativeOutput::ready(false));
     };
 
@@ -40,6 +39,6 @@ pub fn airmon(
     Ok(respond(
         vm,
         server(vm)?.send_crypto_airmon(&message),
-        |_, outcome| outcome.response("airmon"),
+        |_, outcome| outcome.into_value("airmon"),
     ))
 }

@@ -21,7 +21,7 @@ pub use heap::{Heap, HeapRef, ItemsMut, MapLabel};
 pub use key::Key;
 use mono_dictionary::Dictionary;
 pub use number::Number;
-pub use text::{EncodedText, Text, TextUnitView};
+pub use text::{EncodedText, Text, TextUnitView, UnitIndexCache};
 
 pub type ValueMap = Dictionary<Value, Value>;
 
@@ -54,7 +54,7 @@ impl Value {
         Self::String(text.into())
     }
 
-    pub(crate) fn from_literal(ast: &Ast, value: &LiteralValue, negated: bool) -> Self {
+    pub(crate) fn from_literal(ast: &Ast, value: &LiteralValue, is_negative: bool) -> Self {
         let number = match value {
             LiteralValue::String(text) => return Self::from_string(ast.read(*text).as_ref()),
             LiteralValue::Number(number) => Number::new(*number),
@@ -62,7 +62,7 @@ impl Value {
             LiteralValue::Nil => return Self::Null,
         };
 
-        Self::Number(if negated { -number } else { number })
+        Self::Number(if is_negative { -number } else { number })
     }
 
     #[must_use]
@@ -98,7 +98,7 @@ impl Value {
     #[must_use]
     pub fn as_number(&self) -> Option<f64> {
         match self {
-            Self::Number(number) => Some(number.get()),
+            Self::Number(number) => Some(number.to_f64()),
             _ => None,
         }
     }
@@ -114,7 +114,7 @@ impl Value {
     #[must_use]
     pub fn to_number(&self) -> f64 {
         match self {
-            Self::Number(number) => number.get(),
+            Self::Number(number) => number.to_f64(),
             Self::String(_) | Self::List(_) | Self::Map(_) => 0.0,
             Self::Null | Self::Function(_) => f64::NAN,
         }

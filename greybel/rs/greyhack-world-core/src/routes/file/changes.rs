@@ -1,28 +1,18 @@
-//! File copy, move, symlink, rename, and delete operations (`FileIntrinsics`).
-
 use greyhack_world_programs::protocol::{Failure, FileChange, FileFailure, Outcome};
 
-use super::{accessible_resolve, file_change, file_failure, resolve};
+use super::{resolve, resolve_accessible_node, to_failure_outcome, to_file_change};
 use crate::objects::FileRef;
 use crate::routes::{OperationError, Result};
 use crate::{ComputerId, DeletionOrigin, Node};
 
-/// Copies a file to `folder`/`name` using `PlayerUtils.MoverFichero` validation.
-///
-/// Copies commit synchronously. The protocol and work model have no download start/result operation or
-/// HDD stability job, so transfer time, progress, deferred HDD errors, and `WaitResultDownload` from
-/// `FileIntrinsics.copy` are intentionally not simulated.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
+/// Copies commit synchronously; transfer time, progress, and `WaitResultDownload` are not simulated.
 pub async fn copy(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
     folder: &str,
     name: &str,
 ) -> Result<(Outcome, Option<Node>)> {
-    let Some(node) = accessible_resolve(world, file, false).await? else {
+    let Some(node) = resolve_accessible_node(world, file, false).await? else {
         return Ok((Outcome::Null, None));
     };
 
@@ -39,12 +29,12 @@ pub async fn copy(
                     .module::<crate::CoreModule>()
                     .files
                     .lookup
-                    .node(file.access.computer, file.node)
+                    .find_node(file.access.computer, file.node)
                     .await?
                     .is_none())
                 .then_some(copy.node);
-                let outcome = if copy.skipped {
-                    file_failure(FileFailure::PartialCopy)
+                let outcome = if copy.partial {
+                    to_failure_outcome(FileFailure::PartialCopy)
                 } else {
                     Outcome::True
                 };
@@ -62,19 +52,13 @@ pub async fn copy(
     )
 }
 
-/// Moves a file to `folder`/`name` and returns the moved node on success.
-///
-/// # Errors
-///
-/// Returns [`greyhack_world_programs::protocol::ScriptFailure::TooManyFolders`] when `folder` has more than 16 folders, or a
-/// database read/write failure.
 pub async fn r#move(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
     folder: &str,
     name: &str,
 ) -> Result<(Outcome, Option<Node>)> {
-    let Some(node) = accessible_resolve(world, file, false).await? else {
+    let Some(node) = resolve_accessible_node(world, file, false).await? else {
         return Ok((Outcome::Null, None));
     };
 
@@ -98,23 +82,17 @@ pub async fn r#move(
     )
 }
 
-/// Creates `folder`/`name` as a symlink to the file.
-///
-/// # Errors
-///
-/// Returns [`greyhack_world_programs::protocol::ScriptFailure::TooManyFolders`] when `folder` has more than 16 folders, or a
-/// database read/write failure.
 pub async fn symlink(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
     folder: &str,
     name: &str,
 ) -> Result<Outcome> {
-    let Some(node) = accessible_resolve(world, file, true).await? else {
+    let Some(node) = resolve_accessible_node(world, file, true).await? else {
         return Ok(Outcome::Null);
     };
 
-    crate::routes::computer::creation_outcome(
+    crate::routes::computer::to_creation_outcome(
         world
             .module::<crate::CoreModule>()
             .files
@@ -124,11 +102,6 @@ pub async fn symlink(
     )
 }
 
-/// Renames a file and returns success or the game error, with the new node on success.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
 pub async fn rename(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -140,14 +113,14 @@ pub async fn rename(
                 .module::<crate::CoreModule>()
                 .networks
                 .topology
-                .computer(file.access.computer)
+                .find_computer(file.access.computer)
                 .await?
                 .is_none()
             {
                 (FileChange::Null, None)
             } else {
                 (
-                    file_change(FileFailure::MissingFile(file.path.clone())),
+                    to_file_change(FileFailure::MissingFile(file.path.clone())),
                     None,
                 )
             },
@@ -174,11 +147,6 @@ pub async fn rename(
     )
 }
 
-/// Deletes the referenced file.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
 pub async fn delete(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -191,7 +159,7 @@ pub async fn delete(
         .module::<crate::CoreModule>()
         .networks
         .topology
-        .computer(computer)
+        .find_computer(computer)
         .await?
         .is_none()
     {
@@ -199,7 +167,7 @@ pub async fn delete(
     }
 
     let Some(node) = resolve(world, file, false).await? else {
-        return Ok(file_change(FileFailure::MissingFile(file.path.clone())));
+        return Ok(to_file_change(FileFailure::MissingFile(file.path.clone())));
     };
     let origin = DeletionOrigin {
         prev_ip: &file.access.prev_ip,
@@ -217,7 +185,7 @@ pub async fn delete(
             .delete_entry(&node, &file.access.user, &origin)
             .await?
         {
-            Ok(true) => file_change(FileFailure::PartialDelete),
+            Ok(true) => to_file_change(FileFailure::PartialDelete),
             Ok(false) => FileChange::Done,
             Err(failure) => FileChange::Failure(
                 <Failure as crate::routes::conversions::TryProtocolFrom<_>>::try_from(failure)

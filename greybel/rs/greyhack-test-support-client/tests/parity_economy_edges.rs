@@ -1,14 +1,13 @@
-use greybel_test_support::game::Game;
+use greybel_test_support::game::headless::Game;
 use greyhack_behaviour::Reward;
 
-use crate::support::game::{setup_player, test_client};
-use crate::support::parity::compare_labeled;
+use crate::support::game::{connect_test_client, setup_player};
+use crate::support::parity::compare_with_label;
 
-/// Wallet, coin, and sub-wallet boundary cases with deterministic two-coin fixtures.
 #[tokio::test]
 async fn should_match_intrinsics_for_economy_core_edges() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
     client
@@ -23,19 +22,19 @@ async fn should_match_intrinsics_for_economy_core_edges() {
     let suffix = std::process::id() % 10000;
     let coin = format!("C{suffix}");
     let wallet = format!("w{suffix}");
-    let foreign = format!("F{suffix}");
+    let foreign_coin = format!("F{suffix}");
 
     client.setup_blockchain(&coin, &wallet).await.unwrap();
     client.setup_wallet(&wallet, "pass").await.unwrap();
     client
-        .setup_foreign_coin(&foreign, "foreign", "pass")
+        .setup_foreign_coin(&foreign_coin, "foreign", "pass")
         .await
         .unwrap();
 
     let setup = "bc = include_lib(\"/lib/blockchain.so\"); w = bc.login_wallet(\"corew\", \"pass\"); c = bc.get_coin(\"Core\", \"test\", \"matrix1\"); other = bc.get_coin(\"Beta\", \"foreign\", \"pass\")"
         .replace("corew", &wallet)
         .replace("Core", &coin)
-        .replace("Beta", &foreign);
+        .replace("Beta", &foreign_coin);
     let scripts = [
         format!(
             "{setup}; print [bc.get_coin(\"x\"), bc.login_wallet(\"missing\", \"pass\"), bc.login_wallet(\"corew\", \"wrong\")]; print w.buy_coin(\"Core\", 0, 1, \"alpha\"); print c.create_subwallet(\"corew\", w.get_pin, \"alpha\", \"pass1\"); print c.transaction(\"seller\", \"alpha\", 10); print c.transaction(\"alpha\", \"beta\", 99); print other.create_subwallet(\"corew\", w.get_pin, \"beta\", \"pass1\")"
@@ -48,12 +47,12 @@ async fn should_match_intrinsics_for_economy_core_edges() {
         script
             .replace("corew", &wallet)
             .replace("Core", &coin)
-            .replace("Beta", &foreign)
+            .replace("Beta", &foreign_coin)
     });
 
     let snapshot = client.network_state().await.unwrap();
 
-    compare_labeled(
+    compare_with_label(
         &client,
         &user,
         &snapshot,
@@ -62,7 +61,7 @@ async fn should_match_intrinsics_for_economy_core_edges() {
     )
     .await;
 
-    let unbanked = format!("u{wallet}");
+    let unbanked_wallet = format!("u{wallet}");
 
     for (fixture, script) in [
         (
@@ -90,17 +89,17 @@ async fn should_match_intrinsics_for_economy_core_edges() {
         let script = script
             .replace("corew", &wallet)
             .replace("Core", &coin)
-            .replace("Beta", &foreign)
-            .replace("unbanked", &unbanked);
+            .replace("Beta", &foreign_coin)
+            .replace("unbanked", &unbanked_wallet);
 
         let fixture_wallet = match fixture {
             "delete_wallet" => format!("c{wallet}"),
-            "unbanked_wallet" => unbanked.clone(),
+            "unbanked_wallet" => unbanked_wallet.clone(),
             _ => wallet.clone(),
         };
 
         let fixture_subwallet = if fixture == "unbanked_wallet" {
-            unbanked.as_str()
+            unbanked_wallet.as_str()
         } else {
             "alpha"
         };
@@ -112,7 +111,7 @@ async fn should_match_intrinsics_for_economy_core_edges() {
 
         let snapshot = client.network_state().await.unwrap();
 
-        compare_labeled(
+        compare_with_label(
             &client,
             &user,
             &snapshot,
@@ -125,11 +124,10 @@ async fn should_match_intrinsics_for_economy_core_edges() {
     client.shutdown();
 }
 
-/// Partial market trades, custom orders, cancellation, price changes, and mining hardware failures.
 #[tokio::test]
 async fn should_match_intrinsics_for_economy_market_and_mining_edges() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
     client
@@ -157,7 +155,7 @@ async fn should_match_intrinsics_for_economy_market_and_mining_edges() {
 
     let snapshot = client.network_state().await.unwrap();
 
-    compare_labeled(
+    compare_with_label(
         &client,
         &user,
         &snapshot,
@@ -173,7 +171,7 @@ async fn should_match_intrinsics_for_economy_market_and_mining_edges() {
 
     let snapshot = client.network_state().await.unwrap();
 
-    compare_labeled(
+    compare_with_label(
         &client,
         &user,
         &snapshot,

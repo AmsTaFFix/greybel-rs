@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use greybel_test_support::future::block_on;
-use greybel_test_support::game::Game;
-use greybel_test_support::interpreter::constant_clock_options;
+use greybel_test_support::game::headless::Game;
+use greybel_test_support::interpreter::create_constant_clock_options;
 use greyhack_test_support_client::TestClient;
 use greyhack_test_support_client::protocol::test_support::{
     LanNodeKind, NetworkSnapshot, ZeroDayStateReply,
@@ -13,27 +13,38 @@ use greyhack_world_libraries::{
     ZeroDayRumor,
 };
 
-use crate::support::game::{join_fixture, setup_player, smtp_network, ssh_network, test_client};
-use crate::support::intrinsics::{run_many_with_world, snapshot_world};
+use crate::support::game::{
+    connect_test_client, create_smtp_network, create_ssh_network, join_fixture, setup_player,
+};
+use crate::support::intrinsics::{build_world_from_snapshot, run_many_with_world};
 
 #[tokio::test]
 async fn should_match_zero_day_rumor_and_mission_operations() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
+
     setup_player(&client).await;
-    let mail_network = smtp_network(&client).await;
+
+    let mail_network = create_smtp_network(&client).await;
+
     join_fixture(&client, &mail_network).await;
     client.setup_mail("neo", "matrix1").await.unwrap();
 
-    let rumor = client.zero_day_rumor().await.unwrap();
+    let rumor = client.run_zero_day_rumor().await.unwrap();
+
     assert!(!rumor.best_offer.is_empty());
     assert!(!rumor.second_purchase.is_empty());
+
     let chain = client.create_zero_day_chain().await.unwrap();
+
     assert!(!chain.group.is_empty());
-    let procedural = client.create_procedural_mission().await.unwrap();
-    assert!(!procedural.group.is_empty());
-    let unlock = ssh_network(&client).await;
-    let unlock_snapshot = join_fixture(&client, &unlock).await;
+
+    let procedural_mission = client.create_procedural_mission().await.unwrap();
+
+    assert!(!procedural_mission.group.is_empty());
+
+    let unlock_network = create_ssh_network(&client).await;
+    let unlock_snapshot = join_fixture(&client, &unlock_network).await;
     let local_ip = unlock_snapshot
         .nodes
         .iter()
@@ -49,19 +60,23 @@ async fn should_match_zero_day_rumor_and_mission_operations() {
             _ => None,
         })
         .expect("the fresh SSH target has libssh");
+
     assert!(
         client
-            .unlock_debug_library(&unlock.public_ip, local_ip, "/lib/libssh.so")
+            .unlock_debug_library(&unlock_network.public_ip, local_ip, "/lib/libssh.so")
             .await
             .unwrap()
     );
 
     tokio::task::spawn_blocking(move || {
         let world = block_on(World::new(&PlayerOptions::default())).unwrap();
+
         assert!(world.modules.routines.set_date("01/Feb/2024 - 00:00"));
+
         let debug = &world.modules.libraries.debug;
         let player = debug.player_id();
-        let credentials = block_on(debug.get_npc_password(&player)).unwrap();
+        let credentials = block_on(debug.npc_password(&player)).unwrap();
+
         assert!(
             block_on(debug.add_offer_creds(
                 &player,
@@ -73,14 +88,17 @@ async fn should_match_zero_day_rumor_and_mission_operations() {
             .unwrap()
             .is_empty()
         );
-        let offer = block_on(debug.get_best_offer_creds())
+
+        let offer = block_on(debug.best_offer_creds())
             .unwrap()
             .expect("an offer exists");
+
         assert!(matches!(
             block_on(debug.buy_offer_creds(&offer.seller, offer.price, &player)).unwrap(),
-            DebugPurchase::Purchased(_)
+            DebugPurchase::Purchase(_)
         ));
-        let second = block_on(debug.add_offer_creds(
+
+        let second_purchase = block_on(debug.add_offer_creds(
             &format!("{player}-other"),
             "",
             1000,
@@ -88,13 +106,15 @@ async fn should_match_zero_day_rumor_and_mission_operations() {
             &credentials.password,
         ))
         .unwrap();
-        assert_eq!(second, rumor.second_purchase);
+
+        assert_eq!(second_purchase, rumor.second_purchase);
         assert!(world.modules.routines.set_date("01/Apr/2024 - 00:00"));
-        assert!(block_on(debug.get_best_offer_creds()).unwrap().is_none());
+        assert!(block_on(debug.best_offer_creds()).unwrap().is_none());
 
         let chain_ip = block_on(world.modules.creation.zero_day.create_zero_day_chain())
             .unwrap()
             .expect("Greybel creates a zero-day chain");
+
         assert!(!chain_ip.is_empty());
         assert!(
             block_on(
@@ -118,41 +138,43 @@ async fn should_match_zero_day_rumor_and_mission_operations() {
 #[tokio::test]
 async fn should_match_debug_tools_with_valid_invalid_and_used_npc_credentials() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
+
     setup_player(&client).await;
     client.setup_debug().await.unwrap();
+
     let snapshot = client.network_state().await.unwrap();
-    let opened = open_state(&client, "parity-valid", true, false).await;
-    let valid = requested(&opened, "parity-valid");
+    let opened_state = request_open_state(&client, "parity-valid", true, false).await;
+    let valid_credentials = find_requested_credentials(&opened_state, "parity-valid");
 
     compare_debug_tools(
         &client,
         &snapshot,
-        &opened,
+        &opened_state,
         &format!(
             "lib = include_lib(\"/lib/metaxploit.so\").load(\"/lib/metaxploit.so\")\nprint lib.debug_tools(\"{}\", \"wrong-password\")",
-            valid.0
+            valid_credentials.0
         ),
     )
     .await;
     compare_debug_tools(
         &client,
         &snapshot,
-        &opened,
+        &opened_state,
         &format!(
             "lib = include_lib(\"/lib/metaxploit.so\").load(\"/lib/metaxploit.so\")\nprint typeof(lib.debug_tools(\"{}\", \"{}\"))",
-            valid.0, valid.1
+            valid_credentials.0, valid_credentials.1
         ),
     )
     .await;
 
-    let used = client
-        .zero_day_state("parity-used", false, false, false, "", "")
+    let used_state = client
+        .configure_zero_day_state("parity-used", false, false, false, "", "")
         .await
         .unwrap();
-    let used_user = requested(&used, "parity-used");
-    let used = client
-        .zero_day_state(
+    let used_user = find_requested_credentials(&used_state, "parity-used");
+    let used_state = client
+        .configure_zero_day_state(
             "parity-used",
             false,
             false,
@@ -166,7 +188,7 @@ async fn should_match_debug_tools_with_valid_invalid_and_used_npc_credentials() 
     compare_debug_tools(
         &client,
         &snapshot,
-        &used,
+        &used_state,
         &format!(
             "lib = include_lib(\"/lib/metaxploit.so\").load(\"/lib/metaxploit.so\")\nprint lib.debug_tools(\"{}\", \"{}\")",
             used_user.0, used_user.1
@@ -180,28 +202,35 @@ async fn should_match_debug_tools_with_valid_invalid_and_used_npc_credentials() 
 #[tokio::test]
 async fn should_follow_rumor_network_and_chat_rules_in_the_game_and_greybel() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
-    setup_player(&client).await;
-    let opened = open_state(&client, "parity-network", true, true).await;
-    assert!(!opened.ip_address.is_empty());
-    assert!(!opened.first_public_ip.is_empty());
-    assert!(!opened.first_lan_ip.is_empty());
-    assert!(!opened.chats.is_empty());
+    let client = connect_test_client(&game).await;
 
-    for chat in &opened.chats {
-        validate_chat(&chat.content, &opened.ip_address, &chat.user);
+    setup_player(&client).await;
+
+    let opened_state = request_open_state(&client, "parity-network", true, true).await;
+
+    assert!(!opened_state.ip_address.is_empty());
+    assert!(!opened_state.first_public_ip.is_empty());
+    assert!(!opened_state.first_lan_ip.is_empty());
+    assert!(!opened_state.chats.is_empty());
+
+    for chat in &opened_state.chats {
+        validate_chat(&chat.content, &opened_state.ip_address, &chat.user);
     }
-    assert_router_reachable(&client, &opened.first_public_ip).await;
-    assert_router_reachable(&client, &opened.ip_address).await;
+
+    assert_router_reachable(&client, &opened_state.first_public_ip).await;
+    assert_router_reachable(&client, &opened_state.ip_address).await;
 
     tokio::task::spawn_blocking(|| {
         let world = block_on(World::new(&PlayerOptions::default())).unwrap();
+
         assert!(world.modules.routines.set_date("01/Feb/2024 - 00:00"));
+
         let request = block_on(world.modules.creation.zero_day.request_zero_day_mission()).unwrap();
         let greyhack_world_creation::services::zero_day::RumorRequest::Rumor(mission) = request
         else {
             panic!("Greybel has an open rumor");
         };
+
         assert!(!mission.public_ip.is_empty());
         assert!(!mission.lan_ip.is_empty());
         assert!(mission.body.contains(&mission.public_ip));
@@ -213,12 +242,14 @@ async fn should_follow_rumor_network_and_chat_rules_in_the_game_and_greybel() {
                     .core
                     .networks
                     .routers
-                    .router_at(&mission.public_ip)
+                    .find_router_at(&mission.public_ip)
             )
             .unwrap()
             .is_some()
         );
-        let greybel_final = block_on(world.modules.libraries.debug.rumor_ip()).unwrap();
+
+        let greybel_final_ip = block_on(world.modules.libraries.debug.rumor_ip()).unwrap();
+
         assert!(
             block_on(
                 world
@@ -226,7 +257,7 @@ async fn should_follow_rumor_network_and_chat_rules_in_the_game_and_greybel() {
                     .core
                     .networks
                     .routers
-                    .router_at(&greybel_final)
+                    .find_router_at(&greybel_final_ip)
             )
             .unwrap()
             .is_some()
@@ -238,30 +269,32 @@ async fn should_follow_rumor_network_and_chat_rules_in_the_game_and_greybel() {
                 .core
                 .networks
                 .routers
-                .router_at(&mission.public_ip),
+                .find_router_at(&mission.public_ip),
         )
         .unwrap()
         .unwrap();
         let rumor_npcs = block_on(world.modules.npcs.npcs.npcs_in(first_router.network)).unwrap();
         let source = rumor_npcs.iter().find(|npc| npc.rumor).expect("rumor NPC");
-        let home = block_on(world.modules.core.files.lookup.folder(
+        let home = block_on(world.modules.core.files.lookup.find_folder(
             source.computer,
             &format!("/home/{}", source.user),
             false,
         ))
         .unwrap()
         .unwrap();
-        let chats = block_on(world.modules.core.files.lookup.files(&home)).unwrap();
+        let chats = block_on(world.modules.core.files.lookup.list_files(&home)).unwrap();
         let chat = chats
             .iter()
             .find_map(|file| {
                 let data = file.data()?;
+
                 (data.kind == greyhack_behaviour::FileKind::ChatLog
                     && data.content.contains("CONV_RUMOR_"))
                 .then_some(data)
             })
             .expect("Greybel writes a rumor chat");
-        validate_chat(&chat.content, &greybel_final, &source.user);
+
+        validate_chat(&chat.content, &greybel_final_ip, &source.user);
     })
     .await
     .unwrap();
@@ -269,21 +302,21 @@ async fn should_follow_rumor_network_and_chat_rules_in_the_game_and_greybel() {
     client.shutdown();
 }
 
-async fn open_state(
+async fn request_open_state(
     client: &TestClient,
     player: &str,
     fresh: bool,
     first: bool,
 ) -> ZeroDayStateReply {
     client
-        .zero_day_state(player, true, fresh, first, "", "")
+        .configure_zero_day_state(player, true, fresh, first, "", "")
         .await
         .unwrap()
 }
 
-fn requested(state: &ZeroDayStateReply, player: &str) -> (String, String) {
+fn find_requested_credentials(state: &ZeroDayStateReply, player: &str) -> (String, String) {
     state
-        .requested_credentials
+        .credential_requests
         .iter()
         .find(|entry| entry.player_id == player)
         .map(|entry| (entry.user.clone(), entry.password.clone()))
@@ -296,21 +329,23 @@ async fn compare_debug_tools(
     state: &ZeroDayStateReply,
     source: &str,
 ) {
-    let actual = client
+    let actual_result = client
         .execute(source, "/project/test.src", "/project", "test")
         .await
         .unwrap();
     let snapshot = snapshot.clone();
-    let rumor = mirrored(state);
+    let rumor = to_zero_day_rumor(state);
     let expected_source = source.to_owned();
-    let expected = tokio::task::spawn_blocking(move || {
-        let world = snapshot_world("root", &snapshot);
+    let expected_run = tokio::task::spawn_blocking(move || {
+        let world = build_world_from_snapshot("root", &snapshot);
+
         block_on(world.modules.libraries.debug.restore_rumor(&rumor)).unwrap();
+
         run_many_with_world(
             &[expected_source.as_str()],
             "root",
             world,
-            constant_clock_options,
+            create_constant_clock_options,
         )
         .pop()
         .unwrap()
@@ -318,12 +353,16 @@ async fn compare_debug_tools(
     .await
     .unwrap();
 
-    assert!(!actual.failed, "{}", actual.output);
-    assert_eq!(expected.1, None, "{source}");
-    assert_eq!(actual.output.trim_end(), expected.0.trim_end(), "{source}");
+    assert!(!actual_result.is_failed, "{}", actual_result.output);
+    assert_eq!(expected_run.1, None, "{source}");
+    assert_eq!(
+        actual_result.output.trim_end(),
+        expected_run.0.trim_end(),
+        "{source}"
+    );
 }
 
-fn mirrored(state: &ZeroDayStateReply) -> ZeroDayRumor {
+fn to_zero_day_rumor(state: &ZeroDayStateReply) -> ZeroDayRumor {
     ZeroDayRumor {
         npc_passwords: state
             .npc_passwords
@@ -339,7 +378,7 @@ fn mirrored(state: &ZeroDayStateReply) -> ZeroDayRumor {
             })
             .collect::<BTreeMap<_, _>>(),
         requested_credentials: state
-            .requested_credentials
+            .credential_requests
             .iter()
             .map(|entry| {
                 (
@@ -363,7 +402,7 @@ fn mirrored(state: &ZeroDayStateReply) -> ZeroDayRumor {
                         price: entry.price,
                         user: entry.user.clone(),
                         password: entry.password.clone(),
-                        purchased: entry.purchased,
+                        purchased: entry.is_purchased,
                     },
                 )
             })
@@ -376,11 +415,11 @@ fn mirrored(state: &ZeroDayStateReply) -> ZeroDayRumor {
                 (
                     entry.player_id.clone(),
                     ZeroDayPlayerState {
-                        requested_at: entry.requested_at,
+                        requested_at: entry.request_time,
                         login_attempts: entry.login_attempts,
                         solo_attempts: entry.solo_attempts,
-                        solo_mail_received: entry.solo_mail_received,
-                        failed_unit_testing: entry.failed_unit_testing,
+                        solo_mail_received: entry.is_solo_mail_received,
+                        failed_unit_testing: entry.is_unit_test_failed,
                         network_bindings: entry
                             .network_bindings
                             .iter()
@@ -400,23 +439,31 @@ fn mirrored(state: &ZeroDayStateReply) -> ZeroDayRumor {
 fn validate_chat(content: &str, final_ip: &str, user: &str) {
     let json: serde_json::Value = serde_json::from_str(content).unwrap();
     let id = json["chatID"].as_str().unwrap();
+
     assert!(id.starts_with("CONV_RUMOR_"), "{content}");
     assert_eq!(json["users"]["SEND"].as_str(), Some(user), "{content}");
     assert!(!json["users"]["RECEIVE"].as_str().unwrap().is_empty());
+
     let octets: Vec<&str> = final_ip.split('.').collect();
+
     for (index, value) in json["idxPublicIPs"]
         .as_object()
         .unwrap()
         .values()
         .enumerate()
     {
-        let masked = value.as_str().unwrap();
-        let parts: Vec<&str> = masked.split('.').collect();
+        let masked_ip = value.as_str().unwrap();
+        let parts: Vec<&str> = masked_ip.split('.').collect();
+
         assert_eq!(parts.len(), 4);
         assert_eq!(parts.iter().filter(|part| **part == "XXX").count(), 2);
-        for (octet, (actual, mask)) in octets.iter().zip(parts.iter()).enumerate() {
-            assert!(*mask == "XXX" || mask == actual, "octet {octet}: {masked}");
+        for (octet, (actual_octet, mask)) in octets.iter().zip(parts.iter()).enumerate() {
+            assert!(
+                *mask == "XXX" || mask == actual_octet,
+                "octet {octet}: {masked_ip}"
+            );
         }
+
         assert!(!json["idxNpcs"].as_object().unwrap().is_empty(), "{index}");
     }
 }
@@ -431,6 +478,7 @@ async fn assert_router_reachable(client: &TestClient, public_ip: &str) {
         )
         .await
         .unwrap();
-    assert!(!result.failed, "{}", result.output);
+
+    assert!(!result.is_failed, "{}", result.output);
     assert_eq!(result.output.trim_end(), "1");
 }

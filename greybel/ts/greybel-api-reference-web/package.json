@@ -1,6 +1,6 @@
 {
   "name": "greybel-api-reference-web",
-  "version": "0.1.1",
+  "version": "0.2.2",
   "description": "The reference of the GreyScript API on a page, with its scripting guide: the greybel-api-reference-web crate, in a worker, gives the page every type's section ready to show and responds to its searches; the page shows them and requests an editor, if it has one, to open examples",
   "license": "MIT",
   "type": "module",
@@ -13,9 +13,9 @@
       "default": "./dist/index.js"
     },
     "./editor": {
-      "source": "./src/workbench-editor.generated.ts",
-      "types": "./dist/workbench-editor.generated.d.ts",
-      "default": "./dist/workbench-editor.generated.js"
+      "source": "./src/workbench.provider.generated.ts",
+      "types": "./dist/workbench.provider.generated.d.ts",
+      "default": "./dist/workbench.provider.generated.js"
     },
     "./greybel-api-reference-web.wasm": "./dist/greybel-api-reference-web.wasm"
   },
@@ -28,11 +28,19 @@
     "test": "vite build --mode test && vitest run"
   },
   "dependencies": {
-    "duplex-core": "^0.1.0",
-    "duplex-driver-worker": "^0.1.0",
+    "@typeport/duplex-channel": "^1.0.1",
+    "@typeport/duplex-client": "^1.0.1",
+    "@typeport/duplex-client-driver-worker": "^1.0.1",
+    "@typeport/duplex-core": "^1.0.1",
+    "@typeport/duplex-provider": "^1.0.1",
+    "@typeport/duplex-transport": "^1.0.1",
+    "@typeport/typecast-binary": "^1.0.1",
+    "@typeport/typedef-core": "^1.0.1",
+    "greybel-endpoints": "workspace:^",
     "preact": "^11.1.1"
   },
   "devDependencies": {
+    "@typeport/duplex-provider-driver-worker": "^1.0.1",
     "esbuild": "0.21.0",
     "playwright": "1.64.1",
     "wasm-host": "^0.1.0",

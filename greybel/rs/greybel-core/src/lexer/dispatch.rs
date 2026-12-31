@@ -1,7 +1,7 @@
 use greybel_symbols::delimiters::{QUOTE, SLICE_SEPARATOR, STATEMENT_SEPARATOR};
 
-use super::chars::{CARRIAGE_RETURN, LINE_FEED, is_identifier_start};
-use super::{NumericLiteral, Punct};
+use super::chars::{CARRIAGE_RETURN, LINE_FEED};
+use super::{Lexer, NumericLiteral, Punct};
 use crate::dialect::{LexerRuleTable, SyntaxFeatures};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +34,7 @@ impl TokenStartTable {
         }
 
         for byte in 0..=u8::MAX {
-            if is_identifier_start(byte) {
+            if Lexer::is_identifier_start(byte) {
                 starts[usize::from(byte)] = TokenStart::Identifier;
             }
         }

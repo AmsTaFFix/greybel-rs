@@ -1,0 +1,228 @@
+// Controls terminal window size, position and title, region docking, and printed-line replacement or removal without
+// clearing the screen. Call them only after greybel.init returned 1: without the extension their commands show as
+// text, and term.size, term.text_size and term.state return null.
+// @example
+// #import greybel from "greybel:util"
+// #import term from "greybel:terminal"
+//
+// has_extension = greybel.init
+// if has_extension then
+// 	term.title("Downloads")
+// 	term.resize(800, 400)
+// end if
+// print("Downloading 0%")
+// for percent in range(10, 100, 10)
+// 	wait(0.2)
+// 	if has_extension then term.replace_line(0, "Downloading " + percent + "%") else print("Downloading " + percent + "%")
+// end for
+#import { extension } from "greybel:extension"
+#import codec from "greybel:termbase/terminal-extension"
+
+const { encode_size, encode_text_size, encode_resize, encode_maximize, encode_restore, encode_move, encode_title } = codec
+const { encode_dock, encode_remove_lines, encode_replace_line, encode_scroll_lock } = codec
+
+// The side the region docks to, for term.dock: DockSide.Top or DockSide.Bottom.
+export DockSide = codec.DockSide
+
+type TerminalSize
+	// Pixels.
+	width: number
+	// Pixels.
+	height: number
+end type
+
+// A command that failed while the terminal ran it. The terminal prints the full message as a line, such as
+// `terminal extension: command 3 (blit): there is no image 9`; the entry contains only the command's kind.
+type CommandFailure
+	// The command's name, such as "blit" or "span_batch".
+	kind: string
+end type
+
+// The terminal after greybel.init, from its newest snapshot. The fields of a snapshot section that is off are absent.
+type TerminalState
+	// Pixels of the window's text area, including the region. Terminal section.
+	width: number
+	height: number
+	// Pixels left for printed lines. Terminal section.
+	text_width: number
+	text_height: number
+	// The side the region docks to. Terminal section.
+	dock: DockSide
+	// Bytes of the images and the scene. Stats section.
+	memory: number
+	// Terminal updates whose output Grey Hack truncated since greybel.init: they passed 160,000 characters. Stats
+	// section.
+	truncation_count: number
+	// Printed command lines that never arrived since greybel.init, such as those clear_screen discards before Grey Hack
+	// sent them; the library's clear_screen waits for its own. They aren't failures. Stats section.
+	missing_line_count: number
+	// Commands that failed since greybel.init, while the stats section was on.
+	failure_count: number
+	// The newest failed commands, at most 16, each naming the command's kind. The terminal prints each failure as a
+	// line, which alone has the full message. Stats section.
+	failures: list<CommandFailure>
+	// Key presses lost because the program read no input for over a second. Input section.
+	missed_press_count: number
+	// Characters of scene changes not sent yet; greybel.flush sends them.
+	queue_length: number
+	// Characters printed in the current terminal update.
+	update_length: number
+	// Milliseconds on the terminal's clock when the snapshot was made.
+	time: number
+end type
+
+// The terminal's state after greybel.init, without waiting. In Grey Hack it can be about 0.35 s old, so a failed
+// command shows up a little later. The fields of the snapshot sections greybel.disable_snapshot_sections turned off are
+// absent. Null without the extension.
+// @example
+// state = term.state
+// if state != null and state.failure_count > 0 then print("Last failed command: " + state.failures[-1].kind)
+export state = function(): TerminalState|null
+	snapshots = extension.snapshots
+	snapshots.update
+	snapshot = snapshots.snapshot
+	if snapshot == null then return null
+	result = {"queue_length": extension.queue.length, "update_length": extension.budget.length, "time": snapshot.time}
+	terminal = snapshot.terminal
+	if snapshots.sections.terminal and terminal != null then
+		result.width = terminal.width
+		result.height = terminal.height
+		result.text_width = terminal.text_width
+		result.text_height = terminal.text_height
+		result.dock = terminal.dock
+	end if
+	if snapshots.sections.input and snapshot.input != null then result.missed_press_count = snapshots.missed_press_count
+	stats = snapshot.stats
+	if snapshots.sections.stats and stats != null then
+		result.memory = stats.memory
+		result.truncation_count = stats.truncation_count
+		result.missing_line_count = stats.missing_line_count
+		result.failure_count = snapshots.failure_count
+		result.failures = snapshots.failures
+	end if
+	return result
+end function
+
+// Window size, or text-area size with `is_text`, from the newest snapshot. After a change not yet reflected there, or
+// while the terminal snapshot section is off, requests the size after window animation ends. Null without the
+// extension.
+read_size = function(is_text: number): TerminalSize|null
+	if not extension.is_active then return null
+	snapshots = extension.snapshots
+	key = is_text ? "text" : "window"
+	change = extension.window_change + (is_text ? extension.region_change : 0)
+	known = extension.sizes.hasIndex(key) ? extension.sizes[key] : {"change": 0, "read_count": -1, "size": null}
+	if known.change == change and snapshots.sections.terminal then
+		snapshots.update
+		if snapshots.read_count == known.read_count then return known.size
+		terminal = snapshots.snapshot.terminal
+		if terminal != null and is_text then return {"width": terminal.text_width, "height": terminal.text_height}
+		if terminal != null then return {"width": terminal.width, "height": terminal.height}
+	end if
+	id = extension.requests.next_id
+	response = extension.requests.send(is_text ? encode_text_size(id) : encode_size(id), "size", "", 0, id)
+	if response?.kind != "size" then return null
+	result = {"width": response.width, "height": response.height}
+	extension.sizes[key] = {"change": change, "read_count": snapshots.read_count, "size": result}
+	return result
+end function
+
+// Text-area size including the region, in pixels; null without the extension. A new Grey Hack terminal is
+// about 640 × 358 pixels; a maximized one is about 1793 × 993. After term.resize, term.maximize or term.restore it
+// waits until the window's animation ends; while the terminal snapshot section is off it queries the terminal each call.
+// @example
+// size = term.size
+// if size != null then print("Terminal: " + size.width + " × " + size.height + " px")
+export size = function(): TerminalSize|null
+	return read_size(0)
+end function
+
+// Pixel area for printed lines beside the region and its 16-pixel bar; null without the extension. With a
+// scene, height is at least 34 pixels: one 24-pixel line above 10-pixel padding. Without a scene it equals term.size.
+// After a window command, term.dock, or a scene appearing, moving or disappearing, it waits as term.size does.
+// @example
+// size = term.text_size
+// if size != null then print("Room for about " + floor(size.height / 24) + " printed lines")
+export text_size = function(): TerminalSize|null
+	return read_size(1)
+end function
+
+// Resizes the window's text area to width × height pixels, limited to the screen.
+// @example
+// term.resize(1200, 700)
+export resize = function(width: number, height: number): null
+	extension.queue_layout(encode_resize(width, height))
+	extension.flush
+end function
+
+// Maximizes the window like its maximize button. Grey Hack animates for about 0.3 seconds; subsequent term.size and
+// term.text_size calls return the final size.
+// @example
+// term.maximize
+// wait(3)
+// term.restore
+export maximize = function(): null
+	extension.queue_layout(encode_maximize)
+	extension.flush
+end function
+
+// Restores a maximized window to its previous size; term.size reports it after animation ends, as for term.maximize.
+export restore = function(): null
+	extension.queue_layout(encode_restore)
+	extension.flush
+end function
+
+// Moves the window to x, y pixels from the desktop's top-left corner.
+// @example
+// term.move(40, 40)
+export move = function(x: number, y: number): null
+	extension.send(encode_move(x, y))
+end function
+
+// Sets the window's title, one line: each line break shows as a space.
+// @example
+// term.title("Ring Runner")
+export title = function(text: string): null
+	extension.send(encode_title(text))
+end function
+
+// Docks the region at the top (default) or bottom; printed lines use the remaining space.
+// @example
+// term.dock(term.DockSide.Bottom)
+export dock = function(side: DockSide): null
+	extension.queue_region(encode_dock(side))
+	extension.flush
+end function
+
+// Removes the last `count` printed lines without clearing the screen.
+// @example
+// print("Scanning ports...")
+// print("Port 22 open")
+// term.remove_lines(2)
+// print("Scan done")
+export remove_lines = function(count: number): null
+	extension.send(encode_remove_lines(count))
+end function
+
+// Replaces a printed line by index from the end; 0 is last. Grey Hack's wrapping does not affect the index. Line breaks
+// in `text` show as more rows of the replaced line, which later indexes count as one line.
+// @example
+// print("Progress: 0%")
+// for percent in range(25, 100, 25)
+// 	wait(0.5)
+// 	term.replace_line(0, "Progress: " + percent + "%")
+// end for
+export replace_line = function(index: number, text: string): null
+	extension.send(encode_replace_line(index, text))
+end function
+
+// 1 locks scroll position for reading earlier lines during output; 0 resumes following new output.
+// @example
+// term.scroll_lock(1)
+// for i in range(1, 50)
+// 	print("Log entry " + i)
+// end for
+// term.scroll_lock(0)
+export scroll_lock = function(is_locked: number): null
+	extension.send(encode_scroll_lock(is_locked))
+end function

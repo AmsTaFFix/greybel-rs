@@ -45,9 +45,7 @@ impl Heap {
         let map = self.add_map_from_keys(entries);
 
         self.maps.seal(map.0);
-        self.hosts
-            .get_or_insert_default()
-            .insert(map.0, Rc::new(handle));
+        self.cold_storage_mut().hosts.insert(map.0, Rc::new(handle));
 
         map
     }
@@ -100,8 +98,7 @@ impl Map {
 
     #[must_use]
     pub fn is_host_object(self, heap: &Heap) -> bool {
-        heap.hosts
-            .as_deref()
+        heap.hosts()
             .is_some_and(|hosts| hosts.contains_key(&self.0))
     }
 
@@ -117,7 +114,7 @@ impl Map {
 
     #[must_use]
     pub fn handle<T: 'static>(self, heap: &Heap) -> Option<&T> {
-        heap.hosts.as_deref()?.get(&self.0)?.downcast_ref()
+        heap.hosts()?.get(&self.0)?.downcast_ref()
     }
 
     #[inline(always)]
@@ -131,25 +128,25 @@ impl Map {
 
     fn index(self, heap: &Heap, hash: KeyHash, key: &Value) -> Option<usize> {
         self.entries(heap)
-            .find(hash.get(), |other| heap.equal(key, other))
+            .find(hash.bits(), |other| heap.is_equal(key, other))
     }
 
     pub(crate) fn key_index(self, heap: &Heap, key: &Key) -> Option<usize> {
         self.entries(heap)
-            .find(key.hash.get(), |other| Self::matches_name(key, other))
+            .find(key.hash.bits(), |other| Self::matches_name(key, other))
     }
 
     #[must_use]
     pub fn get<'h>(self, heap: &'h Heap, key: &Value) -> Option<&'h Value> {
         self.entries(heap)
-            .get(heap.key_hash(key).get(), |other| heap.equal(key, other))
+            .get(heap.key_hash(key).bits(), |other| heap.is_equal(key, other))
             .map(|(_, value)| value)
     }
 
     #[must_use]
     pub fn get_key<'h>(self, heap: &'h Heap, key: &Key) -> Option<&'h Value> {
         self.entries(heap)
-            .get(key.hash.get(), |other| Self::matches_name(key, other))
+            .get(key.hash.bits(), |other| Self::matches_name(key, other))
             .map(|(_, value)| value)
     }
 
@@ -157,7 +154,7 @@ impl Map {
     pub fn get_str<'h>(self, heap: &'h Heap, key: &str) -> Option<&'h Value> {
         self.entries(heap)
             .get(
-                KeyHash::of_text(key).get(),
+                KeyHash::from_text(key).bits(),
                 |other| matches!(other, Value::String(text) if **text == *key),
             )
             .map(|(_, value)| value)
@@ -210,7 +207,7 @@ impl Map {
     #[inline(always)]
     pub(crate) fn get_by_name<'h>(entries: &'h ValueMap, key: &Key) -> Option<&'h Value> {
         entries
-            .get(key.hash.get(), |other| Self::matches_name(key, other))
+            .get(key.hash.bits(), |other| Self::matches_name(key, other))
             .map(|(_, value)| value)
     }
 
@@ -219,7 +216,7 @@ impl Map {
         let value = entries
             .get_at(0)
             .filter(|(entry, _)| Self::matches_name(isa, entry))
-            .or_else(|| entries.get(isa.hash.get(), |other| Self::matches_name(isa, other)));
+            .or_else(|| entries.get(isa.hash.bits(), |other| Self::matches_name(isa, other)));
 
         match value {
             Some((_, Value::Map(parent))) => Some(*parent),
@@ -265,7 +262,7 @@ impl Map {
 
         let entries = maps.get_mut(self.0);
         let before = entries.allocation_size();
-        let index = entries.insert_unique(hash.get(), key, value);
+        let index = entries.insert_unique(hash.bits(), key, value);
 
         *allocation_size += entries.allocation_size().saturating_sub(before);
 

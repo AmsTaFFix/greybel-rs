@@ -1,5 +1,3 @@
-//! Network sessions and failures produced by Metaxploit.
-
 pub mod failure;
 mod session;
 

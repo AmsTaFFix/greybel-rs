@@ -1,37 +1,60 @@
-# The repository's release manager (tools/reman, README.md): every folder with a reman.toml is considered. This
-# file declares the repository, its tasks and each language's defaults; a [workspace] file declares a language
-# workspace, a [project] file a project (one that is versioned, has a changelog, and is released when it is an app).
-# Packages without a file are for development and tests only.
+[catalogs]
+reman = "https://github.com/ayecue/reman/releases/latest/download/reman-catalog.json"
+typeport = "https://github.com/ayecue/typeport/releases/latest/download/reman-catalog.json"
 
 [repository]
-github = "ayecue/greybel-rs"
+vcs = "git"
+host = "github"
 tag = "{name}/v{version}"
 changes = ".changes"
 
-# Defaults of every project. Files matching `skip` (relative to the project) change nothing a release ships.
 [repository.project]
 changelog = "CHANGELOG.md"
 skip = ["tests/**", "test/**", "benches/**", "examples/**", "README.md"]
 
-# Names, the structure of the projects and the blank lines rustfmt doesn't add: op-lint, run from its checkout
-# (OP_LINT_ROOT, default ../op-lint), whose lint/repositories/greybel-rs/ has this repository's settings.
 [tasks.op-lint]
 suite = "lint"
 run = "cargo run --quiet --manifest-path \"${OP_LINT_ROOT:-../op-lint}/Cargo.toml\" -p op-lint --"
 
-# op-lint's blank lines, once rustfmt has run.
 [tasks.padding]
 suite = "lint"
 language = "rust"
 fix = "cargo run --quiet --manifest-path \"${OP_LINT_ROOT:-../op-lint}/Cargo.toml\" -p op-lint -- padding --fix"
 after = ["rustfmt"]
 
-# CSharpier, for every C# file but .csharpierignore's.
+[tasks.dependency-versions]
+suite = "lint"
+run = "\"$REMAN\" dependencies check"
+
+[tasks.histories]
+suite = "lint"
+run = "typeport check schemas/*/ protocols/*/"
+
+[tasks.typeport]
+suite = "generate"
+run = "typeport generate"
+
+[tasks.typeport-generated]
+suite = "lint"
+run = "typeport generate --check"
+fix = "typeport generate"
+
+[tasks.install-script]
+suite = "lint"
+run = "shellcheck install.sh && sh install.sh --help > /dev/null"
+
 [tasks.csharpier]
 suite = "lint"
 language = "dotnet"
 run = "dotnet csharpier check ."
 fix = "dotnet csharpier format ."
+
+# Chromium of the browser tests' Playwright; the workspace roots have no Playwright of their own.
+[tasks.browsers]
+suite = "install"
+language = "typescript"
+run = "pnpm --dir greybel/ts/greybel-lsp-web exec playwright install chromium && pnpm --dir apps/ts/greybel-editor-web exec playwright install chromium"
+after = ["install"]
 
 [tasks.dotnet-tools]
 suite = "install"
@@ -41,7 +64,6 @@ run = "dotnet tool restore"
 [languages.rust]
 select = { all = "--workspace", each = "-p {name}" }
 
-# rustfmt on nightly, for rustfmt.toml's import options.
 [languages.rust.tasks.rustfmt]
 suite = "lint"
 run = "cargo +nightly fmt {packages} --check"
@@ -52,20 +74,37 @@ select = { all = "--all", each = "-p {name}" }
 suite = "lint"
 run = "cargo clippy {packages} --all-targets -- -D warnings"
 
-# The tests of every crate's `src/`, and the doc tests (nextest runs none).
+# Cargo refuses `--lib` when none of the selected packages has a library, as `--since` can select only greybel-cli,
+# so library and binary unit tests are separate tasks.
 [languages.rust.tasks.unit]
 suite = "unit"
-run = "cargo nextest run {packages} --no-tests=warn --lib --bins"
+run = "cargo nextest run {packages} --no-tests=warn --lib"
+packages = "library"
+
+[languages.rust.tasks.binary-unit]
+suite = "unit"
+run = "cargo nextest run {packages} --no-tests=warn --bins"
 
 [languages.rust.tasks.doc]
 suite = "unit"
 run = "cargo test {packages} --doc"
 packages = "library"
 
-# Every crate's `tests/`.
 [languages.rust.tasks.integration]
 suite = "integration"
 run = "cargo nextest run {packages} --no-tests=warn --test '*'"
+
+[languages.rust.tasks.bindings]
+suite = "generate"
+run = "cargo nextest run {packages} --no-tests=pass --test '*' -E 'test(/^(ts|cs|textmate|greyscript)::/)'"
+env = { UPDATE_TS = "1", UPDATE_CS = "1", UPDATE_GREYSCRIPT = "1" }
+
+# `release prepare` locks the open version of each planned definition and of the schemas it imports.
+[languages.duplex]
+lock = "typeport lock --with-imports --root schemas {folders}"
+
+[languages.schema]
+lock = "typeport lock --with-imports {folders}"
 
 [languages.typescript]
 select = { all = "-r", each = "--filter {name}" }
@@ -74,18 +113,31 @@ select = { all = "-r", each = "--filter {name}" }
 suite = "install"
 run = "pnpm install"
 
-# ESLint and Prettier.
 [languages.typescript.tasks.format]
 suite = "lint"
 run = "pnpm format:check"
 fix = "pnpm format"
 
-# Each package's build: the wasm workers and dist/ folders that later workspaces, the tests and the sites read.
+[languages.typescript.tasks.generate]
+suite = "generate"
+run = "pnpm {packages} run --if-present generate"
+
+[languages.typescript.tasks.generated]
+suite = "lint"
+run = "pnpm {packages} run --if-present generate --check"
+fix = "pnpm {packages} run --if-present generate"
+
 [languages.typescript.tasks.build]
 suite = "build"
 run = "pnpm {packages} run --if-present build"
+after = ["typeport", "bindings", "assets", "generate"]
 
-# Each package's vitest suite.
 [languages.typescript.tasks.unit]
 suite = "unit"
 run = "pnpm {packages} run --if-present test"
+after = ["browsers"]
+
+[languages.typescript.tasks.typecheck]
+suite = "unit"
+run = "pnpm {packages} run --if-present typecheck"
+after = ["build"]

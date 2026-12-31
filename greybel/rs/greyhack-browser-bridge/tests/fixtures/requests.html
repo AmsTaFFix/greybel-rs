@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html><head>
+<meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline' 'unsafe-eval'">
+<link rel="stylesheet" href="http://SERVER/stylesheet">
+<link rel="preconnect" href="http://SERVER/preconnect">
+<link rel="dns-prefetch" href="http://SERVER/dns-prefetch">
+<link rel="prefetch" href="http://SERVER/prefetch">
+<link rel="preload" href="http://SERVER/preload" as="script">
+<link rel="icon" href="http://SERVER/icon">
+<style>
+@import url("http://SERVER/import");
+@font-face { font-family: remote; src: url("http://SERVER/font"); }
+body { background: url("http://SERVER/background"); font-family: remote; }
+</style>
+<script src="http://SERVER/script"></script>
+</head><body>
+<p>text</p>
+<img src="http://SERVER/image">
+<input type="image" src="http://SERVER/input-image">
+<svg><image href="http://SERVER/svg-image" width="10" height="10"/></svg>
+<iframe src="http://SERVER/frame"></iframe>
+<iframe srcdoc="<img src='http://SERVER/srcdoc'>"></iframe>
+<object data="http://SERVER/object"></object>
+<embed src="http://SERVER/embed">
+<video src="http://SERVER/video" poster="http://SERVER/poster" autoplay></video>
+<audio src="http://SERVER/audio" autoplay></audio>
+<a id="ping" href="#anchor" ping="http://SERVER/ping">ping</a>
+<form id="form" action="http://SERVER/form" method="post"><input name="value" value="1"></form>
+<script>
+fetch("http://SERVER/fetch").catch(function () {});
+var request = new XMLHttpRequest();
+try { request.open("GET", "http://SERVER/xhr"); request.send(); } catch (error) {}
+try { new WebSocket("ws://SERVER/socket"); } catch (error) {}
+try { new EventSource("http://SERVER/event-source"); } catch (error) {}
+try { navigator.sendBeacon("http://SERVER/beacon", "data"); } catch (error) {}
+try { new Worker("http://SERVER/worker"); } catch (error) {}
+try { import("http://SERVER/module").catch(function () {}); } catch (error) {}
+new Image().src = "http://SERVER/script-image";
+document.getElementById("ping").click();
+window.open("http://SERVER/window");
+document.querySelector("meta").remove();
+setTimeout(function () { new Image().src = "http://SERVER/after-removal"; }, 100);
+setTimeout(function () { document.getElementById("form").submit(); }, 300);
+setTimeout(function () { location.href = "http://SERVER/location"; }, 600);
+</script>
+</body></html>

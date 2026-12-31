@@ -1,5 +1,3 @@
-//! NPC, administrator-mail, and SMTP entities and failures.
-
 mod mail;
 mod npc;
 mod smtp;

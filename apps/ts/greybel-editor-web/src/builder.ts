@@ -1,90 +1,82 @@
-import { ChannelError } from 'duplex-core';
-import { WorkerHost } from 'duplex-driver-worker';
-import { EditorChannel as DocumentsChannel, MemoryEditor } from 'greybel-documents-host-provider';
-import {
-  BuildFailure,
-  EditorChannel,
-  EditorRouter,
-  MultilineStringStyle,
-  Transform,
-  TranspileMode,
-  TranspileSettings
-} from 'greybel-builder';
-import builderScript from 'greybel-builder-web/dist/index.js?url';
-import builderWasm from 'greybel-builder-web/dist/greybel-builder-web.wasm?url';
+import { ChannelError } from '@typeport/duplex-transport';
+import { ChannelRole, type DaemonSession, Program, RelayChannel, TaskKind } from 'greybel-daemon-client/web';
+import { Documents, EditorChannel as DocumentsChannel, MemoryEditor } from 'greybel-documents-host-provider';
+import { BuildFailure, Builds, type BuildResult, EditorChannel, EditorRouter, Transform } from 'greybel-builder';
+import type { Project } from 'greybel-project';
+import { URI } from 'vscode-uri';
 
-import type { ResolvedSettings } from './project/manifest.js';
-import type { WasmLoader } from './wasm.js';
+import type { PageDaemon } from './daemon.js';
+import type { ProjectFileManager } from './project-file-manager.js';
 
 class SilentEditor extends EditorRouter {}
 
+interface BuilderConnection {
+  readonly session: DaemonSession;
+  readonly builder: EditorChannel;
+}
+
 export class Builder {
-  readonly #host: Promise<WorkerHost<{ builder: EditorChannel }>>;
+  readonly #connection: Promise<BuilderConnection>;
+  readonly #documents = new MemoryEditor();
 
-  constructor(wasm: WasmLoader) {
-    this.#host = wasm.startWorker('transformer', builderScript, builderWasm).then((worker) => {
-      const host = new WorkerHost(worker, {
-        builder: { channelClass: EditorChannel, routers: [new SilentEditor()] }
+  constructor(daemon: PageDaemon) {
+    this.#connection = daemon
+      .start({
+        program: Program.Builder,
+        kind: TaskKind.Build,
+        title: 'Web editor builder',
+        relays: [
+          new RelayChannel({ channel: Builds.channelId, programRole: ChannelRole.Provider }),
+          new RelayChannel({ channel: Documents.channelId, programRole: ChannelRole.Client })
+        ]
+      })
+      .then((session) => {
+        new DocumentsChannel(session.transport, { routers: [this.#documents] });
+
+        return { session, builder: new EditorChannel(session.transport, { routers: [new SilentEditor()] }) };
       });
-
-      new DocumentsChannel(host.transport).use(new MemoryEditor());
-
-      return host;
-    });
   }
 
-  async transform(code: string, settings: ResolvedSettings): Promise<string> {
-    const { build, strictMode } = settings.manifest;
-    const host = await this.#host;
+  async transform(code: string, project: Project): Promise<string> {
+    const { builder } = await this.#connection;
 
-    return host.channels.builder.send(
-      new Transform({
-        code,
-        transpile: new TranspileSettings({
-          mode: this.#createTranspileMode(settings),
-          obfuscation: build.obfuscation,
-          strictMode,
-          variables: { ...settings.buildVariables },
-          excludedNames: [...build.excludedNamespaces],
-          disabledSyntax: settings.disabledSyntax,
-          multilineStrings: MultilineStringStyle[build.multilineStrings]
-        })
-      })
-    );
+    return builder.send(new Transform({ code, transpile: project.createTranspileSettings() }));
+  }
+
+  async build(files: ProjectFileManager, entries: readonly string[], project: Project): Promise<BuildResult> {
+    const { builder } = await this.#connection;
+
+    this.#documents.files.clear();
+    for (const [uri, code] of files.documents) this.#documents.files.set(uri, code);
+
+    return builder.send(project.createBuild(entries.map((entry) => URI.parse(files.paths.resolveUri(entry)))));
   }
 
   close(): void {
-    void this.#host.then((host) => host.close());
+    this.#connection.then(
+      ({ session }) => session.close(),
+      () => undefined
+    );
   }
 
-  describeFailure(error: unknown): string {
+  describeFailure(error: unknown, operation: string): string {
     const failure = error instanceof ChannelError ? (error.failure as unknown) : undefined;
 
     if (failure instanceof BuildFailure.Invalid) {
-      const at = failure.location ? ` at line ${failure.location.line}, character ${failure.location.character}` : '';
+      const locationSuffix = failure.location
+        ? ` at line ${failure.location.line}, character ${failure.location.character}`
+        : '';
 
-      return `Transform error: ${failure.message}${at}`;
+      const path = failure.location?.uri ? this.#getPath(failure.location.uri) : undefined;
+      const pathSuffix = path === undefined ? '' : ` in ${path}`;
+
+      return `${operation} error${pathSuffix}: ${failure.message}${locationSuffix}`;
     }
 
     return error instanceof Error ? error.message : String(error);
   }
 
-  #createTranspileMode({ manifest }: ResolvedSettings): TranspileMode {
-    const { build, format } = manifest;
-
-    switch (build.mode) {
-      case 'Uglify':
-        return new TranspileMode.Uglify({
-          disableLiteralsOptimization: build.disableLiteralsOptimization,
-          disableNamespacesOptimization: build.disableNamespacesOptimization
-        });
-      case 'Beautify':
-        return new TranspileMode.Beautify({
-          retainParentheses: format.retainParentheses,
-          indentationSpaces: format.indentation === 'Whitespace' ? format.indentationSpaces : undefined
-        });
-      default:
-        return new TranspileMode.Default();
-    }
+  #getPath(uri: string): string | undefined {
+    return URL.canParse(uri) ? decodeURIComponent(new URL(uri).pathname.slice(1)) : undefined;
   }
 }

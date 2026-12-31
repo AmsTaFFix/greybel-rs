@@ -5,14 +5,14 @@ mod support;
 
 #[test]
 fn should_accept_exactly_the_numbers_str_parse_reads() {
-    let texts = support::number_texts(7);
+    let texts = support::generate_number_texts(7);
 
     let mismatches: Vec<_> = texts
         .iter()
         .filter_map(|text| {
-            let (taken, shape) = support::take(text);
+            let (prefix, shape) = support::take(text);
 
-            (shape.is_valid() != taken.parse::<f64>().is_ok()).then(|| taken.to_owned())
+            (shape.is_valid() != prefix.parse::<f64>().is_ok()).then(|| prefix.to_owned())
         })
         .collect();
 
@@ -28,9 +28,9 @@ fn should_accept_exactly_the_numbers_str_parse_reads() {
 fn should_stop_a_number_at_a_sign_that_follows_no_exponent() {
     let text = "1+2";
 
-    let (taken, shape) = support::take(text);
+    let (prefix, shape) = support::take(text);
 
-    assert_eq!(taken, "1");
+    assert_eq!(prefix, "1");
     assert!(shape.is_valid());
 }
 
@@ -41,9 +41,9 @@ fn should_keep_a_malformed_number_as_one_token() {
     let shapes: Vec<_> = texts
         .iter()
         .map(|text| {
-            let (taken, shape) = support::take(text);
+            let (prefix, shape) = support::take(text);
 
-            (taken, shape.is_valid())
+            (prefix, shape.is_valid())
         })
         .collect();
 

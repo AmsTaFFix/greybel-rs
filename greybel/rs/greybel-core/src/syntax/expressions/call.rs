@@ -50,7 +50,7 @@ impl InfixRule for CallRule {
             _ => false,
         };
 
-        callable && (!context.as_lval || !parser.token().has_whitespace_before())
+        callable && (!context.is_lvalue || !parser.token().has_whitespace_before())
     }
 
     fn parse(
@@ -86,7 +86,7 @@ impl Call {
             return Ok(NodeList::EMPTY);
         }
 
-        let mut arguments = parser.stream.nodes.list_buffer();
+        let mut arguments = parser.stream.nodes.take_list_buffer();
 
         loop {
             parser.consume_noop()?;

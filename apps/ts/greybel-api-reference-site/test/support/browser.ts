@@ -8,16 +8,14 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 let server: Promise<PreviewServer> | undefined;
 
-/** The site built for the tests (`vite build --mode test`), served once for every test. */
-function served(): Promise<PreviewServer> {
+function startPreviewServer(): Promise<PreviewServer> {
   server ??= preview({ root: ROOT, mode: 'test', logLevel: 'warn', preview: { port: 0, open: false } });
 
   return server;
 }
 
-/** The site at `query`, once its reference shows its sections. */
 export async function openSite(query = ''): Promise<Page> {
-  const url = (await served()).resolvedUrls?.local[0];
+  const url = (await startPreviewServer()).resolvedUrls?.local[0];
 
   if (url === undefined) throw new Error('the preview server has no address');
 

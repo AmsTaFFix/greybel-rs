@@ -52,7 +52,7 @@ where
     }
 
     fn into_native_return(self, _heap: &mut Heap) -> Result<NativeReturn, RuntimeError> {
-        Ok(NativeReturn::sequence(Box::new(self)))
+        Ok(NativeReturn::from_sequence(Box::new(self)))
     }
 }
 

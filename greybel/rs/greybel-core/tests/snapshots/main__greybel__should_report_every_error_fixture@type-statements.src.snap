@@ -1,5 +1,6 @@
 ---
 source: greybel-core/tests/greybel.rs
+assertion_line: 27
 expression: rendered
 input_file: greybel-core/tests/fixtures/greybel/errors/type-statements.src
 ---
@@ -12,3 +13,5 @@ Chunk[1:1-4:1][
 ]
 --- errors
 2:7 - 2:13 UnexpectedToken(2001): a type body can only contain members (name: type) and methods (name(parameters): type)
+3:2 - 3:3 UnexpectedToken(2001): a type body can only contain members (name: type) and methods (name(parameters): type)
+1:1 - 1:5 UnclosedBlock(4002): 'type' without matching 'end type'

@@ -1,5 +1,3 @@
-//! Subscription-payment routine owned by the economy domain.
-
 use std::rc::Rc;
 
 use greyhack_behaviour::SubscriptionKind;
@@ -14,7 +12,6 @@ use turso::{Connection, params};
 use crate::Bank;
 use crate::storage::schema;
 
-/// A subscription's payment falls due.
 pub struct Payment {
     world: WorldRef,
     bank: greyhack_world_modules::Dep<Bank>,
@@ -48,7 +45,6 @@ impl Payment {
             .await?)
     }
 
-    /// Replaces a subscription's payment timer.
     pub async fn schedule(
         &self,
         at: u64,
@@ -103,7 +99,7 @@ impl Routine for Payment {
         execute(
             conn,
             "INSERT INTO routine_payments (routine_id, bank_number, kind) VALUES (?1, ?2, ?3)",
-            params![id.get().cast_signed(), bank.as_str(), kind.code()],
+            params![id.value().cast_signed(), bank.as_str(), kind.code()],
         )
         .await?;
 
@@ -114,7 +110,7 @@ impl Routine for Payment {
         let row = fetch_opt::<(String, Code<SubscriptionKind>)>(
             conn,
             "SELECT bank_number, kind FROM routine_payments WHERE routine_id = ?1",
-            params![id.get().cast_signed()],
+            params![id.value().cast_signed()],
         )
         .await?;
 

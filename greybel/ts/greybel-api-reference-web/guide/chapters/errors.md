@@ -23,6 +23,21 @@ The terminal prints a runtime error in red as `Runtime Error: <message> [<file> 
 | `x = null; x.n`   | `Type Error (while attempting to look up n)`                                                |
 | `print "a" * "b"` | `got a Miniscript.ValString where a Miniscript.ValNumber was required (string replication)` |
 
+In programs that Greybel runs, in the simulator and in the game, the `Runtime Error` line is followed by the call stack: one red `  <file>:<line>` line per call frame, innermost first, each naming the line that frame was running. A program launched with `launch` prints its own frames only.
+
+```
+peek = function(value)
+    return value.missing   // line 2
+end function
+x = peek(null)             // line 4
+```
+
+```text
+Runtime Error: Type Error (while attempting to look up missing) [/project/main.src line 2]
+  /project/main.src:2
+  /project/main.src:4
+```
+
 ## Reads that give null
 
 Several operations that look like errors give `null` instead, so a mistake can pass silently:

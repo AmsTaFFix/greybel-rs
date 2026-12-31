@@ -12,11 +12,11 @@ pub(crate) struct Preprocessor<'a> {
 }
 
 impl<'a> Preprocessor<'a> {
-    const BR: i32 = TagHash::of("BR");
-    const NBSP: i32 = TagHash::of("NBSP");
-    const SLASH_STYLE: i32 = TagHash::of("/STYLE");
-    const STYLE: i32 = TagHash::of("STYLE");
-    const ZWSP: i32 = TagHash::of("ZWSP");
+    const BR: i32 = TagHash::compute("BR");
+    const NBSP: i32 = TagHash::compute("NBSP");
+    const SLASH_STYLE: i32 = TagHash::compute("/STYLE");
+    const STYLE: i32 = TagHash::compute("STYLE");
+    const ZWSP: i32 = TagHash::compute("ZWSP");
 
     pub(crate) fn run(text: &str, assets: &'a TextAssetTable) -> Vec<char> {
         let source: Vec<char> = text.chars().take_while(|&unit| unit != '\0').collect();
@@ -147,7 +147,10 @@ impl<'a> Preprocessor<'a> {
 
     fn from_hex_digits(digits: &[char]) -> char {
         let value = digits.iter().fold(0_u32, |value, &digit| {
-            (value << 4) + u32::from(Hex::digit(u16::try_from(u32::from(digit)).unwrap_or(0)))
+            (value << 4)
+                + u32::from(Hex::decode_digit(
+                    u16::try_from(u32::from(digit)).unwrap_or(0),
+                ))
         });
 
         char::from_u32(value).unwrap_or('\u{fffd}')

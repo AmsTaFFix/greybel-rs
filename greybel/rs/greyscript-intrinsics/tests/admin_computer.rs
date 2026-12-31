@@ -4,19 +4,19 @@ use greyhack_world::{PlayerOptions, World};
 use greyhack_world_libraries::Library;
 use serde_json::json;
 
-use crate::support::network::literal;
+use crate::support::network::format_literal;
 use crate::support::scripts::run_on_host;
 
 #[test]
 fn should_reach_world_and_service_channels_through_admin_library() {
     let world = block_on(World::new(&PlayerOptions::default())).unwrap();
     let player = world.handle.player();
-    let public_ip = block_on(world.modules.core.networks.topology.public_ip(player)).unwrap();
-    let lan_ip = block_on(world.modules.core.networks.topology.computer(player))
+    let public_ip = block_on(world.modules.core.networks.topology.read_public_ip(player)).unwrap();
+    let lan_ip = block_on(world.modules.core.networks.topology.find_computer(player))
         .unwrap()
         .unwrap()
         .local_ip;
-    let password = block_on(world.modules.core.computers.users.users(player)).unwrap()[0]
+    let password = block_on(world.modules.core.computers.users.list_users(player)).unwrap()[0]
         .password
         .clone();
 
@@ -24,11 +24,11 @@ fn should_reach_world_and_service_channels_through_admin_library() {
         world
             .modules
             .services
-            .installs
+            .installer
             .install_service(player, ServiceId::Ssh, "1.0.0"),
     )
     .unwrap();
-    block_on(world.modules.services.installs.install_service(
+    block_on(world.modules.services.installer.install_service(
         player,
         ServiceId::Criminals,
         "1.0.0",
@@ -41,7 +41,7 @@ fn should_reach_world_and_service_channels_through_admin_library() {
             .core
             .files
             .lookup
-            .file(player, "/lib/libssh.so", false),
+            .find_file(player, "/lib/libssh.so", false),
     )
     .unwrap()
     .unwrap();
@@ -56,7 +56,7 @@ fn should_reach_world_and_service_channels_through_admin_library() {
     ))
     .unwrap();
 
-    let mut database = block_on(world.modules.core.files.lookup.file(
+    let mut database = block_on(world.modules.core.files.lookup.find_file(
         player,
         ServiceId::Criminals.config_path(),
         false,
@@ -70,7 +70,7 @@ fn should_reach_world_and_service_channels_through_admin_library() {
     .unwrap();
     block_on(world.modules.core.files.changes.save_node(&database)).unwrap();
 
-    let mut computer = block_on(world.modules.core.networks.topology.computer(player))
+    let mut computer = block_on(world.modules.core.networks.topology.find_computer(player))
         .unwrap()
         .unwrap();
 
@@ -90,7 +90,7 @@ fn should_reach_world_and_service_channels_through_admin_library() {
     }))
     .unwrap();
     let code = format!(
-        r#"admin = get_greybel_util()
+        r#"admin = __get_internal_greybel()
 computer = admin.network({}).computer({})
 print computer.add_net_card(1, 1)
 print computer.set_library_version("/lib/libssh.so", "9.8.7")
@@ -101,10 +101,10 @@ print computer.update_service_record("criminals", {}) == ""
 print computer.service_records("criminals").indexOf("After") != null
 print computer.access_cctv(null) == null
 print computer.access_cctv({}).indexOf("local_ip") != null"#,
-        literal(&public_ip),
-        literal(&lan_ip),
-        literal(&update),
-        literal(&password),
+        format_literal(&public_ip),
+        format_literal(&lan_ip),
+        format_literal(&update),
+        format_literal(&password),
     );
 
     let (output, error, _) = run_on_host(&code, world, true);
@@ -120,8 +120,8 @@ print computer.access_cctv({}).indexOf("local_ip") != null"#,
 fn should_install_smartphone_adb_through_admin_library() {
     let world = block_on(World::new(&PlayerOptions::default())).unwrap();
     let player = world.handle.player();
-    let public_ip = block_on(world.modules.core.networks.topology.public_ip(player)).unwrap();
-    let mut computer = block_on(world.modules.core.networks.topology.computer(player))
+    let public_ip = block_on(world.modules.core.networks.topology.read_public_ip(player)).unwrap();
+    let mut computer = block_on(world.modules.core.networks.topology.find_computer(player))
         .unwrap()
         .unwrap();
 
@@ -137,9 +137,9 @@ fn should_install_smartphone_adb_through_admin_library() {
     .unwrap();
 
     let code = format!(
-        "print get_greybel_util().network({}).computer({}).install_smartphone_adb",
-        literal(&public_ip),
-        literal(&computer.local_ip)
+        "print __get_internal_greybel().network({}).computer({}).install_smartphone_adb",
+        format_literal(&public_ip),
+        format_literal(&computer.local_ip)
     );
 
     let (output, error, world) = run_on_host(&code, world, true);

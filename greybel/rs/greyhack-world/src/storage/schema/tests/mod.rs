@@ -10,18 +10,16 @@ use greyhack_world_libraries::LibraryCheck;
 use greyhack_world_npcs::NpcSwitch;
 use greyhack_world_services::ServiceRestart;
 use greyhack_world_storage::sql::fetch_column;
-use greyhack_world_traces::{ActiveTrace, PassiveTrace};
+use greyhack_world_traces::{ActiveTraceRoutine, PassiveTraceRoutine};
 
-use super::world_schema;
-use crate::DatabaseOpen;
+use super::build_world_schema;
+use crate::WorldDatabase;
 
 #[tokio::test]
 async fn should_create_exactly_the_registered_tables() {
-    // Arrange
-    let database = Database::in_memory().await.unwrap();
+    let database = Database::open_in_memory().await.unwrap();
 
-    // Act
-    let created = fetch_column::<String>(
+    let created_tables = fetch_column::<String>(
         &database.connection(),
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' \
          AND name NOT LIKE '__turso_internal%'",
@@ -30,60 +28,56 @@ async fn should_create_exactly_the_registered_tables() {
     .await
     .unwrap();
 
-    // Assert
-    let registered = world_schema().tables();
+    let registered_tables = build_world_schema().tables();
 
     assert_eq!(
-        created.into_iter().collect::<BTreeSet<_>>(),
-        registered.iter().map(|&table| table.to_owned()).collect()
+        created_tables.into_iter().collect::<BTreeSet<_>>(),
+        registered_tables
+            .iter()
+            .map(|&table| table.to_owned())
+            .collect()
     );
     assert_eq!(
-        registered.len(),
-        registered.iter().collect::<BTreeSet<_>>().len()
+        registered_tables.len(),
+        registered_tables.iter().collect::<BTreeSet<_>>().len()
     );
 }
 
 #[test]
 fn should_register_the_tables_of_every_routine_kind_after_the_queue() {
-    // Arrange
-    let schema = world_schema();
+    let schema = build_world_schema();
     let tables = schema.tables();
-    let position = |table: &str| tables.iter().position(|&name| name == table).unwrap();
+    let find_position = |table: &str| tables.iter().position(|&name| name == table).unwrap();
 
-    // Act
-    let queue = position(QUEUE_TABLES.tables()[0]);
+    let queue = find_position(QUEUE_TABLES.tables()[0]);
     let kinds = [
         ServiceRestart::tables(),
         CoinRound::tables(),
         NpcSwitch::tables(),
-        ActiveTrace::tables(),
-        PassiveTrace::tables(),
+        ActiveTraceRoutine::tables(),
+        PassiveTraceRoutine::tables(),
         Payment::tables(),
         LibraryCheck::tables(),
         DailyUpkeep::tables(),
     ];
 
-    // Assert
     assert_eq!(kinds.len(), 8);
 
     for set in kinds {
         assert!(schema.sets().contains(&set));
 
         for table in set.tables() {
-            assert!(position(table) > queue);
+            assert!(find_position(table) > queue);
         }
     }
 }
 
 #[test]
 fn should_clear_the_rows_that_do_not_outlive_the_program_when_a_database_opens() {
-    // Arrange
-    let schema = world_schema();
+    let schema = build_world_schema();
 
-    // Act
     let volatile = schema.volatile_sql();
 
-    // Assert
     for table in [
         "mining_subscribers",
         "sniffer_subscribers",
@@ -101,9 +95,16 @@ fn should_clear_the_rows_that_do_not_outlive_the_program_when_a_database_opens()
 
 #[test]
 fn should_match_the_baseline_schema_except_for_the_domain_state_and_account_link_moves() {
-    // Arrange
-    fn statements(sql: &str) -> BTreeSet<String> {
-        sql.split(';')
+    fn remove_comments(sql: &str) -> String {
+        sql.lines()
+            .map(|line| line.split_once("--").map_or(line, |(code, _)| code))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn parse_statements(sql: &str) -> BTreeSet<String> {
+        remove_comments(sql)
+            .split(';')
             .filter_map(|statement| {
                 let start = statement.find("CREATE ").filter(|_| {
                     statement.contains("TABLE IF NOT EXISTS")
@@ -121,7 +122,7 @@ fn should_match_the_baseline_schema_except_for_the_domain_state_and_account_link
             .collect()
     }
 
-    let actual = statements(&world_schema().sql());
+    let actual = parse_statements(&build_world_schema().sql());
     let schema_versions = actual
         .iter()
         .find(|statement| statement.starts_with("CREATE TABLE IF NOT EXISTS schema_versions "))
@@ -152,28 +153,32 @@ fn should_match_the_baseline_schema_except_for_the_domain_state_and_account_link
         .find(|statement| statement.starts_with("CREATE TABLE IF NOT EXISTS person_mail "))
         .unwrap()
         .clone();
-    let mut expected: BTreeSet<String> = support::BASELINE
+    let mut expected_statements: BTreeSet<String> = support::BASELINE
         .iter()
-        .map(|statement| statement.split_whitespace().collect::<Vec<_>>().join(" "))
+        .map(|statement| {
+            remove_comments(statement)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
         .collect();
 
-    expected.insert(schema_versions);
-    expected.insert(world_meta);
-    expected.insert(traffic_state);
+    expected_statements.insert(schema_versions);
+    expected_statements.insert(world_meta);
+    expected_statements.insert(traffic_state);
 
-    let old_persons = expected
+    let old_persons = expected_statements
         .iter()
         .find(|statement| statement.starts_with("CREATE TABLE IF NOT EXISTS persons "))
         .unwrap()
         .clone();
 
-    expected.remove(&old_persons);
-    expected.insert(persons.clone());
-    expected.insert(person_banks);
-    expected.insert(person_mail);
+    expected_statements.remove(&old_persons);
+    expected_statements.insert(persons.clone());
+    expected_statements.insert(person_banks);
+    expected_statements.insert(person_mail);
 
-    // Act
-    let expected_tables = expected
+    let expected_tables = expected_statements
         .iter()
         .filter_map(|statement| {
             statement
@@ -181,10 +186,9 @@ fn should_match_the_baseline_schema_except_for_the_domain_state_and_account_link
                 .map(|tail| tail.split(' ').next().unwrap().to_owned())
         })
         .collect::<BTreeSet<_>>();
-    let actual_tables = world_schema().tables().into_iter().map(str::to_owned);
+    let actual_tables = build_world_schema().tables().into_iter().map(str::to_owned);
 
-    // Assert
-    assert_eq!(actual, expected);
+    assert_eq!(actual, expected_statements);
     assert_eq!(actual_tables.collect::<BTreeSet<_>>(), expected_tables);
     assert!(!persons.contains("REFERENCES"));
     assert!(!actual.contains(&old_persons));
@@ -200,8 +204,7 @@ fn should_match_the_baseline_schema_except_for_the_domain_state_and_account_link
 
 #[test]
 fn should_declare_every_cross_domain_foreign_key_as_a_direct_dependency() {
-    // Arrange
-    let schema = world_schema();
+    let schema = build_world_schema();
     let owners = schema
         .domains()
         .iter()
@@ -224,9 +227,8 @@ fn should_declare_every_cross_domain_foreign_key_as_a_direct_dependency() {
                     .get(table.as_str())
                     .unwrap_or_else(|| panic!("table `{table}` has no registered domain"));
 
-                // Act / Assert
                 assert!(
-                    *owner == domain.name || domain.depends_on.contains(owner),
+                    *owner == domain.name || domain.dependencies.contains(owner),
                     "domain `{}` references `{table}` from `{owner}` without declaring it",
                     domain.name
                 );

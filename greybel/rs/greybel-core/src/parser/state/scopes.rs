@@ -5,16 +5,16 @@ pub struct PendingScope {
     node: NodeId,
     pub namespaces: Vec<NodeId>,
     pub definitions: Vec<NodeId>,
-    pub returns: Vec<NodeId>,
+    pub return_statements: Vec<NodeId>,
 }
 
 impl PendingScope {
     fn new(node: NodeId, nodes: &mut NodeStore) -> Self {
         Self {
             node,
-            namespaces: nodes.list_buffer(),
-            definitions: nodes.list_buffer(),
-            returns: nodes.list_buffer(),
+            namespaces: nodes.take_list_buffer(),
+            definitions: nodes.take_list_buffer(),
+            return_statements: nodes.take_list_buffer(),
         }
     }
 
@@ -33,7 +33,9 @@ impl PendingScope {
         scope
             .definitions
             .extend_from_slice(nodes.list(data.definitions));
-        scope.returns.extend_from_slice(nodes.list(data.returns));
+        scope
+            .return_statements
+            .extend_from_slice(nodes.list(data.return_statements));
 
         scope
     }
@@ -42,7 +44,7 @@ impl PendingScope {
         let data = ScopeData {
             namespaces: nodes.finish_list(self.namespaces),
             definitions: nodes.finish_list(self.definitions),
-            returns: nodes.finish_list(self.returns),
+            return_statements: nodes.finish_list(self.return_statements),
         };
 
         if let Some(scope) = nodes.get_mut(self.node).kind.as_scope_mut() {
@@ -53,21 +55,21 @@ impl PendingScope {
     fn discard(self, nodes: &mut NodeStore) {
         nodes.recycle_list(self.namespaces);
         nodes.recycle_list(self.definitions);
-        nodes.recycle_list(self.returns);
+        nodes.recycle_list(self.return_statements);
     }
 
     fn lengths(&self) -> [usize; 3] {
         [
             self.namespaces.len(),
             self.definitions.len(),
-            self.returns.len(),
+            self.return_statements.len(),
         ]
     }
 
-    fn truncate(&mut self, [namespaces, definitions, returns]: [usize; 3]) {
+    fn truncate(&mut self, [namespaces, definitions, return_statements]: [usize; 3]) {
         self.namespaces.truncate(namespaces);
         self.definitions.truncate(definitions);
-        self.returns.truncate(returns);
+        self.return_statements.truncate(return_statements);
     }
 }
 

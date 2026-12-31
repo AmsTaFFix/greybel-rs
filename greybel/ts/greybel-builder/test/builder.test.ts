@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
 import { Build, Transform, TranspileMode } from '../src/index.js';
-import { BUILD_TIMEOUT, EXAMPLE, LIBRARY, MAIN, children, settings, start } from './support/builder.js';
+import { BUILD_TIMEOUT, EXAMPLE, LIBRARY, MAIN, children, createSettings, start } from './support/builder.js';
 
 beforeAll(() => {
   execFileSync('cargo', ['build', '--quiet', '--package', 'greybel-builder', '--example', EXAMPLE], {
@@ -23,7 +23,7 @@ describe('the Rust builder over standard input and output', () => {
     const code = await editor.send(
       new Transform({
         code: 'a=1',
-        transpile: settings(new TranspileMode.Beautify({ retainParentheses: false, indentationSpaces: 2 }))
+        transpile: createSettings(new TranspileMode.Beautify({ retainParentheses: false, indentationSpaces: 2 }))
       })
     );
 
@@ -40,7 +40,7 @@ describe('the Rust builder over standard input and output', () => {
       new Build({
         entries: [MAIN],
         extensions: ['src'],
-        transpile: settings(new TranspileMode.Default()),
+        transpile: createSettings(new TranspileMode.Default()),
         ingameDirectory: '/root/project'
       })
     );

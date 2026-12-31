@@ -16,11 +16,11 @@ pub enum ReferenceError {
 }
 
 pub(crate) trait PathContext<T> {
-    fn at(self, path: &Path) -> Result<T, ReferenceError>;
+    fn with_path(self, path: &Path) -> Result<T, ReferenceError>;
 }
 
 impl<T> PathContext<T> for io::Result<T> {
-    fn at(self, path: &Path) -> Result<T, ReferenceError> {
+    fn with_path(self, path: &Path) -> Result<T, ReferenceError> {
         self.map_err(|source| ReferenceError::Io {
             path: path.to_path_buf(),
             source,

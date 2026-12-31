@@ -35,7 +35,7 @@ pub fn sign(number: f64) -> Result<f64, IntrinsicError> {
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub fn sign_magnitude(number: f64) -> Result<(bool, u64), IntrinsicError> {
+pub fn to_sign_magnitude(number: f64) -> Result<(bool, u64), IntrinsicError> {
     Ok((sign(number)? < 0.0, number.abs() as u64))
 }
 

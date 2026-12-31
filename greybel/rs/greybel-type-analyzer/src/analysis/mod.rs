@@ -8,7 +8,7 @@ pub use references::ReferenceTable;
 use rustc_hash::FxHashMap;
 
 use crate::api::Api;
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::model::{DocumentIndex, Documentation, ScopeId, SemanticModel};
 use crate::types::{Type, TypeDisplay, TypeId, TypeNotation, TypeTable};
 
@@ -20,9 +20,8 @@ pub struct Analysis {
     node_types: Vec<Vec<Option<TypeId>>>,
     references: ReferenceTable,
     diagnostics: Vec<Vec<Diagnostic>>,
+    diagnostic_omissions: Vec<Vec<(DiagnosticKind, u32)>>,
     documents: Vec<SourceFile>,
-    /// The types of `type` aliases, `@typedef`s and `enum`s by name.
-    named_types: FxHashMap<String, TypeId>,
 }
 
 impl Analysis {
@@ -33,7 +32,6 @@ impl Analysis {
         node_types: Vec<Vec<Option<TypeId>>>,
         references: ReferenceTable,
         diagnostics: Vec<Vec<Diagnostic>>,
-        named_types: FxHashMap<String, TypeId>,
     ) -> Self {
         Self {
             api,
@@ -42,14 +40,9 @@ impl Analysis {
             node_types,
             references,
             diagnostics,
+            diagnostic_omissions: Vec::new(),
             documents: Vec::new(),
-            named_types,
         }
-    }
-
-    /// The type an alias, `@typedef` or `enum` named `name` stands for.
-    pub(crate) fn named_type(&self, name: &str) -> Option<TypeId> {
-        self.named_types.get(name).copied()
     }
 
     pub(crate) fn set_documents(&mut self, documents: Vec<SourceFile>) {
@@ -71,6 +64,58 @@ impl Analysis {
 
         list.extend(diagnostics);
         Diagnostic::sort(list);
+    }
+
+    /// Caps each kind at `Diagnostic::FILE_LIMIT` and counts later diagnostics not matched by `comment_ignores`.
+    pub(crate) fn limit_diagnostics(
+        &mut self,
+        document: DocumentIndex,
+        comment_ignores: impl Fn(&Diagnostic) -> bool,
+    ) {
+        let Some(list) = self.diagnostics.get_mut(document as usize) else {
+            return;
+        };
+        let mut counts: FxHashMap<DiagnosticKind, usize> = FxHashMap::default();
+        let mut omissions: Vec<(DiagnosticKind, u32)> = Vec::new();
+        let length = list.len();
+
+        list.retain(|diagnostic| {
+            let count = counts.entry(diagnostic.kind).or_default();
+
+            *count += 1;
+
+            if *count <= Diagnostic::FILE_LIMIT {
+                return true;
+            }
+
+            if !comment_ignores(diagnostic) {
+                match omissions
+                    .iter_mut()
+                    .find(|(kind, _)| *kind == diagnostic.kind)
+                {
+                    Some((_, total)) => *total += 1,
+                    None => omissions.push((diagnostic.kind, 1)),
+                }
+            }
+
+            false
+        });
+
+        if list.len() < length {
+            list.shrink_to_fit();
+        }
+
+        if omissions.is_empty() {
+            return;
+        }
+
+        let index = document as usize;
+
+        if self.diagnostic_omissions.len() <= index {
+            self.diagnostic_omissions.resize_with(index + 1, Vec::new);
+        }
+
+        self.diagnostic_omissions[index] = omissions;
     }
 
     #[must_use]
@@ -101,6 +146,13 @@ impl Analysis {
     #[must_use]
     pub fn diagnostics(&self, document: DocumentIndex) -> &[Diagnostic] {
         self.diagnostics
+            .get(document as usize)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    #[must_use]
+    pub fn diagnostic_omissions(&self, document: DocumentIndex) -> &[(DiagnosticKind, u32)] {
+        self.diagnostic_omissions
             .get(document as usize)
             .map_or(&[], Vec::as_slice)
     }

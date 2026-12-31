@@ -1,0 +1,38 @@
+use core 2.0;
+
+/// Opened on the program's stdin/stdout when the daemon sets `GREYBEL_TASK`, or on a web worker's connection to its
+/// daemon.
+protocol Task = "greybel-task" {
+    limit 64KiB;
+
+    provider Supervisor {
+        message Progress {
+            text: string(..=1KiB),
+            current?: u64,
+            /// Absent for a stage without items.
+            total?: u64,
+        }
+        message State {
+            text: string(..=1KiB),
+        }
+        message Output {
+            text: string(..=16KiB),
+        }
+        message Log {
+            text: string(..=4KiB),
+        }
+        /// Without `endpoint`, the service accepts connections the daemon passes it.
+        message Ready {
+            endpoint?: string(..=256),
+        }
+    }
+
+    client Program {
+        /// Requests the program to end; the daemon terminates it when it hasn't ended a few seconds later.
+        message Stop {}
+        /// Sent to a service before a task that uses it starts: the service doesn't stop for its idle timeout until
+        /// the matching `Release`. `false` when the service is already stopping.
+        message Retain {} -> bool
+        message Release {}
+    }
+}

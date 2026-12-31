@@ -1,5 +1,3 @@
-//! Every render mode builds; only the SDF modes the test setup uses have Unity recordings (see `unity.rs`), the others are checked for shape.
-
 use text_mesh_font::RenderMode;
 use text_mesh_font_builder::FontBuildSettings;
 use text_mesh_test_support::font_file;
@@ -12,7 +10,7 @@ fn should_build_every_render_mode() {
     let data = font_file("FiraMono-Regular.ttf");
     let settings = FontBuildSettings::new("Fira Mono", "Ag?".chars()).with_sampling_size(24, 4);
 
-    let built: Vec<_> = MODES
+    let fonts: Vec<_> = MODES
         .iter()
         .map(|&mode| {
             let settings = settings.clone().with_atlas(128, 128, mode);
@@ -22,7 +20,7 @@ fn should_build_every_render_mode() {
         })
         .collect();
 
-    for (mode, font) in built {
+    for (mode, font) in fonts {
         assert_eq!(font.asset.glyphs.len(), 3, "{mode:?}");
         assert_eq!(font.atlases.len(), 1, "{mode:?}");
         assert!(

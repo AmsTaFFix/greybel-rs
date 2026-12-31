@@ -1,7 +1,7 @@
 use greybel_core::parser::ParseSnapshot;
 use greybel_core::{Lexer, Parser, ParserOptions, Span};
 
-pub fn parsed_past_snapshot<'src>(
+pub fn parse_past_snapshot<'src>(
     lexer: &Lexer<'src>,
 ) -> (Parser<'src>, ParseSnapshot, (String, Span)) {
     let mut parser = Parser::from_lexer(lexer, ParserOptions::default());

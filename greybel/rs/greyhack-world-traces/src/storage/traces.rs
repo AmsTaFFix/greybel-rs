@@ -1,5 +1,3 @@
-//! Active trace, passive trace queue and trace state storage.
-
 use greyhack_behaviour::PassiveStage;
 use greyhack_world_core::{ComputerId, Database, PersonId, Result};
 use greyhack_world_effects::RoutineId;
@@ -19,7 +17,7 @@ impl FromRow for ActiveTrace {
             computer: ComputerId(row.get("computer_id")?),
             admin: PersonId(row.get("admin_id")?),
             terminal: row.get("terminal")?,
-            ends_at: row.get("ends_at")?,
+            end_time: row.get("ends_at")?,
         })
     }
 }
@@ -27,10 +25,10 @@ impl FromRow for ActiveTrace {
 impl FromRow for PassiveState {
     fn from_row(row: &RowView<'_>) -> turso::Result<Self> {
         Ok(Self {
-            running: row.get("passive_running")?,
+            is_active: row.get("passive_running")?,
             stage: PassiveStage::from_code(row.get("stage")?),
-            from_ip: row.get("from_ip")?,
-            to_ip: row.get("to_ip")?,
+            source_ip: row.get("from_ip")?,
+            target_ip: row.get("to_ip")?,
             origin: row.get::<Option<u32>>("origin_id")?.map(ComputerId),
         })
     }
@@ -38,8 +36,6 @@ impl FromRow for PassiveState {
 
 const TRACE_COLUMNS: &str = "id, computer_id, admin_id, terminal, ends_at FROM active_traces";
 
-/// Queries of [`Database`] for traces.
-/// Queries of the tables owned by this area.
 pub(crate) struct TraceRepository {
     db: Database,
 }
@@ -54,7 +50,7 @@ impl TraceRepository {
         computer: ComputerId,
         admin: PersonId,
         terminal: u64,
-        ends_at: u64,
+        end_time: u64,
     ) -> Result<TraceId> {
         let id = insert(
             &self.db.connection(),
@@ -63,7 +59,7 @@ impl TraceRepository {
                 computer.0,
                 admin.0,
                 terminal.cast_signed(),
-                ends_at.cast_signed()
+                end_time.cast_signed()
             ],
         )
         .await?;
@@ -169,10 +165,10 @@ impl TraceRepository {
              VALUES (0, ?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET passive_running = ?1, stage = ?2, \
              from_ip = ?3, to_ip = ?4, origin_id = ?5",
             params![
-                state.running,
+                state.is_active,
                 state.stage.code(),
-                state.from_ip.as_str(),
-                state.to_ip.as_str(),
+                state.source_ip.as_str(),
+                state.target_ip.as_str(),
                 state.origin.map(|computer| computer.0)
             ],
         )

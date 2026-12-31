@@ -1,56 +1,54 @@
-//! Payload validation, and where the container deliberately differs from TS (see PORTING.md).
-
 use meta_utils::{ArgumentDefault, Container};
 
-use crate::support::{assert_rejected, hidden_thing, signature};
+use crate::support::{assert_rejected, create_hidden_type_container, format_signature};
 
 #[test]
 fn should_reject_invalid_payloads() {
     let cases = [
         (
-            signature(r#""run": {"type": "function", "returns": []}"#),
+            format_signature(r#""run": {"type": "function", "returns": []}"#),
             "a function needs an `id`",
         ),
         (
-            signature(r#""run": {"id": "run", "type": "function"}"#),
+            format_signature(r#""run": {"id": "run", "type": "function"}"#),
             "a function needs `returns`",
         ),
         (
-            signature(r#""size": {"type": "number", "id": "size"}"#),
+            format_signature(r#""size": {"type": "number", "id": "size"}"#),
             "`id` is only allowed on functions",
         ),
         (
-            signature(
+            format_signature(
                 r#""run": {"id": "run", "type": "function", "returns": [],
                 "arguments": [{"label": "a", "type": "number", "types": ["string"]}]}"#,
             ),
             "argument `a` needs either `type` or `types`",
         ),
         (
-            signature(
+            format_signature(
                 r#""run": {"id": "run", "type": "function", "returns": [],
                 "arguments": [{"label": "a", "type": "number", "default": {"type": "number", "value": "0"}}]}"#,
             ),
             "invalid payload",
         ),
         (
-            signature(r#""size": {"type": "number", "colour": "red"}"#),
+            format_signature(r#""size": {"type": "number", "colour": "red"}"#),
             "unknown field `colour`",
         ),
         (
-            signature(r#""size": {"type": "list<number"}"#),
+            format_signature(r#""size": {"type": "list<number"}"#),
             "invalid type `list<number`: expected `>` at 11",
         ),
         (
-            signature(r#""size": {"type": {"type": "number", "valueType": "string"}}"#),
+            format_signature(r#""size": {"type": {"type": "number", "valueType": "string"}}"#),
             "`valueType` does not apply to `number`",
         ),
         (
-            signature(r#""size": {"type": {"type": "list", "keyType": "string"}}"#),
+            format_signature(r#""size": {"type": {"type": "list", "keyType": "string"}}"#),
             "`keyType` does not apply to `list`",
         ),
         (
-            signature(r#""size": {"type": {"type": "list<string>"}}"#),
+            format_signature(r#""size": {"type": {"type": "list<string>"}}"#),
             "invalid type name `list<string>`",
         ),
         (
@@ -72,7 +70,7 @@ fn should_read_arguments_and_defaults() {
     let mut container = Container::new();
 
     container
-        .add_signature_json(&signature(
+        .add_signature_json(&format_signature(
             r#""run": {"id": "run", "type": "function", "returns": ["list", "map<string, number>"], "arguments": [
                 {"label": "count", "type": "number", "default": {"type": "number", "value": 2}},
                 {"label": "names", "types": [{"type": "list", "valueType": "string"}, "null"], "opt": true}
@@ -105,7 +103,7 @@ fn should_read_arguments_and_defaults() {
 
 #[test]
 fn should_keep_extends_when_a_payload_hides_the_type() {
-    let container = hidden_thing();
+    let container = create_hidden_type_container();
 
     let thing = container.signature("thing").expect("added");
 
@@ -114,8 +112,33 @@ fn should_keep_extends_when_a_payload_hides_the_type() {
 }
 
 #[test]
+fn should_find_a_type_by_its_class_id() {
+    let mut container = Container::new();
+
+    container
+        .add_signature_json(r#"{"type": "thing", "classID": "ThingLib", "definitions": {}}"#)
+        .expect("valid payload");
+    container
+        .add_signature_json(r#"{"type": "thing", "hidden": false, "definitions": {}}"#)
+        .expect("valid payload");
+
+    let thing = container
+        .signature_by_class_id("ThingLib")
+        .map(|signature| signature.type_name());
+
+    assert_eq!(thing, Some("thing"));
+    assert_eq!(
+        container
+            .signature("thing")
+            .and_then(|signature| signature.class_id()),
+        Some("ThingLib")
+    );
+    assert!(container.signature_by_class_id("thing").is_none());
+}
+
+#[test]
 fn should_find_no_definition_on_a_hidden_type() {
-    let container = hidden_thing();
+    let container = create_hidden_type_container();
 
     let definition = container.definition(&["thing"], "size", "en");
 
@@ -124,7 +147,7 @@ fn should_find_no_definition_on_a_hidden_type() {
 
 #[test]
 fn should_not_list_a_hidden_type_as_visible() {
-    let container = hidden_thing();
+    let container = create_hidden_type_container();
 
     let visible = container.visible_types().any(|name| name == "thing");
 
@@ -182,21 +205,21 @@ fn should_read_type_parameters_and_mutations() {
             .expect("a function")
             .mutation()
     };
-    let fixed: Vec<(String, String)> = function("add")
+    let fixed_types: Vec<(String, String)> = function("add")
         .expect("mutates")
         .fixed_types()
         .iter()
         .map(|(name, meta)| (name.clone(), meta.to_string()))
         .collect();
 
-    assert_eq!(fixed, [("V".to_owned(), "number".to_owned())]);
+    assert_eq!(fixed_types, [("V".to_owned(), "number".to_owned())]);
     assert!(function("fill").expect("mutates").fixed_types().is_empty());
     assert!(function("keys").is_none());
 }
 
 #[test]
 fn should_reject_mutates_on_a_property() {
-    let json = signature(r#""size": {"type": "number", "mutates": true}"#);
+    let json = format_signature(r#""size": {"type": "number", "mutates": true}"#);
 
     let result = Container::new().add_signature_json(&json);
 

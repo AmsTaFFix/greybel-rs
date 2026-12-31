@@ -1,4 +1,3 @@
-use super::emit_directive;
 use crate::ast::{NodeFieldContainer, TextSpan};
 use crate::parser::{ExprContext, KeywordStatement, PrefixRule, Trigger};
 use crate::{AstNode, DumpContext, Keyword, NodeId, ParseResult, Parser};
@@ -24,18 +23,20 @@ impl AstNode for Envar {
     }
 }
 
-fn parse_envar(parser: &mut Parser<'_>) -> ParseResult<NodeId> {
-    parser.advance()?;
+impl Envar {
+    fn parse(parser: &mut Parser<'_>) -> ParseResult<NodeId> {
+        parser.advance()?;
 
-    let start = parser.prev().span();
-    let name = parser.token().as_string().map_or_else(
-        || TextSpan::new(parser.token().span()),
-        |string| string.text(),
-    );
+        let start = parser.prev().span();
+        let name = parser.token().as_string().map_or_else(
+            || TextSpan::new(parser.token().span()),
+            |string| string.text(),
+        );
 
-    parser.advance()?;
+        parser.advance()?;
 
-    Ok(parser.alloc(Envar { name }, parser.span_from(&start)))
+        Ok(parser.alloc(Envar { name }, parser.span_from(&start)))
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -47,9 +48,9 @@ impl KeywordStatement for EnvarStatementRule {
     }
 
     fn parse(&self, parser: &mut Parser<'_>, _keyword: Keyword) -> ParseResult<()> {
-        let item = parse_envar(parser)?;
+        let item = Envar::parse(parser)?;
 
-        emit_directive(parser, item)
+        parser.emit_directive(item)
     }
 }
 
@@ -62,6 +63,6 @@ impl PrefixRule for EnvarExpressionRule {
     }
 
     fn parse(&self, parser: &mut Parser<'_>, _context: ExprContext) -> ParseResult<NodeId> {
-        parse_envar(parser)
+        Envar::parse(parser)
     }
 }

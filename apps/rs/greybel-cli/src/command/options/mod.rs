@@ -1,24 +1,28 @@
-//! Command-line options shared by multiple commands. Supplied options override the project's `greybel.json`;
-//! unspecified settings use its defaults.
-
+mod daemon;
+mod gui;
+mod screenshot;
+mod stream;
 mod transpilation;
 mod variables;
 mod world;
 
-use std::path::Path;
+use std::num::NonZeroU32;
 
 use clap::Args;
+pub use daemon::DaemonOptions;
 use greybel_documents::Uri;
 use greybel_documents_fs_provider::FsProvider;
-use greybel_project::{LineLimits, Manifest, Project, RunUser};
+use greybel_project::{LineLimits, Manifest, OpenOptions, Project, RunUser};
 use greyhack_message_hook_client::protocol::DEFAULT_PORT;
+pub use gui::{GuiModeOptions, GuiOptions};
+pub use screenshot::ScreenshotOptions;
+pub use stream::StreamOptions;
 pub use transpilation::Transpilation;
 pub use variables::VariableOptions;
 pub use world::WorldOptions;
 
 use crate::report::Failure;
 
-/// Source file reading options: import extensions that may be omitted and syntax-sugar rejection.
 #[derive(Debug, Clone, Args)]
 pub struct SourceOptions {
     /// File extensions an import may omit, tried in this order [default: src gs ms].
@@ -32,22 +36,20 @@ pub struct SourceOptions {
 impl SourceOptions {
     pub fn apply(&self, manifest: &mut Manifest) {
         if let Some(extensions) = &self.extensions {
-            manifest.extensions.clone_from(extensions);
+            manifest.source.extensions.clone_from(extensions);
         }
 
-        manifest.strict_mode |= self.strict_mode;
+        manifest.source.strict_mode |= self.strict_mode;
     }
 }
 
-/// Connection options for Grey Hack's message hook, used by commands to communicate with the game.
 #[derive(Debug, Clone, Copy, Args)]
 pub struct MessageHook {
     /// Port of Grey Hack's message hook.
-    #[arg(long, default_value_t = DEFAULT_PORT)]
+    #[arg(long, default_value_t = DEFAULT_PORT, global = true)]
     pub port: u16,
 }
 
-/// Simulated Grey Hack world programs run in.
 #[derive(Debug, Clone, Args)]
 pub struct Simulation {
     /// Text the simulated world is generated from: the same seed makes the same world [default: test].
@@ -55,23 +57,36 @@ pub struct Simulation {
     pub seed: Option<String>,
     /// Cuts printed lines whose visible text is longer than this many characters into pieces of this length, as
     /// the greyhack-customizable-output mod does, instead of the game's rule.
-    #[arg(long, value_name = "CHARACTERS", value_parser = clap::value_parser!(u32).range(1..))]
-    pub text_per_line: Option<u32>,
+    #[arg(long, value_name = "CHARACTERS")]
+    pub text_per_line: Option<NonZeroU32>,
     /// With `--text-per-line`: also cuts lines whose tags take more than this many characters.
     #[arg(long, value_name = "CHARACTERS", requires = "text_per_line")]
     pub tags_per_line: Option<u32>,
+    /// Milliseconds a key without a repeat counts as down after its last character; the terminal sends no key-up events
+    /// [default: greybel.json's value, otherwise 300].
+    #[arg(long, value_name = "MILLISECONDS")]
+    pub key_release_delay: Option<u32>,
     /// Account the program runs as on the player's computer [default: user].
     #[arg(long, value_enum, ignore_case = true)]
     pub user: Option<User>,
+    /// Greybel features the run enables [default: greybel.json's, all features]. `--features` with no value enables
+    /// none, so the terminal is vanilla Grey Hack and a program's fallback runs.
+    #[arg(long, value_enum, ignore_case = true, num_args = 0.., value_delimiter = ',')]
+    pub features: Option<Vec<Feature>>,
 }
 
-/// Account a simulated program runs as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum User {
     /// The player's user, with its home folder in `/home`.
     User,
     /// `root`, as after `sudo -s` in the game.
     Root,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Feature {
+    /// The terminal extension: `greybel:terminal` command responses and execution.
+    TerminalExtension,
 }
 
 impl Simulation {
@@ -89,19 +104,26 @@ impl Simulation {
 
         if let Some(text_per_line) = self.text_per_line {
             manifest.run.line_limits = Some(LineLimits {
-                text_per_line,
+                text_per_line: text_per_line.get(),
                 tags_per_line: self.tags_per_line,
             });
+        }
+
+        if let Some(key_release_delay) = self.key_release_delay {
+            manifest.run.key_release_delay = key_release_delay;
+        }
+
+        if let Some(features) = &self.features {
+            manifest.run.features = features
+                .iter()
+                .map(|feature| match feature {
+                    Feature::TerminalExtension => greybel_project::Feature::TerminalExtension,
+                })
+                .collect();
         }
     }
 }
 
-/// Current folder, which files without a `greybel.json` are relative to.
-pub fn current_folder() -> Uri {
-    FsProvider::uri(Path::new("."))
-}
-
-/// Project settings selection: base `greybel.json` settings or one profile's settings.
 #[derive(Debug, Clone, Default, Args)]
 pub struct ProjectOptions {
     /// Profile of greybel.json whose build and run settings to use.
@@ -110,20 +132,21 @@ pub struct ProjectOptions {
 }
 
 impl ProjectOptions {
-    /// Project of a document at `uri`: the nearest `greybel.json` at or above its folder, or the defaults, with
-    /// the profile applied.
-    pub fn project_of(&self, uri: &Uri) -> Result<Project, Failure> {
-        Project::discover(uri, FsProvider::text)
-            .and_then(|project| project.with_profile(self.profile.as_deref()))
-            .map_err(|error| Failure::new("Project error", error))
+    pub fn open_project(&self, uri: &Uri) -> Result<Project, Failure> {
+        let options = OpenOptions {
+            folder: &FsProvider::read_current_folder(),
+            profile: self.profile.as_deref(),
+            read: FsProvider::text,
+        };
+
+        Project::open(uri, options).map_err(|error| Failure::new("Project error", error))
     }
 
-    /// Project of the current folder.
     pub fn current_project(&self) -> Result<Project, Failure> {
-        let location = current_folder()
+        let location = FsProvider::read_current_folder()
             .join_path(&[Project::FILE_NAME])
-            .map_err(Failure::input)?;
+            .map_err(Failure::from_input)?;
 
-        self.project_of(&location)
+        self.open_project(&location)
     }
 }

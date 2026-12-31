@@ -1,7 +1,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use ::scheduler::Clock;
+use ::duplex_scheduler::Clock;
 use greybel_io::{Stdin, Stdout};
 
 use super::context::{ContextStack, HostData};

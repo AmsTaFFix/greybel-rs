@@ -1,13 +1,13 @@
 use greybel_symbols::annotations::{TAG_PREFIX, Tag};
 
 use super::{CodeAction, FixContext, QuickFix};
-use crate::database::Annotate;
+use crate::database::CommentSource;
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 
 pub(super) struct IgnoreComment;
 
 impl QuickFix for IgnoreComment {
-    fn applies(&self, kind: DiagnosticKind) -> bool {
+    fn is_applicable(&self, kind: DiagnosticKind) -> bool {
         kind != DiagnosticKind::Syntax
     }
 

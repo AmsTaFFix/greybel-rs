@@ -1,7 +1,7 @@
 [package]
 name = "greybel-project"
-description = "A GreyScript project's greybel.json: its settings with their defaults, where it is found, its JSON Schema, and the builds and runs it describes"
-version = "0.1.1"
+description = "A GreyScript project's greybel.json: its settings with their defaults, generated from schemas/greybel, where it is found, and the builds and runs it describes"
+version = "1.0.2"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -12,21 +12,28 @@ autotests = false
 doctest = false
 
 [dependencies]
-greybel-builder = { workspace = true, optional = true }
+greybel-builder = { workspace = true, optional = true, features = ["protocol"] }
 greybel-bundler.workspace = true
 greybel-core.workspace = true
 greybel-documents.workspace = true
-greybel-runtime = { workspace = true, optional = true }
+greybel-runtime = { workspace = true, optional = true, features = ["protocol"] }
 greybel-type-analyzer.workspace = true
-schemars.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+typecast-core.workspace = true
+typecast-json.workspace = true
+typedef-core.workspace = true
+
+[dev-dependencies]
+greybel-project = { workspace = true, features = ["builder", "runtime"] }
+greybel-test-support.workspace = true
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typecast-json.workspace = true
+typedef-core.workspace = true
 
 [features]
-# Builds and imports as greybel-builder's protocol describes them.
 builder = ["dep:greybel-builder"]
-# Runs as greybel-runtime's protocol describes them.
 runtime = ["dep:greybel-runtime"]
 
 [[test]]

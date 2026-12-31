@@ -1,0 +1,8 @@
+# 1.0
+
++ struct Workspace
++ struct SavedWorkspace
++ struct ErrorResponse
++ struct CodeRequest
++ struct CodeResponse
++ struct ProjectDocument

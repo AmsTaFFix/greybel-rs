@@ -1,0 +1,14 @@
+---
+source: greybel-core/tests/greybel.rs
+assertion_line: 27
+expression: rendered
+input_file: greybel-core/tests/fixtures/greybel/errors/type-method-parameters.src
+---
+--- strict
+2:23 - 2:24 ExpectedToken(3001): got Punctuator(!) where RParen is required
+--- tree
+Chunk[1:1-5:1][
+	TypeStatement[1:1-4:9][Broken with 1 members]
+]
+--- errors
+2:23 - 2:24 ExpectedToken(3001): got Punctuator(!) where RParen is required

@@ -5,7 +5,6 @@ use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminCreateMailAccount;
 
-/// Creates mail account `address` with `password`; not available in Grey Hack.
 #[native(method)]
 pub fn create_mail_account(
     vm: &mut Vm,

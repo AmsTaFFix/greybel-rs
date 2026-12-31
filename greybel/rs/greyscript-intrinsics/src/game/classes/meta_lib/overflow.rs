@@ -2,12 +2,11 @@ use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
 use crate::error::IntrinsicError;
 use crate::game::client::object::{Access, FileObject};
-use crate::game::client::receiver::receiver;
+use crate::game::client::receiver::find_receiver;
 use crate::game::client::server::{program, raise, server, settle};
 use crate::game::client::{object, receiver};
 use crate::protocol::{ExploitObject, MetaLibOverflow};
 
-/// Exploits the weakness at `memAddress` using `unsecValue`.
 #[native(method)]
 pub fn overflow(
     vm: &mut Vm,
@@ -16,14 +15,14 @@ pub fn overflow(
     #[name = "unsecValue"] unsec_value: &Value,
     #[default("")] args: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Err(IntrinsicError::InvalidArguments("overflow"));
     }
 
     let (Some(address), Some(unsec_value)) = (address.as_str(), unsec_value.as_str()) else {
         return Err(IntrinsicError::InvalidArguments("overflow"));
     };
-    let Some(source) = receiver::<receiver::MetaLib>(vm, this) else {
+    let Some(source) = find_receiver::<receiver::MetaLib>(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = MetaLibOverflow {

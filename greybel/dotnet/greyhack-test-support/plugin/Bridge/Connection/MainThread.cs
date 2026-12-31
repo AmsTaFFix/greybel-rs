@@ -1,29 +1,23 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Connection;
 
-/// <summary>
-/// Executes every request on the game main thread because game APIs are not thread-safe. Request failures return
-/// the error and stack to the originating test.
-/// </summary>
+/// <summary>Game APIs are not thread-safe, so requests run on the game main thread.</summary>
 internal sealed class MainThread(SynchronizationContext context)
 {
-    /// <summary>Executes <paramref name="operation"/> and sends its return value as the reply.</summary>
     public void Respond(Requester requester, Func<Reply> operation)
     {
         Post(requester, () => requester.Reply(operation()));
     }
 
-    /// <summary>Executes <paramref name="action"/>, which sends its own reply.</summary>
     public void Post(Requester requester, Action action)
     {
         Run(action, requester.Fail);
     }
 
-    /// <summary>Awaits <paramref name="action"/> through any game waits; the action sends its own reply.</summary>
     public void Post(Requester requester, Func<Task> action)
     {
         context.Post(
@@ -42,7 +36,6 @@ internal sealed class MainThread(SynchronizationContext context)
         );
     }
 
-    /// <summary>Executes non-request <paramref name="action"/>, such as game-message handling, and logs failures.</summary>
     public void Post(Action action)
     {
         Run(action, error => UnityEngine.Debug.LogError("GreyHackTestSupport - " + error));

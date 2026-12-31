@@ -1,16 +1,15 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::session;
+use super::find_session;
 use crate::error::IntrinsicError;
 use crate::game::client::object;
 use crate::game::client::object::{GameObject, Kind};
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::NetSessionDumpLib;
 
-/// Returns a `metaLib` for the session's remote service library or router `kernel_router.so`.
 #[native(method)]
 pub fn dump_lib(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let Some(target) = session(vm, this) else {
+    let Some(target) = find_session(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = NetSessionDumpLib {
@@ -26,7 +25,7 @@ pub fn dump_lib(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicErro
                 return Ok(Value::Null);
             };
 
-            object::create_of(vm, Kind::MetaLib, GameObject::MetaLib, library)
+            object::create_from_id(vm, Kind::MetaLib, GameObject::MetaLib, library)
         },
     ))
 }

@@ -1,14 +1,14 @@
-use greyhack_behaviour::{Permission, PermissionSet, Principal, home_folders};
+use greyhack_behaviour::{Permission, PermissionSet, Principal, create_home_folders};
 
-use crate::support::permissions::user;
+use crate::support::permissions::create_user;
 
 #[test]
 fn should_give_owner_group_and_others_each_their_triple() {
     let perms = PermissionSet::parse("-rw-r----x").unwrap();
-    let owner = user("alice", &[]);
-    let member = user("bob", &["staff"]);
-    let other = user("carol", &[]);
-    let root = user("root", &[]);
+    let owner = create_user("alice", &[]);
+    let member = create_user("bob", &["staff"]);
+    let other = create_user("carol", &[]);
+    let root = create_user("root", &[]);
     let cases = [
         (Permission::Write, Some(&owner)),
         (Permission::Execute, Some(&owner)),
@@ -49,28 +49,28 @@ fn should_give_owner_group_and_others_each_their_triple() {
 
 #[test]
 fn should_change_like_chmod() {
-    let perms = PermissionSet::default_for(true);
+    let perms = PermissionSet::from_folder_flag(true);
     let changes = ["o+w", "u-rwx", "g+", "ug+r", "u+rwxr", "a+r"];
     let [
         others_write,
         owner_none,
-        nothing,
+        unchanged_permissions,
         two_classes,
-        repeated,
+        repeated_change,
         all,
     ] = changes.map(|change| perms.with_change(change));
 
     assert_eq!(others_write.unwrap().as_str(), "drwxr-xrwx");
     assert_eq!(owner_none.unwrap().as_str(), "d---r-xr-x");
-    assert_eq!(nothing.unwrap(), perms);
+    assert_eq!(unchanged_permissions.unwrap(), perms);
     assert_eq!(two_classes, None);
-    assert_eq!(repeated, None);
+    assert_eq!(repeated_change, None);
     assert_eq!(all, None);
 }
 
 #[test]
 fn should_require_some_execute_bit_for_root_on_a_regular_file() {
-    let root = user("root", &[]);
+    let root = create_user("root", &[]);
     let principal = Principal::new(&root.name, &root.groups);
     let without_execute = PermissionSet::parse("-rw-rw-rw-").unwrap();
     let other_execute = PermissionSet::parse("-rw-rw-rwx").unwrap();
@@ -84,7 +84,7 @@ fn should_require_some_execute_bit_for_root_on_a_regular_file() {
 
 #[test]
 fn should_share_home_folders_but_keep_the_trash_private() {
-    let folders = home_folders(PermissionSet::GROUP_FOLDER);
+    let folders = create_home_folders(PermissionSet::GROUP_FOLDER);
     let names: Vec<&str> = folders.iter().map(|(name, _)| *name).collect();
 
     assert_eq!(names, ["Desktop", "Downloads", "Config", ".Trash"]);
@@ -92,7 +92,9 @@ fn should_share_home_folders_but_keep_the_trash_private() {
     assert_eq!(folders[2].1.as_str(), "drwxrwxr-x");
     assert_eq!(folders[3].1.as_str(), "drwx------");
     assert_eq!(
-        home_folders(PermissionSet::OPEN_FOLDER)[2].1.as_str(),
+        create_home_folders(PermissionSet::OPEN_FOLDER)[2]
+            .1
+            .as_str(),
         "drwxrwxrwx"
     );
 }

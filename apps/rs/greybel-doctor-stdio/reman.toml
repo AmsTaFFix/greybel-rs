@@ -1,0 +1,3 @@
+[project]
+kind = "app"
+release = false

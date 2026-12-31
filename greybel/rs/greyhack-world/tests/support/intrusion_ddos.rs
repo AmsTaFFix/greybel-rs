@@ -7,8 +7,7 @@ use greyhack_world_guilds::GuildDraft;
 const SHARES: u32 = 100_000;
 const GUILD_EXP: u32 = 275 * 25;
 
-/// A world with a supermarket company; returns its public address and router.
-pub async fn company() -> (World, String, RouterId) {
+pub async fn create_company() -> (World, String, RouterId) {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
     let router = world
         .modules
@@ -22,7 +21,7 @@ pub async fn company() -> (World, String, RouterId) {
         .core
         .networks
         .routers
-        .router(router)
+        .find_router(router)
         .await
         .unwrap()
         .unwrap();
@@ -39,7 +38,7 @@ pub async fn company() -> (World, String, RouterId) {
     (world, row.public_ip, router)
 }
 
-pub async fn guild_owning(world: &mut World, address: &str) {
+pub async fn create_owning_guild(world: &mut World, address: &str) {
     world
         .modules
         .guilds
@@ -50,8 +49,8 @@ pub async fn guild_owning(world: &mut World, address: &str) {
             total_exp: GUILD_EXP,
             investment_perks: 1,
             admin_restore_perks: 0,
-            player_member: false,
-            player_owner: false,
+            is_player_member: false,
+            is_player_owner: false,
         })
         .await
         .unwrap()

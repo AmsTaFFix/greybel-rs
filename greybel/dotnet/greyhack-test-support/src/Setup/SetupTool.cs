@@ -1,36 +1,27 @@
-using System.Text.Json;
 using GreyHackTestSupport.Platform;
+using Typeport.Typecast.Json.Read;
 
 namespace GreyHackTestSupport.Setup;
 
 /// <summary>
-/// Sets up the game copy with greyhack-setup, the command line of <c>apps/rs/greyhack-setup-wizard</c> built without
-/// its window: it finds the installed game, installs BepInEx and the message hook, and sets the hook's port.
+/// greyhack-setup is the command line of <c>apps/rs/greyhack-setup-wizard</c>, built without its window.
 /// </summary>
 internal static class SetupTool
 {
-    /// <summary>The installed game: <c>GREY_HACK_PATH</c>, else the one in the Steam libraries.</summary>
     public static GameLayout Locate() => ReadGame(Run(["status"]));
 
     public static GameLayout Read(string folder) => ReadGame(Run(["status", "--game", folder]));
 
-    /// <summary>
-    /// Installs greyhack-setup's BepInEx release of <paramref name="major"/> unless the game has it, downloading into
-    /// <paramref name="downloads"/>.
-    /// </summary>
     public static void EnsureBepInEx(GameLayout game, BepInExMajor major, string downloads)
     {
-        JsonElement status = Run(["status", "--game", game.Folder]);
-        JsonElement release = status
-            .GetProperty("bepinexReleases")
-            .EnumerateArray()
-            .Single(release => release.GetProperty("major").GetInt32() == (int)major);
-        JsonElement installation = status.GetProperty("status").GetProperty("bepinex");
+        StatusReport report = Run(["status", "--game", game.Folder]);
+        BepInExReleaseLink release = report.BepinexReleases.Single(release =>
+            release.Major == major
+        );
         if (
-            installation.ValueKind == JsonValueKind.Object
-            && installation.GetProperty("major").GetInt32() == (int)major
-            && installation.GetProperty("version").GetString()
-                == release.GetProperty("version").GetString()
+            report.Status.Bepinex is { } installation
+            && installation.Major == major
+            && installation.Version == release.Version
         )
         {
             return;
@@ -48,7 +39,6 @@ internal static class SetupTool
         ]);
     }
 
-    /// <summary>Installs the message hook <paramref name="assembly"/>, the build for <paramref name="major"/>.</summary>
     public static void InstallHook(GameLayout game, BepInExMajor major, string assembly) =>
         Run([
             "hook",
@@ -64,8 +54,14 @@ internal static class SetupTool
     public static void SetPort(GameLayout game, int port) =>
         Run(["configure", "--port", port.ToString(), "--game", game.Folder]);
 
-    /// <summary>Runs greyhack-setup with <c>--json</c>; returns its last event, or throws its error.</summary>
-    private static JsonElement Run(IEnumerable<string> arguments)
+    /// <summary>
+    /// <paramref name="features"/> are names as greyhack-setup's <c>--features</c> takes them; an empty list enables
+    /// none.
+    /// </summary>
+    public static void SetFeatures(GameLayout game, IReadOnlyList<string> features) =>
+        Run(["configure", "--features", .. features, "--game", game.Folder]);
+
+    private static StatusReport Run(IEnumerable<string> arguments)
     {
         ExternalProcess run = ExternalProcess.Run(
             "cargo",
@@ -82,33 +78,26 @@ internal static class SetupTool
                 "--json",
             ]
         );
-        JsonElement? last = null;
-        foreach (string line in run.Output.Split('\n'))
+        StatusReport? last = null;
+        foreach (string line in run.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
-            if (!line.StartsWith('{'))
+            switch (JsonReader.Parse(line).ReadDocument(SetupEventCodec.Read))
             {
-                continue;
+                case SetupEvent.Error error:
+                    throw new TestSupportException($"greyhack-setup: {error.Message}");
+                case SetupEvent.Status status:
+                    last = status.Value;
+                    break;
+                case SetupEvent.Done completion:
+                    last = completion.Value;
+                    break;
             }
-            JsonElement element = JsonDocument.Parse(line).RootElement.Clone();
-            if (element.GetProperty("type").GetString() == "error")
-            {
-                throw new TestSupportException(
-                    $"greyhack-setup: {element.GetProperty("message").GetString()}"
-                );
-            }
-            last = element;
         }
-        return run.Succeeded && last is { } result
-            ? result
-            : throw new TestSupportException($"greyhack-setup failed:\n{run.Output}");
+        return run.IsSuccess && last is { } report
+            ? report
+            : throw new TestSupportException($"greyhack-setup failed:\n{run.Error}");
     }
 
-    private static GameLayout ReadGame(JsonElement status)
-    {
-        JsonElement game = status.GetProperty("status");
-        return new GameLayout(
-            game.GetProperty("folder").GetString()!,
-            game.GetProperty("executable").GetString()!
-        );
-    }
+    private static GameLayout ReadGame(StatusReport report) =>
+        new(report.Status.Folder, report.Status.Executable);
 }

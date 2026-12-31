@@ -1,0 +1,85 @@
+{
+  "content": [
+    24,
+    59,
+    228,
+    253
+  ],
+  "dialog": [
+    8,
+    8,
+    260,
+    320
+  ],
+  "fixture": "wrap",
+  "focus": "",
+  "screen": [
+    655,
+    433,
+    276,
+    336
+  ],
+  "size": [
+    260,
+    320
+  ],
+  "title": "wrap",
+  "widgets": [
+    {
+      "area": [
+        24,
+        59,
+        228,
+        57
+      ],
+      "id": "label",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Label",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        124,
+        228,
+        30
+      ],
+      "id": "button",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Button",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        162,
+        228,
+        30
+      ],
+      "id": "dropdown",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Dropdown",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        200,
+        228,
+        22
+      ],
+      "id": "checkbox",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Checkbox",
+      "parent": ""
+    }
+  ]
+}

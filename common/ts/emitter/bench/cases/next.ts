@@ -1,13 +1,13 @@
 import { EventEmitter } from "node:events";
 import { do_not_optimize } from "mitata";
-import { NextEmitter } from "../../src/index.js";
+import { OneShotEmitter } from "../../src/index.js";
 import type { BenchGroup } from "../case.js";
 
 const WAITERS = 16;
 
-class Next extends NextEmitter {}
+class BenchmarkEmitter extends OneShotEmitter {}
 
-function listener(value: unknown): void {
+function consumeValue(value: unknown): void {
   do_not_optimize(value);
 }
 
@@ -16,12 +16,12 @@ export const oneShot: BenchGroup = {
   cases: [
     {
       name: "CallbackNext",
-      setup() {
-        const next = new Next();
+      prepare() {
+        const next = new BenchmarkEmitter();
         const emitter = next.emitter;
         const waiters = Array.from(
           { length: WAITERS },
-          () => (value: unknown) => listener(value),
+          () => (value: unknown) => consumeValue(value),
         );
 
         return () => {
@@ -32,12 +32,12 @@ export const oneShot: BenchGroup = {
     },
     {
       name: "node EventEmitter once",
-      setup() {
+      prepare() {
         const emitter = new EventEmitter();
         emitter.setMaxListeners(0);
         const waiters = Array.from(
           { length: WAITERS },
-          () => (value: unknown) => listener(value),
+          () => (value: unknown) => consumeValue(value),
         );
 
         return () => {
@@ -48,18 +48,18 @@ export const oneShot: BenchGroup = {
     },
     {
       name: "array swap",
-      setup() {
-        let pending: Array<(value: unknown) => void> = [];
+      prepare() {
+        let pendingListeners: Array<(value: unknown) => void> = [];
         const waiters = Array.from(
           { length: WAITERS },
-          () => (value: unknown) => listener(value),
+          () => (value: unknown) => consumeValue(value),
         );
 
         return () => {
-          for (const waiter of waiters) pending.push(waiter);
-          const ready = pending;
-          pending = [];
-          for (const fn of ready) fn(1);
+          for (const waiter of waiters) pendingListeners.push(waiter);
+          const readyListeners = pendingListeners;
+          pendingListeners = [];
+          for (const fn of readyListeners) fn(1);
         };
       },
     },

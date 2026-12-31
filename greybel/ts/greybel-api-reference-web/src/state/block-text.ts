@@ -1,6 +1,5 @@
-import { Block, type Span } from '../protocol.generated.js';
+import { Block, type Span } from '../api-reference.client.generated.js';
 
-/** Lowercase searchable text from blocks, including spans, list items, table cells, and code. */
 export class BlockText {
   readonly #blocks: readonly Block[];
 

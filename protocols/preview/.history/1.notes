@@ -1,0 +1,13 @@
+# 1.0
+
++ core core
++ protocol protocol
++ protocol settings protocol
++ peer provider
++ peer client
++ struct TerminalSize
++ struct Source
++ struct LineLimits
++ struct FrameDescription
++ struct ScenePlacement
++ struct Region

@@ -1,13 +1,12 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::{check_file_name, path};
 
-use super::computer;
+use super::find_computer;
 use crate::error::IntrinsicError;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::server::{program, refuse, respond, server};
 use crate::protocol::ComputerTouch;
 
-/// Creates an empty text file without resolving the folder path against the current folder.
 #[native(method)]
 pub fn touch(
     vm: &mut Vm,
@@ -28,7 +27,7 @@ pub fn touch(
         return refuse("touch", &refusal);
     }
 
-    let Some(access) = computer(vm, this, "touch") else {
+    let Some(access) = find_computer(vm, this, "touch") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -50,6 +49,6 @@ pub fn touch(
     Ok(respond(
         vm,
         server(vm)?.send_computer_touch(&message),
-        |_, outcome| outcome.response("touch"),
+        |_, outcome| outcome.into_value("touch"),
     ))
 }

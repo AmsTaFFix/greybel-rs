@@ -1,5 +1,5 @@
 use greyhack_behaviour::{
-    HACK_SHOP_LIBRARIES, LibraryKind, NetworkKind, detail_key, shop_programs,
+    HACK_SHOP_LIBRARIES, LibraryKind, NetworkKind, create_detail_key, shop_programs,
 };
 
 #[test]
@@ -33,7 +33,7 @@ fn should_sell_the_libraries_of_the_hack_shop() {
 
 #[test]
 fn should_key_the_detail_text_by_the_name_without_its_extension() {
-    assert_eq!(detail_key("AdminMonitor.exe"), "ADMINMONITOR_DETAIL");
-    assert_eq!(detail_key("librshell.so"), "LIBRSHELL_DETAIL");
-    assert_eq!(detail_key("scanlib"), "SCANLIB_DETAIL");
+    assert_eq!(create_detail_key("AdminMonitor.exe"), "ADMINMONITOR_DETAIL");
+    assert_eq!(create_detail_key("librshell.so"), "LIBRSHELL_DETAIL");
+    assert_eq!(create_detail_key("scanlib"), "SCANLIB_DETAIL");
 }

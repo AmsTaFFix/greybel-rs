@@ -6,7 +6,6 @@ using Newtonsoft.Json;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Setup;
 
-/// <summary>Persists disposable fixture state so the next player setup can remove it, including after a restart.</summary>
 internal sealed class FixtureStore
 {
     private static string NetworksPath => GetPluginPath("fixture-networks.json");
@@ -35,7 +34,6 @@ internal sealed class FixtureStore
         }
     }
 
-    /// <summary>Deletes only state created by fixtures without changing real network and library releases.</summary>
     public void Reset()
     {
         if (networks.Count > 0)

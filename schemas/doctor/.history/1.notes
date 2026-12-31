@@ -1,0 +1,14 @@
+# 1.0
+
++ import typedef
++ import greyhack_setup
++ struct DoctorReport
++ struct Check
++ enum CheckId
++ tag value CheckId
++ enum Area
++ tag value Area
++ enum CheckState
++ tag value CheckState
++ union Fix
++ tag value Fix

@@ -1,26 +1,24 @@
-use greyhack_behaviour::{NetworkKind, Rng, SECONDS_PER_DAY, kind_for_ip};
+use greyhack_behaviour::{NetworkKind, Rng, SECONDS_PER_DAY, derive_kind_for_ip};
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_core::{ComputerId, NetworkId};
 use greyhack_world_creation::NetworkOptions;
 
 pub(crate) const DAY: u64 = SECONDS_PER_DAY;
-/// Experience of a level-5 guild, which may invest in one company.
 pub(crate) const LEVEL_FIVE: u32 = 275 * 25;
 
-/// A world with a generated network of `kind`, and that network.
-pub async fn world_with(kind: NetworkKind) -> (World, NetworkId) {
+pub async fn create_world_with_network(kind: NetworkKind) -> (World, NetworkId) {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
     let mut rng = Rng::new(7);
     let address = loop {
-        let address = rng.public_ip();
+        let address = rng.draw_public_ip();
 
-        if kind_for_ip(&world.handle.world().world_seed, &address) == kind
+        if derive_kind_for_ip(&world.handle.world().world_seed, &address) == kind
             && world
                 .modules
                 .core
                 .networks
                 .routers
-                .router_at(&address)
+                .find_router_at(&address)
                 .await
                 .unwrap()
                 .is_none()
@@ -42,7 +40,7 @@ pub async fn world_with(kind: NetworkKind) -> (World, NetworkId) {
         .modules
         .core
         .networks
-        .router(router)
+        .find_router(router)
         .await
         .unwrap()
         .unwrap()
@@ -51,26 +49,23 @@ pub async fn world_with(kind: NetworkKind) -> (World, NetworkId) {
     (world, network)
 }
 
-/// The public address of `network`.
 pub async fn public_ip(world: &World, network: NetworkId) -> String {
     world
         .modules
         .core
         .networks
         .topology
-        .main_router(network)
+        .find_main_router(network)
         .await
         .unwrap()
         .unwrap()
         .public_ip
 }
 
-/// Shares a bank company issues.
 pub(crate) const BANK_SHARES: u32 = 1_000_000;
 
-/// A bank network whose administrator is logged in, with its public address, administrator experience and a computer.
-pub async fn bank() -> (World, NetworkId, String, u32, ComputerId) {
-    let (world, network) = world_with(NetworkKind::Bank).await;
+pub async fn create_bank_world() -> (World, NetworkId, String, u32, ComputerId) {
+    let (world, network) = create_world_with_network(NetworkKind::Bank).await;
     let address = public_ip(&world, network).await;
     let admin = world
         .modules
@@ -96,7 +91,7 @@ pub async fn bank() -> (World, NetworkId, String, u32, ComputerId) {
         .core
         .networks
         .routers
-        .router_at(&address)
+        .find_router_at(&address)
         .await
         .unwrap()
         .unwrap();

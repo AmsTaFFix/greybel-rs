@@ -9,7 +9,6 @@ pub const KINDS: &[DiagnosticKind] = &[
     DiagnosticKind::InvalidAnnotation,
 ];
 
-/// Kind and line of each reported diagnostic of [`KINDS`] in a MiniScript document.
 pub fn reported_lines(source: &str) -> Vec<(DiagnosticKind, u32)> {
     let workspace = with_document(Dialect::MiniScript, source);
 

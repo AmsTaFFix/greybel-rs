@@ -14,10 +14,19 @@ doctest = false
 [dependencies]
 greybel-io.workspace = true
 crossterm.workspace = true
-scheduler.workspace = true
+duplex-scheduler.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["termios"] }
+signal-hook = { workspace = true, features = ["iterator"] }
 
 [dev-dependencies]
 greybel-test-support = { workspace = true, features = ["io"] }
+tokio = { workspace = true, features = ["rt"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { workspace = true, features = ["pty", "termios"] }
 
 [lints]
 workspace = true

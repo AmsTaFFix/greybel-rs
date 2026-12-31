@@ -40,6 +40,7 @@ pub(crate) const AUTO_COMPILE: ScriptTemplate = ScriptTemplate(
         if binaryFile == null then exit("EXIT_CODE=1;EXIT_MESSAGE=Couldn't find binary file in " + tmpFolder.path + "/dddd;")
         result = move(binaryFile, BUILD_DESTINATION, binaryName)
         if result != 1 then exit("EXIT_CODE=1;EXIT_MESSAGE=Error when moving binary file into destination folder! Reason: " + result + ";")
+        delete(tmpFolder)
     end for
     delete(File(myComputer, BUILD_RESOURCE_DESTINATION))
     print("Build done in " + BUILD_DESTINATION)

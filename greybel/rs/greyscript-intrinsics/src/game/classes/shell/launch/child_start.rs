@@ -1,11 +1,9 @@
-//! Child-program start: state a parent hands to a server-started child, and entering its context.
-
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use greybel_interpreter::{ContextEntry, NativeOutput, PrintOptions, Vm};
 
-use super::cache::{Code, launch_key};
+use super::cache::{Code, create_launch_key};
 use super::child_end::ChildEnd;
 use super::{CachedCode, LaunchCache};
 use crate::game::client::object::Access;
@@ -15,49 +13,41 @@ use crate::game::{Game, Session, game};
 use crate::protocol::{ClientEnd, ProgramChannel, ProgramSession, SourceMap};
 use crate::runtime::ChildRunner;
 
-/// Child start directory and the values returned by `launch_path` and `program_path` within it.
 pub(in super::super) struct ChildLocation {
-    pub(in super::super) current: String,
-    pub(in super::super) launch: String,
-    pub(in super::super) program: String,
+    pub(in super::super) current_folder: String,
+    pub(in super::super) launch_path: String,
+    pub(in super::super) program_path: String,
 }
 
-/// Parent-provided child state: game state, runner, compiled-code cache, and output.
 pub(in super::super) struct ChildStart {
     pub(in super::super) game: Game,
     pub(in super::super) runner: Option<ChildRunner>,
     pub(in super::super) launches: Rc<RefCell<std::collections::HashMap<u64, CachedCode>>>,
     pub(in super::super) stdout: Rc<dyn greybel_interpreter::Stdout>,
-    /// Whether the child receives a new custom object, as in `start_terminal`.
-    pub(in super::super) resets_custom_object: bool,
-    /// Whether the child is the terminal `start_terminal` starts.
+    pub(in super::super) custom_object_reset: bool,
     pub(in super::super) terminal: bool,
 }
 
 impl ChildStart {
-    /// Returns child-start state and the game server channel for the program running as `vm`, or `None` without a game session.
     pub(in super::super) fn begin(vm: &mut Vm) -> Option<(Self, Rc<dyn ProgramChannel>)> {
         let (Ok(game), Ok(server)) = (game(vm).cloned(), server(vm)) else {
             return None;
         };
 
-        Some((Self::of(vm, game), server))
+        Some((Self::new(vm, game), server))
     }
 
-    /// Returns child-start state for the program running as `vm` with `game`.
-    pub(in super::super) fn of(vm: &mut Vm, game: Game) -> Self {
+    pub(in super::super) fn new(vm: &mut Vm, game: Game) -> Self {
         Self {
             runner: vm.host_data::<ChildRunner>().cloned(),
             launches: Rc::clone(&vm.host_data_or_insert_with(LaunchCache::default).0),
             stdout: vm.stdout().clone(),
-            resets_custom_object: false,
+            custom_object_reset: false,
             terminal: false,
             game,
         }
     }
 
-    /// Enters server-started child `session`, running `source` with `params` at `paths`.
-    /// Returns the starting call's result after the child exits.
     pub(in super::super) async fn enter(
         self,
         session: ProgramSession,
@@ -70,7 +60,7 @@ impl ChildStart {
         let Some(runner) = self.runner else {
             return NativeOutput::new(true);
         };
-        let key = launch_key(&session.path, &source);
+        let key = create_launch_key(&session.path, &source);
         let hit = self.launches.borrow().get(&key).cloned();
         let program = session.program;
         let path = session.path.clone();
@@ -80,24 +70,23 @@ impl ChildStart {
             Rc::clone(&self.game.output) as Rc<dyn greybel_interpreter::Stdout>,
         );
 
-        // Child `cd` updates the directory where this program resumes (`PlayerIntrinsics.cd` sets the last program state's `currentPath`).
         let launcher_folder = Rc::new(RefCell::new(None));
-        let mut child = self.game.child(
+        let mut child = self.game.create_child(
             Session {
                 shell: Access::new(self.game.server.object(session.shell)),
                 user: session.user,
-                current_path: paths.current,
-                launch_path: paths.launch,
-                program_path: paths.program,
+                current_path: paths.current_folder,
+                launch_path: paths.launch_path,
+                program_path: paths.program_path,
             },
             program,
         );
 
         child.launcher_folder = Some(Rc::clone(&launcher_folder));
 
-        let ends_terminal = self.terminal.then(Rc::<Cell<bool>>::default);
+        let terminal_exit = self.terminal.then(Rc::<Cell<bool>>::default);
 
-        child.terminal_exit.clone_from(&ends_terminal);
+        child.terminal_exit.clone_from(&terminal_exit);
 
         let end = ChildEnd {
             program,
@@ -107,7 +96,7 @@ impl ChildStart {
                 .as_ref()
                 .map_or_else(|| (&source_map).into(), |hit| hit.source_map.clone()),
             launcher_folder,
-            ends_terminal,
+            terminal_exit,
         };
 
         let code = match hit {
@@ -117,7 +106,7 @@ impl ChildStart {
                 Err(error) => {
                     end.stdout
                         .print(&error.to_string(), PrintOptions::default());
-                    child.server.forget(program);
+                    child.server.deregister(program);
 
                     end.send(ClientEnd::Error, false).await;
 
@@ -130,10 +119,10 @@ impl ChildStart {
             },
         };
         let launches = self.launches;
-        let resets_custom_object = self.resets_custom_object;
+        let custom_object_reset = self.custom_object_reset;
 
         NativeOutput::enter(move |vm| {
-            if resets_custom_object {
+            if custom_object_reset {
                 let _ = reset_custom_object(vm);
             }
 
@@ -155,7 +144,7 @@ impl ChildStart {
             child.launches.borrow_mut().push(program);
 
             Ok(
-                ContextEntry::new(entry, params, move |vm, exit| end.after(vm, exit))
+                ContextEntry::new(entry, params, move |vm, exit| end.finish(vm, exit))
                     .with_host_data(child),
             )
         })

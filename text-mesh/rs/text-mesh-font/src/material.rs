@@ -6,10 +6,14 @@ pub struct SdfMaterial {
     pub outline_softness: f32,
     pub weight_normal: f32,
     pub weight_bold: f32,
+    /// The gradient factor is `sharpness + 1`.
+    pub sharpness: f32,
 }
 
 impl SdfMaterial {
     const CLAMP: f32 = 1.0;
+    /// TextMeshPro's `Distance Field` shader before `_Sharpness` existed scales the gradient by a fixed 1.5.
+    pub const LEGACY_SHARPNESS: f32 = 0.5;
 
     #[must_use]
     pub fn scale_ratio_a(&self) -> f32 {

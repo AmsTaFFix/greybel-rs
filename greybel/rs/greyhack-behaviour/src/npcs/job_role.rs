@@ -1,6 +1,3 @@
-//! NPC jobs (`JobRole`).
-
-/// NPC job (`JobRole`) identified by Grey Hack numeric code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum JobRole {
     #[default]
@@ -18,7 +15,6 @@ pub enum JobRole {
 }
 
 impl JobRole {
-    /// All roles in Grey Hack order.
     pub const ALL: [Self; 11] = [
         Self::None,
         Self::TechnicalSupport,
@@ -32,14 +28,10 @@ impl JobRole {
         Self::Inspector,
         Self::Commissioner,
     ];
-    /// Police roles whose workstation accounts can access traffic cameras
-    /// (`NetworkLan.SetTrafficCredentials`).
     pub const POLICE: [Self; 3] = [Self::Commissioner, Self::Inspector, Self::Sergeant];
 
-    /// Roles available to network NPCs (`NetworkLan.GlobalLan.availableRoles`): police roles for
-    /// police networks, all other roles otherwise.
     #[must_use]
-    pub const fn available_for(police: bool) -> &'static [Self] {
+    pub const fn list_available(police: bool) -> &'static [Self] {
         if police {
             &[
                 Self::TechnicalSupport,
@@ -61,19 +53,16 @@ impl JobRole {
         }
     }
 
-    /// Returns the role numbered `code` in Grey Hack order.
     #[must_use]
     pub fn from_code(code: u8) -> Option<Self> {
         Self::ALL.get(usize::from(code)).copied()
     }
 
-    /// Returns Grey Hack's numeric role code.
     #[must_use]
     pub const fn code(self) -> u8 {
         self as u8
     }
 
-    /// Returns the role name used by Grey Hack (`JobRole.ToString`).
     #[must_use]
     pub const fn game_name(self) -> &'static str {
         match self {

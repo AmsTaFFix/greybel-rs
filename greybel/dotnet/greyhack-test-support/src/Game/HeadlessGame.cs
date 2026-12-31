@@ -12,26 +12,39 @@ internal sealed class HeadlessGame : IDisposable
         this.process = process;
     }
 
-    public static HeadlessGame Start(GameLayout game, string log)
+    /// <summary>Terminal captures require Unity frame access and therefore a graphics device.</summary>
+    private const string WindowWidth = "1280";
+    private const string WindowHeight = "800";
+
+    public static HeadlessGame Start(GameLayout game, string log, GameDisplay display)
     {
-        var start = new ProcessStartInfo(Path.Combine(game.Folder, "run_bepinex.sh"))
+        var start = CreateStartInfo(game);
+        start.ArgumentList.Add("-logFile");
+        start.ArgumentList.Add(log);
+        if (display != GameDisplay.Window)
         {
-            WorkingDirectory = game.Folder,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (
-            string argument in new[]
+            start.ArgumentList.Add("-batchmode");
+        }
+        if (display == GameDisplay.None)
+        {
+            start.ArgumentList.Add("-nographics");
+        }
+        else
+        {
+            foreach (
+                string argument in new[]
+                {
+                    "-screen-width",
+                    WindowWidth,
+                    "-screen-height",
+                    WindowHeight,
+                    "-screen-fullscreen",
+                    "0",
+                }
+            )
             {
-                game.Executable,
-                "-batchmode",
-                "-nographics",
-                "-logFile",
-                log,
+                start.ArgumentList.Add(argument);
             }
-        )
-        {
-            start.ArgumentList.Add(argument);
         }
         start.Environment["SteamAppId"] = Steam.AppId;
         Process process =
@@ -43,7 +56,29 @@ internal sealed class HeadlessGame : IDisposable
         return new HeadlessGame(process);
     }
 
-    public bool HasExited => process.HasExited;
+    /// <summary>
+    /// BepInEx's doorstop loads with the game through winhttp.dll on Windows, and through run_bepinex.sh elsewhere,
+    /// started by nohup so the hangup of the terminal that started the session doesn't end the game.
+    /// </summary>
+    private static ProcessStartInfo CreateStartInfo(GameLayout game)
+    {
+        var start = new ProcessStartInfo(
+            OperatingSystem.IsWindows() ? game.Executable : "/usr/bin/nohup"
+        )
+        {
+            WorkingDirectory = game.Folder,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            start.ArgumentList.Add(Path.Combine(game.Folder, "run_bepinex.sh"));
+            start.ArgumentList.Add(game.Executable);
+        }
+        return start;
+    }
+
+    public bool IsExitComplete => process.HasExited;
 
     public int ExitCode => process.ExitCode;
 

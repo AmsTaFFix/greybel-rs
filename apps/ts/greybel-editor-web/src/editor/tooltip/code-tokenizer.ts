@@ -20,9 +20,9 @@ const KEYWORDS = new Set([
 ]);
 const CONSTANTS = new Set(['null', 'true', 'false', 'self', 'super', 'globals', 'locals', 'outer']);
 
-export const NAME = /^[\p{L}_][\w]*/u;
+export const NAME_PATTERN = /^[\p{L}_][\w]*/u;
 
-/** Tokenizes GreyScript code examples. Its members are arrow functions since `StreamLanguage` calls them unbound. */
+/** Members are arrow functions because `StreamLanguage` calls them unbound. */
 export class CodeTokenizer implements StreamParser<null> {
   readonly name = 'greyscript';
 
@@ -42,10 +42,10 @@ export class CodeTokenizer implements StreamParser<null> {
 
     if (literal !== undefined) return literal;
 
-    const name = stream.match(NAME) as RegExpMatchArray | null;
+    const nameMatch = stream.match(NAME_PATTERN) as RegExpMatchArray | null;
 
-    if (name !== null) {
-      const word = name[0];
+    if (nameMatch !== null) {
+      const word = nameMatch[0];
 
       if (KEYWORDS.has(word)) return 'keyword';
       if (CONSTANTS.has(word)) return 'atom';

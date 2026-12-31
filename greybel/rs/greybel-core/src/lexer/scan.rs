@@ -1,7 +1,4 @@
-use super::{
-    AnyToken, LexResult, Lexer, PendingToken, TokenStart, TokenStream, is_identifier_part,
-    is_whitespace,
-};
+use super::{AnyToken, LexResult, Lexer, PendingToken, TokenStart, TokenStream};
 use crate::error::ParseResult;
 use crate::lexer::Punct;
 
@@ -68,7 +65,7 @@ impl<'src> Lexer<'src> {
 
     #[must_use]
     pub fn is_at_whitespace(&self, stream: &TokenStream) -> bool {
-        is_whitespace(self.code_at(stream, 0))
+        Lexer::is_whitespace(self.code_at(stream, 0))
     }
 
     #[must_use]
@@ -83,7 +80,7 @@ impl<'src> Lexer<'src> {
             && !tail
                 .get(text.len())
                 .copied()
-                .is_some_and(is_identifier_part)
+                .is_some_and(Lexer::is_identifier_part)
     }
 
     fn skip_whitespace(&self, stream: &mut TokenStream) {
@@ -91,7 +88,7 @@ impl<'src> Lexer<'src> {
         let whitespace_len = self.source.as_bytes().get(start..).map_or(0, |remainder| {
             remainder
                 .iter()
-                .take_while(|&&byte| is_whitespace(byte))
+                .take_while(|&&byte| Lexer::is_whitespace(byte))
                 .count()
         });
 

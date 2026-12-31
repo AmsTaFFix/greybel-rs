@@ -2,16 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using GreyHackTestSupport.Plugin.Bridge.Game;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Fixtures;
 
-/// <summary>Exercises ZeroDaySystem offers, mission generation, and library zero-day insertion.</summary>
 internal sealed class ZeroDayFixture(Player player, ClockFixture clock, MissionFixture missions)
 {
-    public Reply Rumor(ZeroDayRumorRpc request)
+    public Reply RunRumorScenario(ZeroDayRumorRpc request)
     {
         EnsureRumorTime();
         ZeroDaySystem system = ZeroDaySystem.Singleton;
@@ -32,10 +31,18 @@ internal sealed class ZeroDayFixture(Player player, ClockFixture clock, MissionF
             );
         }
         string bank = player.Computer.GetUserBank().userName;
-        string posted = system.AddOfferCreds(Guid.NewGuid().ToString(), bank, 1000, user, password);
-        if (posted.Length > 0)
+        string postError = system.AddOfferCreds(
+            Guid.NewGuid().ToString(),
+            bank,
+            1000,
+            user,
+            password
+        );
+        if (postError.Length > 0)
         {
-            return new Reply.ZeroDayRumor(new ZeroDayRumorReply("POSTED:" + posted, "", "", false));
+            return new Reply.ZeroDayRumor(
+                new ZeroDayRumorReply("POSTED:" + postError, "", "", false)
+            );
         }
         if (!system.GetBestOfferCreds(out ZeroDaySystem.DebugToolsPlayerOffer best))
         {
@@ -58,17 +65,19 @@ internal sealed class ZeroDayFixture(Player player, ClockFixture clock, MissionF
         );
 
         clock.SetTime(ClockServer.Singleton.GetDateTime().AddDays(120));
-        bool expired = !system.GetBestOfferCreds(out _);
+        bool hasBestOffer = system.GetBestOfferCreds(out _);
 
-        return new Reply.ZeroDayRumor(new ZeroDayRumorReply(bestText, first, second, expired));
+        return new Reply.ZeroDayRumor(
+            new ZeroDayRumorReply(bestText, first, second, !hasBestOffer)
+        );
     }
 
-    public Reply State(ZeroDayStateRpc request)
+    public Reply ConfigureState(ZeroDayStateRpc request)
     {
         if (request.Fresh)
         {
-            DateTime closed = new DateTime(ClockServer.Singleton.GetDateTime().Year, 1, 15);
-            clock.SetTime(closed);
+            DateTime closedDate = new DateTime(ClockServer.Singleton.GetDateTime().Year, 1, 15);
+            clock.SetTime(closedDate);
             ZeroDaySystem.Singleton.IsAvailableRumor(request.PlayerId);
         }
         if (request.Open)
@@ -121,14 +130,14 @@ internal sealed class ZeroDayFixture(Player player, ClockFixture clock, MissionF
                 );
             })
             .ToList();
-        List<ZeroDayRequestedCredentialSnapshot> requested = (
+        List<ZeroDayCredentialRequestSnapshot> requestedCredentials = (
             (JObject)state["playerReqestedCreds"]!
         )
             .Properties()
-            .Select(entry => new ZeroDayRequestedCredentialSnapshot(
+            .Select(entry => new ZeroDayCredentialRequestSnapshot(
                 entry.Name,
-                TupleText(entry.Value, "Item1", 0),
-                TupleText(entry.Value, "Item2", 1)
+                ReadTupleText(entry.Value, "Item1", 0),
+                ReadTupleText(entry.Value, "Item2", 1)
             ))
             .ToList();
         List<ZeroDayOfferSnapshot> offers = ((JObject)state["debugToolsOffers"]!)
@@ -146,9 +155,9 @@ internal sealed class ZeroDayFixture(Player player, ClockFixture clock, MissionF
         if (playerId.Length > 0)
         {
             ZeroDayPlayerInfo info = Database.Singleton.GetZeroDayRequestPlayer(playerId);
-            JObject saved = JObject.FromObject(info);
+            JObject infoObject = JObject.FromObject(info);
             List<ZeroDayNetworkBindingSnapshot> bindings = (
-                saved["debugToolsCreds"] ?? new JArray()
+                infoObject["debugToolsCreds"] ?? new JArray()
             )
                 .Select(binding => new ZeroDayNetworkBindingSnapshot(
                     binding["user"]!.Value<string>()!,
@@ -159,7 +168,7 @@ internal sealed class ZeroDayFixture(Player player, ClockFixture clock, MissionF
             players.Add(
                 new ZeroDayPlayerSnapshot(
                     playerId,
-                    RequestedAt(info),
+                    ReadRequestTime(info),
                     (uint)info.GetDebugToolsLoginAttempts(),
                     (uint)info.GetSoloAttempts(),
                     info.IsMailSoloReceived(),
@@ -171,7 +180,7 @@ internal sealed class ZeroDayFixture(Player player, ClockFixture clock, MissionF
 
         return new ZeroDayStateReply(
             credentials,
-            requested,
+            requestedCredentials,
             offers,
             players,
             state["ipAddressRumor"]!.Value<string>()!,
@@ -181,14 +190,14 @@ internal sealed class ZeroDayFixture(Player player, ClockFixture clock, MissionF
         );
     }
 
-    private static string TupleText(JToken token, string name, int index)
+    private static string ReadTupleText(JToken token, string name, int index)
     {
         return token.Type == JTokenType.Array
             ? token[index]!.Value<string>()!
             : token[name]!.Value<string>()!;
     }
 
-    private static ulong? RequestedAt(ZeroDayPlayerInfo info)
+    private static ulong? ReadRequestTime(ZeroDayPlayerInfo info)
     {
         DateTime time = info.GetTimeRequest();
         if (time == default)
@@ -257,7 +266,7 @@ internal sealed class ZeroDayFixture(Player player, ClockFixture clock, MissionF
             UnityEngine.Debug.Log(
                 $"ZERO unlock failed: router={request.PublicIp}, lan={request.LanIp}, computer={(computer == null ? "null" : computer.GetLocalIP())}, file={(file == null ? "null" : file.GetNombre())}"
             );
-            return new Reply.ZeroDayUnlocked(false);
+            return new Reply.ZeroDayUnlock(false);
         }
 
         Library library = JsonConvert.DeserializeObject<Library>(file.GetContenido());
@@ -270,7 +279,7 @@ internal sealed class ZeroDayFixture(Player player, ClockFixture clock, MissionF
         file.SetContenido(JsonConvert.SerializeObject(library), saveToDB: true);
         Database.Singleton.SyncFileSystemDB(computer, onlyFileSystem: true);
 
-        return new Reply.ZeroDayUnlocked(true);
+        return new Reply.ZeroDayUnlock(true);
     }
 
     private void InstallWeakAptClient(string publicIp)

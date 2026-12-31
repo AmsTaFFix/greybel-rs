@@ -1,0 +1,36 @@
+# 1.0
+
++ tag unit_list
++ tag drawing
++ struct Area
++ struct SceneRectangle
++ struct Point
++ struct ShapeArea
++ struct Placement
++ struct Column
++ struct Span
++ struct Line
++ struct BlendPixel
++ struct Failure
++ struct KeyPress
++ struct FailureEntry
++ struct KeyHistory
++ struct FailureHistory
++ struct TransactionHistory
++ enum Key
++ enum DockSide
++ enum SnapshotSection
++ struct TerminalSection
++ struct InputSection
++ struct KeyRelease
++ struct StatsSection
++ enum SceneKind
++ struct SpacePlace
++ struct MeshVertex
++ struct MeshTriangle
++ struct FlatPlace
++ struct LevelPlace
++ struct TransactionResult
++ enum TransactionStatus
++ union Command
++ union Response

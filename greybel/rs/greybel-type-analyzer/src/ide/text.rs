@@ -16,7 +16,6 @@ impl<'a> SourceText<'a> {
         self.word_start(end, Self::is_name)
     }
 
-    /// Byte offset where the run of `is_word` characters ending at `end` starts; `end` when there is none.
     pub(crate) fn word_start(self, end: usize, is_word: impl Fn(char) -> bool) -> usize {
         self.source[..end]
             .char_indices()
@@ -42,29 +41,28 @@ impl<'a> SourceText<'a> {
             let before = self.source[..start].chars().next_back();
 
             if before != Some('.') {
-                let starts_name =
+                let is_name_start =
                     before.is_none_or(|c| !Self::is_name(c) && !matches!(c, ')' | ']' | '"'));
 
                 names.reverse();
 
-                return starts_name.then_some(names);
+                return is_name_start.then_some(names);
             }
 
             end = start - 1;
         }
     }
 
+    /// Reads the line forward to know which quotes open a string.
     pub(crate) fn open_call(self, offset: usize) -> Option<(usize, usize)> {
         let line_start = self.source[..offset]
             .rfind(['\n', '\r'])
             .map_or(0, |at| at + 1);
         let text = &self.source[line_start..offset];
-        let mut depth = 0usize;
-        let mut active_parameter = 0usize;
+        let mut brackets: Vec<(char, usize, usize)> = Vec::new();
         let mut in_string = false;
-        let mut open_paren = None;
 
-        for (at, c) in text.char_indices().rev() {
+        for (at, c) in text.char_indices() {
             if c == '"' {
                 in_string = !in_string;
                 continue;
@@ -75,20 +73,26 @@ impl<'a> SourceText<'a> {
             }
 
             match c {
-                ')' | ']' | '}' => depth += 1,
-                '[' | '{' | '(' if depth > 0 => depth -= 1,
-                '[' | '{' => return None,
-                '(' => {
-                    open_paren = Some(at);
-                    break;
+                '(' | '[' | '{' => brackets.push((c, at, 0)),
+                ')' | ']' | '}' => {
+                    brackets.pop();
                 }
-                ',' if depth == 0 => active_parameter += 1,
+                ',' => {
+                    if let Some((_, _, commas)) = brackets.last_mut() {
+                        *commas += 1;
+                    }
+                }
                 _ => {}
             }
         }
 
-        let open_paren = line_start + open_paren?;
-        let callee_end = self.source[..open_paren].trim_end().len();
+        let &(bracket, open_paren, active_parameter) = brackets.last()?;
+
+        if bracket != '(' {
+            return None;
+        }
+
+        let callee_end = self.source[..line_start + open_paren].trim_end().len();
 
         Some((callee_end, active_parameter))
     }

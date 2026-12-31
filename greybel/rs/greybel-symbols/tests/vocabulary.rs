@@ -3,17 +3,17 @@ use std::collections::HashSet;
 use greybel_symbols::annotations::Tag;
 use greybel_symbols::{Keyword, Precedence, Punct};
 
-use crate::support::parsed_from_texts;
+use crate::support::parse_texts;
 
 #[test]
 fn should_parse_every_keyword_from_its_text() {
     let keywords = Keyword::ALL;
 
-    let parsed = parsed_from_texts(keywords, Keyword::as_str, Keyword::parse);
+    let parse_results = parse_texts(keywords, Keyword::as_str, Keyword::parse);
 
-    let expected: Vec<_> = keywords.iter().copied().map(Some).collect();
+    let expected_values: Vec<_> = keywords.iter().copied().map(Some).collect();
 
-    assert_eq!(parsed, expected);
+    assert_eq!(parse_results, expected_values);
 }
 
 #[test]
@@ -29,11 +29,11 @@ fn should_give_every_keyword_its_own_text() {
 fn should_parse_every_punctuator_from_its_text() {
     let puncts = Punct::ALL;
 
-    let parsed = parsed_from_texts(puncts, Punct::as_str, Punct::parse);
+    let parse_results = parse_texts(puncts, Punct::as_str, Punct::parse);
 
-    let expected: Vec<_> = puncts.iter().copied().map(Some).collect();
+    let expected_values: Vec<_> = puncts.iter().copied().map(Some).collect();
 
-    assert_eq!(parsed, expected);
+    assert_eq!(parse_results, expected_values);
 }
 
 #[test]
@@ -49,11 +49,11 @@ fn should_give_every_punctuator_its_own_text() {
 fn should_parse_every_precedence_level_from_its_name() {
     let levels = Precedence::ALL;
 
-    let parsed = parsed_from_texts(levels, Precedence::as_str, Precedence::parse);
+    let parse_results = parse_texts(levels, Precedence::as_str, Precedence::parse);
 
-    let expected: Vec<_> = levels.iter().copied().map(Some).collect();
+    let expected_values: Vec<_> = levels.iter().copied().map(Some).collect();
 
-    assert_eq!(parsed, expected);
+    assert_eq!(parse_results, expected_values);
 }
 
 #[test]
@@ -69,11 +69,11 @@ fn should_give_every_precedence_level_its_own_name() {
 fn should_parse_every_annotation_tag_from_its_text() {
     let tags = Tag::ALL;
 
-    let parsed = parsed_from_texts(tags, Tag::as_str, Tag::parse);
+    let parse_results = parse_texts(tags, Tag::as_str, Tag::parse);
 
-    let expected: Vec<_> = tags.iter().copied().map(Some).collect();
+    let expected_values: Vec<_> = tags.iter().copied().map(Some).collect();
 
-    assert_eq!(parsed, expected);
+    assert_eq!(parse_results, expected_values);
 }
 
 #[test]
@@ -101,9 +101,9 @@ fn should_index_symbols_in_their_listed_order() {
 fn should_parse_no_symbol_from_an_unknown_text() {
     let text = "unless";
 
-    let parsed = (Keyword::parse(text), Punct::parse(text));
+    let parse_results = (Keyword::parse(text), Punct::parse(text));
 
-    assert_eq!(parsed, (None, None));
+    assert_eq!(parse_results, (None, None));
 }
 
 #[test]

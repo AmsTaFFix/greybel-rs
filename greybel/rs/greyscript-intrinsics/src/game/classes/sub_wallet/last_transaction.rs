@@ -1,14 +1,13 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::sub_wallet;
+use super::find_sub_wallet;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::SubWalletLastTransaction;
 
-/// Returns the last transfer as `[destAccount, amount, direction, date]`, or `false` if none exists.
 #[native(method)]
 pub fn last_transaction(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let Some(sub_wallet) = sub_wallet(vm, this) else {
+    let Some(sub_wallet) = find_sub_wallet(vm, this) else {
         return Ok(NativeOutput::ready(Value::FALSE));
     };
     let message = SubWalletLastTransaction {

@@ -1,5 +1,3 @@
-//! Database connection, per-cycle transaction, and database copying.
-
 use std::sync::Arc;
 
 use turso::{Builder, Connection, params};
@@ -7,7 +5,6 @@ use turso::{Builder, Connection, params};
 use crate::sql::execute;
 use crate::{DomainSchema, SCHEMA_VERSIONS, Schema};
 
-/// Authoritative database. Clones share one connection and its open transaction.
 #[derive(Clone)]
 pub struct Database {
     conn: Connection,
@@ -21,21 +18,10 @@ impl std::fmt::Debug for Database {
 }
 
 impl Database {
-    /// Opens an empty in-memory database with the tables of `schema`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database or schema cannot be created.
     pub async fn in_memory(schema: &Schema) -> turso::Result<Self> {
         Self::open(":memory:", schema).await
     }
 
-    /// Opens or creates `path` with the tables of `schema` and foreign keys enabled, then runs the
-    /// volatile statements of `schema` ([`Schema::volatile_sql`]). Web builds always use memory.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database or schema cannot be created.
     pub async fn open(path: &str, schema: &Schema) -> turso::Result<Self> {
         let builder = Builder::new_local(path);
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -66,18 +52,11 @@ impl Database {
         })
     }
 
-    /// Returns the connection that statements run on.
     #[must_use]
     pub const fn connection(&self) -> &Connection {
         &self.conn
     }
 
-    /// Begins the per-cycle read/write transaction, dropping any uncommitted transaction left by an
-    /// earlier cycle.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if Turso cannot begin or drop a transaction.
     pub async fn begin(&self) -> turso::Result<()> {
         self.rollback().await?;
         execute(&self.conn, "BEGIN", ()).await?;
@@ -85,19 +64,12 @@ impl Database {
         Ok(())
     }
 
-    /// Commits the open transaction. Does nothing if no transaction is open.
-    ///
-    /// # Errors
-    ///
-    /// Returns a Turso commit error. The transaction is dropped.
     pub async fn commit(&self) -> turso::Result<()> {
         if self.conn.is_autocommit()? {
             return Ok(());
         }
 
         if let Err(error) = execute(&self.conn, "COMMIT", ()).await {
-            // Report the commit error. After rollback failure, the next `begin` drops the
-            // transaction.
             let _ = self.rollback().await;
 
             return Err(error);
@@ -106,11 +78,6 @@ impl Database {
         Ok(())
     }
 
-    /// Rolls back and drops the open transaction. Does nothing if no transaction is open.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if Turso cannot drop the transaction.
     pub async fn rollback(&self) -> turso::Result<()> {
         if !self.conn.is_autocommit()? {
             execute(&self.conn, "ROLLBACK", ()).await?;
@@ -119,26 +86,15 @@ impl Database {
         Ok(())
     }
 
-    /// Returns whether a transaction is open.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if Turso cannot query transaction state.
-    pub fn in_transaction(&self) -> turso::Result<bool> {
+    pub fn is_transaction_active(&self) -> turso::Result<bool> {
         Ok(!self.conn.is_autocommit()?)
     }
 
-    /// Replaces all rows in `other` with this database's rows in one transaction on `other`. Both
-    /// databases must have the schema this one was opened with.
-    ///
-    /// # Errors
-    ///
-    /// Returns any statement error from either database. `other` remains unchanged.
     pub async fn copy_into(&self, other: &Self) -> turso::Result<()> {
         other.begin().await?;
 
         let tables = &self.tables;
-        let copy = async {
+        let copy_result = async {
             for table in tables.iter().rev() {
                 other
                     .conn
@@ -151,14 +107,14 @@ impl Database {
                     .conn
                     .query(format!("SELECT * FROM {table}"), ())
                     .await?;
-                let mut insert = None;
+                let mut insert_statement = None;
 
                 while let Some(row) = rows.next().await? {
                     let count = row.column_count();
                     let values = (0..count)
                         .map(|index| row.get_value(index))
                         .collect::<turso::Result<Vec<_>>>()?;
-                    let statement = insert.get_or_insert_with(|| {
+                    let statement = insert_statement.get_or_insert_with(|| {
                         let marks = (1..=count)
                             .map(|index| format!("?{index}"))
                             .collect::<Vec<_>>()
@@ -175,7 +131,7 @@ impl Database {
         }
         .await;
 
-        match copy {
+        match copy_result {
             Ok(()) => other.commit().await,
             Err(error) => {
                 let _ = other.rollback().await;
@@ -186,7 +142,6 @@ impl Database {
     }
 }
 
-/// Creates or migrates one domain and records the schema version it reached.
 async fn open_domain(conn: &Connection, domain: &DomainSchema) -> turso::Result<()> {
     let mut rows = conn
         .query(
@@ -249,8 +204,9 @@ async fn open_domain(conn: &Connection, domain: &DomainSchema) -> turso::Result<
 
     let result = async {
         if let Some(version) = version {
-            let first = usize::try_from(version - 1).expect("version schema versions start at one");
-            let migrations = domain.migrations.get(first..).ok_or_else(|| {
+            let first_index =
+                usize::try_from(version - 1).expect("version schema versions start at one");
+            let migrations = domain.migrations.get(first_index..).ok_or_else(|| {
                 turso::Error::ConversionFailure(format!(
                     "domain `{0}` has no migration from version {version} to {1}",
                     domain.name, domain.version

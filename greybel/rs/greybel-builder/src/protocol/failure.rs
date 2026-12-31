@@ -2,17 +2,45 @@ use std::fmt;
 
 use super::BuildFailure;
 
+#[cfg(feature = "program")]
 impl BuildFailure {
-    /// Creates an `Invalid` build failure containing `message` but no source location.
-    pub(crate) fn invalid(message: impl Into<String>) -> Self {
+    pub(crate) fn create_invalid(message: impl Into<String>) -> Self {
         Self::Invalid {
             message: message.into(),
             location: None,
         }
     }
+
+    pub(crate) fn from_uri_error(error: impl std::fmt::Display) -> Self {
+        Self::create_invalid(error.to_string())
+    }
 }
 
-/// Describes the failure without an `Invalid` failure's location; each host renders locations independently.
+#[cfg(feature = "program")]
+impl From<greybel_deploy::SizeViolation> for BuildFailure {
+    fn from(violation: greybel_deploy::SizeViolation) -> Self {
+        Self::create_invalid(violation.0)
+    }
+}
+
+#[cfg(feature = "game")]
+impl From<greybel_deploy::DeployFailure> for BuildFailure {
+    fn from(failure: greybel_deploy::DeployFailure) -> Self {
+        Self::Unreachable {
+            message: failure.to_string(),
+        }
+    }
+}
+
+#[cfg(feature = "game")]
+impl From<greyhack_message_hook_client::HookUnreachable> for BuildFailure {
+    fn from(failure: greyhack_message_hook_client::HookUnreachable) -> Self {
+        Self::Unreachable {
+            message: failure.to_string(),
+        }
+    }
+}
+
 impl fmt::Display for BuildFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

@@ -1,5 +1,3 @@
-//! Player lookups, CTF operations, mission offers, and game-over effects.
-
 pub mod ctf;
 pub mod game_over;
 pub mod lookups;

@@ -22,7 +22,6 @@ pub enum Status {
     Failure,
 }
 
-/// Call output copied from the library's buffers.
 pub struct Output {
     pub status: Status,
     pub is_match: bool,
@@ -30,8 +29,8 @@ pub struct Output {
     pub numbers: Vec<i32>,
 }
 
-pub(super) fn call(call: impl FnOnce(*mut RawOutput)) -> Output {
-    let mut raw = RawOutput {
+pub(super) fn call(invoke: impl FnOnce(*mut RawOutput)) -> Output {
+    let mut raw_output = RawOutput {
         status: 0,
         is_match: 0,
         text: ptr::null_mut(),
@@ -40,22 +39,22 @@ pub(super) fn call(call: impl FnOnce(*mut RawOutput)) -> Output {
         numbers_length: 0,
     };
 
-    call(&raw mut raw);
+    invoke(&raw mut raw_output);
 
     let output = unsafe {
         Output {
-            status: match raw.status {
+            status: match raw_output.status {
                 0 => Status::Ok,
                 1 => Status::Timeout,
                 _ => Status::Failure,
             },
-            is_match: raw.is_match != 0,
-            text: copy(raw.text, raw.text_length),
-            numbers: copy(raw.numbers, raw.numbers_length),
+            is_match: raw_output.is_match != 0,
+            text: copy(raw_output.text, raw_output.text_length),
+            numbers: copy(raw_output.numbers, raw_output.numbers_length),
         }
     };
 
-    unsafe { mono_regex_free(&raw mut raw) };
+    unsafe { mono_regex_free(&raw mut raw_output) };
 
     output
 }

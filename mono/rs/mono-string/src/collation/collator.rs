@@ -6,58 +6,64 @@ use super::kana::{has_special_weight, is_half_width_kana, is_hiragana, is_japane
 use super::table::CollationData;
 
 impl CollationData {
-    pub(super) fn level2_of(&self, cp: i32, extender: Extender) -> u8 {
+    pub(super) fn resolve_level2(&self, code_point: i32, extender: Extender) -> u8 {
         match extender {
-            Extender::Buggy => 5,
+            Extender::Irregular => 5,
             Extender::Conditional => 0,
-            _ => self.level2(cp),
+            _ => self.level2(code_point),
         }
     }
 
-    pub(super) fn filter_extender(&self, cp: i32, extender: Extender) -> i32 {
-        if extender != Extender::Conditional || !has_special_weight(cp) {
-            return cp;
+    pub(super) fn filter_extender(&self, code_point: i32, extender: Extender) -> i32 {
+        if extender != Extender::Conditional || !has_special_weight(code_point) {
+            return code_point;
         }
 
-        let half = is_half_width_kana(cp);
-        let katakana = !is_hiragana(cp);
+        let is_half_width = is_half_width_kana(code_point);
+        let is_katakana = !is_hiragana(code_point);
         let pick = |hiragana: i32, katakana_full: i32, half_width: i32| {
-            if half {
+            if is_half_width {
                 half_width
-            } else if katakana {
+            } else if is_katakana {
                 katakana_full
             } else {
                 hiragana
             }
         };
 
-        match self.level1(cp) & 7 {
+        match self.level1(code_point) & 7 {
             2 => pick(12354, 12450, 65393),
             3 => pick(12356, 12452, 65394),
             4 => pick(12358, 12454, 65395),
             5 => pick(12360, 12456, 65396),
             6 => pick(12362, 12458, 65397),
-            _ => cp,
+            _ => code_point,
         }
     }
 
-    pub(super) fn contraction(&self, s: &[u16], start: isize, end: isize) -> Option<&Contraction> {
-        let first = at(s, start);
+    pub(super) fn find_contraction(
+        &self,
+        text: &[u16],
+        start: isize,
+        end: isize,
+    ) -> Option<&Contraction> {
+        let first_unit = read_unit(text, start);
 
         for contraction in &self.contractions {
-            let difference = i32::from(contraction.source[0]) - first;
+            let difference = i32::from(contraction.source[0]) - first_unit;
 
             if difference > 0 {
                 return None;
             }
 
-            if difference < 0 || end - start < len(&contraction.source) {
+            if difference < 0 || end - start < count_units(&contraction.source) {
                 continue;
             }
 
-            let from = usize::try_from(start).expect("a position");
+            let start_offset = usize::try_from(start).expect("a position");
 
-            if s[from..from + contraction.source.len()] == contraction.source[..] {
+            if text[start_offset..start_offset + contraction.source.len()] == contraction.source[..]
+            {
                 return Some(contraction);
             }
         }
@@ -65,231 +71,249 @@ impl CollationData {
         None
     }
 
-    pub(super) fn tail_contraction(
+    pub(super) fn find_tail_contraction(
         &self,
-        s: &[u16],
+        text: &[u16],
         start: isize,
         end: isize,
     ) -> Option<&Contraction> {
-        debug_assert!(start != end && end >= -1 && start < len(s) && len(s) > end + 1);
+        debug_assert!(
+            start != end && end >= -1 && start < count_units(text) && count_units(text) > end + 1
+        );
 
-        let last = s[usize::try_from(start).expect("a position")];
+        let last_unit = text[usize::try_from(start).expect("a position")];
 
         self.contractions.iter().find(|contraction| {
             let source = &contraction.source;
 
-            if len(source) > start - end || source[source.len() - 1] != last {
+            if count_units(source) > start - end || source[source.len() - 1] != last_unit {
                 return false;
             }
 
-            let from = usize::try_from(start - len(source) + 1).expect("a position");
+            let start_offset =
+                usize::try_from(start - count_units(source) + 1).expect("a position");
 
-            s[from..from + source.len()] == source[..]
+            text[start_offset..start_offset + source.len()] == source[..]
         })
     }
 
     pub(super) fn compare(
         &self,
-        s1: &[u16],
-        idx1: isize,
-        len1: isize,
-        s2: &[u16],
-        idx2: isize,
-        len2: isize,
+        text1: &[u16],
+        index1: isize,
+        length1: isize,
+        text2: &[u16],
+        index2: isize,
+        length2: isize,
     ) -> i32 {
-        let mut ctx = Context::new(false);
+        let mut context = Context::new(false);
 
-        self.compare_internal(s1, idx1, len1, s2, idx2, len2, true, false, &mut ctx)
-            .difference
-            .signum()
+        self.compare_internal(
+            text1,
+            index1,
+            length1,
+            text2,
+            index2,
+            length2,
+            true,
+            false,
+            &mut context,
+        )
+        .difference
+        .signum()
     }
 
     #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     pub(super) fn compare_internal<'s>(
         &'s self,
-        mut s1: &'s [u16],
-        mut idx1: isize,
-        len1: isize,
-        mut s2: &'s [u16],
-        mut idx2: isize,
-        len2: isize,
+        mut text1: &'s [u16],
+        mut index1: isize,
+        length1: isize,
+        mut text2: &'s [u16],
+        mut index2: isize,
+        length2: isize,
         skip_heading_extenders: bool,
         immediate_breakup: bool,
-        ctx: &mut Context,
+        context: &mut Context,
     ) -> Comparison {
-        let mut start1 = idx1;
-        let mut start2 = idx2;
-        let mut end1 = idx1 + len1;
-        let mut end2 = idx2 + len2;
+        let mut start1 = index1;
+        let mut start2 = index2;
+        let mut end1 = index1 + length1;
+        let mut end2 = index2 + length2;
         let mut previous_code = -1;
         let mut previous_sort_key = false;
         let mut difference = 0_i32;
         let mut level = 5;
-        let mut special1: isize = -1;
-        let mut special2: isize = -1;
+        let mut special_position1: isize = -1;
+        let mut special_position2: isize = -1;
         let mut special_weight1 = 0_i32;
         let mut special_weight2 = 0_i32;
 
         if skip_heading_extenders {
-            while idx1 < end1 && extender_type(at(s1, idx1)) != Extender::None {
-                idx1 += 1;
+            while index1 < end1 && extender_type(read_unit(text1, index1)) != Extender::None {
+                index1 += 1;
             }
 
-            while idx2 < end2 && extender_type(at(s2, idx2)) != Extender::None {
-                idx2 += 1;
+            while index2 < end2 && extender_type(read_unit(text2, index2)) != Extender::None {
+                index2 += 1;
             }
         }
 
         let mut extender1 = Extender::None;
         let mut extender2 = Extender::None;
-        let mut checked1 = idx1;
-        let mut checked2 = idx2;
+        let mut checked_index1 = index1;
+        let mut checked_index2 = index2;
         let mut escape1 = Escape::NONE;
         let mut escape2 = Escape::NONE;
 
         loop {
-            if idx1 < end1 && self.is_ignorable(at(s1, idx1)) {
-                idx1 += 1;
+            if index1 < end1 && self.is_ignorable(read_unit(text1, index1)) {
+                index1 += 1;
                 continue;
             }
 
-            while idx2 < end2 && self.is_ignorable(at(s2, idx2)) {
-                idx2 += 1;
+            while index2 < end2 && self.is_ignorable(read_unit(text2, index2)) {
+                index2 += 1;
             }
 
-            if idx1 >= end1 {
+            if index1 >= end1 {
                 let Some(source) = escape1.source.take() else {
                     break;
                 };
 
-                s1 = source;
+                text1 = source;
                 start1 = escape1.start;
-                idx1 = escape1.index;
+                index1 = escape1.index;
                 end1 = escape1.end;
-                checked1 = escape1.optional;
+                checked_index1 = escape1.checked_index;
                 continue;
             }
 
-            if idx2 >= end2 {
+            if index2 >= end2 {
                 let Some(source) = escape2.source.take() else {
                     break;
                 };
 
-                s2 = source;
+                text2 = source;
                 start2 = escape2.start;
-                idx2 = escape2.index;
+                index2 = escape2.index;
                 end2 = escape2.end;
-                checked2 = escape2.optional;
+                checked_index2 = escape2.checked_index;
                 continue;
             }
 
-            if checked1 < idx1 && checked2 < idx2 {
-                while idx1 < end1 && idx2 < end2 && at(s1, idx1) == at(s2, idx2) {
-                    idx1 += 1;
-                    idx2 += 1;
+            if checked_index1 < index1 && checked_index2 < index2 {
+                while index1 < end1
+                    && index2 < end2
+                    && read_unit(text1, index1) == read_unit(text2, index2)
+                {
+                    index1 += 1;
+                    index2 += 1;
                 }
 
-                if idx1 == end1 || idx2 == end2 {
+                if index1 == end1 || index2 == end2 {
                     continue;
                 }
 
-                let back1 = checked1;
-                let back2 = checked2;
+                let backtrack_limit1 = checked_index1;
+                let backtrack_limit2 = checked_index2;
 
-                checked1 = idx1;
-                checked2 = idx2;
-                idx1 -= 1;
-                idx2 -= 1;
-                while idx1 > back1 && self.category(at(s1, idx1)) == 1 {
-                    idx1 -= 1;
+                checked_index1 = index1;
+                checked_index2 = index2;
+                index1 -= 1;
+                index2 -= 1;
+                while index1 > backtrack_limit1 && self.category(read_unit(text1, index1)) == 1 {
+                    index1 -= 1;
                 }
 
-                while idx2 > back2 && self.category(at(s2, idx2)) == 1 {
-                    idx2 -= 1;
+                while index2 > backtrack_limit2 && self.category(read_unit(text2, index2)) == 1 {
+                    index2 -= 1;
                 }
 
-                while idx1 > back1 && !self.is_safe(at(s1, idx1)) {
-                    idx1 -= 1;
+                while index1 > backtrack_limit1 && !self.is_safe(read_unit(text1, index1)) {
+                    index1 -= 1;
                 }
 
-                while idx2 > back2 && !self.is_safe(at(s2, idx2)) {
-                    idx2 -= 1;
+                while index2 > backtrack_limit2 && !self.is_safe(read_unit(text2, index2)) {
+                    index2 -= 1;
                 }
             }
 
-            let here1 = idx1;
-            let here2 = idx2;
-            let mut keyed1 = false;
-            let mut keyed2 = false;
-            let mut cp1 = at(s1, idx1);
-            let mut cp2 = at(s2, idx2);
+            let position1 = index1;
+            let position2 = index2;
+            let mut has_sort_key1 = false;
+            let mut has_sort_key2 = false;
+            let mut code_point1 = read_unit(text1, index1);
+            let mut code_point2 = read_unit(text2, index2);
             let mut special_kana1 = false;
             let mut special_kana2 = false;
 
-            extender1 = extender_type(cp1);
+            extender1 = extender_type(code_point1);
             if extender1 != Extender::None {
-                if ctx.prev_code < 0 {
-                    if !ctx.prev_sort_key {
-                        idx1 += 1;
+                if context.prev_code < 0 {
+                    if !context.prev_sort_key {
+                        index1 += 1;
                         continue;
                     }
 
-                    keyed1 = true;
+                    has_sort_key1 = true;
                 } else {
-                    cp1 = self.filter_extender(ctx.prev_code, extender1);
+                    code_point1 = self.filter_extender(context.prev_code, extender1);
                 }
             }
 
-            extender2 = extender_type(cp2);
+            extender2 = extender_type(code_point2);
             if extender2 != Extender::None {
                 if previous_code < 0 {
                     if !previous_sort_key {
-                        idx2 += 1;
+                        index2 += 1;
                         continue;
                     }
 
-                    keyed2 = true;
+                    has_sort_key2 = true;
                 } else {
-                    cp2 = self.filter_extender(previous_code, extender2);
+                    code_point2 = self.filter_extender(previous_code, extender2);
                 }
             }
 
-            let category1 = self.category(cp1);
-            let category2 = self.category(cp2);
-            let special_weight =
-                |cp| i32::from(self.level1(cp)).wrapping_shl(8 + u32::from(self.level3(cp)));
+            let category1 = self.category(code_point1);
+            let category2 = self.category(code_point2);
+            let special_weight = |code_point| {
+                i32::from(self.level1(code_point))
+                    .wrapping_shl(8 + u32::from(self.level3(code_point)))
+            };
 
             if category1 == 6 {
                 if level == 5 {
-                    special1 = match escape1.source {
+                    special_position1 = match escape1.source {
                         Some(_) => escape1.index - escape1.start,
-                        None => here1 - start1,
+                        None => position1 - start1,
                     };
-                    special_weight1 = special_weight(cp1);
+                    special_weight1 = special_weight(code_point1);
                 }
 
-                ctx.prev_code = cp1;
-                idx1 += 1;
+                context.prev_code = code_point1;
+                index1 += 1;
             }
 
             if category2 == 6 {
                 if level == 5 {
-                    special2 = match escape2.source {
+                    special_position2 = match escape2.source {
                         Some(_) => escape2.index - escape2.start,
-                        None => here2 - start2,
+                        None => position2 - start2,
                     };
-                    special_weight2 = special_weight(cp2);
+                    special_weight2 = special_weight(code_point2);
                 }
 
-                previous_code = cp2;
-                idx2 += 1;
+                previous_code = code_point2;
+                index2 += 1;
             }
 
             if category1 == 6 || category2 == 6 {
                 if level == 5 {
                     if special_weight1 == special_weight2 {
-                        special1 = -1;
-                        special2 = -1;
+                        special_position1 = -1;
+                        special_position2 = -1;
                         special_weight1 = 0;
                         special_weight2 = 0;
                     } else {
@@ -301,148 +325,148 @@ impl CollationData {
             }
 
             let contraction1 = if extender1 == Extender::None {
-                self.contraction(s1, idx1, end1)
+                self.find_contraction(text1, index1, end1)
             } else {
                 None
             };
             let mut advance1 = 1;
 
-            if keyed1 {
+            if has_sort_key1 {
             } else if let Some(contraction) = contraction1 {
-                advance1 = len(&contraction.source);
+                advance1 = count_units(&contraction.source);
 
                 if let Some(sort_key) = contraction.sort_key {
-                    ctx.buffer1 = sort_key;
-                    ctx.prev_code = -1;
-                    ctx.prev_sort_key = true;
+                    context.buffer1 = sort_key;
+                    context.prev_code = -1;
+                    context.prev_sort_key = true;
                 } else if escape1.source.is_none() {
                     escape1 = Escape {
-                        source: Some(s1),
+                        source: Some(text1),
                         start: start1,
-                        index: here1 + len(&contraction.source),
+                        index: position1 + count_units(&contraction.source),
                         end: end1,
-                        optional: checked1,
+                        checked_index: checked_index1,
                     };
-                    s1 = contraction.replacement.as_deref().expect("a replacement");
-                    idx1 = 0;
+                    text1 = contraction.replacement.as_deref().expect("a replacement");
+                    index1 = 0;
                     start1 = 0;
-                    end1 = len(s1);
-                    checked1 = 0;
+                    end1 = count_units(text1);
+                    checked_index1 = 0;
                     continue;
                 }
             } else {
-                ctx.buffer1[0] = category1;
-                ctx.buffer1[1] = self.level1(cp1);
+                context.buffer1[0] = category1;
+                context.buffer1[1] = self.level1(code_point1);
                 if level > 1 {
-                    ctx.buffer1[2] = self.level2_of(cp1, extender1);
+                    context.buffer1[2] = self.resolve_level2(code_point1, extender1);
                 }
 
                 if level > 2 {
-                    ctx.buffer1[3] = self.level3(cp1);
+                    context.buffer1[3] = self.level3(code_point1);
                 }
 
                 if level > 3 {
-                    special_kana1 = has_special_weight(cp1);
+                    special_kana1 = has_special_weight(code_point1);
                 }
 
                 if category1 > 1 {
-                    ctx.prev_code = cp1;
+                    context.prev_code = code_point1;
                 }
             }
 
             let contraction2 = if extender2 == Extender::None {
-                self.contraction(s2, idx2, end2)
+                self.find_contraction(text2, index2, end2)
             } else {
                 None
             };
 
-            if keyed2 {
-                idx2 += 1;
+            if has_sort_key2 {
+                index2 += 1;
             } else if let Some(contraction) = contraction2 {
-                idx2 += len(&contraction.source);
+                index2 += count_units(&contraction.source);
 
                 if let Some(sort_key) = contraction.sort_key {
-                    ctx.buffer2 = sort_key;
+                    context.buffer2 = sort_key;
                     previous_code = -1;
                     previous_sort_key = true;
                 } else if escape2.source.is_none() {
                     escape2 = Escape {
-                        source: Some(s2),
+                        source: Some(text2),
                         start: start2,
-                        index: here2 + len(&contraction.source),
+                        index: position2 + count_units(&contraction.source),
                         end: end2,
-                        optional: checked2,
+                        checked_index: checked_index2,
                     };
-                    s2 = contraction.replacement.as_deref().expect("a replacement");
-                    idx2 = 0;
+                    text2 = contraction.replacement.as_deref().expect("a replacement");
+                    index2 = 0;
                     start2 = 0;
-                    end2 = len(s2);
-                    checked2 = 0;
+                    end2 = count_units(text2);
+                    checked_index2 = 0;
                     continue;
                 }
             } else {
-                ctx.buffer2[0] = category2;
-                ctx.buffer2[1] = self.level1(cp2);
+                context.buffer2[0] = category2;
+                context.buffer2[1] = self.level1(code_point2);
                 if level > 1 {
-                    ctx.buffer2[2] = self.level2_of(cp2, extender2);
+                    context.buffer2[2] = self.resolve_level2(code_point2, extender2);
                 }
 
                 if level > 2 {
-                    ctx.buffer2[3] = self.level3(cp2);
+                    context.buffer2[3] = self.level3(code_point2);
                 }
 
                 if level > 3 {
-                    special_kana2 = has_special_weight(cp2);
+                    special_kana2 = has_special_weight(code_point2);
                 }
 
                 if category2 > 1 {
-                    previous_code = cp2;
+                    previous_code = code_point2;
                 }
 
-                idx2 += 1;
+                index2 += 1;
             }
 
-            idx1 += advance1;
-            while idx1 < end1 && self.category(at(s1, idx1)) == 1 {
-                if ctx.buffer1[2] == 0 {
-                    ctx.buffer1[2] = 2;
+            index1 += advance1;
+            while index1 < end1 && self.category(read_unit(text1, index1)) == 1 {
+                if context.buffer1[2] == 0 {
+                    context.buffer1[2] = 2;
                 }
 
-                ctx.buffer1[2] =
-                    ctx.buffer1[2].wrapping_add(self.level2_of(at(s1, idx1), Extender::None));
-                idx1 += 1;
+                context.buffer1[2] = context.buffer1[2]
+                    .wrapping_add(self.resolve_level2(read_unit(text1, index1), Extender::None));
+                index1 += 1;
             }
 
-            while idx2 < end2 && self.category(at(s2, idx2)) == 1 {
-                if ctx.buffer2[2] == 0 {
-                    ctx.buffer2[2] = 2;
+            while index2 < end2 && self.category(read_unit(text2, index2)) == 1 {
+                if context.buffer2[2] == 0 {
+                    context.buffer2[2] = 2;
                 }
 
-                ctx.buffer2[2] =
-                    ctx.buffer2[2].wrapping_add(self.level2_of(at(s2, idx2), Extender::None));
-                idx2 += 1;
+                context.buffer2[2] = context.buffer2[2]
+                    .wrapping_add(self.resolve_level2(read_unit(text2, index2), Extender::None));
+                index2 += 1;
             }
 
-            let (key1, key2) = (ctx.buffer1, ctx.buffer2);
-            let mut step = i32::from(key1[0]) - i32::from(key2[0]);
+            let (key1, key2) = (context.buffer1, context.buffer2);
+            let mut level_difference = i32::from(key1[0]) - i32::from(key2[0]);
 
-            if step == 0 {
-                step = i32::from(key1[1]) - i32::from(key2[1]);
+            if level_difference == 0 {
+                level_difference = i32::from(key1[1]) - i32::from(key2[1]);
             }
 
-            if step != 0 {
-                return Comparison::early(step);
+            if level_difference != 0 {
+                return Comparison::from_difference(level_difference);
             }
 
             if level == 1 {
                 continue;
             }
 
-            step = i32::from(key1[2]) - i32::from(key2[2]);
-            if step != 0 {
-                difference = step;
+            level_difference = i32::from(key1[2]) - i32::from(key2[2]);
+            if level_difference != 0 {
+                difference = level_difference;
                 if immediate_breakup {
-                    return Comparison::early(-1);
+                    return Comparison::from_difference(-1);
                 }
 
                 level = if self.french_sort { 2 } else { 1 };
@@ -453,11 +477,11 @@ impl CollationData {
                 continue;
             }
 
-            step = i32::from(key1[3]) - i32::from(key2[3]);
-            if step != 0 {
-                difference = step;
+            level_difference = i32::from(key1[3]) - i32::from(key2[3]);
+            if level_difference != 0 {
+                difference = level_difference;
                 if immediate_breakup {
-                    return Comparison::early(-1);
+                    return Comparison::from_difference(-1);
                 }
 
                 level = 2;
@@ -470,7 +494,7 @@ impl CollationData {
 
             if special_kana1 != special_kana2 {
                 if immediate_breakup {
-                    return Comparison::early(-1);
+                    return Comparison::from_difference(-1);
                 }
 
                 difference = if special_kana1 { 1 } else { -1 };
@@ -482,78 +506,83 @@ impl CollationData {
                 continue;
             }
 
-            step = compare_flag_pair(
-                !is_japanese_small_letter(cp1),
-                !is_japanese_small_letter(cp2),
+            level_difference = compare_flag_pair(
+                !is_japanese_small_letter(code_point1),
+                !is_japanese_small_letter(code_point2),
             );
-            if step == 0 {
-                step = dash_type(extender1) - dash_type(extender2);
+            if level_difference == 0 {
+                level_difference = dash_type(extender1) - dash_type(extender2);
             }
 
-            if step == 0 {
-                step = compare_flag_pair(is_hiragana(cp1), is_hiragana(cp2));
+            if level_difference == 0 {
+                level_difference =
+                    compare_flag_pair(is_hiragana(code_point1), is_hiragana(code_point2));
             }
 
-            if step == 0 {
-                step = compare_flag_pair(!is_half_width_kana(cp1), !is_half_width_kana(cp2));
+            if level_difference == 0 {
+                level_difference = compare_flag_pair(
+                    !is_half_width_kana(code_point1),
+                    !is_half_width_kana(code_point2),
+                );
             }
 
-            if step != 0 {
+            if level_difference != 0 {
                 if immediate_breakup {
-                    return Comparison::early(-1);
+                    return Comparison::from_difference(-1);
                 }
 
-                difference = step;
+                difference = level_difference;
                 level = 3;
             }
         }
 
         if difference != 0 && level > 2 {
-            while idx1 < end1
-                && idx2 < end2
-                && self.is_ignorable_non_spacing(at(s1, idx1))
-                && self.is_ignorable_non_spacing(at(s2, idx2))
+            while index1 < end1
+                && index2 < end2
+                && self.is_ignorable_non_spacing(read_unit(text1, index1))
+                && self.is_ignorable_non_spacing(read_unit(text2, index2))
             {
-                difference = i32::from(self.level2_of(at(s1, idx1), extender1))
-                    - i32::from(self.level2_of(at(s2, idx2), extender2));
+                difference = i32::from(self.resolve_level2(read_unit(text1, index1), extender1))
+                    - i32::from(self.resolve_level2(read_unit(text2, index2), extender2));
                 if difference != 0 {
                     break;
                 }
 
-                idx1 += 1;
-                idx2 += 1;
+                index1 += 1;
+                index2 += 1;
                 extender1 = Extender::None;
                 extender2 = Extender::None;
             }
         }
 
         if level == 1 && difference != 0 {
-            while idx1 < end1 && self.is_ignorable_non_spacing(at(s1, idx1)) {
-                idx1 += 1;
+            while index1 < end1 && self.is_ignorable_non_spacing(read_unit(text1, index1)) {
+                index1 += 1;
             }
 
-            while idx2 < end2 && self.is_ignorable_non_spacing(at(s2, idx2)) {
-                idx2 += 1;
+            while index2 < end2 && self.is_ignorable_non_spacing(read_unit(text2, index2)) {
+                index2 += 1;
             }
         }
 
         if difference == 0 {
-            difference = if special1 < 0 && special2 >= 0 {
+            difference = if special_position1 < 0 && special_position2 >= 0 {
                 -1
-            } else if special2 < 0 && special1 >= 0 {
+            } else if special_position2 < 0 && special_position1 >= 0 {
                 1
             } else {
-                match i32::try_from(special1 - special2).expect("a text position") {
+                match i32::try_from(special_position1 - special_position2).expect("a text position")
+                {
                     0 => special_weight1.wrapping_sub(special_weight2),
                     positions => positions,
                 }
             };
         }
 
-        let target_consumed = difference == 0 && idx2 == end2;
-        let difference = if idx1 != end1 {
+        let is_target_consumed = difference == 0 && index2 == end2;
+        let difference = if index1 != end1 {
             1
-        } else if idx2 != end2 {
+        } else if index2 != end2 {
             -1
         } else {
             difference
@@ -561,43 +590,58 @@ impl CollationData {
 
         Comparison {
             difference,
-            target_consumed,
+            is_target_consumed,
         }
     }
 
     pub(super) fn is_prefix(
         &self,
-        s: &[u16],
+        text: &[u16],
         target: &[u16],
         start: isize,
         length: isize,
         skip_heading_extenders: bool,
-        ctx: &mut Context,
+        context: &mut Context,
     ) -> bool {
         self.compare_internal(
-            s,
+            text,
             start,
             length,
             target,
             0,
-            len(target),
+            count_units(target),
             skip_heading_extenders,
             true,
-            ctx,
+            context,
         )
-        .target_consumed
+        .is_target_consumed
     }
 
-    pub(super) fn is_suffix(&self, s: &[u16], target: &[u16]) -> bool {
-        let mut ctx = Context::new(true);
+    pub(super) fn is_suffix(&self, text: &[u16], target: &[u16]) -> bool {
+        let mut context = Context::new(true);
         let mut target_key = [0; 4];
-        let index = self.last_index_of(s, target, len(s) - 1, len(s), &mut target_key, &mut ctx);
+        let index = self.last_index_of(
+            text,
+            target,
+            count_units(text) - 1,
+            count_units(text),
+            &mut target_key,
+            &mut context,
+        );
 
-        index >= 0 && self.compare(s, index, len(s) - index, target, 0, len(target)) == 0
+        index >= 0
+            && self.compare(
+                text,
+                index,
+                count_units(text) - index,
+                target,
+                0,
+                count_units(target),
+            ) == 0
     }
 
     pub(super) fn last_index_of_ordinal(
-        s: &[u16],
+        text: &[u16],
         target: &[u16],
         start: isize,
         length: isize,
@@ -606,28 +650,27 @@ impl CollationData {
             return start;
         }
 
-        if len(s) < len(target) || len(target) > length {
+        if count_units(text) < count_units(target) || count_units(target) > length {
             return -1;
         }
 
-        let stop = start - length + len(target) - 1;
-        let last = at(target, len(target) - 1);
+        let stop = start - length + count_units(target) - 1;
+        let last_unit = read_unit(target, count_units(target) - 1);
         let mut index = start;
 
         while index > stop {
-            if at(s, index) != last {
+            if read_unit(text, index) != last_unit {
                 index -= 1;
                 continue;
             }
 
-            let from = index - len(target) + 1;
+            let candidate_start = index - count_units(target) + 1;
 
             index -= 1;
-            if (0..len(target) - 1)
-                .rev()
-                .all(|offset| at(s, from + offset) == at(target, offset))
-            {
-                return from;
+            if (0..count_units(target) - 1).rev().all(|offset| {
+                read_unit(text, candidate_start + offset) == read_unit(target, offset)
+            }) {
+                return candidate_start;
             }
         }
 
@@ -636,53 +679,53 @@ impl CollationData {
 
     pub(super) fn last_index_of(
         &self,
-        s: &[u16],
+        text: &[u16],
         target: &[u16],
         mut start: isize,
         mut length: isize,
         target_key: &mut [u8; 4],
-        ctx: &mut Context,
+        context: &mut Context,
     ) -> isize {
         let origin = start;
         let mut i = 0;
 
-        while i < len(target) && self.is_ignorable(at(target, i)) {
+        while i < count_units(target) && self.is_ignorable(read_unit(target, i)) {
             i += 1;
         }
 
-        if i == len(target) {
+        if i == count_units(target) {
             if !target.contains(&0) {
                 return start;
             }
 
-            return Self::last_index_of_ordinal(s, target, start, length);
+            return Self::last_index_of_ordinal(text, target, start, length);
         }
 
-        let contraction = self.contraction(target, i, len(target) - i);
+        let contraction = self.find_contraction(target, i, count_units(target) - i);
         let replacement = contraction.and_then(|contraction| contraction.replacement.as_deref());
-        let mut no_level4 = true;
-        let mut first = -1;
+        let mut skip_level4 = true;
+        let mut first_code_point = -1;
 
         if replacement.is_none() {
             if let Some(contraction) = contraction {
                 *target_key = contraction.sort_key.expect("a sort key");
             } else {
-                first = at(target, i);
-                target_key[0] = self.category(first);
-                target_key[1] = self.level1(first);
-                target_key[2] = self.level2_of(first, Extender::None);
-                target_key[3] = self.level3(first);
-                no_level4 = !has_special_weight(first);
+                first_code_point = read_unit(target, i);
+                target_key[0] = self.category(first_code_point);
+                target_key[1] = self.level1(first_code_point);
+                target_key[2] = self.resolve_level2(first_code_point, Extender::None);
+                target_key[3] = self.level3(first_code_point);
+                skip_level4 = !has_special_weight(first_code_point);
             }
 
             i += 1;
-            while i < len(target) && self.category(at(target, i)) == 1 {
+            while i < count_units(target) && self.category(read_unit(target, i)) == 1 {
                 if target_key[2] == 0 {
                     target_key[2] = 2;
                 }
 
-                target_key[2] =
-                    target_key[2].wrapping_add(self.level2_of(at(target, i), Extender::None));
+                target_key[2] = target_key[2]
+                    .wrapping_add(self.resolve_level2(read_unit(target, i), Extender::None));
                 i += 1;
             }
         }
@@ -690,17 +733,17 @@ impl CollationData {
         loop {
             let index = match replacement {
                 None => self.last_index_of_sort_key(
-                    s,
+                    text,
                     start,
                     origin,
                     length,
                     *target_key,
-                    first,
-                    no_level4,
-                    ctx,
+                    first_code_point,
+                    skip_level4,
+                    context,
                 ),
                 Some(replacement) => {
-                    self.last_index_of(s, replacement, start, length, target_key, ctx)
+                    self.last_index_of(text, replacement, start, length, target_key, context)
                 }
             };
 
@@ -710,22 +753,22 @@ impl CollationData {
 
             length -= start - index;
             start = index;
-            if self.is_prefix(s, target, index, origin - index + 1, false, ctx) {
-                let mut hit = index;
+            if self.is_prefix(text, target, index, origin - index + 1, false, context) {
+                let mut match_index = index;
 
-                while hit < origin && self.is_ignorable(at(s, hit)) {
-                    hit += 1;
+                while match_index < origin && self.is_ignorable(read_unit(text, match_index)) {
+                    match_index += 1;
                 }
 
-                return hit;
+                return match_index;
             }
 
-            let step = self
-                .contraction(s, index, origin - index + 1)
-                .map_or(1, |contraction| len(&contraction.source));
+            let step_length = self
+                .find_contraction(text, index, origin - index + 1)
+                .map_or(1, |contraction| count_units(&contraction.source));
 
-            start -= step;
-            length -= step;
+            start -= step_length;
+            length -= step_length;
             if length <= 0 {
                 return -1;
             }
@@ -735,14 +778,14 @@ impl CollationData {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn last_index_of_sort_key(
         &self,
-        s: &[u16],
+        text: &[u16],
         start: isize,
         origin: isize,
         length: isize,
         sort_key: [u8; 4],
         target: i32,
-        no_level4: bool,
-        ctx: &mut Context,
+        skip_level4: bool,
+        context: &mut Context,
     ) -> isize {
         let end = start - length;
         let mut index = start;
@@ -750,7 +793,16 @@ impl CollationData {
         while index > end {
             let match_start = index;
 
-            if self.matches_backward(s, &mut index, end, origin, target, sort_key, no_level4, ctx) {
+            if self.matches_backward(
+                text,
+                &mut index,
+                end,
+                origin,
+                target,
+                sort_key,
+                skip_level4,
+                context,
+            ) {
                 return match_start;
             }
         }
@@ -761,22 +813,22 @@ impl CollationData {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn matches_backward(
         &self,
-        s: &[u16],
+        text: &[u16],
         index: &mut isize,
         end: isize,
         origin: isize,
         target: i32,
         sort_key: [u8; 4],
-        no_level4: bool,
-        ctx: &mut Context,
+        skip_level4: bool,
+        context: &mut Context,
     ) -> bool {
-        let unit = at(s, *index);
+        let unit = read_unit(text, *index);
 
-        if has_flag(ctx.always_match.as_ref(), unit) {
+        if has_flag(context.always_match_flags.as_ref(), unit) {
             return true;
         }
 
-        if has_flag(ctx.never_match.as_ref(), unit) {
+        if has_flag(context.never_match_flags.as_ref(), unit) {
             *index -= 1;
 
             return false;
@@ -784,78 +836,78 @@ impl CollationData {
 
         let extender = extender_type(unit);
         let mut contraction = None;
-        let matched = self.matches_backward_core(
-            s,
+        let is_match = self.matches_backward_core(
+            text,
             index,
             end,
             origin,
             target,
             sort_key,
-            no_level4,
+            skip_level4,
             extender,
             &mut contraction,
-            ctx,
+            context,
         );
 
         if contraction.is_none() && extender == Extender::None {
-            let flags = if matched {
-                ctx.always_match.as_mut()
+            let flags = if is_match {
+                context.always_match_flags.as_mut()
             } else {
-                ctx.never_match.as_mut()
+                context.never_match_flags.as_mut()
             };
 
             set_flag(flags, unit);
         }
 
-        matched
+        is_match
     }
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn matches_backward_core<'t>(
         &'t self,
-        s: &[u16],
+        text: &[u16],
         index: &mut isize,
         end: isize,
         origin: isize,
         target: i32,
         sort_key: [u8; 4],
-        no_level4: bool,
+        skip_level4: bool,
         extender: Extender,
         contraction: &mut Option<&'t Contraction>,
-        ctx: &mut Context,
+        context: &mut Context,
     ) -> bool {
-        let here = *index;
-        let mut cp = -1;
+        let position = *index;
+        let mut code_point = -1;
 
         if extender != Extender::None {
             let mut diacritic = 0;
-            let mut back = *index;
+            let mut scan_index = *index;
             let (base, category) = loop {
-                if back < 0 {
+                if scan_index < 0 {
                     return false;
                 }
 
-                if !self.is_ignorable(at(s, back)) {
-                    let base = at(s, back);
+                if !self.is_ignorable(read_unit(text, scan_index)) {
+                    let base = read_unit(text, scan_index);
                     let category = self.category(base);
 
                     if category != 1 {
                         break (base, category);
                     }
 
-                    diacritic = self.level2_of(base, Extender::None);
+                    diacritic = self.resolve_level2(base, Extender::None);
                 }
 
-                back -= 1;
+                scan_index -= 1;
             };
 
-            cp = self.filter_extender(base, extender);
-            ctx.buffer1[0] = category;
-            ctx.buffer1[1] = self.level1(cp);
-            ctx.buffer1[2] = self.level2_of(cp, extender);
-            ctx.buffer1[3] = self.level3(cp);
+            code_point = self.filter_extender(base, extender);
+            context.buffer1[0] = category;
+            context.buffer1[1] = self.level1(code_point);
+            context.buffer1[2] = self.resolve_level2(code_point, extender);
+            context.buffer1[3] = self.level3(code_point);
             if extender != Extender::Conditional && diacritic != 0 {
-                ctx.buffer1[2] = if ctx.buffer1[2] == 0 {
+                context.buffer1[2] = if context.buffer1[2] == 0 {
                     diacritic.wrapping_add(2)
                 } else {
                     diacritic
@@ -866,111 +918,121 @@ impl CollationData {
         }
 
         if extender == Extender::None {
-            *contraction = self.tail_contraction(s, *index, end);
+            *contraction = self.find_tail_contraction(text, *index, end);
         }
 
-        if let Some(hit) = *contraction {
-            *index -= len(&hit.source);
-            if !no_level4 {
+        if let Some(matched_contraction) = *contraction {
+            *index -= count_units(&matched_contraction.source);
+            if !skip_level4 {
                 return false;
             }
 
-            let Some(_) = hit.sort_key else {
-                let replacement = hit.replacement.as_deref().expect("a replacement");
-                let last = len(replacement) - 1;
+            let Some(_) = matched_contraction.sort_key else {
+                let replacement = matched_contraction
+                    .replacement
+                    .as_deref()
+                    .expect("a replacement");
+                let last_index = count_units(replacement) - 1;
 
                 return self.last_index_of_sort_key(
                     replacement,
-                    last,
-                    last,
-                    len(replacement),
+                    last_index,
+                    last_index,
+                    count_units(replacement),
                     sort_key,
                     target,
-                    no_level4,
-                    ctx,
+                    skip_level4,
+                    context,
                 ) >= 0;
             };
 
-            ctx.buffer1 = sort_key;
-            ctx.prev_code = -1;
-            ctx.prev_sort_key = true;
+            context.buffer1 = sort_key;
+            context.prev_code = -1;
+            context.prev_sort_key = true;
         } else if extender == Extender::None {
-            cp = at(s, *index);
+            code_point = read_unit(text, *index);
             *index -= 1;
-            ctx.buffer1[0] = self.category(cp);
+            context.buffer1[0] = self.category(code_point);
 
-            let mut differs = false;
+            let mut is_different = false;
 
-            if ctx.buffer1[0] == sort_key[0] {
-                ctx.buffer1[1] = self.level1(cp);
+            if context.buffer1[0] == sort_key[0] {
+                context.buffer1[1] = self.level1(code_point);
             } else {
-                differs = true;
+                is_different = true;
             }
 
-            if ctx.buffer1[1] == sort_key[1] {
-                ctx.buffer1[2] = self.level2_of(cp, extender);
+            if context.buffer1[1] == sort_key[1] {
+                context.buffer1[2] = self.resolve_level2(code_point, extender);
             } else {
-                differs = true;
+                is_different = true;
             }
 
-            if differs {
+            if is_different {
                 return false;
             }
 
-            ctx.buffer1[3] = self.level3(cp);
-            if ctx.buffer1[0] != 1 {
-                ctx.prev_code = cp;
+            context.buffer1[3] = self.level3(code_point);
+            if context.buffer1[0] != 1 {
+                context.prev_code = code_point;
             }
         }
 
         if extender == Extender::None {
-            let mut next = here + 1;
+            let mut next_index = position + 1;
 
-            while next < origin && self.category(at(s, next)) == 1 {
-                if ctx.buffer1[2] == 0 {
-                    ctx.buffer1[2] = 2;
+            while next_index < origin && self.category(read_unit(text, next_index)) == 1 {
+                if context.buffer1[2] == 0 {
+                    context.buffer1[2] = 2;
                 }
 
-                ctx.buffer1[2] =
-                    ctx.buffer1[2].wrapping_add(self.level2_of(at(s, next), Extender::None));
-                next += 1;
+                context.buffer1[2] = context.buffer1[2]
+                    .wrapping_add(self.resolve_level2(read_unit(text, next_index), Extender::None));
+                next_index += 1;
             }
         }
 
-        Self::matches_primitive(ctx.buffer1, cp, extender, sort_key, target, no_level4)
+        Self::matches_primitive(
+            context.buffer1,
+            code_point,
+            extender,
+            sort_key,
+            target,
+            skip_level4,
+        )
     }
 
     pub(super) fn matches_primitive(
         source: [u8; 4],
-        cp: i32,
+        code_point: i32,
         extender: Extender,
         target: [u8; 4],
-        target_cp: i32,
-        no_level4: bool,
+        target_code_point: i32,
+        skip_level4: bool,
     ) -> bool {
         if source != target {
             return false;
         }
 
-        if no_level4 && (cp < 0 || !has_special_weight(cp)) {
+        if skip_level4 && (code_point < 0 || !has_special_weight(code_point)) {
             return true;
         }
 
-        if no_level4 || extender == Extender::Conditional {
+        if skip_level4 || extender == Extender::Conditional {
             return false;
         }
 
-        is_japanese_small_letter(cp) == is_japanese_small_letter(target_cp)
+        is_japanese_small_letter(code_point) == is_japanese_small_letter(target_code_point)
             && dash_type(extender) == dash_type(Extender::None)
-            && is_hiragana(cp) == is_hiragana(target_cp)
-            && is_half_width_kana(cp) == is_half_width_kana(target_cp)
+            && is_hiragana(code_point) == is_hiragana(target_code_point)
+            && is_half_width_kana(code_point) == is_half_width_kana(target_code_point)
     }
 }
 
-pub(super) fn len(units: &[u16]) -> isize {
+pub(super) fn count_units(units: &[u16]) -> isize {
     isize::try_from(units.len()).expect("a .NET string length")
 }
 
-pub(super) fn at(units: &[u16], index: isize) -> i32 {
+pub(super) fn read_unit(units: &[u16], index: isize) -> i32 {
     i32::from(units[usize::try_from(index).expect("a position in the text")])
 }

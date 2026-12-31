@@ -13,11 +13,15 @@ doctest = false
 
 [dependencies]
 duplex-core.workspace = true
-scheduler.workspace = true
+greybel-terminal-extension.workspace = true
+duplex-scheduler.workspace = true
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typedef-core.workspace = true
 
 [dev-dependencies]
 greybel-test-support = { workspace = true, features = ["io"] }
-scheduler.workspace = true
+duplex-scheduler.workspace = true
 
 [lints]
 workspace = true

@@ -2,7 +2,6 @@ import { useEffect, useReducer } from 'preact/hooks';
 
 import { useServices } from './services.js';
 
-/** Renders the component again when a WebAssembly part starts, finishes or fails loading. */
 export function usePartChanges(): void {
   const { wasm } = useServices();
   const [, refresh] = useReducer((count: number) => count + 1, 0);
@@ -18,9 +17,9 @@ export function WasmStatus() {
   return (
     <>
       {wasm.incompleteParts.length > 0 && (
-        <span class="loading-status" role="status">
+        <span class="loading-status" role="status" title={`Loading the ${wasm.describeIncompleteParts()}...`}>
           <span class="spinner" aria-hidden="true" />
-          Loading the {wasm.describeIncompleteParts()}...
+          <span class="loading-text">Loading the {wasm.describeIncompleteParts()}...</span>
         </span>
       )}
       {wasm.failures.map(({ part, message }) => (

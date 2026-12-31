@@ -1,0 +1,189 @@
+use gen_lsp_types::{self as lsp, Request as _};
+use greybel_documents::Uri;
+use greybel_type_analyzer::FileIndex;
+
+use crate::error::ResponseError;
+use crate::message::{Message, Request, Response};
+use crate::server::Server;
+use crate::server::state::RecentRootCache;
+
+impl Server {
+    pub(in crate::server) fn open_program_roots(&self) -> Vec<Uri> {
+        let mut roots = Vec::new();
+
+        for uri in self.documents.uris() {
+            for root in std::iter::once(uri.clone()).chain(self.program_uris(&uri)) {
+                if !roots.contains(&root) {
+                    roots.push(root);
+                }
+            }
+        }
+
+        roots
+    }
+
+    pub(in crate::server) fn release_memory(&mut self) {
+        if !self.fetch_handle.is_idle() {
+            return;
+        }
+
+        let open_program_roots = self.open_program_roots();
+        let roots: Vec<Uri> = open_program_roots
+            .iter()
+            .chain(self.recent_roots.uris())
+            .cloned()
+            .collect();
+        let closure = self.analyzer().import_closure(&roots);
+        let db = self.workspace.db();
+        let obsolete_files: Vec<_> = self
+            .workspace
+            .files()
+            .filter(|file| {
+                let uri = file.uri(db);
+
+                file.text(db).is_some() && !closure.contains(uri) && !self.documents.is_open(uri)
+            })
+            .collect();
+
+        for file in obsolete_files {
+            let uri = file.uri(self.workspace.db()).clone();
+            let file_index = FileIndex::from_file(self.workspace.db(), file, |target| {
+                self.resolve_relative(&uri, target)
+            });
+
+            self.sidx.insert(uri.clone(), file_index);
+            self.workspace.remove_file(&uri);
+        }
+
+        let db = self.workspace.db();
+        let resident: Vec<_> = self
+            .workspace
+            .files()
+            .filter(|file| file.text(db).is_some())
+            .collect();
+
+        self.workspace.db_mut().retain(
+            &resident,
+            open_program_roots.len() + RecentRootCache::CAPACITY,
+        );
+    }
+
+    pub(in crate::server) fn prepare_request(&mut self, request: &Request) -> Vec<Uri> {
+        let Some(uri) = Self::find_request_document(request) else {
+            return Vec::new();
+        };
+        let roots = if Self::is_navigation(request) {
+            self.analyzer().import_component(&uri)
+        } else {
+            let mut roots = vec![uri.clone()];
+
+            roots.extend(self.program_uris(&uri));
+
+            roots
+        };
+        let unreachable_files = if Self::is_project_reference_request(request) {
+            self.find_unreachable_files(&uri, &roots)
+        } else {
+            Vec::new()
+        };
+        let open_program_roots = self.open_program_roots();
+
+        for root in roots.iter().rev() {
+            if !open_program_roots.contains(root) {
+                self.recent_roots.record(root);
+            }
+
+            if !self.fetch_handle.has_active_fetch(root) {
+                self.load(root);
+            }
+        }
+
+        for file in &unreachable_files {
+            if self.workspace.text(file).is_none() && !self.fetch_handle.has_active_fetch(file) {
+                self.load(file);
+            }
+        }
+
+        roots
+            .into_iter()
+            .chain(unreachable_files)
+            .filter(|root| self.fetch_handle.has_active_fetch(root))
+            .collect()
+    }
+
+    fn find_unreachable_files(&self, uri: &Uri, component: &[Uri]) -> Vec<Uri> {
+        let project = self.projects.select(uri).map(|project| &project.folder);
+
+        self.files
+            .uris()
+            .into_iter()
+            .filter(|file| {
+                !component.contains(file)
+                    && self.projects.select(file).map(|project| &project.folder) == project
+            })
+            .collect()
+    }
+
+    fn is_project_reference_request(request: &Request) -> bool {
+        [lsp::ReferencesRequest::METHOD, lsp::RenameRequest::METHOD]
+            .iter()
+            .any(|method| method.as_str() == request.method)
+    }
+
+    pub(in crate::server) fn run_request_queue(&mut self) {
+        let requests = std::mem::take(&mut self.fetch_handle.request_queue);
+
+        for (request, roots) in requests {
+            if roots
+                .iter()
+                .any(|root| self.fetch_handle.has_active_fetch(root))
+            {
+                self.fetch_handle.request_queue.push((request, roots));
+
+                continue;
+            }
+
+            let id = request.id.clone();
+
+            self.current_request = Some(id.clone());
+
+            let response = if self.input.has_cancellation(&id) {
+                Some(Response::from_error(
+                    Some(id),
+                    ResponseError::create_cancellation(),
+                ))
+            } else {
+                self.dispatch_request(request)
+            };
+
+            self.current_request = None;
+
+            if let Some(response) = response {
+                self.outbound.push(Message::Response(response));
+            }
+        }
+    }
+
+    fn find_request_document(request: &Request) -> Option<Uri> {
+        let uri = request
+            .params
+            .pointer("/textDocument/uri")
+            .or_else(|| request.params.pointer("/item/uri"))?
+            .as_str()?;
+
+        Uri::parse(uri).ok()
+    }
+
+    fn is_navigation(request: &Request) -> bool {
+        [
+            lsp::DefinitionRequest::METHOD,
+            lsp::TypeDefinitionRequest::METHOD,
+            lsp::ReferencesRequest::METHOD,
+            lsp::DocumentHighlightRequest::METHOD,
+            lsp::PrepareRenameRequest::METHOD,
+            lsp::RenameRequest::METHOD,
+        ]
+        .iter()
+        .any(|method| method.as_str() == request.method)
+    }
+}

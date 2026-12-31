@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
-use greybel_symbols::names::SELF;
+use greybel_symbols::names::{CLASS_ID_FIELD, SELF};
 use meta_utils::{BaseType, LocalizedDefinition, TypeLookup, TypeMeta};
 
 use crate::api::Api;
 use crate::model::{Key, KeyRef, MapId, MapOrigin, SemanticModel, SlotId, SlotList};
 use crate::types::{
-    ApiFunction, CachedApiMember, FunctionRef, ResolvedApiSignature, Type, TypeId, TypeTable,
+    ApiFunction, CachedApiMember, FunctionRef, LiteralType, ResolvedApiSignature, Type, TypeId,
+    TypeTable,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +68,10 @@ impl<'a> Lookup<'a> {
                 .or_else(|| self.prototype_entry(BaseType::Map, key))
                 .unwrap_or(TypeId::UNKNOWN),
             Type::Object(map) => self.object_member_type(map, key),
+            Type::Map {
+                key: key_type,
+                value,
+            } => self.typed_map_member_type(key_type, value, key),
             ref other => {
                 let base = other.base_type().expect("built-in types have a base");
 
@@ -83,6 +88,41 @@ impl<'a> Lookup<'a> {
         key.as_str()
             .and_then(|name| self.api_member_type(base.as_str(), name))
             .unwrap_or(TypeId::UNKNOWN)
+    }
+
+    /// A name that isn't a `map` method reads the entry of that key, as at runtime.
+    fn typed_map_member_type(
+        &mut self,
+        key_type: TypeId,
+        value: TypeId,
+        key: KeyRef<'_>,
+    ) -> TypeId {
+        let member_type = self.base_member_type(BaseType::Map, key);
+        let has_string_keys = self.types.variants(key_type).any(|variant| {
+            matches!(
+                self.types.get(variant),
+                Type::String
+                    | Type::Literal(LiteralType::String(_))
+                    | Type::Any
+                    | Type::Unknown
+                    | Type::TypeParameter { .. }
+            )
+        });
+
+        if member_type == TypeId::UNKNOWN && key.as_str().is_some() && has_string_keys {
+            return value;
+        }
+
+        member_type
+    }
+
+    pub(crate) fn has_base_member(&mut self, base: BaseType, name: &str) -> bool {
+        self.prototype_entry(base, KeyRef::String(name)).is_some()
+            || self.api_member_type(base.as_str(), name).is_some()
+    }
+
+    pub(crate) fn has_api_member(&mut self, type_name: &'static str, name: &str) -> bool {
+        self.api_member_type(type_name, name).is_some()
     }
 
     pub(crate) fn has_map_member(&mut self, key: KeyRef<'_>) -> bool {
@@ -172,7 +212,7 @@ impl<'a> Lookup<'a> {
     fn api_member_type(&mut self, type_name: &'static str, name: &str) -> Option<TypeId> {
         match self.types.cached_api_member(type_name, name) {
             CachedApiMember::Present(ty) => return Some(ty),
-            CachedApiMember::Missing => return None,
+            CachedApiMember::Absent => return None,
             CachedApiMember::Unknown => {}
         }
 
@@ -286,6 +326,14 @@ impl<'a> Lookup<'a> {
 
                 self.types.map(key, value)
             }
+            TypeMeta::Union(variants) => {
+                let variants: Vec<TypeId> = variants
+                    .iter()
+                    .map(|variant| self.api_type_with(variant, parameters))
+                    .collect();
+
+                self.types.union_all(variants)
+            }
             TypeMeta::Name(name)
                 if parameters
                     .is_some_and(|parameters| name == SELF || parameters.contains(name)) =>
@@ -386,6 +434,10 @@ impl<'a> Lookup<'a> {
                     let Key::String(name) = key else {
                         continue;
                     };
+
+                    if **name == *CLASS_ID_FIELD {
+                        continue;
+                    }
 
                     if !own.iter().any(|member| *member.name == **name) {
                         own.push(Member {

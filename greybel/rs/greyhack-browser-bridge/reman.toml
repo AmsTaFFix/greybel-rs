@@ -1,0 +1,8 @@
+[project]
+kind = "library"
+
+# Requires ULTRALIGHT_SDK, extracted by .github/scripts/download-ultralight.sh. CI omits suite `browser` while
+# greybel/dotnet/greyhack-browser has `release = false`; run it with `reman test browser`.
+[tasks.ultralight]
+suite = "browser"
+run = "cargo nextest run -p greyhack-browser-bridge --features ultralight -E 'test(/^ultralight::/)'"

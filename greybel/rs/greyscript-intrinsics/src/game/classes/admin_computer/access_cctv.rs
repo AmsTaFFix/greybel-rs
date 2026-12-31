@@ -1,14 +1,12 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::address;
+use super::find_address;
 use crate::error::IntrinsicError;
-use crate::game::client::failure::failure_value;
+use crate::game::client::failure::create_failure_value;
 use crate::game::client::object::ComputerAddress;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{AdminAccessCctv, CctvAccess};
 
-/// Opens this camera's browser channel using `password`.
-/// Returns null when a password prompt is required, otherwise returns camera data.
 #[native(method)]
 pub fn access_cctv(
     vm: &mut Vm,
@@ -16,7 +14,7 @@ pub fn access_cctv(
     password: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
     const NAME: &str = "access_cctv";
-    let Some(ComputerAddress { public_ip, lan_ip }) = address(vm, this, NAME) else {
+    let Some(ComputerAddress { public_ip, lan_ip }) = find_address(vm, this, NAME) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let password = if password.is_null() {
@@ -42,7 +40,7 @@ pub fn access_cctv(
         |_, access: CctvAccess| match access {
             CctvAccess::Prompt => Ok(Value::Null),
             CctvAccess::Data(data) => Ok(Value::from(data)),
-            CctvAccess::Failure(failure) => failure_value("access_cctv", &failure),
+            CctvAccess::Failure(failure) => create_failure_value("access_cctv", &failure),
         },
     ))
 }

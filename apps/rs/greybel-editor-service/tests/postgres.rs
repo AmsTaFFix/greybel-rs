@@ -1,5 +1,3 @@
-//! Tests `PostgresStore` against the database at `TEST_DATABASE_URL`; skipped without it.
-
 use std::collections::BTreeMap;
 
 use greybel_editor_service::store::{PostgresStore, WorkspaceStore};
@@ -46,20 +44,20 @@ fn should_store_workspaces_and_read_legacy_projects_in_postgres() {
                 ("lib/util.src".to_owned(), "x = 1".to_owned()),
             ]),
         };
-        let saved = store.save(workspace.clone()).await.expect("saves");
-        let again = store.save(workspace.clone()).await.expect("saves");
-        let found = store
-            .find(saved.record.id)
+        let first_report = store.save(workspace.clone()).await.expect("saves");
+        let second_report = store.save(workspace.clone()).await.expect("saves");
+        let record = store
+            .find(first_report.record.id)
             .await
             .expect("reads")
             .expect("finds");
         let legacy = store.find(legacy_id).await.expect("reads").expect("finds");
         let unknown = store.find(Uuid::new_v4()).await.expect("reads");
 
-        assert_eq!(again.record.id, saved.record.id);
-        assert!(saved.is_new);
-        assert!(!again.is_new);
-        assert_eq!(found.workspace, workspace);
+        assert_eq!(second_report.record.id, first_report.record.id);
+        assert!(first_report.is_new);
+        assert!(!second_report.is_new);
+        assert_eq!(record.workspace, workspace);
         assert_eq!(
             legacy.workspace.files,
             BTreeMap::from([("main.src".to_owned(), "print 1".to_owned())])

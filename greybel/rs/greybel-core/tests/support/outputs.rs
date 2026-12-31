@@ -1,5 +1,3 @@
-//! Serializable lexer and parser output for snapshot comparisons.
-
 use std::collections::BTreeMap;
 
 use greybel_core::{
@@ -8,17 +6,14 @@ use greybel_core::{
 };
 use serde_json::{Value, json};
 
-/// Fixture-specific parser setup and extra AST dumps.
-pub struct Setup {
+pub struct DialectSetup {
     pub name: &'static str,
-    /// Builds parser options from the fixture's dialect, version, file name, and environment.
     pub options: fn(&Value) -> ParserOptions,
-    /// Returns dialect-specific AST collections (`imports`, and others) dumped with the fixture's column settings.
-    pub extras: fn(&Ast, ColumnSettings) -> BTreeMap<String, Vec<String>>,
+    pub extra_outputs: fn(&Ast, ColumnSettings) -> BTreeMap<String, Vec<String>>,
 }
 
-/// Returns UTF-16 column settings using the fixture's `tabWidth`, matching the TypeScript implementation.
-pub fn columns(case: &Value) -> ColumnSettings {
+/// Column computation matches the TypeScript implementation.
+pub fn read_columns(case: &Value) -> ColumnSettings {
     ColumnSettings::new(
         PositionEncoding::Utf16,
         u32::try_from(case["tabWidth"].as_u64().unwrap_or(1))
@@ -26,27 +21,27 @@ pub fn columns(case: &Value) -> ColumnSettings {
     )
 }
 
-fn error_json(error: &ParseError, lines: &LineIndex, columns: ColumnSettings) -> Value {
-    let r = error.range(lines, columns);
+fn error_to_json(error: &ParseError, lines: &LineIndex, columns: ColumnSettings) -> Value {
+    let range = error.range(lines, columns);
 
     json!({
         "message": error.message(),
         "code": error.code().as_u16(),
-        "range": [[r.start.line, r.start.character], [r.end.line, r.end.character]],
+        "range": [[range.start.line, range.start.character], [range.end.line, range.end.character]],
         "hint": error.hint(),
     })
 }
 
-fn errors_json(errors: &[ParseError], lines: &LineIndex, columns: ColumnSettings) -> Value {
+fn errors_to_json(errors: &[ParseError], lines: &LineIndex, columns: ColumnSettings) -> Value {
     Value::Array(
         errors
             .iter()
-            .map(|error| error_json(error, lines, columns))
+            .map(|error| error_to_json(error, lines, columns))
             .collect(),
     )
 }
 
-pub fn lexer(
+pub fn run_lexer(
     content: &str,
     grammar: &'static Grammar,
     columns: ColumnSettings,
@@ -54,7 +49,7 @@ pub fn lexer(
 ) -> Value {
     let lexer = Lexer::with_grammar(content, grammar);
     let lines = lexer.lines();
-    let mut walk = if unsafe_mode {
+    let mut token_iter = if unsafe_mode {
         lexer.tokens_unsafe()
     } else {
         lexer.tokens()
@@ -62,13 +57,13 @@ pub fn lexer(
     let mut tokens = Vec::new();
     let mut result = serde_json::Map::new();
 
-    for token in walk.by_ref() {
+    for token in token_iter.by_ref() {
         match token {
             Ok(token) => tokens.push(Value::String(
                 token.display(content, lines, columns).to_string(),
             )),
             Err(error) => {
-                result.insert("error".into(), error_json(&error, lines, columns));
+                result.insert("error".into(), error_to_json(&error, lines, columns));
             }
         }
     }
@@ -76,13 +71,13 @@ pub fn lexer(
     result.insert("tokens".into(), Value::Array(tokens));
     result.insert(
         "lexerErrors".into(),
-        errors_json(walk.stream().errors(), lines, columns),
+        errors_to_json(token_iter.stream().errors(), lines, columns),
     );
 
     Value::Object(result)
 }
 
-fn namespace_kinds(ast: &Ast) -> Value {
+fn count_namespace_kinds(ast: &Ast) -> Value {
     let mut counts = BTreeMap::<&str, u64>::new();
 
     for &id in ast.list(ast.scope().namespaces) {
@@ -99,61 +94,66 @@ fn namespace_kinds(ast: &Ast) -> Value {
     json!(counts)
 }
 
-fn comments_json(ast: &Ast, columns: ColumnSettings) -> Value {
-    let texts = |spans: &[Span]| {
+fn comments_to_json(ast: &Ast, columns: ColumnSettings) -> Value {
+    let collect_texts = |spans: &[Span]| {
         spans
             .iter()
             .map(|&span| ast.slice(span))
             .collect::<Vec<_>>()
     };
-    let mut out: Vec<(u32, u32, &str, Value)> = Vec::new();
+    let mut entries: Vec<(u32, u32, &str, Value)> = Vec::new();
     let mut stack = vec![ast.root()];
-    let mut seen = std::collections::HashSet::<NodeId>::new();
+    let mut visited_ids = std::collections::HashSet::<NodeId>::new();
 
     while let Some(id) = stack.pop() {
-        if !seen.insert(id) {
+        if !visited_ids.insert(id) {
             continue;
         }
 
         let node = ast.node(id);
 
         if let Some(comments) = ast.node_comments(id) {
-            let ty = node.kind.type_name();
+            let type_name = node.kind.type_name();
             let start = ast.lines().position(node.span.start, columns);
 
-            out.push((
-                start.line,
-                start.character,
-                ty,
-                json!({
-                    "type": ty,
-                    "line": start.line,
-                    "character": start.character,
-                    "leading": texts(&comments.lead_comments),
-                    "trailing": texts(&comments.trailing_comments),
-                    "endTrailing": texts(&comments.end_trailing_comments),
-                }),
-            ));
+            let mut entry = json!({
+                "type": type_name,
+                "line": start.line,
+                "character": start.character,
+                "leading": collect_texts(&comments.leading_comments),
+                "trailing": collect_texts(&comments.trailing_comments),
+                "endTrailing": collect_texts(&comments.end_trailing_comments),
+            });
+
+            if !comments.open_bracket_comments.is_empty() {
+                entry["openBracket"] = json!(collect_texts(&comments.open_bracket_comments));
+            }
+
+            if !comments.close_bracket_comments.is_empty() {
+                entry["closeBracket"] = json!(collect_texts(&comments.close_bracket_comments));
+            }
+
+            entries.push((start.line, start.character, type_name, entry));
         }
 
         stack.extend(ast.children(id));
     }
 
-    out.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
+    entries.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
 
-    Value::Array(out.into_iter().map(|e| e.3).collect())
+    Value::Array(entries.into_iter().map(|e| e.3).collect())
 }
 
-pub fn parser(case: &Value, dialect: &Setup) -> Value {
-    let columns = columns(case);
+pub fn run_parser(case: &Value, dialect: &DialectSetup) -> Value {
+    let columns = read_columns(case);
     let options = ParserOptions {
-        preserve: case["preserve"].as_bool().unwrap_or(false),
+        preserve_comments: case["preserve"].as_bool().unwrap_or(false),
         strict_mode: case["strictMode"].as_bool().unwrap_or(false),
 
-        mono_number_parsing: false,
+        mono_numbers: false,
         ..(dialect.options)(case)
     };
-    let preserve = options.preserve;
+    let preserve_comments = options.preserve_comments;
     let content = case["content"].as_str().expect("content");
     let lexer = Lexer::with_grammar(content, options.grammar());
     let lines = lexer.lines().clone();
@@ -168,15 +168,15 @@ pub fn parser(case: &Value, dialect: &Setup) -> Value {
         match parser.parse() {
             Ok(ast) => (Some(ast), Vec::new(), Vec::new()),
             Err(error) => {
-                result.insert("error".into(), error_json(&error, &lines, columns));
+                result.insert("error".into(), error_to_json(&error, &lines, columns));
 
                 let lexer_error = error.kind == ErrorKind::Lexer;
-                let list = vec![error];
+                let error_list = vec![error];
 
                 if lexer_error {
-                    (None, Vec::new(), list)
+                    (None, Vec::new(), error_list)
                 } else {
-                    (None, list, Vec::new())
+                    (None, error_list, Vec::new())
                 }
             }
         }
@@ -184,19 +184,22 @@ pub fn parser(case: &Value, dialect: &Setup) -> Value {
 
     if let Some(ast) = ast {
         result.insert("dump".into(), Value::String(ast.dump(ast.root(), columns)));
-        result.insert("namespaces".into(), namespace_kinds(&ast));
+        result.insert("namespaces".into(), count_namespace_kinds(&ast));
         result.insert("literals".into(), json!(ast.literals.len()));
         result.insert("definitions".into(), json!(ast.scope().definitions.len()));
-        result.insert("extras".into(), json!((dialect.extras)(&ast, columns)));
-        if preserve {
-            result.insert("comments".into(), comments_json(&ast, columns));
+        result.insert(
+            "extras".into(),
+            json!((dialect.extra_outputs)(&ast, columns)),
+        );
+        if preserve_comments {
+            result.insert("comments".into(), comments_to_json(&ast, columns));
         }
     }
 
-    result.insert("errors".into(), errors_json(&errors, &lines, columns));
+    result.insert("errors".into(), errors_to_json(&errors, &lines, columns));
     result.insert(
         "lexerErrors".into(),
-        errors_json(&lexer_errors, &lines, columns),
+        errors_to_json(&lexer_errors, &lines, columns),
     );
 
     Value::Object(result)

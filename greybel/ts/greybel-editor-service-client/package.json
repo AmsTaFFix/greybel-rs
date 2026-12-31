@@ -1,0 +1,31 @@
+{
+  "name": "greybel-editor-service-client",
+  "version": "0.2.0",
+  "description": "Client of greybel-editor-service, which stores the projects the web editor and greybel-vs share: its request and response types and the web editor's project document, generated from schemas/editor-service",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@typeport/typecast-json": "^1.0.1",
+    "@typeport/typedef-core": "^1.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2"
+  }
+}

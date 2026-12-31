@@ -7,7 +7,9 @@ pub(crate) struct InstallerContent {
 }
 
 impl InstallerContent {
+    const CARRIAGE_RETURN: &str = "\"+r+\"";
     const IMPORT_CODE: &str = "import_code(";
+    const LINE_FEED: &str = "\"+n+\"";
 
     pub(crate) fn new(code: &str) -> Self {
         let mut text = String::with_capacity(code.len() + code.len() / 8);
@@ -33,11 +35,15 @@ impl InstallerContent {
                 continue;
             }
 
-            if character == '"' {
-                text.push_str("\"\"");
+            match character {
+                '"' => text.push_str("\"\""),
+                '\n' => text.push_str(Self::LINE_FEED),
+                '\r' => text.push_str(Self::CARRIAGE_RETURN),
+                _ => text.push(character),
+            }
+
+            if text.len() - start > character.len_utf8() {
                 escapes.push(start..text.len());
-            } else {
-                text.push(character);
             }
 
             remainder = &remainder[character.len_utf8()..];

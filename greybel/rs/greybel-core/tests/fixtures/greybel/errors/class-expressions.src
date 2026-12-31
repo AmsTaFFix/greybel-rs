@@ -1,0 +1,13 @@
+print [class extends A]
+f(class
+end class
+class A
+	classID = 1
+	static __classID = 2
+end class
+g = function
+	export class B
+	end class
+end function
+export lib.Item = class
+end class

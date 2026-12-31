@@ -1,10 +1,8 @@
-//! Sandbox/test `adminComputer` objects obtained through `get_greybel_util()` (`admin.network(public_ip).computer(lan_ip)`).
-
 use greybel_interpreter::{Native, Value, Vm};
 
 use crate::game::client::object;
 use crate::game::client::object::{ComputerAddress, GameObject, Kind};
-use crate::game::client::receiver::{self, receiver_for};
+use crate::game::client::receiver::{self, find_method_receiver};
 
 mod access_cctv;
 mod add_net_card;
@@ -53,7 +51,6 @@ pub(crate) fn create(vm: &mut Vm, address: ComputerAddress) -> Value {
     object::create(vm, Kind::AdminComputer, GameObject::AdminComputer(address))
 }
 
-/// Returns the represented computer when `this` is an `adminComputer` providing `method`.
-fn address(vm: &Vm, this: &Value, method: &str) -> Option<ComputerAddress> {
-    receiver_for::<receiver::AdminComputer>(vm, this, method).cloned()
+fn find_address(vm: &Vm, this: &Value, method: &str) -> Option<ComputerAddress> {
+    find_method_receiver::<receiver::AdminComputer>(vm, this, method).cloned()
 }

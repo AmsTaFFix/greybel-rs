@@ -1,35 +1,20 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using GreyHackMessageHook.Protocol;
+using System.Linq;
+using System.Reflection;
+using GreyHackMessageHook.Payloads;
+using GreyHackMessageHook.Protocol.Provider;
 using HarmonyLib;
 using Miniscript;
 using NetworkMessages;
-using Newtonsoft.Json;
 using static HelperScript;
 
 namespace GreyHackMessageHook.Greybel
 {
     public class RuntimeMetadata
     {
-        public class StackItem
-        {
-            public readonly string name;
-
-            [JsonProperty("filepath")]
-            public readonly string FilePath;
-            public readonly int lineNum;
-            public readonly bool isExternal;
-
-            public StackItem(string name, string filePath, int lineNum, bool isExternal)
-            {
-                this.name = name;
-                this.FilePath = filePath;
-                this.lineNum = lineNum;
-                this.isExternal = isExternal;
-            }
-        }
-
         public class MachineInfo
         {
             public readonly RuntimeMetadata metadata;
@@ -105,18 +90,12 @@ namespace GreyHackMessageHook.Greybel
             }
         }
 
-        public class Breakpoint
-        {
-            [JsonProperty("filepath")]
-            public string FilePath;
-            public int lineNum;
-        }
-
         public int tempNumOffset = 0;
         public readonly Miniscript.Interpreter Interpreter;
+        public readonly CallProfiler Profiler;
         public readonly string ContextId;
-        public readonly Dictionary<TAC.Machine, MachineInfo> machines =
-            new Dictionary<TAC.Machine, MachineInfo>();
+        public readonly ConcurrentDictionary<TAC.Machine, MachineInfo> machines =
+            new ConcurrentDictionary<TAC.Machine, MachineInfo>();
 
         public bool activeBreakpoint = false;
 
@@ -132,44 +111,28 @@ namespace GreyHackMessageHook.Greybel
             public bool expression;
         }
 
-        public class DebugFrame
-        {
-            public string name;
-
-            [JsonProperty("filepath")]
-            public string FilePath;
-            public int lineNum;
-            public List<DebugValueTree.Entry> locals;
-        }
-
         public List<DebugFrame> GetFrames(TAC.Context context)
         {
             var frames = new List<DebugFrame>();
-            TAC.Context[] contexts = ContextHelper.GetStack(context).ToArray();
+            TAC.Context[] contexts = TacContextAccessor.GetStack(context).ToArray();
             for (int index = 0; index < contexts.Length; index++)
             {
                 TAC.Context frame = contexts[index];
 
-                int line = frame.lineNum - 1;
-                SourceLoc location =
-                    line >= 0 && line < frame.code.Count
-                        ? frame.code[line].location
-                        : frame.GetSourceLoc();
+                SourceLoc location = TacContextAccessor.GetExecutionLocation(frame);
                 if (location == null)
                     continue;
-                bool isFile = index == contexts.Length - 1 || ContextHelper.IsFork(frame);
+                bool isFile = index == contexts.Length - 1 || TacContextAccessor.IsFork(frame);
                 SourceLoc start = frame.code.Count > 0 ? frame.code[0].location : null;
                 frames.Add(
-                    new DebugFrame
-                    {
-                        name =
-                            isFile || start == null
-                                ? GetFileName(location.context)
-                                : "function " + GetFileName(start.context) + ":" + start.lineNum,
-                        FilePath = location.context,
-                        lineNum = location.lineNum,
-                        locals = DebugValueTree.ToEntries(frame.variables),
-                    }
+                    new DebugFrame(
+                        isFile || start == null
+                            ? GetFileName(location.context)
+                            : "function " + GetFileName(start.context) + ":" + start.lineNum,
+                        location.context,
+                        location.lineNum,
+                        DebugValueTree.CreateEntries(frame.variables)
+                    )
                 );
             }
             return frames;
@@ -203,8 +166,8 @@ namespace GreyHackMessageHook.Greybel
                     return ex.Message;
                 }
             }
-            TAC.Context evaluation = ContextHelper.ForkWithNewCode(context, lines);
-            ContextHelper.GetStack(context).Push(evaluation);
+            TAC.Context evaluation = TacContextAccessor.ForkWithNewCode(context, lines);
+            TacContextAccessor.GetStack(context).Push(evaluation);
             context.lineNum--;
             pendingEvaluation = new Evaluation { context = context, expression = expression };
             return null;
@@ -234,12 +197,31 @@ namespace GreyHackMessageHook.Greybel
             {
                 variables.map.Remove(key);
                 value = GreyHackMessageHook.Game.StringCompressor.Zip(
-                    Newtonsoft.Json.JsonConvert.SerializeObject(DebugValueTree.ToNode(result))
+                    ContextPayloadTable.Value.Write(DebugValueTree.CreateNode(result))
                 );
                 hasValue = true;
             }
             PlayerServerEx.SendData(
-                new ContextEvaluatedRpc(ContextId, false, "", hasValue, value),
+                new ContextEvaluationRpc(ContextId, false, "", hasValue, value),
+                player
+            );
+        }
+
+        public void CancelEvaluation(PlayerServer player)
+        {
+            if (pendingEvaluation == null || player == null)
+            {
+                return;
+            }
+            pendingEvaluation = null;
+            PlayerServerEx.SendData(
+                new ContextEvaluationRpc(
+                    ContextId,
+                    true,
+                    "The program ended during the evaluation.",
+                    false,
+                    new byte[0]
+                ),
                 player
             );
         }
@@ -252,7 +234,7 @@ namespace GreyHackMessageHook.Greybel
                 return false;
             }
             pendingEvaluation = null;
-            Stack<TAC.Context> machines = ContextHelper.GetStack(evaluation.context);
+            Stack<TAC.Context> machines = TacContextAccessor.GetStack(evaluation.context);
             while (machines.Count > 0 && machines.Peek() != evaluation.context)
             {
                 machines.Pop();
@@ -261,7 +243,7 @@ namespace GreyHackMessageHook.Greybel
             evaluation.context.variables?.map.Remove(new ValString(Evaluation.Variable));
             evaluation.context.vm.pause = true;
             PlayerServerEx.SendData(
-                new ContextEvaluatedRpc(ContextId, true, error, false, new byte[0]),
+                new ContextEvaluationRpc(ContextId, true, error, false, new byte[0]),
                 player
             );
             return true;
@@ -271,6 +253,7 @@ namespace GreyHackMessageHook.Greybel
         {
             this.ContextId = contextId;
             this.Interpreter = interpreter;
+            this.Profiler = ContextRegistry.GetContext(contextId)?.Profiler;
             AddVM(interpreter.vm);
         }
 
@@ -282,14 +265,13 @@ namespace GreyHackMessageHook.Greybel
         {
             this.ContextId = contextId;
             this.Interpreter = interpreter;
+            this.Profiler = ContextRegistry.GetContext(contextId)?.Profiler;
             this.FilePath = filePath;
             AddVM(interpreter.vm);
         }
 
-        /// <summary>Program entry-point file.</summary>
         public readonly string FilePath;
 
-        /// <summary>True when <paramref name="path"/> is the program entry point or a file named by its source map.</summary>
         public bool IsProgramFile(string path)
         {
             if (path == FilePath)
@@ -297,7 +279,7 @@ namespace GreyHackMessageHook.Greybel
                 return true;
             }
 
-            SourceMap sourceMap = ContextManager.GetContext(ContextId)?.SourceMap;
+            SourceMap sourceMap = ContextRegistry.GetContext(ContextId)?.SourceMap;
 
             return sourceMap != null && sourceMap.Sources.Contains(path);
         }
@@ -305,6 +287,7 @@ namespace GreyHackMessageHook.Greybel
         public void AddVM(TAC.Machine vm)
         {
             machines[vm] = new MachineInfo(this, vm);
+            CallProfilerRegistry.Register(vm, Profiler);
         }
 
         public MachineInfo PeekVM(TAC.Machine vm)
@@ -344,39 +327,36 @@ namespace GreyHackMessageHook.Greybel
         }
     }
 
-    public static class RuntimeMetadataManager
+    public static class RuntimeMetadataRegistry
     {
-        public static Dictionary<Miniscript.Interpreter, RuntimeMetadata> Registry =
-            new Dictionary<Miniscript.Interpreter, RuntimeMetadata>();
+        public static readonly ConcurrentDictionary<
+            Miniscript.Interpreter,
+            RuntimeMetadata
+        > Entries = new ConcurrentDictionary<Miniscript.Interpreter, RuntimeMetadata>();
 
         public static void Register(Miniscript.Interpreter interpreter, RuntimeMetadata metadata)
         {
-            if (Registry.ContainsKey(interpreter))
-            {
-                return;
-            }
-
-            Registry[interpreter] = metadata;
+            Entries.TryAdd(interpreter, metadata);
         }
 
         public static RuntimeMetadata GetMetadata(Miniscript.Interpreter interpreter)
         {
             RuntimeMetadata result = null;
-            Registry.TryGetValue(interpreter, out result);
+            Entries.TryGetValue(interpreter, out result);
             return result;
         }
 
         public static RuntimeMetadata GetMetadata(TAC.Machine vm)
         {
             RuntimeMetadata result = null;
-            Registry.TryGetValue((Miniscript.Interpreter)vm.interpreter.Target, out result);
+            Entries.TryGetValue((Miniscript.Interpreter)vm.interpreter.Target, out result);
             return result;
         }
 
         public static RuntimeMetadata GetMetadata(TAC.Context context)
         {
             RuntimeMetadata result = null;
-            Registry.TryGetValue((Miniscript.Interpreter)context.vm.interpreter.Target, out result);
+            Entries.TryGetValue((Miniscript.Interpreter)context.vm.interpreter.Target, out result);
             return result;
         }
 
@@ -395,11 +375,14 @@ namespace GreyHackMessageHook.Greybel
 
         public static bool Dispose(Miniscript.Interpreter interpreter)
         {
-            if (!Registry.ContainsKey(interpreter))
+            if (!Entries.TryRemove(interpreter, out RuntimeMetadata metadata))
             {
                 return false;
             }
-            Registry.Remove(interpreter);
+            foreach (TAC.Machine vm in metadata.machines.Keys)
+            {
+                CallProfilerRegistry.Unregister(vm, metadata.Profiler);
+            }
             return true;
         }
     }
@@ -419,16 +402,14 @@ namespace GreyHackMessageHook.Greybel
             string source =
                 RelevantGameMemberTable.InterpreterSource.GetValue(__instance) as string;
             Interpreter greybelInstance = __instance as Interpreter;
-            bool program = greybelInstance != null && !greybelInstance.ProgramCompiled;
-            ContextManager.ContextProcess process = program
-                ? ContextManager.GetContext(greybelInstance.ContextId)
+            bool program = greybelInstance != null && !greybelInstance.HasCompiledProgram;
+            ContextRegistry.ContextProcess process = program
+                ? ContextRegistry.GetContext(greybelInstance.ContextId)
                 : null;
             ProgramBinary binary = program
                 ? new ProgramBinary(process?.SourceMap, process?.StrictMode ?? false)
                 : ProgramBinaryTable.Find(source);
 
-            // Compile non-Greybel code with game behavior. Greybel code includes the current program, programs it
-            // launches, and copies of its binary.
             if (greybelInstance == null && binary == null)
             {
                 return true;
@@ -448,12 +429,11 @@ namespace GreyHackMessageHook.Greybel
             if (currentParser.isExternal)
             {
                 currentParser.FilePath = greybelInstance.ProgramFilePath;
-                greybelInstance.ProgramCompiled = true;
+                greybelInstance.HasCompiledProgram = true;
             }
             try
             {
-                // Attribute current-program lines to their source file. Attribute launched-program lines to the
-                // game-generated lines that replaced imports, matching game behavior.
+                // As in the game, launched-program lines are attributed to the generated lines that replaced imports.
                 if (currentParser.isExternal)
                 {
                     currentParser.Parse(source, replMode: false);
@@ -468,7 +448,7 @@ namespace GreyHackMessageHook.Greybel
 
                 if (__instance is Interpreter greybelInterpreterInstance)
                 {
-                    RuntimeMetadata metadata = RuntimeMetadataManager.GetMetadata(__instance);
+                    RuntimeMetadata metadata = RuntimeMetadataRegistry.GetMetadata(__instance);
 
                     if (metadata != null)
                     {
@@ -478,8 +458,8 @@ namespace GreyHackMessageHook.Greybel
 
                         if (!currentParser.isExternal)
                         {
-                            ContextManager.ContextProcess contextProcess =
-                                ContextManager.GetContext(metadata.ContextId);
+                            ContextRegistry.ContextProcess contextProcess =
+                                ContextRegistry.GetContext(metadata.ContextId);
                             PlayerServerEx.SendData(
                                 ResponseFactory.CreateContextOpenInternalFile(
                                     metadata.ContextId,
@@ -500,7 +480,7 @@ namespace GreyHackMessageHook.Greybel
                         metadata.tempNumOffset = currentParser.GetCurrentTempNum();
 
                         Logger.Log("Compile - Register new greybel related metadata");
-                        RuntimeMetadataManager.Register(__instance, metadata);
+                        RuntimeMetadataRegistry.Register(__instance, metadata);
                     }
                 }
             }
@@ -548,7 +528,44 @@ namespace GreyHackMessageHook.Greybel
                 Logger.Log("Writer is inactive. Therefore blocking any communication");
                 return false;
             }
+            if (messageProcess.Method == IdProcess.Print && __instance is Interpreter interpreter)
+            {
+                interpreter.PublishWork();
+            }
             return true;
+        }
+    }
+
+    /// <summary>
+    /// gh-src/GreyInterpreter.cs: <c>WaitGuiEvent</c> blocks the script thread until a window event arrives, as
+    /// <c>WaitInput</c> does, so the run reports the input-wait phase meanwhile. Games before 0.9.7442 lack it and skip
+    /// the patch.
+    /// </summary>
+    [HarmonyPatch]
+    public static class GreyInterpreterWaitGuiEventPatch
+    {
+        [HarmonyPrepare]
+        static bool HasTarget()
+        {
+            return RelevantGameMemberTable.InterpreterWaitGuiEvent != null;
+        }
+
+        [HarmonyTargetMethod]
+        static MethodBase FindTarget()
+        {
+            return RelevantGameMemberTable.InterpreterWaitGuiEvent;
+        }
+
+        [HarmonyPrefix]
+        static void WaitGuiEventPrefix(GreyInterpreter __instance)
+        {
+            (__instance as Interpreter)?.SetInputWait(true);
+        }
+
+        [HarmonyPostfix]
+        static void WaitGuiEventPostfix(GreyInterpreter __instance)
+        {
+            (__instance as Interpreter)?.SetInputWait(false);
         }
     }
 
@@ -557,18 +574,21 @@ namespace GreyHackMessageHook.Greybel
         public string ContextId;
         public bool DebugMode;
 
-        /// <summary>In-game path of the program entry file.</summary>
         public readonly string ProgramFilePath;
 
-        /// <summary>True while compiling the original program; subsequent compilation belongs to launched code.</summary>
-        public bool ProgramCompiled;
+        public bool HasCompiledProgram;
 
-        /// <summary>Program <c>params</c>, copied to global <c>params</c> after compilation.</summary>
         public List<string> Params;
         public List<SourceLoc> lastStackTrace;
 
-        /// <summary>True when <see cref="ReportError"/> appends the call stack to the error.</summary>
         public bool PrintsCallStack;
+
+        private CallProfiler profiler;
+        private long workTicks;
+        private long awaitTicks;
+        private volatile bool hasInputWait;
+        private long sliceStart;
+        private bool isSliceActive;
 
         public Interpreter(
             string contextId,
@@ -599,6 +619,51 @@ namespace GreyHackMessageHook.Greybel
             this.ContextId = contextId;
         }
 
+        public void AddAwaitTicks(long ticks)
+        {
+            awaitTicks += ticks;
+        }
+
+        public bool HasInputWait()
+        {
+            return hasInputWait;
+        }
+
+        public void SetInputWait(bool value)
+        {
+            hasInputWait = value;
+        }
+
+        /// <summary>
+        /// Publishes the time the program ran since its previous terminal update. <c>wait</c> and <c>user_input</c>
+        /// block inside a slice, so their time is subtracted; a print can come in the middle of a slice.
+        /// </summary>
+        public void PublishWork()
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long ticks = workTicks - awaitTicks;
+            if (isSliceActive)
+            {
+                ticks += now - sliceStart;
+                sliceStart = now;
+            }
+            workTicks = 0;
+            awaitTicks = 0;
+            if (ticks < 0)
+            {
+                ticks = 0;
+            }
+            if (ContextId != null)
+            {
+                Proxy.Publish(
+                    new ContextWorkRpc(
+                        ContextId,
+                        ticks * 1000000L / System.Diagnostics.Stopwatch.Frequency
+                    )
+                );
+            }
+        }
+
         public override void RunUntilDone(double timeLimit, bool returnEarly)
         {
             try
@@ -621,18 +686,33 @@ namespace GreyHackMessageHook.Greybel
                 }
                 double runTime = vm.runTime;
                 vm.yielding = false;
-                while (!vm.done && !vm.yielding && !vm.pause && !(vm.runTime - runTime > timeLimit))
+                profiler = CallProfilerRegistry.Active ? CallProfilerRegistry.Get(vm) : null;
+                profiler?.ResumeSlice();
+                sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                isSliceActive = true;
+                try
                 {
-                    vm.Step();
-                    lastStackTrace = vm.GetStack();
-                    if (returnEarly && vm.GetTopContext().partialResult != null)
+                    while (
+                        !vm.done && !vm.yielding && !vm.pause && !(vm.runTime - runTime > timeLimit)
+                    )
                     {
-                        break;
+                        vm.Step();
+                        if (returnEarly && vm.GetTopContext().partialResult != null)
+                        {
+                            break;
+                        }
                     }
                 }
+                finally
+                {
+                    workTicks += System.Diagnostics.Stopwatch.GetTimestamp() - sliceStart;
+                    isSliceActive = false;
+                }
+                profiler?.PauseSlice();
             }
             catch (Exception ex)
             {
+                profiler?.PauseSlice();
                 if (ex is MiniscriptException evaluationError && FailEvaluation(evaluationError))
                 {
                     return;
@@ -640,6 +720,13 @@ namespace GreyHackMessageHook.Greybel
                 hostData.scriptCrash = true;
                 if (ex is MiniscriptException error)
                 {
+                    lastStackTrace =
+                        vm == null
+                            ? null
+                            : TacContextAccessor
+                                .GetStack(vm)
+                                .Select(TacContextAccessor.GetExecutionLocation)
+                                .ToList();
                     ReportError(error);
                     Stop();
                     return;
@@ -660,8 +747,8 @@ namespace GreyHackMessageHook.Greybel
 
         private bool FailEvaluation(MiniscriptException error)
         {
-            RuntimeMetadata metadata = RuntimeMetadataManager.GetMetadata(this);
-            ContextManager.ContextProcess process = ContextManager.GetContext(ContextId);
+            RuntimeMetadata metadata = RuntimeMetadataRegistry.GetMetadata(this);
+            ContextRegistry.ContextProcess process = ContextRegistry.GetContext(ContextId);
             return metadata != null
                 && process != null
                 && metadata.FailEvaluation(error.Description(), process.Player);
@@ -670,6 +757,7 @@ namespace GreyHackMessageHook.Greybel
         protected override void ReportError(MiniscriptException error)
         {
             errorOutput(error.Description());
+            ContextRegistry.GetContext(ContextId)?.ReportError(error);
 
             if (PrintsCallStack && lastStackTrace != null)
             {

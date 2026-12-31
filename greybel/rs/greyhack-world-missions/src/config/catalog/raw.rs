@@ -1,5 +1,3 @@
-//! The JSON of the authored mission lists, as the game's classes read it.
-
 use greyhack_behaviour::{MissionKind, NetworkKind};
 use serde::{Deserialize, Deserializer};
 
@@ -9,15 +7,15 @@ use crate::model::{
     MissionItem, PreGenNpc, TagMap,
 };
 
-fn text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+fn deserialize_text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
 }
 
-fn minus_one() -> i32 {
+fn default_minus_one() -> i32 {
     -1
 }
 
-fn yes() -> bool {
+fn default_true() -> bool {
     true
 }
 
@@ -26,17 +24,17 @@ fn yes() -> bool {
 pub struct RawMission {
     computers: Vec<RawComputer>,
     pre_gen_npcs: Vec<RawNpc>,
-    #[serde(default = "minus_one")]
+    #[serde(default = "default_minus_one")]
     closure_network_index: i32,
-    #[serde(default = "minus_one")]
+    #[serde(default = "default_minus_one")]
     closure_local_index: i32,
-    #[serde(rename = "starterTextID", deserialize_with = "text")]
+    #[serde(rename = "starterTextID", deserialize_with = "deserialize_text")]
     starter_text_id: String,
-    #[serde(default = "minus_one")]
+    #[serde(default = "default_minus_one")]
     procedural_global_npc_index: i32,
-    #[serde(default = "minus_one")]
+    #[serde(default = "default_minus_one")]
     procedural_level: i32,
-    #[serde(default = "minus_one")]
+    #[serde(default = "default_minus_one")]
     reward_tier: i32,
 }
 
@@ -105,11 +103,11 @@ struct RawComputer {
     mission_part: Vec<RawItem>,
     #[serde(default)]
     tipo_red: i64,
-    #[serde(default = "yes")]
+    #[serde(default = "default_true")]
     is_random_tipo_red: bool,
     #[serde(default)]
     computer_index_net: i32,
-    #[serde(default = "minus_one")]
+    #[serde(default = "default_minus_one")]
     clone_npc_pc_idx: i32,
 }
 
@@ -131,24 +129,23 @@ impl RawComputer {
     }
 }
 
-/// Every field of every class of item (`MissionConfig.MissionItem` and its subclasses), read by `typeItem`
-/// (`MissionItemConverter`).
+/// Grey Hack `MissionConfig.MissionItem` and its subclasses, read by `typeItem` (`MissionItemConverter`).
 #[derive(Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct RawItem {
-    #[serde(rename = "ID", deserialize_with = "text")]
+    #[serde(rename = "ID", deserialize_with = "deserialize_text")]
     id: String,
     type_item: i32,
     is_evidence: bool,
     force_npc_receive: bool,
-    #[serde(default = "minus_one")]
+    #[serde(default = "default_minus_one")]
     index_npc: i32,
-    #[serde(default = "yes")]
+    #[serde(default = "default_true")]
     random_path: bool,
-    #[serde(deserialize_with = "text")]
+    #[serde(deserialize_with = "deserialize_text")]
     path: String,
     use_network_npc_sender: bool,
-    #[serde(rename = "titleID", deserialize_with = "text")]
+    #[serde(rename = "titleID", deserialize_with = "deserialize_text")]
     title_id: String,
     action: i32,
     port: i32,
@@ -159,14 +156,14 @@ struct RawItem {
     status_port: i32,
     #[serde(rename = "statusSourceIP")]
     status_source_ip: i32,
-    #[serde(rename = "pcIndexSourceIP", default = "minus_one")]
+    #[serde(rename = "pcIndexSourceIP", default = "default_minus_one")]
     pc_index_source_ip: i32,
     #[serde(rename = "statusDestIP")]
     status_dest_ip: i32,
-    #[serde(rename = "pcIndexDestIP", default = "minus_one")]
+    #[serde(rename = "pcIndexDestIP", default = "default_minus_one")]
     pc_index_dest_ip: i32,
     row_shuffle_seed: i32,
-    #[serde(deserialize_with = "text")]
+    #[serde(deserialize_with = "deserialize_text")]
     file_name: String,
     is_pdf: bool,
     is_binary: bool,
@@ -174,19 +171,19 @@ struct RawItem {
     allow_import: bool,
     companion_files: Vec<CompanionFileSpec>,
     is_image: bool,
-    #[serde(deserialize_with = "text")]
+    #[serde(deserialize_with = "deserialize_text")]
     symlink_target: String,
-    #[serde(deserialize_with = "text")]
+    #[serde(deserialize_with = "deserialize_text")]
     owner: String,
-    #[serde(deserialize_with = "text")]
+    #[serde(deserialize_with = "deserialize_text")]
     permissions: String,
-    #[serde(deserialize_with = "text")]
+    #[serde(deserialize_with = "deserialize_text")]
     directory_permissions: String,
     encrypt_with_owner_password: bool,
-    #[serde(deserialize_with = "text")]
+    #[serde(deserialize_with = "deserialize_text")]
     encryption_password: String,
     is_web: bool,
-    #[serde(deserialize_with = "text")]
+    #[serde(deserialize_with = "deserialize_text")]
     raw_content: String,
 }
 
@@ -234,9 +231,8 @@ impl Default for RawItem {
 }
 
 impl RawItem {
-    /// The item, or `None` for a `typeItem` the converter reads as null.
     fn into_item(self) -> Option<MissionItem> {
-        let mode = |status: i32| {
+        let to_firewall_match = |status: i32| {
             if status == 0 {
                 FirewallMatch::Any
             } else {
@@ -292,11 +288,11 @@ impl RawItem {
                 } else {
                     FirewallAction::Deny
                 },
-                status_port: mode(self.status_port),
+                status_port: to_firewall_match(self.status_port),
                 port: self.port,
-                status_source_ip: mode(self.status_source_ip),
+                status_source_ip: to_firewall_match(self.status_source_ip),
                 pc_index_source_ip: self.pc_index_source_ip,
-                status_dest_ip: mode(self.status_dest_ip),
+                status_dest_ip: to_firewall_match(self.status_dest_ip),
                 pc_index_dest_ip: self.pc_index_dest_ip,
             }),
             _ => return None,

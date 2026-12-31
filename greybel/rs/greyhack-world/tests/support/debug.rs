@@ -5,7 +5,7 @@ use greyhack_world_libraries::{NodeDraft, NpcDebugCredentials, ZeroDayRumor};
 
 pub const LIBRARY_PATH: &str = "/lib/metaxploit.so";
 
-pub async fn debug_world() -> (World, ComputerId) {
+pub async fn create_debug_world() -> (World, ComputerId) {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
     let computer = world.handle.player();
 
@@ -41,7 +41,7 @@ pub async fn debug_world() -> (World, ComputerId) {
         .core
         .files
         .lookup
-        .folder(computer, "/root", true)
+        .find_folder(computer, "/root", true)
         .await
         .unwrap()
         .unwrap();
@@ -54,7 +54,7 @@ pub async fn debug_world() -> (World, ComputerId) {
         .await
         .unwrap()
         .unwrap()
-        .challenge();
+        .generate_challenge();
 
     world
         .modules
@@ -62,11 +62,11 @@ pub async fn debug_world() -> (World, ComputerId) {
         .generator
         .add_full_node(
             &root,
-            &NodeDraft::file(
+            &NodeDraft::new_file(
                 "patch.src",
                 ROOT_USER,
-                PermissionSet::default_for(false),
-                FileData::text(&challenge.correct_code),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_text(&challenge.correct_code),
             ),
         )
         .await

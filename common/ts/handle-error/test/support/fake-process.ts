@@ -1,23 +1,23 @@
-export type Emitted = [event: string | symbol, error: unknown, origin: unknown];
+export type EmittedEvent = [event: string | symbol, error: unknown, origin: unknown];
 
 export interface FakeProcess {
   readonly process: {
     emit(event: string | symbol, error: unknown, origin: unknown): boolean;
   };
-  readonly emitted: Emitted[];
+  readonly emittedEvents: EmittedEvent[];
 }
 
 
-export function fakeProcess(
-  onEmit?: (event: string | symbol) => void,
+export function createFakeProcess(
+  handleEmit?: (event: string | symbol) => void,
 ): FakeProcess {
-  const emitted: Emitted[] = [];
+  const emittedEvents: EmittedEvent[] = [];
   return {
-    emitted,
+    emittedEvents,
     process: {
       emit(event, error, origin) {
-        emitted.push([event, error, origin]);
-        onEmit?.(event);
+        emittedEvents.push([event, error, origin]);
+        handleEmit?.(event);
         return true;
       },
     },

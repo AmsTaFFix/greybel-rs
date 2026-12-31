@@ -1,2 +1,6 @@
 [project]
 kind = "library"
+
+[tasks.game]
+suite = "game"
+run = "cargo nextest run -p greybel-mcp --features game-tests -E 'test(/^game::/)'"

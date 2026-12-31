@@ -22,3 +22,7 @@ Encryption enabled...
 <color=red>Runtime Error: md5: unable to use this method in encryption configuration [/ line 1]</color>
 Encryption failed: 
 null
+Encryption enabled...
+<color=red>Runtime Error: clear_screen: unable to use this method in encryption configuration [/ line 1]</color>
+Encryption failed: 
+null

@@ -1,3 +1,0 @@
-#include ../dependencies/long-circular-import-1
-
-print("start long circular")

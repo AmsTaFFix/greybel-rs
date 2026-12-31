@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::metaxploit_or_crash;
+use super::resolve_metaxploit;
 use crate::error::IntrinsicError;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::object::{self, GameObject};
@@ -13,17 +13,16 @@ pub fn rshell_remove(
     this: &Value,
     shells: Option<&Value>,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(Value::Null));
     }
 
     LoginEncryption::deny_in(vm, "rshell_remove")?;
 
-    let Some(metaxploit) = metaxploit_or_crash(vm, this)? else {
+    let Some(metaxploit) = resolve_metaxploit(vm, this)? else {
         return Ok(NativeOutput::ready(Value::Null));
     };
-    // Argument errors travel to the world because the game checks the service before validating them.
-    let shells = selection(vm, shells);
+    let shells = parse_selection(vm, shells);
     let message = MetaxploitRshellRemove {
         program: program(vm)?,
         metaxploit,
@@ -35,12 +34,12 @@ pub fn rshell_remove(
         |_, result| {
             result
                 .map_err(|failure| raise("rshell_remove", failure))?
-                .response("rshell_remove")
+                .into_value("rshell_remove")
         },
     ))
 }
 
-fn selection(vm: &Vm, shells: Option<&Value>) -> RshellRemoveSelection {
+fn parse_selection(vm: &Vm, shells: Option<&Value>) -> RshellRemoveSelection {
     let Some(shells) = shells else {
         return RshellRemoveSelection::All;
     };
@@ -50,7 +49,7 @@ fn selection(vm: &Vm, shells: Option<&Value>) -> RshellRemoveSelection {
     let mut ids = Vec::new();
 
     for value in list.items(vm.heap()) {
-        match object::any(vm, value) {
+        match object::find_object(vm, value) {
             Some(GameObject::Shell(access)) if access.computer.is_some() => {
                 ids.push(access.reference());
             }

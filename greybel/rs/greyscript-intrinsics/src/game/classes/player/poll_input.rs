@@ -1,9 +1,7 @@
-//! Returns an available key without waiting, or an empty string when none is queued.
-
 use std::rc::Rc;
 
 use greybel_interpreter::{
-    ArgContainer, Native, NativeFuture, NativeOutput, NativeParam, Value, Vm,
+    ArgContainer, Key, Native, NativeFuture, NativeOutput, NativeParam, Value, Vm,
 };
 
 use crate::game::client::login_encryption::LoginEncryption;
@@ -24,20 +22,33 @@ fn call(vm: &mut Vm, _args: &ArgContainer) -> NativeFuture {
 
     let stdin = Rc::clone(vm.stdin());
 
+    if let Some(snapshot) = stdin.read_snapshot() {
+        return Box::pin(async move { NativeOutput::new(snapshot.await.unwrap_or_default()) });
+    }
+
     Box::pin(async move {
         let result = stdin
             .try_read_key("")
             .await
             .ok()
             .flatten()
-            .and_then(super::input)
+            .and_then(PollInputWatch::key_name)
             .unwrap_or_default();
 
         NativeOutput::new(result)
     })
 }
 
-/// Stopwatch tracking the program's previous input poll (`GreyInterpreter.pollInputWatch`).
 struct PollInputWatch;
+
+impl PollInputWatch {
+    fn key_name(key: Key) -> Option<String> {
+        match key {
+            Key::Enter => Some("Enter".to_owned()),
+            Key::Shift(_) | Key::Control(_) | Key::Alt(_) => None,
+            key => super::format_input_key(key),
+        }
+    }
+}
 
 static POLL_INPUT_PARAMS: &[NativeParam] = &[];

@@ -8,7 +8,7 @@ fn should_expose_the_zero_day_admin_operations() {
         greybel_test_support::future::block_on(World::new(&PlayerOptions::default())).unwrap();
     let (output, error, _) = run_on_host(
         r#"
-admin = get_greybel_util()
+admin = __get_internal_greybel()
 admin.set_date("01/Feb/2024 - 00:00")
 print admin.debug_offer()
 print admin.debug_offer("npc", "pw", 1000)

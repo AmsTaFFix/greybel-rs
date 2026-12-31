@@ -1,41 +1,47 @@
-use greyhack_behaviour::{FileData, PermissionSet, ServiceId};
+use greyhack_behaviour::{FileData, KERNEL_ROUTER_PATH, PermissionSet, ROOT_USER, ServiceId};
 use greyhack_world::World;
-use greyhack_world_core::{Login, NodeDraft};
+use greyhack_world_core::{Login, NodeDraft, StartupFailure};
 
-use crate::support::world::snapshot;
+use crate::support::world::capture_snapshot;
 use crate::support::{
-    change_computer, change_router, computer, has_computer, router, routers, save_copy,
-    world_options,
+    change_computer, change_router, create_world_options, has_computer, read_computer, read_router,
+    read_routers, save_copy,
 };
 
 #[tokio::test]
 async fn should_build_the_same_world_from_the_same_seed() {
-    let options = world_options(42, 4);
-    let first = World::generate(&options).await.unwrap();
-    let second = World::generate(&options).await.unwrap();
+    let options = create_world_options(42, 4);
+    let first_world = World::generate(&options).await.unwrap();
+    let second_world = World::generate(&options).await.unwrap();
 
-    assert_eq!(snapshot(&first).await, snapshot(&second).await);
+    assert_eq!(
+        capture_snapshot(&first_world).await,
+        capture_snapshot(&second_world).await
+    );
 }
 
 #[tokio::test]
 async fn should_build_different_worlds_from_different_seeds() {
-    let first = World::generate(&world_options(42, 4)).await.unwrap();
-    let second = World::generate(&world_options(43, 4)).await.unwrap();
+    let first_world = World::generate(&create_world_options(42, 4)).await.unwrap();
+    let second_world = World::generate(&create_world_options(43, 4)).await.unwrap();
 
-    assert_ne!(snapshot(&first).await, snapshot(&second).await);
+    assert_ne!(
+        capture_snapshot(&first_world).await,
+        capture_snapshot(&second_world).await
+    );
 }
 
 #[tokio::test]
 async fn should_report_the_kernel_library_version_of_every_router() {
-    let world = World::generate(&world_options(42, 4)).await.unwrap();
+    let world = World::generate(&create_world_options(42, 4)).await.unwrap();
 
-    for router in routers(&world).await {
+    for router in read_routers(&world).await {
         let kernel = world
             .modules
             .core
             .networks
             .routers
-            .kernel_library(router.id)
+            .find_kernel_library(router.id)
             .await
             .unwrap()
             .expect("a kernel library");
@@ -46,7 +52,7 @@ async fn should_report_the_kernel_library_version_of_every_router() {
                 .core
                 .networks
                 .routers
-                .kernel_version(router.id)
+                .read_kernel_version(router.id)
                 .await
                 .unwrap(),
             Some(kernel.version)
@@ -55,28 +61,117 @@ async fn should_report_the_kernel_library_version_of_every_router() {
 }
 
 #[tokio::test]
-async fn should_restore_the_whole_world_from_a_database() {
-    let mut world = World::generate(&world_options(7, 4)).await.unwrap();
-    let expected = snapshot(&world).await;
-    let db = save_copy(&mut world).await;
-    let restored = World::load(&db).await.unwrap();
+async fn should_reject_a_kernel_path_linked_to_another_library() {
+    let world = World::generate(&create_world_options(42, 4)).await.unwrap();
+    let router = read_routers(&world).await[0].id;
+    let files = &world.modules.core.files;
+    let kernel = files
+        .lookup
+        .find_file(router.computer(), KERNEL_ROUTER_PATH, false)
+        .await
+        .unwrap()
+        .unwrap();
+    let http = files
+        .lookup
+        .find_file(router.computer(), "/lib/libhttp.so", false)
+        .await
+        .unwrap()
+        .unwrap();
 
-    assert_eq!(snapshot(&restored).await, expected);
+    files
+        .scripts
+        .rename_entry(&kernel, ROOT_USER, "old_kernel.so")
+        .await
+        .unwrap()
+        .unwrap();
+    files
+        .scripts
+        .symlink_entry(&http, ROOT_USER, "/lib", "kernel_router.so")
+        .await
+        .unwrap()
+        .unwrap();
+
+    let core = &world.modules.core;
+
+    assert_eq!(
+        core.networks
+            .routers
+            .read_kernel_version(router)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        core.computers
+            .startup
+            .list_startup_failures(router.computer())
+            .await
+            .unwrap(),
+        vec![StartupFailure::InvalidFile(KERNEL_ROUTER_PATH)]
+    );
+}
+
+#[tokio::test]
+async fn should_read_the_kernel_through_a_link_to_a_kernel() {
+    let world = World::generate(&create_world_options(42, 4)).await.unwrap();
+    let router = read_routers(&world).await[0].id;
+    let files = &world.modules.core.files;
+    let kernel = files
+        .lookup
+        .find_file(router.computer(), KERNEL_ROUTER_PATH, false)
+        .await
+        .unwrap()
+        .unwrap();
+    let boot_kernel = files
+        .scripts
+        .move_entry(&kernel, ROOT_USER, "/boot", "kernel_router.so")
+        .await
+        .unwrap()
+        .unwrap();
+
+    files
+        .scripts
+        .symlink_entry(&boot_kernel, ROOT_USER, "/lib", "kernel_router.so")
+        .await
+        .unwrap()
+        .unwrap();
+
+    let routers = &world.modules.core.networks.routers;
+
+    assert_eq!(
+        routers
+            .find_kernel_file(router)
+            .await
+            .unwrap()
+            .map(|file| file.path),
+        Some("/boot/kernel_router.so".to_owned())
+    );
+    assert!(routers.read_kernel_version(router).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn should_restore_the_whole_world_from_a_database() {
+    let mut world = World::generate(&create_world_options(7, 4)).await.unwrap();
+    let expected_snapshot = capture_snapshot(&world).await;
+    let database = save_copy(&mut world).await;
+    let restored_world = World::load(&database).await.unwrap();
+
+    assert_eq!(capture_snapshot(&restored_world).await, expected_snapshot);
 }
 
 #[tokio::test]
 async fn should_restore_the_random_state_from_a_database() {
-    let mut world = World::generate(&world_options(7, 4)).await.unwrap();
-    let db = save_copy(&mut world).await;
-    let restored = World::load(&db).await.unwrap();
-    let a = world
+    let mut world = World::generate(&create_world_options(7, 4)).await.unwrap();
+    let database = save_copy(&mut world).await;
+    let restored_world = World::load(&database).await.unwrap();
+    let original_router = world
         .modules
         .creation
         .network_generation
         .add_network(&greyhack_world_creation::NetworkOptions::default())
         .await
         .unwrap();
-    let b = restored
+    let restored_router = restored_world
         .modules
         .creation
         .network_generation
@@ -84,7 +179,10 @@ async fn should_restore_the_random_state_from_a_database() {
         .await
         .unwrap();
 
-    assert_eq!(router(&world, a).await, router(&restored, b).await);
+    assert_eq!(
+        read_router(&world, original_router).await,
+        read_router(&restored_world, restored_router).await
+    );
 }
 
 #[tokio::test]
@@ -110,7 +208,7 @@ async fn should_find_a_persisted_wallet_by_user_with_its_balance_and_login() {
 
     let database = save_copy(&mut world).await;
     let world = World::load(&database).await.unwrap();
-    let found = world
+    let found_wallet = world
         .modules
         .economy
         .wallets
@@ -119,7 +217,7 @@ async fn should_find_a_persisted_wallet_by_user_with_its_balance_and_login() {
         .unwrap()
         .unwrap();
 
-    assert_eq!(found.id, wallet);
+    assert_eq!(found_wallet.id, wallet);
     assert_eq!(
         world
             .modules
@@ -147,7 +245,7 @@ async fn should_give_a_new_wallet_an_id_of_its_own_after_a_reload() {
     let mut world = World::new(&greyhack_world::PlayerOptions::default())
         .await
         .unwrap();
-    let first = world
+    let first_wallet = world
         .modules
         .economy
         .wallets
@@ -157,7 +255,7 @@ async fn should_give_a_new_wallet_an_id_of_its_own_after_a_reload() {
     let database = save_copy(&mut world).await;
     let world = World::load(&database).await.unwrap();
 
-    let second = world
+    let second_wallet = world
         .modules
         .economy
         .wallets
@@ -165,7 +263,7 @@ async fn should_give_a_new_wallet_an_id_of_its_own_after_a_reload() {
         .await
         .unwrap();
 
-    assert_ne!(first, second);
+    assert_ne!(first_wallet, second_wallet);
 }
 
 #[tokio::test]
@@ -198,7 +296,7 @@ async fn should_delete_a_coin_from_persisted_wallet_balances() {
 
     let database = save_copy(&mut world).await;
     let mut world = World::load(&database).await.unwrap();
-    let deleted = world
+    let is_deleted = world
         .modules
         .economy
         .mine_jobs
@@ -208,7 +306,7 @@ async fn should_delete_a_coin_from_persisted_wallet_balances() {
     let database = save_copy(&mut world).await;
     let world = World::load(&database).await.unwrap();
 
-    assert!(deleted);
+    assert!(is_deleted);
     assert_eq!(
         world
             .modules
@@ -233,61 +331,61 @@ async fn should_delete_a_coin_from_persisted_wallet_balances() {
 
 #[tokio::test]
 async fn should_give_every_network_a_unique_public_address() {
-    let world = World::generate(&world_options(1, 50)).await.unwrap();
-    let mut public: Vec<String> = routers(&world)
+    let world = World::generate(&create_world_options(1, 50)).await.unwrap();
+    let mut public_ips: Vec<String> = read_routers(&world)
         .await
         .into_iter()
         .map(|router| router.public_ip)
         .collect();
-    let count = public.len();
+    let count = public_ips.len();
 
-    public.sort_unstable();
-    public.dedup();
-    assert_eq!(public.len(), count);
+    public_ips.sort_unstable();
+    public_ips.dedup();
+    assert_eq!(public_ips.len(), count);
     assert_eq!(count, 51);
 }
 
 #[tokio::test]
 async fn should_give_every_device_a_unique_lan_address() {
-    let world = World::generate(&world_options(1, 50)).await.unwrap();
+    let world = World::generate(&create_world_options(1, 50)).await.unwrap();
 
-    for router in routers(&world).await {
-        let mut lan = Vec::new();
+    for router in read_routers(&world).await {
+        let mut lan_ips = Vec::new();
 
         for id in world
             .modules
             .core
             .networks
             .topology
-            .devices(router.id)
+            .list_devices(router.id)
             .await
             .unwrap()
         {
-            lan.push(computer(&world, id).await.local_ip);
+            lan_ips.push(read_computer(&world, id).await.local_ip);
         }
 
-        let devices = lan.len();
+        let device_count = lan_ips.len();
 
-        lan.sort_unstable();
-        lan.dedup();
-        assert_eq!(lan.len(), devices);
-        assert!(!lan.contains(&router.local_ip));
+        lan_ips.sort_unstable();
+        lan_ips.dedup();
+        assert_eq!(lan_ips.len(), device_count);
+        assert!(!lan_ips.contains(&router.local_ip));
     }
 }
 
 #[tokio::test]
 async fn should_remove_a_network_with_its_computers_and_database_rows() {
-    let mut world = World::generate(&world_options(3, 4)).await.unwrap();
-    let router = routers(&world).await.swap_remove(1);
+    let mut world = World::generate(&create_world_options(3, 4)).await.unwrap();
+    let router = read_routers(&world).await.swap_remove(1);
     let devices = world
         .modules
         .core
         .networks
         .topology
-        .devices(router.id)
+        .list_devices(router.id)
         .await
         .unwrap();
-    let removed = world
+    let is_removed = world
         .modules
         .economy
         .bank
@@ -295,14 +393,14 @@ async fn should_remove_a_network_with_its_computers_and_database_rows() {
         .await
         .unwrap();
 
-    assert!(removed);
+    assert!(is_removed);
     assert!(
         world
             .modules
             .core
             .networks
             .routers
-            .router_at(&router.public_ip)
+            .find_router_at(&router.public_ip)
             .await
             .unwrap()
             .is_none()
@@ -313,29 +411,29 @@ async fn should_remove_a_network_with_its_computers_and_database_rows() {
     }
 
     let database = save_copy(&mut world).await;
-    let restored = World::load(&database).await.unwrap();
+    let restored_world = World::load(&database).await.unwrap();
 
     assert!(
-        restored
+        restored_world
             .modules
             .core
             .networks
             .routers
-            .router_at(&router.public_ip)
+            .find_router_at(&router.public_ip)
             .await
             .unwrap()
             .is_none()
     );
 
     for id in devices {
-        assert!(!has_computer(&restored, id).await);
+        assert!(!has_computer(&restored_world, id).await);
         assert_eq!(
-            restored
+            restored_world
                 .modules
                 .core
                 .files
                 .sizes
-                .file_count(id)
+                .count_files(id)
                 .await
                 .unwrap(),
             0
@@ -345,8 +443,8 @@ async fn should_remove_a_network_with_its_computers_and_database_rows() {
 
 #[tokio::test]
 async fn should_not_remove_the_network_of_the_player() {
-    let world = World::generate(&world_options(3, 4)).await.unwrap();
-    let router = routers(&world).await.swap_remove(1);
+    let world = World::generate(&create_world_options(3, 4)).await.unwrap();
+    let router = read_routers(&world).await.swap_remove(1);
 
     world
         .modules
@@ -361,10 +459,10 @@ async fn should_not_remove_the_network_of_the_player() {
         .core
         .networks
         .topology
-        .public_ip(world.handle.player())
+        .read_public_ip(world.handle.player())
         .await
         .unwrap();
-    let removed = world
+    let is_removed = world
         .modules
         .economy
         .bank
@@ -372,7 +470,7 @@ async fn should_not_remove_the_network_of_the_player() {
         .await
         .unwrap();
 
-    assert!(!removed);
+    assert!(!is_removed);
 }
 
 #[tokio::test]
@@ -381,12 +479,12 @@ async fn should_persist_edits_across_a_database_reload() {
         .await
         .unwrap();
     let player = world.handle.player();
-    let home = world
+    let home_folder = world
         .modules
         .core
         .files
         .lookup
-        .folder(player, "/home", true)
+        .find_folder(player, "/home", true)
         .await
         .unwrap()
         .unwrap();
@@ -395,8 +493,8 @@ async fn should_persist_edits_across_a_database_reload() {
         .libraries
         .generator
         .add_full_node(
-            &home,
-            &NodeDraft::folder("notes", "root", PermissionSet::default_for(true)),
+            &home_folder,
+            &NodeDraft::new_folder("notes", "root", PermissionSet::from_folder_flag(true)),
         )
         .await
         .unwrap();
@@ -406,11 +504,11 @@ async fn should_persist_edits_across_a_database_reload() {
         .generator
         .add_full_node(
             &notes,
-            &NodeDraft::file(
+            &NodeDraft::new_file(
                 "todo.txt",
                 "root",
-                PermissionSet::default_for(false),
-                FileData::text("first"),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_text("first"),
             ),
         )
         .await
@@ -439,7 +537,7 @@ async fn should_persist_edits_across_a_database_reload() {
         .unwrap()
         .unwrap();
 
-    let router_id = computer(&world, player).await.router.unwrap();
+    let router_id = read_computer(&world, player).await.router.unwrap();
 
     change_router(&mut world, router_id, |router| {
         router.firewall_active = false;
@@ -469,28 +567,28 @@ async fn should_persist_edits_across_a_database_reload() {
     world
         .modules
         .services
-        .installs
+        .installer
         .install_service(player, ServiceId::Ssh, "1.0.0")
         .await
         .unwrap();
 
     let database = save_copy(&mut world).await;
-    let restored = World::load(&database).await.unwrap();
+    let restored_world = World::load(&database).await.unwrap();
 
-    assert_eq!(computer(&restored, player).await.name, "renamed");
+    assert_eq!(read_computer(&restored_world, player).await.name, "renamed");
     assert_eq!(
-        restored
+        restored_world
             .modules
             .core
             .files
             .lookup
-            .content(player, "/home/notes/todo.txt", true)
+            .read_content(player, "/home/notes/todo.txt", true)
             .await
             .unwrap(),
         Some("second".to_owned())
     );
     assert!(
-        restored
+        restored_world
             .modules
             .core
             .computers
@@ -499,9 +597,13 @@ async fn should_persist_edits_across_a_database_reload() {
             .await
             .unwrap()
     );
-    assert!(!router(&restored, router_id).await.firewall_active);
+    assert!(
+        !read_router(&restored_world, router_id)
+            .await
+            .firewall_active
+    );
     assert_eq!(
-        restored
+        restored_world
             .modules
             .economy
             .bank
@@ -513,17 +615,17 @@ async fn should_persist_edits_across_a_database_reload() {
         50.0
     );
     assert_eq!(
-        restored
+        restored_world
             .modules
             .npcs
             .mail
-            .mail_login("new@mail.com", "password")
+            .authenticate_mail_account("new@mail.com", "password")
             .await
             .unwrap(),
         Login::Valid
     );
     assert!(
-        restored
+        restored_world
             .modules
             .core
             .computers

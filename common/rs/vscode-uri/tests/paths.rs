@@ -1,6 +1,3 @@
-//! Port of vscode-uri 3.2.0's `paths.test.ts`. `Utils` operations are `Uri` methods; `PosixPath` covers cases that
-//! upstream delegates to Node.
-
 use support::parse;
 use vscode_uri::{PosixPath, Uri, UriComponentContainer};
 
@@ -38,26 +35,26 @@ fn should_join_paths_like_node() {
         .iter()
         .map(|(uri, paths, _, against_node)| {
             let base = parse(uri);
-            let joined = base.join_path(paths).expect("valid").to_string();
+            let joined_path = base.join_path(paths).expect("valid").to_string();
             let posix = against_node.then(|| {
                 let root = if base.path().is_empty() {
                     "/"
                 } else {
                     base.path()
                 };
-                let mut all = vec![root];
+                let mut path_parts = vec![root];
 
-                all.extend_from_slice(paths);
+                path_parts.extend_from_slice(paths);
 
-                PosixPath::join(&all)
+                PosixPath::join(&path_parts)
             });
 
-            (joined, posix)
+            (joined_path, posix)
         })
         .collect();
 
-    for ((uri, _, expected, _), (joined, posix)) in cases.iter().zip(&outcomes) {
-        assert_eq!(joined, expected, "{uri}");
+    for ((uri, _, expected, _), (joined_path, posix)) in cases.iter().zip(&outcomes) {
+        assert_eq!(joined_path, expected, "{uri}");
         if let Some(posix) = posix {
             assert_eq!(posix, parse(expected).path(), "{uri} (posix)");
         }
@@ -85,7 +82,7 @@ fn should_resolve_paths_like_node() {
         .iter()
         .map(|(uri, path, _, against_node)| {
             let base = parse(uri);
-            let resolved = base.resolve_path(&[path]).expect("valid").to_string();
+            let resolved_path = base.resolve_path(&[path]).expect("valid").to_string();
             let posix = against_node.then(|| {
                 let root = if base.path().is_empty() {
                     "/"
@@ -96,12 +93,12 @@ fn should_resolve_paths_like_node() {
                 PosixPath::resolve(&[root, path])
             });
 
-            (resolved, posix)
+            (resolved_path, posix)
         })
         .collect();
 
-    for ((uri, _, expected, _), (resolved, posix)) in cases.iter().zip(&outcomes) {
-        assert_eq!(resolved, expected, "{uri}");
+    for ((uri, _, expected, _), (resolved_path, posix)) in cases.iter().zip(&outcomes) {
+        assert_eq!(resolved_path, expected, "{uri}");
         if let Some(posix) = posix {
             assert_eq!(posix, parse(expected).path(), "{uri} (posix)");
         }
@@ -144,14 +141,14 @@ fn should_normalize_paths_like_node() {
                 ..UriComponentContainer::default()
             })
             .expect("valid");
-            let joined = uri.join_path(&[]).expect("valid").path().to_owned();
+            let normalized_path = uri.join_path(&[]).expect("valid").path().to_owned();
 
-            (joined, PosixPath::normalize(path))
+            (normalized_path, PosixPath::normalize(path))
         })
         .collect();
 
-    for ((path, expected), (joined, posix)) in cases.iter().zip(&outcomes) {
-        assert_eq!(joined, expected, "{path}");
+    for ((path, expected), (normalized_path, posix)) in cases.iter().zip(&outcomes) {
+        assert_eq!(normalized_path, expected, "{path}");
         assert_eq!(posix, expected, "{path} (posix)");
     }
 }

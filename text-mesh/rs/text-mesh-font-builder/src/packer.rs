@@ -1,4 +1,4 @@
-/// Rectangle in atlas pixels, y up from the texture's bottom, as Unity's `GlyphRect`.
+/// y is up from the texture's bottom, as Unity's `GlyphRect`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct PackedRect {
     pub x: u32,
@@ -7,7 +7,6 @@ pub struct PackedRect {
     pub height: u32,
 }
 
-/// Implements Unity's maximal-rectangles packer with best-short-side-fit placement in input order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AtlasPacker {
     free_rects: Vec<PackedRect>,
@@ -50,9 +49,8 @@ impl AtlasPacker {
         }
     }
 
-    /// Places a `width` by `height` rectangle in a fitting free rectangle, or returns `None` when none fits.
     pub fn insert(&mut self, width: u32, height: u32) -> Option<PackedRect> {
-        let slot = self.best_short_side_fit(width, height)?;
+        let slot = self.find_best_short_side_fit(width, height)?;
         let mut index = 0;
         let mut free_count = self.free_rects.len();
 
@@ -73,7 +71,7 @@ impl AtlasPacker {
         Some(slot)
     }
 
-    fn best_short_side_fit(&self, width: u32, height: u32) -> Option<PackedRect> {
+    fn find_best_short_side_fit(&self, width: u32, height: u32) -> Option<PackedRect> {
         let mut best: Option<(PackedRect, (u32, u32))> = None;
 
         for free_rect in &self.free_rects {
@@ -140,12 +138,12 @@ impl AtlasPacker {
 
         while first < self.free_rects.len() {
             let mut second = first + 1;
-            let mut removed = false;
+            let mut is_first_redundant = false;
 
             while second < self.free_rects.len() {
                 if self.free_rects[second].contains(self.free_rects[first]) {
                     self.free_rects.remove(first);
-                    removed = true;
+                    is_first_redundant = true;
                     break;
                 }
 
@@ -156,7 +154,7 @@ impl AtlasPacker {
                 }
             }
 
-            if !removed {
+            if !is_first_redundant {
                 first += 1;
             }
         }

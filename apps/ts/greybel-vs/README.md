@@ -8,22 +8,23 @@ GreyScript editing, building, execution, and debugging for [Grey Hack](https://g
 ## Features
 
 - Syntax highlighting, completion, hover documentation, diagnostics, formatting, symbols, definitions, and references for `.src`, `.gs`, and `.ms` files.
-- Shared `greybel.json` project settings and selectable build/run profiles.
+- Shared `greybel.json` project settings, selectable build/run profiles, and launch configurations generated from its entries and profiles.
 - Default, minified, and formatted output, dependency bundling, installer generation, and file imports.
 - A persistent mock Grey Hack world or execution in the game through its message hook.
 - Breakpoints, stepping, variable inspection, paused evaluation, terminal input/output, and TextMesh Pro output preview.
 - Integrated API documentation, comment-based type documentation, snippets, and sharing.
+- An Overview in the Greybel sidebar: entry, actions, jobs, profiles, Grey Hack setup, simulated world and checks.
 
 ## Install
 
-Install from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=ayecue.greybel-vs) or [Open VSX](https://open-vsx.org/extension/ayecue/greybel-vs). VS Code 1.90 or later is required.
+Install from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=ayecue.greybel-vs) or [Open VSX](https://open-vsx.org/extension/ayecue/greybel-vs). Requires VS Code 1.90 or later.
 
 ## Quick start
 
 1. Open a folder, then open a `.src`, `.gs`, or `.ms` file.
 2. Run **Greybel: Run file from context** from the Command Palette or editor context menu.
 3. Run **Greybel: Build file from context** to write a build to `build/`.
-4. Add `greybel.json` to configure a project entry, build options, run options, and profiles:
+4. Add `greybel.json` for the project entry, build and run options, and profiles:
 
    ```json
    {
@@ -33,7 +34,9 @@ Install from the [Visual Studio Marketplace](https://marketplace.visualstudio.co
    }
    ```
 
-In-game imports and execution require the desktop extension and the message-hook setup described in the integration guide.
+For a complete project, open [Doom](https://github.com/ayecue/greybel-rs/tree/main/examples/doom): Freedoom's first map with its art as a first-person game, with an options window, a save file and test cases.
+
+In-game imports and execution need the desktop extension, its native programs and the message hook (see [Grey Hack integration](https://github.com/ayecue/greybel-rs/blob/main/docs/greyhack-integration.md)). The extension offers to install the native programs; **Greybel: Install Greybel's programs** does it later.
 
 ## Documentation
 
@@ -42,3 +45,4 @@ In-game imports and execution require the desktop extension and the message-hook
 - [Grey Hack integration](https://github.com/ayecue/greybel-rs/blob/main/docs/greyhack-integration.md)
 - [GreyScript API documentation](https://documentation.greyscript.org)
 - [Changelog](CHANGELOG.md)
+- [Upgrading from 3.1.0](https://github.com/ayecue/greybel-rs/blob/main/docs/upgrading.md#vs-code-extension-310-to-400): renamed settings and commands, and the message hook to install again

@@ -1,20 +1,18 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::access_or_crash;
+use super::resolve_access;
 use crate::error::IntrinsicError;
 use crate::game::client::object;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{CryptoAircrack, KeyRecovery};
 
-/// Recovers a Wi-Fi password from `file.cap` (`aircrack`).
-/// Returns the password when the capture has enough ACKs; otherwise prints Grey Hack's message and returns `null`.
 #[native(method)]
 pub fn aircrack(
     vm: &mut Vm,
     this: &Value,
     #[name = "pathFile"] path_file: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(Value::Null));
     }
 
@@ -26,7 +24,7 @@ pub fn aircrack(
         return Err(IntrinsicError::InvalidArguments("aircrack"));
     }
 
-    let Some(access) = access_or_crash(vm, this)? else {
+    let Some(access) = resolve_access(vm, this)? else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 

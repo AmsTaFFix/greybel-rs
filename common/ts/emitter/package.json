@@ -1,6 +1,6 @@
 {
   "name": "emitter",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Callbacks emitted in the order they were added, with disposables to remove them: copied from axialcode's emitter",
   "license": "MIT",
   "type": "module",

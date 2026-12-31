@@ -15,7 +15,7 @@ struct Envelope {
     params: Option<Value>,
     #[serde(
         default,
-        deserialize_with = "Envelope::present_value",
+        deserialize_with = "Envelope::deserialize_present_value",
         skip_serializing_if = "Option::is_none"
     )]
     result: Option<Value>,
@@ -26,13 +26,13 @@ struct Envelope {
 impl Envelope {
     const VERSION: &str = "2.0";
 
-    fn present_value<'de, D: Deserializer<'de>>(
+    fn deserialize_present_value<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Option<Value>, D::Error> {
         Value::deserialize(deserializer).map(Some)
     }
 
-    fn empty() -> Self {
+    fn create_empty() -> Self {
         Self {
             jsonrpc: Self::VERSION.to_owned(),
             id: None,
@@ -43,7 +43,7 @@ impl Envelope {
         }
     }
 
-    fn params(params: &Value) -> Option<Value> {
+    fn to_params(params: &Value) -> Option<Value> {
         (!params.is_null()).then(|| params.clone())
     }
 
@@ -76,24 +76,24 @@ impl From<&Message> for Envelope {
             Message::Request(request) => Self {
                 id: Some(request.id.clone()),
                 method: Some(request.method.clone()),
-                params: Self::params(&request.params),
-                ..Self::empty()
+                params: Self::to_params(&request.params),
+                ..Self::create_empty()
             },
             Message::Notification(notification) => Self {
                 method: Some(notification.method.clone()),
-                params: Self::params(&notification.params),
-                ..Self::empty()
+                params: Self::to_params(&notification.params),
+                ..Self::create_empty()
             },
             Message::Response(response) => match &response.outcome {
                 Ok(result) => Self {
                     id: response.id.clone(),
                     result: Some(result.clone()),
-                    ..Self::empty()
+                    ..Self::create_empty()
                 },
                 Err(error) => Self {
                     id: response.id.clone(),
                     error: Some(error.clone()),
-                    ..Self::empty()
+                    ..Self::create_empty()
                 },
             },
         }

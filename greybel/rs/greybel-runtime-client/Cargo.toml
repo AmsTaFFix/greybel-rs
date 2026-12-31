@@ -1,0 +1,46 @@
+[package]
+name = "greybel-runtime-client"
+description = "Editor side of a Greybel runtime that the daemon starts: launches and debugs programs, serves their terminal and files, and describes the world servers runtimes use"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+autotests = false
+
+[lib]
+doctest = false
+
+[dependencies]
+duplex-core.workspace = true
+duplex-client.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-provider.workspace = true
+greybel-daemon-client.workspace = true
+greybel-daemon-server = { workspace = true, features = ["protocol"] }
+greybel-documents-fs-provider.workspace = true
+greybel-documents-host-provider = { workspace = true, features = ["protocol"] }
+greybel-io.workspace = true
+greybel-terminal-extension.workspace = true
+greybel-io-web = { workspace = true, features = ["protocol"] }
+greybel-runtime = { workspace = true, features = ["protocol"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "net", "time"] }
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typecast-json.workspace = true
+typedef-core.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+greybel-documents.workspace = true
+greybel-test-support = { workspace = true, features = ["programs"] }
+greybel-toolchain.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

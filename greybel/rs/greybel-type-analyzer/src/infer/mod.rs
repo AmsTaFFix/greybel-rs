@@ -1,9 +1,10 @@
 mod annotation;
 mod assignment;
-mod buffers;
 mod call;
+mod constant;
 mod context;
 mod custom;
+mod declarations;
 mod declare;
 mod directive;
 mod expression;
@@ -13,148 +14,54 @@ mod generic;
 mod instance;
 mod member;
 mod mutation;
+mod node_types;
+mod pass;
+mod position;
 mod reference;
 mod statement;
+mod type_scope;
 mod type_statement;
 mod validation;
 
-use buffers::TypeBufferPool;
-use context::{Binding, BindingSet, BindingUse};
-use custom::TypeDeclaration;
-use flow::{
-    AccessPathTable, FlowState, KindSet, LoopFrame, SideEffect, SideEffectFrame, SideEffectTable,
-};
+use declarations::DeclarationTable;
+use expression::TypeBufferPool;
+use flow::{FlowState, Tracker};
 use greybel_core::{Ast, Atom, NodeId, NodeKind, Span};
-use greybel_documents::ImportKind;
-use rustc_hash::{FxHashMap, FxHashSet};
-use validation::{ClassTable, DeferredDiagnostic};
+use greybel_documents::{ImportKind, OncePlan, ProgramGraph, Uri};
+use member::ApiMethodTable;
+use node_types::NodeTypeTable;
+use pass::{Pass, PreviousPass};
+use position::Position;
+use rustc_hash::FxHashMap;
 
 use crate::analysis::{Analysis, ReferenceTable};
 use crate::annotation::CommentTable;
 use crate::api::Api;
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::lookup::Lookup;
-use crate::model::{
-    CallContextId, DocumentIndex, FunctionId, GenericInstanceId, MapId, MapOrigin, NameId, ScopeId,
-    SemanticModel, Site, SlotId,
-};
+use crate::model::{DocumentIndex, MapId, MapOrigin, NameId, ScopeId, SemanticModel, SlotId};
+use crate::program::RootKind;
 use crate::types::{Type, TypeId, TypeNotation, TypeTable};
 
 const MAX_PASSES: usize = 32;
 
 pub(crate) struct Document<'a> {
+    pub uri: Uri,
     pub ast: &'a Ast,
     pub comments: &'a CommentTable,
     pub dependencies: FxHashMap<NodeId, (ImportKind, DocumentIndex)>,
 }
 
-pub(crate) struct Inference<'a> {
-    api: Api,
-    types: TypeTable,
-    model: SemanticModel,
-    references: ReferenceTable,
+struct Program<'a> {
     documents: Vec<Document<'a>>,
-    top_level_scopes: Vec<ScopeId>,
-    type_declarations: Vec<TypeDeclaration>,
-    node_types: Vec<Vec<Option<TypeId>>>,
-    node_type_log: Vec<(DocumentIndex, NodeId, Option<TypeId>)>,
-    repeatable_loops: usize,
-    pass: Pass,
-    current_document: DocumentIndex,
-    current_scope: ScopeId,
-    type_parameters_in_scope: Vec<(String, TypeId)>,
-    type_aliases: FxHashMap<String, type_statement::TypeAlias>,
-    resolving_aliases: Vec<String>,
-    readonly_members: FxHashSet<(MapId, Box<str>)>,
-    optional_members: FxHashSet<(MapId, Box<str>)>,
-    implicit_generics: bool,
-    custom_map: Option<(Site, MapId)>,
-    flow: FlowState,
-    access_paths: AccessPathTable,
-    loop_stack: Vec<LoopFrame>,
-    builds_own_file: bool,
-    side_effect_stack: Vec<SideEffectFrame>,
-    previous: PreviousPass,
-    context: ContextState,
     atom_names: Vec<Box<[NameId]>>,
-    api_methods: FxHashMap<((usize, usize), TypeId), Option<TypeId>>,
-    binding_use: FxHashMap<Site, BindingUse>,
-    binding_changes: FxHashMap<FunctionId, Vec<(Binding, SlotId)>>,
-    own_slots: FxHashMap<FunctionId, Vec<SlotId>>,
-    restricted_types: FxHashMap<(TypeId, KindSet), TypeId>,
-    guard_calls: FxHashMap<(DocumentIndex, NodeId), (usize, TypeId)>,
-    literal_types: FxHashMap<(DocumentIndex, NodeId), Option<TypeId>>,
-    enum_types: FxHashMap<String, TypeId>,
-    constant_enums: FxHashSet<String>,
-    opaque_call_maps: FxHashSet<MapId>,
-    class_statements: ClassTable,
-    classes: FxHashSet<MapId>,
-    indirect_additions: FxHashMap<Site, BindingSet>,
-    type_buffers: TypeBufferPool,
+    api: Api,
+    top_level_scopes: Vec<ScopeId>,
+    once_plan: OncePlan<DocumentIndex>,
 }
 
-#[derive(Default)]
-struct PreviousPass {
-    loop_back_states: FxHashMap<(Site, Option<CallContextId>), FlowState>,
-    function_side_effects: SideEffectTable,
-}
-
-#[derive(Default)]
-struct ContextState {
-    current: Option<CallContextId>,
-    depth: usize,
-    height: usize,
-    spare_references: Vec<ReferenceTable>,
-}
-
-#[derive(Default)]
-struct Pass {
-    number: usize,
-    has_changes: bool,
-    visited_documents: FxHashSet<DocumentIndex>,
-    inferred_contexts: FxHashSet<CallContextId>,
-    generic_instance_set: FxHashSet<GenericInstanceId>,
-    diagnostics: Vec<(DocumentIndex, Diagnostic)>,
-    deferred_diagnostics: Vec<DeferredDiagnostic>,
-    function_side_effects: SideEffectTable,
-    document_side_effects: FxHashMap<DocumentIndex, SideEffect>,
-    invalid_operations: FxHashSet<Site>,
-}
-
-impl<'a> Inference<'a> {
-    pub(crate) fn run(documents: Vec<Document<'a>>, api: Api) -> Analysis {
-        let mut inference = Self::new(documents, api);
-
-        inference.insert_singleton_maps();
-
-        inference.declare();
-        for number in 0..MAX_PASSES {
-            inference.pass = Pass {
-                number,
-                ..Pass::default()
-            };
-            inference.flow = FlowState::program_start();
-            inference.pass.visited_documents.insert(0);
-            for node_types in &mut inference.node_types {
-                node_types.fill(None);
-            }
-
-            inference.define_types();
-
-            let body = inference.documents[0].ast.body();
-
-            inference.infer_block(body);
-            inference.finish_pass_side_effects();
-            if !inference.pass.has_changes {
-                break;
-            }
-        }
-
-        inference.finish()
-    }
-
-    fn new(documents: Vec<Document<'a>>, api: Api) -> Self {
-        let mut model = SemanticModel::default();
+impl<'a> Program<'a> {
+    fn new(documents: Vec<Document<'a>>, api: Api, model: &mut SemanticModel) -> Self {
         let atom_names = documents
             .iter()
             .map(|document| {
@@ -168,53 +75,146 @@ impl<'a> Inference<'a> {
             })
             .collect();
 
-        Self {
-            api,
-            types: TypeTable::default(),
-            model,
-            references: ReferenceTable::new(
-                documents.iter().map(|document| document.ast.nodes().len()),
-            ),
+        let mut program = Self {
             top_level_scopes: vec![ScopeId::Global; documents.len()],
-            type_declarations: Vec::new(),
-            node_types: documents
-                .iter()
-                .map(|document| vec![None; document.ast.nodes().len()])
-                .collect(),
-            node_type_log: Vec::new(),
-            repeatable_loops: 0,
             documents,
-            pass: Pass::default(),
-            current_document: 0,
-            current_scope: ScopeId::Global,
-            type_parameters_in_scope: Vec::new(),
-            type_aliases: FxHashMap::default(),
-            resolving_aliases: Vec::new(),
-            readonly_members: FxHashSet::default(),
-            optional_members: FxHashSet::default(),
-            implicit_generics: false,
-            custom_map: None,
-            flow: FlowState::default(),
-            access_paths: AccessPathTable::default(),
-            loop_stack: Vec::new(),
-            builds_own_file: false,
-            side_effect_stack: Vec::new(),
-            previous: PreviousPass::default(),
-            context: ContextState::default(),
             atom_names,
-            api_methods: FxHashMap::default(),
-            binding_use: FxHashMap::default(),
-            binding_changes: FxHashMap::default(),
-            own_slots: FxHashMap::default(),
-            restricted_types: FxHashMap::default(),
-            guard_calls: FxHashMap::default(),
-            literal_types: FxHashMap::default(),
-            enum_types: FxHashMap::default(),
-            constant_enums: FxHashSet::default(),
-            opaque_call_maps: FxHashSet::default(),
-            class_statements: ClassTable::default(),
-            classes: FxHashSet::default(),
-            indirect_additions: FxHashMap::default(),
+            api,
+            once_plan: OncePlan::default(),
+        };
+
+        if !program.documents.is_empty() {
+            program.once_plan = OncePlan::new(&program);
+        }
+
+        program
+    }
+
+    fn document(&self, document: DocumentIndex) -> &Document<'a> {
+        &self.documents[document as usize]
+    }
+
+    fn ast(&self, document: DocumentIndex) -> &'a Ast {
+        self.documents[document as usize].ast
+    }
+
+    fn atom_name(&self, document: DocumentIndex, atom: Atom) -> NameId {
+        self.atom_names[document as usize][atom.index()]
+    }
+
+    fn top_level_scope(&self, document: DocumentIndex) -> ScopeId {
+        self.top_level_scopes[document as usize]
+    }
+}
+
+impl ProgramGraph for Program<'_> {
+    type Id = DocumentIndex;
+
+    fn entry(&self) -> DocumentIndex {
+        0
+    }
+
+    fn ast(&self, file: DocumentIndex) -> &Ast {
+        self.documents[file as usize].ast
+    }
+
+    fn directives(&self, file: DocumentIndex) -> Vec<(NodeId, ImportKind, DocumentIndex)> {
+        self.document(file)
+            .dependencies
+            .iter()
+            .map(|(&node, &(kind, target))| (node, kind, target))
+            .collect()
+    }
+}
+
+pub(crate) struct Inference<'a> {
+    types: TypeTable,
+    model: SemanticModel,
+    references: ReferenceTable,
+    program: Program<'a>,
+    declarations: DeclarationTable,
+    node_types: NodeTypeTable,
+    pass: Pass,
+    position: Position,
+    flow: Tracker,
+    previous: PreviousPass,
+    api_methods: ApiMethodTable,
+    type_buffers: TypeBufferPool,
+}
+
+impl<'a> Inference<'a> {
+    pub(crate) fn run(documents: Vec<Document<'a>>, api: Api, root_kind: RootKind) -> Analysis {
+        let mut inference = Self::new(documents, api);
+
+        inference.insert_singleton_maps();
+
+        if root_kind == RootKind::Module {
+            inference.declare_module_root();
+        }
+
+        inference.declare();
+        for index in 0..MAX_PASSES {
+            inference.pass = Pass::new(index);
+            inference.flow.state = FlowState::program_start();
+            inference.node_types.clear();
+
+            inference.define_types();
+
+            for file in inference.program.once_plan.prelude().to_vec() {
+                inference.run_once_file(file);
+            }
+
+            if root_kind == RootKind::Module {
+                inference.enter_module_root();
+            }
+
+            let body = inference.program.ast(0).body();
+
+            inference.infer_block(body);
+            inference.pass.finish_side_effects(&mut inference.previous);
+            if !inference.pass.has_changes {
+                break;
+            }
+        }
+
+        inference.finish()
+    }
+
+    fn new(documents: Vec<Document<'a>>, api: Api) -> Self {
+        let mut model = SemanticModel::default();
+
+        model.type_scope_mut().set_documents(
+            documents
+                .iter()
+                .map(|document| document.uri.clone())
+                .collect(),
+            Self::type_visibility(&documents),
+        );
+
+        let program = Program::new(documents, api, &mut model);
+
+        Self {
+            types: TypeTable::default(),
+            references: ReferenceTable::new(
+                program
+                    .documents
+                    .iter()
+                    .map(|document| document.ast.nodes().len()),
+            ),
+            model,
+            node_types: NodeTypeTable::new(
+                program
+                    .documents
+                    .iter()
+                    .map(|document| document.ast.nodes().len()),
+            ),
+            program,
+            declarations: DeclarationTable::default(),
+            pass: Pass::default(),
+            position: Position::new(),
+            flow: Tracker::default(),
+            previous: PreviousPass::default(),
+            api_methods: ApiMethodTable::default(),
             type_buffers: TypeBufferPool::default(),
         }
     }
@@ -226,7 +226,11 @@ impl<'a> Inference<'a> {
         self.validate_inheritance();
         self.validate_implementations();
         self.validate_implicit_any();
-        for (document, source) in self.documents.iter().enumerate() {
+        self.validate_signature_annotations();
+        self.validate_type_names();
+        self.validate_typeof_tests();
+        self.validate_once_loads();
+        for (document, source) in self.program.documents.iter().enumerate() {
             let (comments, lines) = (source.comments, source.ast.lines());
 
             for block in &comments.blocks {
@@ -245,14 +249,7 @@ impl<'a> Inference<'a> {
             }
         }
 
-        let mut named_types = std::mem::take(&mut self.enum_types);
-        let aliases: Vec<String> = self.type_aliases.keys().cloned().collect();
-
-        for name in aliases {
-            if let Some(ty) = self.alias_type(&name, &[]) {
-                named_types.insert(name, ty);
-            }
-        }
+        self.finish_type_names();
 
         let notation = TypeNotation::new(&self.model, &self.types);
         let deferred_entries: Vec<(DocumentIndex, Diagnostic)> = self
@@ -261,12 +258,15 @@ impl<'a> Inference<'a> {
             .iter()
             .map(|diagnostic| {
                 let document = diagnostic.document();
-                let ast = self.documents[document as usize].ast;
+                let ast = self.program.ast(document);
 
-                (document, diagnostic.render(notation, ast))
+                (
+                    document,
+                    diagnostic.render(notation.qualify_for_document(document), ast),
+                )
             })
             .collect();
-        let mut diagnostics = vec![Vec::new(); self.documents.len()];
+        let mut diagnostics = vec![Vec::new(); self.program.documents.len()];
 
         for (document, diagnostic) in self.pass.diagnostics.into_iter().chain(deferred_entries) {
             diagnostics[document as usize].push(diagnostic);
@@ -277,29 +277,21 @@ impl<'a> Inference<'a> {
         }
 
         Analysis::new(
-            self.api,
+            self.program.api,
             self.types,
             self.model,
-            self.node_types,
+            self.node_types.into_inner(),
             self.references,
             diagnostics,
-            named_types,
         )
     }
 
     pub(crate) fn ast(&self) -> &'a Ast {
-        self.documents[self.current_document as usize].ast
-    }
-
-    pub(crate) fn site(&self, node: NodeId) -> Site {
-        Site {
-            document: self.current_document,
-            node,
-        }
+        self.program.ast(self.position.document)
     }
 
     pub(crate) fn lookup(&mut self) -> Lookup<'_> {
-        Lookup::new(&mut self.types, &self.model, self.api)
+        Lookup::new(&mut self.types, &self.model, self.program.api)
     }
 
     pub(crate) fn identifier_name(&self, node: NodeId) -> Option<&'a str> {
@@ -331,17 +323,17 @@ impl<'a> Inference<'a> {
     }
 
     pub(crate) fn atom_name(&self, atom: Atom) -> NameId {
-        self.atom_names[self.current_document as usize][atom.index()]
+        self.program.atom_name(self.position.document, atom)
     }
 
     pub(crate) fn resolve_variable(&self, name: NameId) -> Option<SlotId> {
         self.model
-            .visible_variables(self.current_scope, name)
-            .find(|&slot| !self.flow.is_unassigned(slot))
+            .visible_variables(self.position.scope, name)
+            .find(|&slot| !self.flow.state.has_no_assignment(slot))
     }
 
     fn insert_singleton_maps(&mut self) {
-        for &function in self.api.singleton_map_functions() {
+        for &function in self.program.api.singleton_map_functions() {
             let map = self.model.insert_map(MapOrigin::Singleton(function));
             let data = self.model.map(map);
             let (key, value) = (data.dynamic_key, data.dynamic_value);
@@ -358,37 +350,30 @@ impl<'a> Inference<'a> {
     }
 
     pub(crate) fn register_node_type(&mut self, node: NodeId, ty: TypeId) {
-        if self.context.current.is_some() {
+        if self.position.context.current.is_some() {
             return;
         }
 
-        let node_type = &mut self.node_types[self.current_document as usize][node.index()];
-
-        if self.repeatable_loops > 0 {
-            self.node_type_log
-                .push((self.current_document, node, *node_type));
-        }
-
-        *node_type = Some(match *node_type {
-            Some(previous) => self.types.union(previous, ty),
-            None => ty,
-        });
+        self.node_types
+            .register(&mut self.types, self.position.site(node), ty);
     }
 
     pub(crate) fn add_reference(&mut self, node: NodeId, slots: &[SlotId]) {
-        self.references.add_reference(self.site(node), slots);
+        self.references
+            .add_reference(self.position.site(node), slots);
     }
 
     pub(crate) fn add_definition(&mut self, node: NodeId, slots: &[SlotId]) {
-        self.references.add_definition(self.site(node), slots);
+        self.references
+            .add_definition(self.position.site(node), slots);
     }
 
     pub(crate) fn report(&mut self, kind: DiagnosticKind, node: NodeId, message: String) {
-        if self.context.current.is_some() {
+        if self.position.context.current.is_some() {
             return;
         }
 
-        self.report_in(self.current_document, kind, node, message);
+        self.report_in(self.position.document, kind, node, message);
     }
 
     pub(crate) fn report_in(
@@ -398,7 +383,7 @@ impl<'a> Inference<'a> {
         node: NodeId,
         message: String,
     ) {
-        let ast = self.documents[document as usize].ast;
+        let ast = self.program.ast(document);
 
         self.report_span(document, kind, ast.span(node), message);
     }
@@ -410,7 +395,7 @@ impl<'a> Inference<'a> {
         span: Span,
         message: String,
     ) {
-        let lines = self.documents[document as usize].ast.lines();
+        let lines = self.program.ast(document).lines();
 
         self.pass
             .diagnostics

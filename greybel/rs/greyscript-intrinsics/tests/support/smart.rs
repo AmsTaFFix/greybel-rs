@@ -5,8 +5,7 @@ use greyhack_world_libraries::Library;
 
 use super::add_library;
 
-/// A world whose player computer is a smart appliance with its override settings enabled, as an exploit leaves it.
-pub fn world_with_appliance() -> World {
+pub fn create_world_with_appliance() -> World {
     let mut world = block_on(World::new(&PlayerOptions::default())).expect("a world");
     let player = world.handle.player();
     let settings = SmartApplianceSettings {
@@ -19,14 +18,14 @@ pub fn world_with_appliance() -> World {
             .modules
             .smart_devices
             .appliances
-            .save_smart(player, Some(&settings)),
+            .save_smart_settings(player, Some(&settings)),
     )
     .expect("the smart appliance is saved");
     add_library(
         &mut world,
         player,
         "libsmartappliance.so",
-        FileData::library(0),
+        FileData::from_library_size(0),
         Some(Library {
             kind: LibraryKind::SmartAppliance,
             version: FIRST_VERSION.to_owned(),

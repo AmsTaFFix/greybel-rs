@@ -1,0 +1,26 @@
+[package]
+name = "greybel-builder-client"
+description = "Editor side of a Greybel builder that the daemon starts: builds, imports and transforms code and serves the builder's files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+autotests = false
+
+[lib]
+doctest = false
+
+[dependencies]
+duplex-core.workspace = true
+duplex-transport.workspace = true
+duplex-client.workspace = true
+duplex-provider.workspace = true
+greybel-builder = { workspace = true, features = ["protocol"] }
+greybel-daemon-client.workspace = true
+greybel-daemon-server = { workspace = true, features = ["protocol"] }
+greybel-documents-fs-provider.workspace = true
+greybel-documents-host-provider = { workspace = true, features = ["protocol"] }
+
+[lints]
+workspace = true

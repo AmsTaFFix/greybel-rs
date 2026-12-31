@@ -239,7 +239,7 @@ pub enum Op {
 }
 
 impl Op {
-    pub(crate) fn binary(operator: Operator) -> Self {
+    pub(crate) fn new_binary(operator: Operator) -> Self {
         Self::Binary {
             operator,
             right: None,

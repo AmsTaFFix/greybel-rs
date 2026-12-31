@@ -1,12 +1,9 @@
-//! NPC computer-account login and logout schedules.
-
 use greyhack_behaviour::{
-    AlarmConfig, CompanyAlign, JobRole, Lateness, NpcSchedule, WorkPerformance, fires_for_lateness,
-    is_hired_recently, lateness, plan_late_wake,
+    AlarmConfig, CompanyAlign, JobRole, Lateness, NpcSchedule, WorkPerformance, is_recent_hire,
+    requires_dismissal,
 };
 use greyhack_world_core::{ComputerId, PersonId};
 
-/// NPC `person` with account `user` on `computer`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Npc {
     pub person: PersonId,
@@ -14,103 +11,96 @@ pub struct Npc {
     pub user: String,
     pub name: String,
     pub online: bool,
-    /// Whether this NPC has a first-rumor chat (`NpcInfo.hasRumor`).
+    /// Grey Hack `NpcInfo.hasRumor`.
     pub rumor: bool,
-    /// World second after which the NPC is dead (`NpcInfo.deadTime`).
+    /// Grey Hack `NpcInfo.deadTime`.
     pub dead_at: Option<u64>,
     pub job_role: JobRole,
-    /// NPC vehicle plate (`NpcInfo.licensePlate`); half of NPCs have one.
+    /// Grey Hack `NpcInfo.licensePlate`; half of NPCs have one.
     pub license_plate: Option<String>,
-    /// Whether the NPC is fired (`NpcInfo.isFired`).
-    pub fired: bool,
-    /// Hiring world second (`NpcInfo.hireTime`); `None` for NPCs generated with the network.
+    /// Grey Hack `NpcInfo.isFired`.
+    pub is_fired: bool,
+    /// Grey Hack `NpcInfo.hireTime`; `None` for NPCs generated with the network.
     pub hire_time: Option<u64>,
-    /// World second through which social engineering forces login (`NpcInfo.dateForceLogin`).
+    /// Grey Hack `NpcInfo.dateForceLogin`.
     pub forced_login_until: Option<u64>,
-    /// Work schedule (`NpcInfo.schedule`), drawn on hiring and shift changes.
+    /// Grey Hack `NpcInfo.schedule`.
     pub schedule: NpcSchedule,
-    /// Alarm wake time in seconds from midnight (`NpcInfo.wakeUpTime`).
-    pub wake_up_time: Option<u64>,
-    /// Completed lateness count (`NpcInfo.lateStrikes`).
+    /// Grey Hack `NpcInfo.lateUntil`.
+    pub late_until: Option<u64>,
+    /// Grey Hack `NpcInfo.lateStrikes`.
     pub late_strikes: u8,
-    /// Day of year for which the alarm was set (`NpcInfo.dayAlarm`).
-    pub day_alarm: u32,
-    /// Phone alarm (`NpcInfo.alarmConfig`).
+    /// Grey Hack `NpcInfo.alarmConfig`.
     pub alarm: AlarmConfig,
-    /// Job performance (`NpcInfo.workPerformance`).
+    /// Grey Hack `NpcInfo.workPerformance`.
     pub work_performance: WorkPerformance,
-    /// Company stance (`NpcInfo.companyAlign`).
+    /// Grey Hack `NpcInfo.companyAlign`.
     pub company_align: CompanyAlign,
-    /// Mail address of the colleague who writes about the zero-day (`NpcInfo.dayZeroContact`).
+    /// Grey Hack `NpcInfo.dayZeroContact`, a mail address.
     pub day_zero_contact: Option<String>,
-    /// Insertion order in `NetworkLan.dayZeroNpcRumors`, if aligned for the rumor.
+    /// Index into Grey Hack `NetworkLan.dayZeroNpcRumors`; `None` when not aligned for the rumor.
     pub zero_day_index: Option<u32>,
 }
 
 impl Npc {
-    /// Returns whether the NPC is dead at world second `at` (`NpcInfo.IsDead`).
+    /// Grey Hack `NpcInfo.IsDead`.
     #[must_use]
     pub fn is_dead(&self, at: u64) -> bool {
         self.dead_at.is_some_and(|dead_at| at >= dead_at)
     }
 
-    /// Returns whether death, scheduled death, or firing has opened the NPC position
-    /// (`NpcInfo.IsUnavailableForWork`).
+    /// Grey Hack `NpcInfo.IsUnavailableForWork`.
     #[must_use]
     pub const fn is_unavailable_for_work(&self) -> bool {
-        self.fired || self.dead_at.is_some()
+        self.is_fired || self.dead_at.is_some()
     }
 
-    /// Returns whether the NPC is dead or fired at world second `at` (`NpcInfo.IsDeadOrFired`).
+    /// Grey Hack `NpcInfo.IsDeadOrFired`.
     #[must_use]
     pub fn is_dead_or_fired(&self, at: u64) -> bool {
-        self.is_dead(at) || self.fired
+        self.is_dead(at) || self.is_fired
     }
 
-    /// Returns whether the NPC is logged in at world second `at` (`Persona.IsLogged`): forced login
-    /// or at work.
+    /// Grey Hack `Persona.IsLogged`.
     #[must_use]
     pub fn is_logged(&self, at: u64) -> bool {
-        self.forced_login_until.is_some_and(|until| until > at) || self.schedule.is_working(at)
+        self.forced_login_until.is_some_and(|until| until > at)
+            || self.schedule.is_in_work_block(at)
     }
 
-    /// Schedules the next lateness from the phone alarm (`NpcInfo.SetLateToWork`).
+    /// Grey Hack `NpcInfo.SetLateToWork`.
     pub fn set_late_to_work(&mut self, now: u64) {
-        match plan_late_wake(self.schedule.work1_start(), &self.alarm, now) {
-            None => self.wake_up_time = None,
-            Some(late) => {
-                self.wake_up_time = Some(late.wake_up);
-                self.day_alarm = late.day_alarm;
-            }
+        let lateness = self.is_late_to_work(now);
+
+        if !lateness.is_late && !lateness.is_complete {
+            self.late_until = self
+                .alarm
+                .calculate_late_until(self.schedule.work1_start(), now);
         }
     }
 
-    /// Returns whether the NPC is late at `at` and whether completed lateness should now increment
-    /// the strike count (`NpcInfo.IsLateToWork`).
+    /// Grey Hack `NpcInfo.IsLateToWork`.
     #[must_use]
     pub fn is_late_to_work(&self, at: u64) -> Lateness {
-        lateness(self.wake_up_time, self.day_alarm, at)
+        Lateness::calculate(self.late_until, self.schedule.commute_start(), at)
     }
 
-    /// Increments completed lateness and returns whether the strike fires the NPC
-    /// (`NpcInfo.ResetLateToWork`).
+    /// Grey Hack `NpcInfo.ResetLateToWork`.
     pub fn reset_late_to_work(&mut self) -> bool {
         self.alarm.reset();
         self.late_strikes += 1;
-        self.wake_up_time = None;
+        self.late_until = None;
 
-        fires_for_lateness(self.late_strikes) && !self.is_unavailable_for_work()
+        requires_dismissal(self.late_strikes) && !self.is_unavailable_for_work()
     }
 
-    /// Returns whether hiring occurred recently before world second `at`
-    /// (`NpcInfo.IsHiredRecently`).
+    /// Grey Hack `NpcInfo.IsHiredRecently`.
     #[must_use]
     pub fn is_hired_recently(&self, at: u64) -> bool {
-        is_hired_recently(self.hire_time, at)
+        is_recent_hire(self.hire_time, at)
     }
 }
 
-/// Login or logout applied by a world tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NpcEvent {
     pub npc: PersonId,

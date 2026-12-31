@@ -1,37 +1,94 @@
-use duplex_core::{Channel, ChannelOptions, Driver, NextMessage, Responder, Transport};
+use std::cell::RefCell;
+
+use duplex_channel::{ChannelOptions, NextMessage, Responder};
+use duplex_provider::{ListenError, Provider, ProviderChannel};
+use duplex_transport::{Driver, Transport};
+use greybel_io::{LineChange, Output, PrintOptions, TextScreen};
 use text_mesh_core::LineSplitRule;
 
 use crate::protocol::{
-    AnsiOutput, LineLimits, Render, Renderer as RendererRole, RendererRouter, RichText,
+    AnsiOutput, LineLimits, ReadScreen, Render, Renderer as RendererRole, RendererRouter, RichText,
+    ScreenOutput, ScreenState, ScreenUpdate, ShowOutput,
 };
 
-/// Duplex terminal-text provider that renders requests for one terminal.
 pub struct Renderer<D: Driver> {
-    channel: Channel<RendererRole, D>,
+    channel: ProviderChannel<RendererRole, D>,
 }
 
 impl<D: Driver> Renderer<D> {
-    /// Creates a terminal-text provider on `transport` and registers its render handler.
-    #[must_use]
-    pub fn new(transport: &Transport<D>) -> Self {
-        let channel = Channel::new(transport, ChannelOptions::default());
+    pub fn new(transport: &Transport<D>) -> Result<Self, ListenError> {
+        let mut provider = Provider::new(transport, ChannelOptions::default());
 
-        RenderHandler.attach(&channel);
+        RenderHandler::default().attach(&mut provider);
 
-        Self { channel }
+        Ok(Self {
+            channel: provider.listen()?,
+        })
     }
 
-    /// Handles render requests until the terminal closes the protocol.
     pub async fn serve(self) {
         self.channel.close_event().await;
     }
 }
 
-/// Synchronously renders every text in each `Render` request.
-struct RenderHandler;
+#[derive(Default)]
+struct RenderHandler {
+    screen: RefCell<TextScreen>,
+}
+
+impl RenderHandler {
+    fn show(&self, entries: &[ScreenOutput]) -> ScreenUpdate {
+        let mut screen = self.screen.borrow_mut();
+        let mut changes = Vec::new();
+        let mut has_line_edits = false;
+
+        for entry in entries {
+            match entry {
+                ScreenOutput::Print {
+                    text,
+                    new_line,
+                    replace,
+                } => {
+                    for change in screen.print(
+                        text,
+                        PrintOptions {
+                            new_line: *new_line,
+                            replace: *replace,
+                        },
+                    ) {
+                        match change {
+                            LineChange::Text { text, options } => {
+                                changes.push(ScreenOutput::Print {
+                                    text,
+                                    new_line: options.new_line,
+                                    replace: options.replace,
+                                });
+                            }
+                            LineChange::RemoveLines { .. } | LineChange::ReplaceLine { .. } => {
+                                has_line_edits = true;
+                            }
+                        }
+                    }
+                }
+                ScreenOutput::Clear => {
+                    screen.clear();
+                    changes.push(ScreenOutput::Clear);
+                }
+            }
+        }
+
+        if has_line_edits {
+            ScreenUpdate::Redraw {
+                text: screen.text(),
+            }
+        } else {
+            ScreenUpdate::Append { changes }
+        }
+    }
+}
 
 impl RendererRouter for RenderHandler {
-    fn on_render(
+    fn handle_render(
         &self,
         message: Render<'static>,
         responder: Responder<AnsiOutput>,
@@ -42,7 +99,7 @@ impl RendererRouter for RenderHandler {
                 .texts
                 .iter()
                 .map(|rich_text: &RichText| {
-                    crate::ansi_text(
+                    crate::render_ansi_text(
                         &rich_text.text,
                         rich_text.columns,
                         rich_text
@@ -53,5 +110,38 @@ impl RendererRouter for RenderHandler {
                 })
                 .collect(),
         });
+    }
+
+    fn handle_show_output(
+        &self,
+        message: ShowOutput<'static>,
+        responder: Responder<ScreenUpdate>,
+        _next: NextMessage<ShowOutput<'static>>,
+    ) {
+        responder.respond(self.show(&message.entries));
+    }
+
+    fn handle_read_screen(
+        &self,
+        _message: ReadScreen,
+        responder: Responder<ScreenState>,
+        _next: NextMessage<ReadScreen>,
+    ) {
+        let entries = self
+            .screen
+            .borrow()
+            .to_output()
+            .into_iter()
+            .map(|output| match output {
+                Output::Print { text, options, .. } => ScreenOutput::Print {
+                    text,
+                    new_line: options.new_line,
+                    replace: options.replace,
+                },
+                Output::Clear => ScreenOutput::Clear,
+            })
+            .collect();
+
+        responder.respond(ScreenState { entries });
     }
 }

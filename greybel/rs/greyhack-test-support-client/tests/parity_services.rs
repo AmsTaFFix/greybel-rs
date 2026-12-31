@@ -1,19 +1,17 @@
-//! Service installation and configuration failures.
-
-use greybel_test_support::game::Game;
+use greybel_test_support::game::headless::Game;
 use greyhack_behaviour::{LibraryKind, Reward};
 
 use crate::support::game::{
-    fixture_target, join_fixture, router_ssh_network, setup_player, test_client,
+    connect_test_client, create_router_ssh_network, create_ssh_smtp_network, find_fixture_target,
+    join_fixture, setup_player,
 };
-use crate::support::parity::compare_labeled;
-use crate::support::remote::{fixture_account, script_string};
+use crate::support::parity::compare_with_label;
+use crate::support::remote::{build_fixture_account, format_script_string};
 
-/// Repository configuration is valid on a computer; detached and malformed service receivers are not.
 #[tokio::test]
 async fn should_match_intrinsics_for_repository_and_wrong_self_services() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
     client
@@ -34,7 +32,7 @@ async fn should_match_intrinsics_for_repository_and_wrong_self_services() {
         "print stop_service({\"classID\":\"Service\"})".to_owned(),
     ];
 
-    compare_labeled(
+    compare_with_label(
         &client,
         &user,
         &snapshot,
@@ -45,26 +43,27 @@ async fn should_match_intrinsics_for_repository_and_wrong_self_services() {
     client.shutdown();
 }
 
-/// A program hosted on the main router gets the HTTP router-specific service errors.
 #[tokio::test]
 async fn should_match_intrinsics_for_router_http_service_control() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = router_ssh_network(&client, false).await;
+    let network = create_router_ssh_network(&client, false).await;
 
     join_fixture(&client, &network).await;
     client.configure_computer("", "router_ssh").await.unwrap();
-    let target = fixture_target(&network, "ssh");
+
+    let target = find_fixture_target(&network, "ssh");
     let local_ip = target.local_ip.clone();
-    let account = fixture_account(&network, "ssh", "ssh", true);
+    let account = build_fixture_account(&network, "ssh", "ssh", true);
     let public_ip = account.address.clone();
     let password = account.root_password.clone();
+
     client
         .install_fixture_library(
             &local_ip,
             "libhttp.so",
-            vec![crate::support::metaxploit::fixture_weakness(
+            vec![crate::support::metaxploit::build_fixture_weakness(
                 Reward::Shell,
                 &[],
                 "root",
@@ -74,8 +73,9 @@ async fn should_match_intrinsics_for_router_http_service_control() {
         )
         .await
         .unwrap();
+
     let snapshot = client.network_state().await.unwrap();
-    let source = script_string(
+    let source = format_script_string(
         "http = include_lib(\"/lib/libhttp.so\"); print typeof(http); print http.install_service; print http.start_service; print http.stop_service",
     );
     let script = format!(
@@ -83,7 +83,7 @@ async fn should_match_intrinsics_for_router_http_service_control() {
         public_ip, account.port, password, source
     );
 
-    compare_labeled(
+    compare_with_label(
         &client,
         &user,
         &snapshot,
@@ -94,30 +94,66 @@ async fn should_match_intrinsics_for_router_http_service_control() {
     client.shutdown();
 }
 
-/// A CTF object created before its event is deleted returns null from every read.
+#[tokio::test]
+async fn should_match_intrinsics_for_launching_a_service_daemon() {
+    let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
+    let client = connect_test_client(&game).await;
+    let user = setup_player(&client).await;
+    let network = create_ssh_smtp_network(&client).await;
+
+    join_fixture(&client, &network).await;
+
+    let account = build_fixture_account(&network, "mail", "ssh", true);
+    let snapshot = client.network_state().await.unwrap();
+    let script = format!(
+        "remote = get_shell.connect_service(\"{}\", {}, \"root\", \"{}\"); daemon = remote.host_computer.File(\"/server/smtpd\"); print daemon.is_binary; print daemon.size; print remote.launch(\"/server/smtpd\")",
+        account.address, account.port, account.root_password
+    );
+
+    let outcomes = compare_with_label(
+        &client,
+        &user,
+        &snapshot,
+        "services-launch-daemon",
+        &[script],
+    )
+    .await;
+
+    assert!(
+        outcomes[0].output.as_deref().is_some_and(|output| {
+            output.contains("smtpd: this service cannot be started or stopped manually.")
+        }),
+        "services-launch-daemon was not refused: {outcomes:?}"
+    );
+    client.shutdown();
+}
+
 #[tokio::test]
 async fn should_match_intrinsics_for_a_deleted_ctf_event() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = crate::support::game::smtp_network(&client).await;
+    let network = crate::support::game::create_smtp_network(&client).await;
 
     join_fixture(&client, &network).await;
+
     let suffix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
     let name = format!("DeletedCtf{suffix}");
+
     client
         .setup_blockchain("Gb8134", &format!("ctfwallet{suffix}"))
         .await
         .unwrap();
     client.setup_mail("ctfplayer", "mailpass").await.unwrap();
     client.setup_ctf(&name).await.unwrap();
+
     let snapshot = client.network_state().await.unwrap();
     let ctf = snapshot.ctf.as_ref().unwrap();
-    let creator = script_string(&ctf.user);
-    let event = script_string(&ctf.name);
+    let creator = format_script_string(&ctf.user);
+    let event = format_script_string(&ctf.name);
     let script = format!(
         "ctf = get_ctf({creator}, \"oldpass\", {event}); print typeof(ctf); user_input(\"delete\"); print ctf.get_description; print ctf.get_template; print ctf.get_creator_name; print ctf.get_mail_content"
     );
@@ -144,6 +180,7 @@ async fn should_match_intrinsics_for_a_deleted_ctf_event() {
         move || {
             let client = game_client.clone();
             let event_name = game_event.clone();
+
             async move {
                 client.delete_ctf(&event_name).await.unwrap();
             }

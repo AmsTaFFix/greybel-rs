@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { MessageTargetDriver } from 'duplex-driver-worker';
+import { ClientWorkerDriver } from '@typeport/duplex-client-driver-worker';
 import { ProgramChannel } from 'greybel-io-web/program';
 
 import { createPreviewPage } from '../../../src/preview/page';
@@ -20,9 +20,14 @@ export function openPreviewPage(): PreviewPage {
 
   panel.webview.html = createPreviewPage(panel.webview, extension.extensionUri);
 
-  const channel = new ProgramChannel(new MessageTargetDriver(new WebviewTarget(panel.webview)));
+  const page = ClientWorkerDriver.adopt(new WebviewTarget(panel.webview));
+  const channel = new ProgramChannel(page.transport);
 
-  panel.onDidDispose(() => channel.close());
+  page.start();
+  panel.onDidDispose(() => {
+    channel.close();
+    page.dispose();
+  });
 
   return { panel, channel };
 }

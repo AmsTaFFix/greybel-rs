@@ -5,14 +5,11 @@ use std::ptr;
 mod support;
 
 use greybel_interpreter::{Native, ValueType};
-use support::{
-    GREYBEL_TAG, container, differences, is_greybel_only, reference_type, value_type_name,
-};
+use support::{GREYBEL_TAG, container, find_differences, is_greybel_only, to_value_type_name};
 
 use super::client::object::Kind;
-use super::{CLASSES, PLAYER_GLOBALS, global_name};
+use super::{CLASSES, PLAYER_GLOBALS, resolve_global_name};
 
-/// Ensures no game global silently shadows another native.
 #[test]
 fn should_map_each_global_name_to_one_native() {
     let (classes, player_globals) = (CLASSES, PLAYER_GLOBALS);
@@ -21,28 +18,25 @@ fn should_map_each_global_name_to_one_native() {
         .flat_map(|(table, overrides)| {
             table
                 .iter()
-                .map(move |&(key, native)| (global_name(key, overrides), native))
+                .map(move |&(key, native)| (resolve_global_name(key, overrides), native))
         })
         .chain(player_globals.iter().map(|&(name, native)| (name, native)))
         .map(|(name, native)| (name, std::ptr::from_ref::<Native>(native)))
         .collect();
-    let mut seen: HashMap<&str, *const Native> = HashMap::new();
+    let mut native_by_name: HashMap<&str, *const Native> = HashMap::new();
 
     for (name, native) in globals {
-        if let Some(&existing) = seen.get(name) {
+        if let Some(&existing_native) = native_by_name.get(name) {
             assert!(
-                ptr::eq(existing, native),
+                ptr::eq(existing_native, native),
                 "global `{name}` maps to two different natives",
             );
         }
 
-        seen.insert(name, native);
+        native_by_name.insert(name, native);
     }
 }
 
-/// Grey Hack's interpreter finds a name it has no variable for among its intrinsics (`TAC.Context.GetVar`), and a
-/// class's type map holds those intrinsics (`GreyInterpreter.ComputerType` and the like), so every method is also a
-/// global, the same function: `File(host_computer(get_shell), "/")` is `get_shell.host_computer.File("/")`.
 #[test]
 fn should_give_every_game_class_method_as_the_same_global() {
     let globals: HashMap<*const Native, Vec<&str>> = CLASSES
@@ -51,7 +45,7 @@ fn should_give_every_game_class_method_as_the_same_global() {
             table.iter().map(move |&(key, native)| {
                 (
                     std::ptr::from_ref::<Native>(native),
-                    global_name(key, overrides),
+                    resolve_global_name(key, overrides),
                 )
             })
         })
@@ -61,7 +55,7 @@ fn should_give_every_game_class_method_as_the_same_global() {
             globals
         });
 
-    let missing: Vec<String> = Kind::ALL
+    let missing_globals: Vec<String> = Kind::ALL
         .into_iter()
         .filter(|kind| !matches!(kind, Kind::Admin | Kind::AdminNetwork | Kind::AdminComputer))
         .flat_map(|kind| {
@@ -77,12 +71,12 @@ fn should_give_every_game_class_method_as_the_same_global() {
 
             !globals
                 .get(&std::ptr::from_ref::<Native>(native))
-                .is_some_and(|names| names.contains(&global_name(key, overrides)))
+                .is_some_and(|names| names.contains(&resolve_global_name(key, overrides)))
         })
         .map(|(kind, key, _)| format!("{}.{key}", kind.class_id()))
         .collect();
 
-    assert_eq!(missing, Vec::<String>::new());
+    assert_eq!(missing_globals, Vec::<String>::new());
 }
 
 #[test]
@@ -108,6 +102,7 @@ fn should_not_register_admin_class_methods_as_globals() {
 
     for native in globals {
         let pointer = std::ptr::from_ref(native);
+
         if let Some(name) = admin_natives.get(&pointer) {
             assert!(
                 game_natives.contains(&pointer),
@@ -122,15 +117,18 @@ fn should_describe_every_class_method_in_the_api_reference() {
     let mut problems = Vec::new();
 
     for kind in Kind::ALL {
-        let owner = reference_type(kind);
-        let Some(signature) = container().signature(owner) else {
-            problems.push(format!("{owner}: no signature"));
+        let Some(signature) = container().signature_by_class_id(kind.class_id()) else {
+            problems.push(format!(
+                "{}: no signature with this classID",
+                kind.class_id()
+            ));
             continue;
         };
+        let owner = signature.type_name();
         let definitions = signature.definitions();
 
         for &(name, native) in kind.methods() {
-            problems.extend(differences(
+            problems.extend(find_differences(
                 owner,
                 name,
                 native,
@@ -140,9 +138,9 @@ fn should_describe_every_class_method_in_the_api_reference() {
         }
 
         for (name, definition) in definitions {
-            let registered = kind.methods().iter().any(|&(key, _)| key == name);
+            let is_registered = kind.methods().iter().any(|&(key, _)| key == name);
 
-            if definition.is_function() && !registered {
+            if definition.is_function() && !is_registered {
                 problems.push(format!("{owner}.{name}: not registered"));
             }
 
@@ -156,6 +154,18 @@ fn should_describe_every_class_method_in_the_api_reference() {
 }
 
 #[test]
+fn should_give_every_api_class_id_to_a_game_class() {
+    let class_ids: Vec<&str> = Kind::ALL.into_iter().map(Kind::class_id).collect();
+    let unknown: Vec<&str> = container()
+        .signatures()
+        .filter_map(|signature| signature.class_id())
+        .filter(|class_id| !class_ids.contains(class_id))
+        .collect();
+
+    assert_eq!(unknown, Vec::<&str>::new());
+}
+
+#[test]
 fn should_describe_every_global_in_the_api_reference() {
     let general = container()
         .signature("general")
@@ -165,9 +175,9 @@ fn should_describe_every_global_in_the_api_reference() {
 
     for (table, overrides) in CLASSES {
         for &(key, native) in *table {
-            let name = global_name(key, overrides);
+            let name = resolve_global_name(key, overrides);
 
-            problems.extend(differences(
+            problems.extend(find_differences(
                 "general",
                 name,
                 native,
@@ -178,7 +188,7 @@ fn should_describe_every_global_in_the_api_reference() {
     }
 
     for &(name, native) in crate::API.globals().iter().chain(PLAYER_GLOBALS) {
-        problems.extend(differences(
+        problems.extend(find_differences(
             "general",
             name,
             native,
@@ -195,7 +205,7 @@ fn should_describe_every_value_intrinsic_in_the_api_reference() {
     let mut problems = Vec::new();
 
     for kind in ValueType::ALL {
-        let owner = value_type_name(kind);
+        let owner = to_value_type_name(kind);
         let Some(signature) = container().signature(owner) else {
             if !crate::API.intrinsics(kind).is_empty() {
                 problems.push(format!("{owner}: no signature"));
@@ -205,7 +215,7 @@ fn should_describe_every_value_intrinsic_in_the_api_reference() {
         };
 
         for &(name, native) in crate::API.intrinsics(kind) {
-            problems.extend(differences(
+            problems.extend(find_differences(
                 owner,
                 name,
                 native,

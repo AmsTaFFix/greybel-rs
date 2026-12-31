@@ -1,26 +1,20 @@
-//! Shared Grey Hack text for world-reported connection failures.
-//! `net_use` and `rshell_client` format their intrinsic-specific failures locally.
-
 use greyhack_world_assets::GameTextTable;
 
 use crate::protocol::{
     ConnectionFailure, LanFailure, LoginFailure, ServiceFailure, SmtpFailure, StartupFailure,
 };
 
-/// Explains connection refusal for an unpaid, disabled network (`PlayerUtils.ConnectComputer`).
 pub(in crate::game) const UNPAID_REMOTE: &str =
     "can't connect: the remote server has been temporarily disabled due to non-payment";
 
-/// Formats `PlayerUtils.FirewallPingStatus` failures.
-pub(in crate::game) const fn lan_text(failure: LanFailure) -> &'static str {
+pub(in crate::game) const fn format_lan_failure(failure: LanFailure) -> &'static str {
     match failure {
         LanFailure::Unreachable => "Connection refused. Address unreachable",
         LanFailure::Firewall => "Connection refused. The target is behind a firewall.",
     }
 }
 
-/// Formats `PlayerUtils.ConnectComputer` failures.
-pub(in crate::game) fn connection_text(failure: &ConnectionFailure) -> String {
+pub(in crate::game) fn format_connection_failure(failure: &ConnectionFailure) -> String {
     match failure {
         ConnectionFailure::UnknownAddress => "ip address not found".to_owned(),
         ConnectionFailure::RouterUnavailable => "router is down".to_owned(),
@@ -36,13 +30,12 @@ pub(in crate::game) fn connection_text(failure: &ConnectionFailure) -> String {
             format!("can't connect: service not found behind the port {port}")
         }
         ConnectionFailure::DisabledNetwork => UNPAID_REMOTE.to_owned(),
-        ConnectionFailure::Startup(failures) => startup_text(failures),
-        ConnectionFailure::Lan(failure) => lan_text(*failure).to_owned(),
+        ConnectionFailure::Startup(failures) => format_startup_failures(failures),
+        ConnectionFailure::Lan(failure) => format_lan_failure(*failure).to_owned(),
     }
 }
 
-/// Formats `Computer.CheckInicio` failures as one line per startup file preventing boot.
-pub(in crate::game) fn startup_text(failures: &[StartupFailure]) -> String {
+pub(in crate::game) fn format_startup_failures(failures: &[StartupFailure]) -> String {
     failures
         .iter()
         .map(|failure| match failure {
@@ -58,8 +51,7 @@ pub(in crate::game) fn startup_text(failures: &[StartupFailure]) -> String {
         .collect()
 }
 
-/// Formats `Networking.CheckServiceOnline` failures.
-pub(in crate::game) fn service_text(failure: &ServiceFailure) -> String {
+pub(in crate::game) fn format_service_failure(failure: &ServiceFailure) -> String {
     match failure {
         ServiceFailure::NoInternet => "No internet access.".to_owned(),
         ServiceFailure::HostDown => "Remote host is down".to_owned(),
@@ -78,7 +70,7 @@ pub(in crate::game) fn service_text(failure: &ServiceFailure) -> String {
         ServiceFailure::UnexpectedLibrary(name) => {
             format!("Unexpected library found. Not a valid {name} library.")
         }
-        ServiceFailure::Lan(failure) => lan_text(*failure).to_owned(),
+        ServiceFailure::Lan(failure) => format_lan_failure(*failure).to_owned(),
         ServiceFailure::RemoteNetworkDown => {
             "Unable to connect: The target is not accessible due to a remote network connection error."
                 .to_owned()
@@ -86,19 +78,17 @@ pub(in crate::game) fn service_text(failure: &ServiceFailure) -> String {
     }
 }
 
-/// Formats `PlayerUtils.ConnectToService` failures.
-pub(in crate::game) fn login_text(failure: &LoginFailure) -> String {
+pub(in crate::game) fn format_login_failure(failure: &LoginFailure) -> String {
     match failure {
         LoginFailure::InvalidService => "Invalid service ID".to_owned(),
-        LoginFailure::Connection(failure) => connection_text(failure),
-        LoginFailure::Service(failure) => service_text(failure),
+        LoginFailure::Connection(failure) => format_connection_failure(failure),
+        LoginFailure::Service(failure) => format_service_failure(failure),
         LoginFailure::IncorrectPassword => "can't connect: incorrect user/password".to_owned(),
-        LoginFailure::AccountInactive => inactive_account(),
+        LoginFailure::AccountInactive => read_inactive_account_text(),
     }
 }
 
-/// Formats `PlayerUtils.GetSmtpServer` failures.
-pub(in crate::game) fn smtp_text(failure: SmtpFailure) -> String {
+pub(in crate::game) fn format_smtp_failure(failure: SmtpFailure) -> String {
     match failure {
         SmtpFailure::InvalidAddress => "invalid IP address".to_owned(),
         SmtpFailure::HostDown => "host is down".to_owned(),
@@ -110,8 +100,7 @@ pub(in crate::game) fn smtp_text(failure: SmtpFailure) -> String {
     }
 }
 
-/// Returns Grey Hack's `ACCOUNT_DISABLED` text when the account's NPC is dead or fired.
-pub(in crate::game) fn inactive_account() -> String {
+pub(in crate::game) fn read_inactive_account_text() -> String {
     GameTextTable::english()
         .get("ACCOUNT_DISABLED")
         .unwrap_or("ACCOUNT_DISABLED")

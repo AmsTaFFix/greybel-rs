@@ -12,7 +12,7 @@ impl Key {
         let text = text.into();
 
         Self {
-            hash: KeyHash::of_text(&text),
+            hash: KeyHash::from_text(&text),
             value: Value::String(text),
         }
     }

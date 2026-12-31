@@ -1,5 +1,3 @@
-//! Operations on police traffic networks (`TrafficNetIntrinsics`).
-
 use greyhack_world_router::RouteTable;
 
 use crate::objects::ObjectTableExt;
@@ -79,7 +77,7 @@ pub(crate) fn register<
                 .modules
                 .module::<crate::SmartDevicesModule>()
                 .traffic
-                .locate_vehicle_from(
+                .locate_vehicle_by_camera(
                     computer,
                     &message.license_plate,
                     &message.password,

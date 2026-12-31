@@ -10,7 +10,7 @@ impl<T: Copy> FixedValueStack<T> {
         Self::new(capacity, default, false)
     }
 
-    pub(crate) fn growable(default: T) -> Self {
+    pub(crate) fn new_growable(default: T) -> Self {
         Self::new(4, default, true)
     }
 

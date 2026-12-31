@@ -9,8 +9,6 @@ use crate::game::client::server::{program, respond, server};
 use crate::game::session_mut;
 use crate::protocol::AdminSudo;
 
-/// Switches the current session to root on its computer for root-only script operations.
-/// Not available in Grey Hack.
 #[native(method)]
 pub fn sudo(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
     if !is_admin(vm, this, "sudo") {

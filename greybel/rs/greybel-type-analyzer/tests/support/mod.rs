@@ -1,5 +1,3 @@
-//! Shared analysis, source-marker, and workspace helpers for integration tests.
-
 #![allow(dead_code)]
 
 pub mod assignments;
@@ -12,14 +10,22 @@ pub mod documents;
 pub mod features;
 pub mod ignores;
 pub mod import_path;
+pub mod import_references;
 pub mod infer;
 pub mod inlay;
 pub mod instances;
 pub mod keywords;
-pub mod narrowing;
+pub mod member_references;
+pub mod overrides;
+pub mod programs;
 pub mod ranges;
+pub mod script_window;
+pub mod shared_calls;
 pub mod type_definition;
 pub mod type_expr;
+pub mod type_refinement;
+pub mod type_scope;
+pub mod unreachable;
 pub mod workspace;
 
 use greybel_core::Position;
@@ -31,12 +37,10 @@ pub fn uri(path: &str) -> Uri {
     Uri::memory(path)
 }
 
-/// Creates an empty workspace using the analyzer's document options for `dialect`.
 pub fn new_workspace(dialect: Dialect) -> Workspace<Database> {
     Workspace::with_database(Database::default(), Analyzer::document_options(dialect))
 }
 
-/// Creates a workspace containing only `source` at [`PATH`].
 pub fn with_document(dialect: Dialect, source: &str) -> Workspace<Database> {
     let mut workspace = new_workspace(dialect);
 
@@ -49,7 +53,6 @@ pub fn globals(dialect: Dialect, source: &str, names: &[&str]) -> Vec<String> {
     globals_in(&with_document(dialect, source), PATH, names)
 }
 
-/// Returns displayed types of the globals `names` in the file at `path`.
 pub fn globals_in(workspace: &Workspace<Database>, path: &str, names: &[&str]) -> Vec<String> {
     let analysis = Analyzer::new(workspace)
         .analysis(&uri(path))
@@ -58,7 +61,6 @@ pub fn globals_in(workspace: &Workspace<Database>, path: &str, names: &[&str]) -
     names.iter().map(|name| global(analysis, name)).collect()
 }
 
-/// Returns the displayed type of global `name` in the document at [`PATH`].
 pub fn main_global(workspace: &Workspace<Database>, name: &str) -> String {
     globals_in(workspace, PATH, &[name]).remove(0)
 }
@@ -71,7 +73,6 @@ pub fn global(analysis: &Analysis, name: &str) -> String {
     analysis.display(ty).to_string()
 }
 
-/// Returns displayed types of `names` in the scope of the source's `index`th function.
 pub fn locals(analysis: &Analysis, index: usize, names: &[&str]) -> Vec<String> {
     let function = analysis.model().functions().nth(index).expect("a function");
     let scope = ScopeId::Function(function);
@@ -88,16 +89,15 @@ pub fn locals(analysis: &Analysis, index: usize, names: &[&str]) -> Vec<String> 
         .collect()
 }
 
-pub fn miniscript(source: &str, names: &[&str]) -> Vec<String> {
+pub fn miniscript_globals(source: &str, names: &[&str]) -> Vec<String> {
     globals(Dialect::MiniScript, source, names)
 }
 
-pub fn greyscript(source: &str, names: &[&str]) -> Vec<String> {
+pub fn greyscript_globals(source: &str, names: &[&str]) -> Vec<String> {
     globals(Dialect::GreyScript, source, names)
 }
 
-/// Removes every `|` marker from `source` and returns the resulting text and each marker's 1-based position.
-pub fn marked(source: &str) -> (String, Vec<Position>) {
+pub fn parse_markers(source: &str) -> (String, Vec<Position>) {
     let mut text = String::new();
     let mut positions = Vec::new();
     let (mut line, mut column) = (1, 1);

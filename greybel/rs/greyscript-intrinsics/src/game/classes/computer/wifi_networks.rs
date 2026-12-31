@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::computer;
+use super::find_computer;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, raise, server, settle};
 use crate::protocol::{ComputerWifiNetworks, WifiScan};
@@ -11,7 +11,7 @@ pub fn wifi_networks(
     this: &Value,
     net_device: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let Some(access) = computer(vm, this, "wifi_networks") else {
+    let Some(access) = find_computer(vm, this, "wifi_networks") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let Some(device) = net_device.as_str() else {
@@ -33,15 +33,13 @@ pub fn wifi_networks(
         server(vm)?.send_computer_wifi_networks(&message),
         move |vm, networks| {
             networks
-                .map(|scan| scan.map(|scan| network_value(vm, &name, scan)))
+                .map(|scan| scan.map(|scan| create_network_value(vm, &name, scan)))
                 .map_err(|failure| raise("wifi_networks", failure))
         },
     ))
 }
 
-/// Lists networks as `<bssid> <power>% <essid>`, or returns the game's string for a missing or non-Wi-Fi card
-/// `device`.
-fn network_value(vm: &mut Vm, device: &str, scan: WifiScan) -> Value {
+fn create_network_value(vm: &mut Vm, device: &str, scan: WifiScan) -> Value {
     match scan {
         WifiScan::NoDevice => Value::from(format!("wifi_networks: {device} not found.")),
         WifiScan::NotWifi => Value::from(format!("wifi_networks: {device} is not a wifi card.")),

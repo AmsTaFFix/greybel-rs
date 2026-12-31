@@ -31,28 +31,28 @@ fn should_get_whole_words_only() {
 fn should_start_a_compound_keyword_with_end() {
     let compounds = CompoundKeywordTable::new(&[KEYWORDS]);
 
-    let end = compounds.start(Keyword::End).unwrap();
+    let end_compound = compounds.start(Keyword::End).unwrap();
 
-    assert!(!end.alone);
-    assert_eq!(end.keyword_for("if"), Some(Keyword::EndIf));
-    assert_eq!(end.keyword_for("iff"), None);
+    assert!(!end_compound.is_standalone);
+    assert_eq!(end_compound.find_keyword("if"), Some(Keyword::EndIf));
+    assert_eq!(end_compound.find_keyword("iff"), None);
 }
 
 #[test]
 fn should_start_a_compound_keyword_with_else_that_may_stand_alone() {
     let compounds = CompoundKeywordTable::new(&[KEYWORDS]);
 
-    let other = compounds.start(Keyword::Else).unwrap();
+    let else_compound = compounds.start(Keyword::Else).unwrap();
 
-    assert!(other.alone);
-    assert_eq!(other.keyword_for("if"), Some(Keyword::ElseIf));
+    assert!(else_compound.is_standalone);
+    assert_eq!(else_compound.find_keyword("if"), Some(Keyword::ElseIf));
 }
 
 #[test]
 fn should_start_no_compound_keyword_with_a_single_word_text() {
     let compounds = CompoundKeywordTable::new(&[KEYWORDS]);
 
-    let start = compounds.start(Keyword::If);
+    let if_compound = compounds.start(Keyword::If);
 
-    assert!(start.is_none());
+    assert!(if_compound.is_none());
 }

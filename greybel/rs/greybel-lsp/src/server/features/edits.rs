@@ -12,7 +12,9 @@ impl Server {
         &mut self,
         params: lsp::CodeActionParams,
     ) -> Result<Option<Vec<lsp::CodeActionResponse>>> {
-        let Some(document) = AnalyzedDocument::of(self, &params.text_document.uri)? else {
+        let Some(document) =
+            AnalyzedDocument::resolve_with_analysis(self, &params.text_document.uri)?
+        else {
             return Ok(None);
         };
 
@@ -30,30 +32,35 @@ impl Server {
         &mut self,
         params: lsp::DocumentFormattingParams,
     ) -> Result<Option<Vec<lsp::TextEdit>>> {
-        let uri = Self::requested_uri(&params.text_document.uri)?;
+        let uri = Self::parse_uri(&params.text_document.uri)?;
 
-        if !self.settings.formatter {
+        if !self.settings.features.formatting {
             return Ok(None);
         }
 
         let Some(file) = self.workspace.file(&uri) else {
             return Ok(None);
         };
-        let parse = file.parse(self.workspace.db());
+        let settings = self.settings_for(&uri);
+        let parse = file.parse_with_comments(self.workspace.db());
         let (Some(ast), []) = (parse.ast(), parse.errors()) else {
             return Ok(None);
         };
         let options = TranspileOptions {
             dialect: self.dialect,
-            mode: BuildMode::Beautify(self.settings.beautify_options()),
+            mode: BuildMode::Beautify(settings.beautify_options()),
             dev_mode: true,
-            strict_mode: self.settings.strict_mode,
+            strict_mode: settings.source.strict_mode,
             retain_multiline_strings: true,
             ..TranspileOptions::default()
         };
-        let Ok(beautified_text) = Transpiler::new(&options).emit(ast) else {
+        let Ok(mut beautified_text) = Transpiler::new(&options).emit(ast) else {
             return Ok(None);
         };
+
+        if ast.source().ends_with('\n') && !beautified_text.ends_with('\n') {
+            beautified_text.push('\n');
+        }
 
         if beautified_text == ast.source() {
             return Ok(Some(Vec::new()));

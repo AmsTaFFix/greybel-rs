@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useContext } from 'preact/hooks';
 
-import { Link } from '../protocol.generated.js';
+import { Link } from '../api-reference.client.generated.js';
 import { ReferenceContext, getLinkedId } from './reference-context.js';
 
 export function LinkTo({
@@ -14,7 +14,6 @@ export function LinkTo({
   link: Link;
   className?: string;
   title?: string;
-  /** Called when the link is followed on the page, after it scrolls there. */
   onFollow?: () => void;
   children: ComponentChildren;
 }) {

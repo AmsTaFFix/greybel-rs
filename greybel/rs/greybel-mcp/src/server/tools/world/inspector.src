@@ -1,0 +1,112 @@
+// Describes the simulated world for the MCP `world` tool: params are the mode, a public IP, a LAN IP, a limit and a
+// path to list files below.
+#import admin from "greybel:admin"
+
+mode = params[0]
+limit = params[3].to_int
+
+domain_of = function(ip)
+	for line in whois(ip).split(char(10))
+		if line.indexOf("Domain name:") == 0 then return line[12:].trim
+	end for
+	return ""
+end function
+
+describe_item = function(item)
+	kind = "file"
+	if item.is_folder then kind = "folder"
+	if item.is_binary and not item.is_folder then kind = "binary"
+	return "  " + item.path + "  " + item.permissions + " " + item.owner + ":" + item.group + " " + item.size + " " + kind
+end function
+
+listing = function(folder, depth, lines)
+	for item in folder.get_folders + folder.get_files
+		if lines.len >= limit then return
+		lines.push(describe_item(item))
+		if item.is_folder and depth > 1 then listing(item, depth - 1, lines)
+	end for
+end function
+
+print_files = function(computer, path)
+	item = computer.File(path)
+	if not item then exit("There is no file or folder at " + path + ".")
+	print("Files below " + item.path + " (at most " + limit + "):")
+	lines = []
+	if item.is_folder then listing(item, 3, lines) else lines.push(describe_item(item))
+	print(lines.join(char(10)))
+end function
+
+path = params[4]
+if path == "" then path = "/"
+
+if mode == "files" then
+	print_files(get_shell.host_computer, path)
+else if mode == "overview" then
+	computer = get_shell.host_computer
+	networks = admin.networks
+	print("Seed: " + admin.seed)
+	print("Player: computer " + computer.get_name + ", public IP " + computer.public_ip + ", LAN IP " + computer.local_ip + ", user " + active_user)
+	first_networks = networks[:limit]
+	print("Networks generated so far: " + networks.len + ", the first " + first_networks.len + " below. Every valid public IP has a network, generated when a program first reaches it.")
+	for ip in first_networks
+		router = get_router(ip)
+		if not router then continue
+		ports = router.used_ports
+		services = []
+		for port in ports
+			services.push(port.port_number + " " + router.port_info(port))
+		end for
+		line = "  " + ip
+		domain = domain_of(ip)
+		if domain then line = line + " (" + domain + ")"
+		print(line + ": " + router.devices_lan_ip.len + " devices; ports: " + services.join(", "))
+	end for
+else if mode == "network" then
+	ip = params[1]
+	router = get_router(ip)
+	if not router then exit("There is no network at " + ip + ".")
+	print("Network " + ip + ": router " + router.local_ip + ", ESSID " + router.essid_name + ", BSSID " + router.bssid_name + ", kernel_router.so " + router.kernel_version)
+	print(whois(ip))
+	rules = router.firewall_rules
+	if rules.len then print("Firewall rules: " + rules.join(", ")) else print("Firewall rules: none")
+	print("Ports:")
+	for port in router.used_ports
+		state = "open"
+		if port.is_closed then state = "closed"
+		print("  " + port.port_number + " " + state + " -> " + port.get_lan_ip + ": " + router.port_info(port))
+	end for
+	print("Devices:")
+	for lan_ip in router.devices_lan_ip
+		ports = router.device_ports(lan_ip)
+		services = []
+		if typeof(ports) == "list" then
+			for port in ports
+				services.push(port.port_number + " " + router.port_info(port))
+			end for
+		end if
+		print("  " + lan_ip + ": " + services.join(", "))
+	end for
+else
+	ip = params[1]
+	lan_ip = params[2]
+	shell = admin.network(ip).computer(lan_ip).shell("root")
+	if not shell then exit("There is no computer at " + lan_ip + " in the network " + ip + ".")
+	computer = shell.host_computer
+	print("Computer " + computer.get_name + " at " + lan_ip + " in " + ip)
+	users = []
+	home = computer.File("/home")
+	if home then
+		for folder in home.get_folders
+			users.push(folder.name)
+		end for
+	end if
+	print("Users: root, " + users.join(", "))
+	ports = []
+	for port in computer.get_ports
+		ports.push(port.port_number)
+	end for
+	print("Ports: " + ports.join(", "))
+	print("Processes:")
+	print(computer.show_procs)
+	print_files(computer, path)
+end if

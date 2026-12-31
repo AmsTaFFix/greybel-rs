@@ -1,8 +1,8 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::coin_id;
+use super::find_coin_id;
 use crate::error::IntrinsicError;
-use crate::game::classes::wallet::reset_password_argument;
+use crate::game::classes::wallet::validate_password_argument;
 use crate::game::client::check::proceed;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::CoinResetPasswordCoin;
@@ -13,10 +13,10 @@ pub fn reset_password_coin(
     this: &Value,
     #[name = "newPassword"] new_password: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let Some(id) = coin_id(vm, this) else {
+    let Some(id) = find_coin_id(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
-    let password = proceed!(reset_password_argument(new_password));
+    let password = proceed!(validate_password_argument(new_password));
 
     let message = CoinResetPasswordCoin {
         program: program(vm)?,
@@ -27,6 +27,6 @@ pub fn reset_password_coin(
     Ok(respond(
         vm,
         server(vm)?.send_coin_reset_password_coin(&message),
-        |_, outcome| outcome.response("reset_password"),
+        |_, outcome| outcome.into_value("reset_password"),
     ))
 }

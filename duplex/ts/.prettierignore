@@ -1,8 +1,0 @@
-**/node_modules/
-**/dist/
-**/dist-test/
-**/out/
-**/.vscode-test/
-**/.vscode-test-web/
-**/*.generated.*
-**/src/crates/

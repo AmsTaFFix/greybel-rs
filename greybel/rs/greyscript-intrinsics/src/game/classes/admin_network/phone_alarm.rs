@@ -1,11 +1,10 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::{alarm_map, public_ip};
+use super::{create_alarm_map, find_public_ip};
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminPhoneAlarm;
 
-/// Reads an NPC smartphone's alarm after finalizing any completed lateness update.
 #[native(method)]
 pub fn phone_alarm(
     vm: &mut Vm,
@@ -14,7 +13,7 @@ pub fn phone_alarm(
 ) -> Result<NativeFuture, IntrinsicError> {
     const NAME: &str = "phone_alarm";
 
-    let Some(public_ip) = public_ip(vm, this, NAME) else {
+    let Some(public_ip) = find_public_ip(vm, this, NAME) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let Some(user) = user.as_str() else {
@@ -29,6 +28,6 @@ pub fn phone_alarm(
     Ok(respond(
         vm,
         server(vm)?.send_admin_phone_alarm(&message),
-        alarm_map,
+        create_alarm_map,
     ))
 }

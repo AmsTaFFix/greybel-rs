@@ -1,0 +1,79 @@
+{
+  "$meta": {
+    "description": "A `widget` object is a label, button, input field, text area, checkbox, dropdown, list or progress bar in a [window](#WINDOW), returned by the `add_` methods of a window or [container](#CONTAINER). Which methods apply depends on the kind of widget; the others raise a runtime error. After the widget is removed or its window closes, its methods return `null`, even when a new widget uses the same id.",
+    "example": [
+      "w = create_window(\"Example\")",
+      "level = w.add_dropdown(\"level\", [\"low\", \"high\"])",
+      "level.set_items([\"low\", \"medium\", \"high\"])",
+      "level.set_value(2)",
+      "w.show"
+    ]
+  },
+  "set_text": {
+    "description": "Changes the text of a label, button or checkbox and returns `1`. `\"set_text: Invalid arguments\"` is returned when `text` is not a `string`. Raises a runtime error when `text` is longer than 4000 characters, when the window's text would exceed 12000 characters, or when the widget has no text. Returns `null` when the widget was removed or its window is closed.",
+    "example": [
+      "w = create_window(\"Example\")",
+      "status = w.add_label(\"status\", \"Waiting\")",
+      "status.set_text(\"Done\")"
+    ]
+  },
+  "set_value": {
+    "description": "Changes the value of the widget and returns `1`: a `string` for an input field or text area; a `number` for a checkbox (non-zero checks it), a dropdown or list (the index of the selected item, `-1` for none in a list) or a progress bar (`0` to `1`). Raises a runtime error when the widget has no value (labels and buttons) or the value has the wrong type or is out of range. Returns `null` when the widget was removed or its window is closed.",
+    "example": [
+      "w = create_window(\"Example\")",
+      "bar = w.add_progress(\"bar\")",
+      "bar.set_value(0.75)"
+    ]
+  },
+  "set_items": {
+    "description": "Replaces the items of a dropdown or list and returns `1`. The selection resets: a dropdown selects the first item and a list selects none. `\"set_items: Invalid arguments\"` is returned when `items` is not a `list` of `string`s. Raises a runtime error for more than 100 items or an item longer than 64 characters, when the widget has no items, or when the window's 400 list rows or 12000 characters of text would be exceeded. Returns `null` when the widget was removed or its window is closed.",
+    "example": [
+      "w = create_window(\"Example\")",
+      "files = w.add_list(\"files\")",
+      "files.set_items([\"a.txt\", \"b.txt\"])"
+    ]
+  },
+  "set_enabled": {
+    "description": "Enables the widget when `enabled` is non-zero and disables it otherwise, then returns `1`. A disabled widget sends no events. `\"set_enabled: Invalid arguments\"` is returned when `enabled` is not a `number`. Only buttons, input fields, text areas, checkboxes, dropdowns and lists can be disabled; other widgets raise a runtime error. Returns `null` when the widget was removed or its window is closed.",
+    "example": [
+      "w = create_window(\"Example\")",
+      "ok = w.add_button(\"ok\", \"OK\")",
+      "ok.set_enabled(0)"
+    ]
+  },
+  "set_visible": {
+    "description": "Shows the widget when `visible` is non-zero and hides it otherwise, then returns `1`. Hidden widgets, and widgets inside a hidden container, send no events. `\"set_visible: Invalid arguments\"` is returned when `visible` is not a `number`. Returns `null` when the widget was removed or its window is closed.",
+    "example": [
+      "w = create_window(\"Example\")",
+      "advanced = w.add_checkbox(\"advanced\", \"Advanced\")",
+      "advanced.set_visible(0)"
+    ]
+  },
+  "set_color": {
+    "description": "Sets the color of a button or progress bar to `color`, written as `\"#RRGGBB\"`, and returns `1`. `\"set_color: Invalid arguments\"` is returned when `color` is not a `string`. Raises a runtime error for other widgets and for any other color format. Returns `null` when the widget was removed or its window is closed.",
+    "example": [
+      "w = create_window(\"Example\")",
+      "bar = w.add_progress(\"bar\", 0.3)",
+      "bar.set_color(\"#FF5555\")"
+    ]
+  },
+  "get_value": {
+    "description": "Returns the value of the widget: a `string` for an input field or text area; a `number` for a checkbox (`0` or `1`), a dropdown or list (the index of the selected item, `-1` for none in a list) or a progress bar. The user's changes arrive with events, so the value is the one of the last event [wait_event](#WINDOW_WAIT_EVENT) or [poll_event](#WINDOW_POLL_EVENT) returned, or the last value the script set. Returns `null` for labels and buttons, and when the widget was removed or its window is closed.",
+    "example": [
+      "w = create_window(\"Example\")",
+      "name = w.add_input(\"name\")",
+      "w.add_button(\"ok\", \"OK\")",
+      "w.show",
+      "event = w.wait_event",
+      "if event != null then print(name.get_value)"
+    ]
+  },
+  "remove": {
+    "description": "Removes the widget and returns `1`. The removed widget no longer counts toward the window limits, and its id can be used again. Returns `null` when the widget was removed or its window is closed, which includes a second call.",
+    "example": [
+      "w = create_window(\"Example\")",
+      "hint = w.add_label(\"hint\", \"Loading\")",
+      "hint.remove"
+    ]
+  }
+}

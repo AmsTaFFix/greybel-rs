@@ -11,16 +11,16 @@ fn should_hold_every_command_the_game_registers() {
 
 #[test]
 fn should_hold_commands_without_the_command_header() {
-    let headerless = ["bash", "debug_net", "masterkey", "ssh"];
+    let headerless_commands = ["bash", "debug_net", "masterkey", "ssh"];
 
-    let found: Vec<bool> = headerless
+    let header_checks: Vec<bool> = headerless_commands
         .iter()
         .map(|command| {
             Script::find(command).is_some_and(|script| !script.source.starts_with("//command: "))
         })
         .collect();
 
-    assert_eq!(found, [true; 4]);
+    assert_eq!(header_checks, [true; 4]);
 }
 
 #[test]
@@ -29,14 +29,14 @@ fn should_have_a_script_for_every_script_file_of_the_base_layout() {
         .folder("bin")
         .expect("the layout has /bin");
 
-    let missing: Vec<&str> = bin
+    let missing_scripts: Vec<&str> = bin
         .files
         .iter()
         .filter(|file| file.file_type == 1 && Script::find(&file.name).is_none())
         .map(|file| file.name.as_str())
         .collect();
 
-    assert!(missing.is_empty(), "{missing:?}");
+    assert!(missing_scripts.is_empty(), "{missing_scripts:?}");
 }
 
 #[test]
@@ -101,28 +101,20 @@ fn should_hold_every_name_list() {
 }
 
 #[test]
-fn should_answer_the_usage_texts_the_scripts_ask_for_except_three_the_game_lacks() {
+fn should_return_the_usage_texts_the_scripts_request_except_the_one_the_game_lacks() {
     let texts = GameTextTable::english();
-    let missing: std::collections::BTreeSet<String> = Script::all()
+    let missing_usage_keys: std::collections::BTreeSet<String> = Script::all()
         .iter()
         .flat_map(|script| script.source.split("command_info(\"").skip(1))
-        .filter_map(|others| others.split('"').next())
+        .filter_map(|call_suffix| call_suffix.split('"').next())
         .map(str::to_uppercase)
         .filter(|key| texts.get(key).is_none())
         .collect();
-    let missing: Vec<String> = missing.into_iter().collect();
+    let missing_usage_keys: Vec<String> = missing_usage_keys.into_iter().collect();
 
     assert_eq!(
-        (texts.locale(), texts.len(), missing),
-        (
-            "en",
-            1641,
-            vec![
-                "CD_USAGE".to_owned(),
-                "REPOD_USAGE".to_owned(),
-                "RSHELLD_USAGE".to_owned()
-            ]
-        )
+        (texts.locale(), texts.len(), missing_usage_keys),
+        ("en", 1669, vec!["CD_USAGE".to_owned()])
     );
 }
 
@@ -144,9 +136,9 @@ fn should_hold_the_reserved_address_ranges() {
 
 #[test]
 fn should_hold_the_world_items_random_content_is_drawn_from() {
-    let items = greyhack_world_assets::WorldItemTable::get();
+    let items = greyhack_world_assets::WorldItemTable::load();
     let texts = GameTextTable::english();
-    let missing: Vec<&str> = items
+    let missing_item_texts: Vec<&str> = items
         .texts
         .iter()
         .chain(&items.neurobox_texts)
@@ -159,7 +151,7 @@ fn should_hold_the_world_items_random_content_is_drawn_from() {
             items.images.len(),
             items.texts.len(),
             items.neurobox_texts.len(),
-            missing
+            missing_item_texts
         ),
         (27, 17, 9, Vec::new())
     );

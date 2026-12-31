@@ -1,7 +1,9 @@
 use std::sync::OnceLock;
 
 use greybel_core::Dialect;
-use meta_utils::{BaseType, Container, DEFAULT_LANGUAGE, LocalizedDefinition, TypeLookup};
+use meta_utils::{
+    BaseType, Container, DEFAULT_LANGUAGE, LocalizedDefinition, Signature, TypeLookup,
+};
 use rustc_hash::FxHashSet;
 
 use crate::types::ApiFunction;
@@ -152,6 +154,30 @@ impl Api {
             TypeLookup::Class(signature) => Some(signature.type_name()),
             _ => None,
         }
+    }
+
+    pub(crate) fn class_of_id(self, class_id: &str) -> Option<&'static str> {
+        self.container
+            .signature_by_class_id(class_id)
+            .map(Signature::type_name)
+    }
+
+    pub(crate) fn class_id(self, type_name: &str) -> Option<&'static str> {
+        self.container.signature(type_name)?.class_id()
+    }
+
+    /// A map type without a `classID`, such as `windowEvent`, is a plain `map` to `typeof`.
+    pub(crate) fn is_plain_map(self, type_name: &str) -> bool {
+        self.class_id(type_name).is_none() && self.inherits(type_name, BaseType::Map.as_str())
+    }
+
+    /// Returns the `classID` when it differs from the API type name.
+    pub(crate) fn other_class_id(self, name: &str) -> Option<&'static str> {
+        if self.class_of_id(name).is_some() {
+            return None;
+        }
+
+        self.class_id(name)
     }
 
     pub(crate) fn lookup_type(self, name: &str) -> TypeLookup<'static> {

@@ -1,5 +1,3 @@
-//! Coins, bank accounts, offers, wallets, and typed economy failures.
-
 mod blockchain;
 mod failure;
 mod wallet;

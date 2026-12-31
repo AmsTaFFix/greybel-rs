@@ -1,0 +1,40 @@
+// Items of each kind that minor 1 adds, for the Rust, C# and GreyScript tests of typecast-termbase's minors.
+
+enum Side {
+    Top,
+    Bottom,
+    Left,
+}
+
+struct Point {
+    x: i32,
+    y: i32,
+    z: i32 = 7,
+}
+
+struct Note {
+    title: string,
+    side: Side,
+    is_wide: bool,
+    heading: string,
+    rank: u8,
+    count: u32 = 3,
+    tags: list<string> = ["new"],
+    limit: u32? = null,
+}
+
+union Shape {
+    Dot { at: Point, size: u32 = 1 },
+    Mark { at: Point, side: Side },
+    Ring { at: Point, radius: u32 },
+}
+
+union Report {
+    Status { note: Note, points: list<Point>, level: Side = Bottom },
+    Alert { message: string },
+}
+
+struct Sample {
+    shapes: list<Shape>,
+    reports: list<Report>,
+}

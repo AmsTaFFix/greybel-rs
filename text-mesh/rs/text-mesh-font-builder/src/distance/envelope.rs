@@ -1,4 +1,3 @@
-/// Lower-envelope queries for the Felzenszwalb-Huttenlocher 1D distance transform.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LowerEnvelope {
     columns: Vec<usize>,
@@ -20,17 +19,17 @@ impl LowerEnvelope {
         envelope
     }
 
-    fn position(column: usize) -> i64 {
+    fn to_position(column: usize) -> i64 {
         2 * column as i64 + 1
     }
 
     fn push(&mut self, column: usize, value: i64) {
-        let position = Self::position(column);
+        let position = Self::to_position(column);
 
         while let (Some(&last), Some(&last_value), Some(&start)) =
             (self.columns.last(), self.values.last(), self.starts.last())
         {
-            let last_position = Self::position(last);
+            let last_position = Self::to_position(last);
             let intersection = ((value + position * position)
                 - (last_value + last_position * last_position))
                 as f64
@@ -55,7 +54,6 @@ impl LowerEnvelope {
         self.starts.push(f64::NEG_INFINITY);
     }
 
-    /// Smallest value at `position` and the column it comes from.
     #[must_use]
     pub fn query(&self, position: i64) -> Option<(i64, usize)> {
         if self.columns.is_empty() {
@@ -67,7 +65,7 @@ impl LowerEnvelope {
             .partition_point(|&start| start <= position as f64)
             .saturating_sub(1);
         let column = self.columns[index];
-        let offset = position - Self::position(column);
+        let offset = position - Self::to_position(column);
 
         Some((offset * offset + self.values[index], column))
     }

@@ -20,10 +20,9 @@ export interface DebugPanelConfiguration {
   readonly onStop: () => void;
 }
 
-/** Shown during a debug run: the stop, the call stack, variables, watch expressions and the console. */
 export function DebugPanel({ terminal, onResume, onStop }: DebugPanelConfiguration) {
   const { session, debug } = terminal;
-  const isStopped = terminal.state === 'stopped';
+  const isPaused = terminal.state === 'stopped';
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const [frames, setFrames] = useState<readonly StackFrame[]>([]);
   const [frameIndex, setFrameIndex] = useState(0);
@@ -31,7 +30,7 @@ export function DebugPanel({ terminal, onResume, onStop }: DebugPanelConfigurati
   const [problem, setProblem] = useState<string>();
 
   useEffect(() => {
-    if (!isStopped) return;
+    if (!isPaused) return;
 
     let isLatest = true;
 
@@ -50,12 +49,12 @@ export function DebugPanel({ terminal, onResume, onStop }: DebugPanelConfigurati
     return () => {
       isLatest = false;
     };
-  }, [session, isStopped, debug.stop]);
+  }, [session, isPaused, debug.stopNumber]);
 
   const frame = frames[frameIndex];
 
   useEffect(() => {
-    if (!isStopped || frame === undefined) return;
+    if (!isPaused || frame === undefined) return;
 
     let isLatest = true;
 
@@ -82,7 +81,7 @@ export function DebugPanel({ terminal, onResume, onStop }: DebugPanelConfigurati
     return () => {
       isLatest = false;
     };
-  }, [session, isStopped, frame]);
+  }, [session, isPaused, frame]);
 
   const selectFrame = (index: number) => {
     setFrameIndex(index);
@@ -97,13 +96,13 @@ export function DebugPanel({ terminal, onResume, onStop }: DebugPanelConfigurati
   const status = debug.describeStop((location) => session.describeLocation(location)) ?? 'Running';
 
   return (
-    <div class={`debug-panel${isStopped ? ' stopped' : ' running'}`}>
+    <div class={`debug-panel${isPaused ? ' stopped' : ' running'}`}>
       <div class="debug-toolbar">
         <span class="debug-status">{status}</span>
         <button
           type="button"
           class="debug-continue"
-          disabled={!isStopped}
+          disabled={!isPaused}
           onClick={() => {
             onResume();
             session.resume();
@@ -111,16 +110,16 @@ export function DebugPanel({ terminal, onResume, onStop }: DebugPanelConfigurati
         >
           Continue
         </button>
-        <button type="button" class="debug-step-over" disabled={!isStopped} onClick={() => step(StepMode.Over)}>
+        <button type="button" class="debug-step-over" disabled={!isPaused} onClick={() => step(StepMode.Over)}>
           Step over
         </button>
-        <button type="button" class="debug-step-into" disabled={!isStopped} onClick={() => step(StepMode.Into)}>
+        <button type="button" class="debug-step-into" disabled={!isPaused} onClick={() => step(StepMode.Into)}>
           Step into
         </button>
-        <button type="button" class="debug-step-out" disabled={!isStopped} onClick={() => step(StepMode.Out)}>
+        <button type="button" class="debug-step-out" disabled={!isPaused} onClick={() => step(StepMode.Out)}>
           Step out
         </button>
-        <button type="button" class="debug-pause" disabled={isStopped} onClick={() => session.pause()}>
+        <button type="button" class="debug-pause" disabled={isPaused} onClick={() => session.pause()}>
           Pause
         </button>
         <button type="button" class="debug-stop" onClick={onStop}>
@@ -147,7 +146,7 @@ export function DebugPanel({ terminal, onResume, onStop }: DebugPanelConfigurati
                     debug={debug}
                     row={variable}
                     path={`${scope.name}/${variable.name}`}
-                    isCurrent={isStopped}
+                    isCurrent={isPaused}
                     parentReference={scope.reference}
                   />
                 ))}
@@ -158,10 +157,10 @@ export function DebugPanel({ terminal, onResume, onStop }: DebugPanelConfigurati
         <Splitter name="debug-watch" axis="x" side="after" min={120} />
         <section class="debug-section debug-watch-section">
           <h3>Watch</h3>
-          <WatchView session={session} debug={debug} isStopped={isStopped} />
+          <WatchView session={session} debug={debug} isPaused={isPaused} />
         </section>
       </div>
-      <DebugConsole session={session} debug={debug} isStopped={isStopped} onChange={() => refresh(undefined)} />
+      <DebugConsole session={session} debug={debug} isPaused={isPaused} onChange={() => refresh(undefined)} />
     </div>
   );
 }

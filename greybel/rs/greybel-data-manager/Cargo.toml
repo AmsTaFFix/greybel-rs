@@ -1,0 +1,19 @@
+[package]
+name = "greybel-data-manager"
+description = "The folders in which Greybel's programs store the user's data: daemon tokens, installed toolchains and saved worlds"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+autotests = false
+
+[lib]
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::appliance;
+use super::find_appliance;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::SmartApplianceOverrideSettings;
@@ -15,7 +15,7 @@ pub fn override_settings(
     let (Some(power), Some(temperature)) = (power.as_number(), temperature.as_number()) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
-    let Some(appliance) = appliance(vm, this, "override_settings") else {
+    let Some(appliance) = find_appliance(vm, this, "override_settings") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = SmartApplianceOverrideSettings {
@@ -28,6 +28,6 @@ pub fn override_settings(
     Ok(respond(
         vm,
         server(vm)?.send_smart_appliance_override_settings(&message),
-        |_, outcome| outcome.response("override_settings"),
+        |_, outcome| outcome.into_value("override_settings"),
     ))
 }

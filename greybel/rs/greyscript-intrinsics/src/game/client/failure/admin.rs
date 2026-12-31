@@ -1,9 +1,6 @@
-//! Grey Hack failure text for admin intrinsics.
-
 use crate::protocol::AdminFailure;
 
-/// Formats admin-intrinsic failures.
-pub(super) fn admin_text(failure: &AdminFailure) -> String {
+pub(super) fn format_admin_failure(failure: &AdminFailure) -> String {
     match failure {
         AdminFailure::AddressTaken(address) => format!("Error: {address} is already in use"),
         AdminFailure::DomainTaken(domain) => format!("Error: {domain} is already in use"),

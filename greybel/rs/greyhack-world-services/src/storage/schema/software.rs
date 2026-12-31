@@ -1,5 +1,3 @@
-//! Package repositories.
-
 use greyhack_world_storage::TableSet;
 
 pub(crate) const GROUP: TableSet = TableSet::new(
@@ -7,7 +5,6 @@ pub(crate) const GROUP: TableSet = TableSet::new(
     address TEXT PRIMARY KEY
 );
 
--- a repository's package: a library kind, installed at its newest version, or a program
 CREATE TABLE IF NOT EXISTS repository_packages (
     id          INTEGER PRIMARY KEY,
     address     TEXT NOT NULL REFERENCES repositories(address) ON DELETE CASCADE,

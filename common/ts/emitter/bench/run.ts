@@ -11,13 +11,13 @@ function include(label: string): boolean {
 }
 
 for (const { name, cases } of groups) {
-  const selected = cases.filter((entry) => include(`${name} / ${entry.name}`));
+  const selectedCases = cases.filter((entry) => include(`${name} / ${entry.name}`));
 
-  if (selected.length === 0) continue;
+  if (selectedCases.length === 0) continue;
 
   group(name, () => {
     summary(() => {
-      for (const entry of selected) bench(entry.name, entry.setup());
+      for (const entry of selectedCases) bench(entry.name, entry.prepare());
     });
   });
 }

@@ -1,5 +1,3 @@
-//! Economy services, one for each game system or entity area.
-
 pub mod bank;
 pub mod coin_scripts;
 pub mod coins;
@@ -15,7 +13,7 @@ pub mod wallets;
 pub use bank::Bank;
 pub use coin_scripts::Connectivity;
 pub use coins::CoinService;
-pub(crate) use coins::CoinServiceSupport;
+pub(crate) use coins::CoinServiceDependencies;
 pub use failure::EconomyFailure;
 pub use market::Market;
 pub use wallets::WalletService;

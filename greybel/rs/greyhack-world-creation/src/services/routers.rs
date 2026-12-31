@@ -1,15 +1,12 @@
-//! Router and switch computer creation and persistence.
-
 use greyhack_behaviour::{DeviceKind, Rng, ServiceId};
 use greyhack_world_core::{LanPlace, NetworkId, Result, RouterId};
 use greyhack_world_libraries::{ComputerDraft, Library, RouterDraft};
 
-use crate::NetworkGeneration;
-use crate::generation::{computer, library_version};
+use crate::NetworkGenerationService;
+use crate::generation::{computer, generate_library_version};
 
-/// Router and switch creation.
-impl NetworkGeneration {
-    pub fn router_computer(
+impl NetworkGenerationService {
+    pub fn generate_router_computer(
         &self,
         public_ip: &str,
         kind: DeviceKind,
@@ -17,10 +14,10 @@ impl NetworkGeneration {
         root_password: &str,
         kernel: Library,
     ) -> Box<ComputerDraft> {
-        let mut rng = Rng::stable(self.world.seed(), &[public_ip, local_ip, "router"]);
-        let http_version = library_version(&mut rng);
+        let mut rng = Rng::from_parts(self.world.seed(), &[public_ip, local_ip, "router"]);
+        let http_version = generate_library_version(&mut rng);
 
-        Box::new(computer::router_computer(
+        Box::new(computer::generate_router_computer(
             &mut rng,
             kind,
             local_ip,

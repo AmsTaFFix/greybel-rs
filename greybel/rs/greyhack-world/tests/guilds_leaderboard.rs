@@ -2,34 +2,30 @@ use greyhack_behaviour::JobRole;
 use greyhack_world_guilds::GuildDraft;
 
 use crate::support::guilds_records::{
-    DAY, LEVEL_FIVE, SHARES, guild, has_crown, network_of, own, world_with_companies,
+    DAY, LEVEL_FIVE, SHARES, create_guild, create_world_with_companies, has_crown, network_of, own,
 };
 
 #[tokio::test]
 async fn should_give_the_crown_after_fifteen_days_of_leading() {
-    // Arrange
-    let (mut world, addresses) = world_with_companies(1).await;
+    let (mut world, addresses) = create_world_with_companies(1).await;
 
-    guild(&mut world, "Owls", "owls-bank", true).await;
+    create_guild(&mut world, "Owls", "owls-bank", true).await;
     own(&mut world, &addresses[0], "owls-bank").await;
     world.tick(0).await.unwrap();
 
-    // Act
     world.tick(15 * DAY - 1).await.unwrap();
 
-    let early = has_crown(&world, "Owls").await;
+    let has_crown_before_deadline = has_crown(&world, "Owls").await;
 
     world.tick(DAY).await.unwrap();
 
-    // Assert
-    assert!(!early);
+    assert!(!has_crown_before_deadline);
     assert!(has_crown(&world, "Owls").await);
 }
 
 #[tokio::test]
 async fn should_not_count_a_company_beyond_the_guilds_licences() {
-    // Arrange
-    let (mut world, addresses) = world_with_companies(1).await;
+    let (mut world, addresses) = create_world_with_companies(1).await;
 
     world
         .modules
@@ -41,24 +37,22 @@ async fn should_not_count_a_company_beyond_the_guilds_licences() {
             total_exp: LEVEL_FIVE,
             investment_perks: 0,
             admin_restore_perks: 0,
-            player_member: false,
-            player_owner: false,
+            is_player_member: false,
+            is_player_owner: false,
         })
         .await
         .unwrap()
         .unwrap();
     own(&mut world, &addresses[0], "owls-bank").await;
 
-    // Act
     let ranking = world
         .modules
         .guilds
         .guilds
-        .guild_leaderboard()
+        .compute_guild_leaderboard()
         .await
         .unwrap();
 
-    // Assert
     assert_eq!(ranking.len(), 1);
     assert_eq!(ranking[0].total_points, 0);
 }
@@ -70,60 +64,59 @@ async fn should_not_count_a_company_beyond_the_guilds_licences() {
     reason = "Database.GetGuildRanking applies the DDoS factor with C# floats and Math.Round"
 )]
 async fn should_lower_a_guilds_points_by_a_fifth_for_a_day_after_a_ddos() {
-    // Arrange
-    let (mut world, addresses) = world_with_companies(1).await;
+    let (mut world, addresses) = create_world_with_companies(1).await;
 
-    guild(&mut world, "Owls", "owls-bank", false).await;
+    create_guild(&mut world, "Owls", "owls-bank", false).await;
     own(&mut world, &addresses[0], "owls-bank").await;
 
-    let before = world
+    let points_before = world
         .modules
         .guilds
         .guilds
-        .guild_leaderboard()
+        .compute_guild_leaderboard()
         .await
         .unwrap()[0]
         .total_points;
 
-    // Act
-    let applied = world
+    let is_penalty_applied = world
         .modules
         .guilds
         .guilds
         .apply_ddos_leaderboard_penalty(&addresses[0])
         .await
         .unwrap();
-    let during = world
+    let points_during_penalty = world
         .modules
         .guilds
         .guilds
-        .guild_leaderboard()
+        .compute_guild_leaderboard()
         .await
         .unwrap()[0]
         .total_points;
 
     world.tick(DAY + 1).await.unwrap();
 
-    // Assert
-    assert!(applied);
-    assert_eq!(during, (before as f64 * 0.8).round_ties_even() as i64);
+    assert!(is_penalty_applied);
+    assert_eq!(
+        points_during_penalty,
+        (points_before as f64 * 0.8).round_ties_even() as i64
+    );
     assert_eq!(
         world
             .modules
             .guilds
             .guilds
-            .guild_leaderboard()
+            .compute_guild_leaderboard()
             .await
             .unwrap()[0]
             .total_points,
-        before
+        points_before
     );
 }
 
 #[tokio::test]
 async fn should_not_penalize_a_ddos_on_a_company_no_guild_owns() {
-    // Arrange
-    let (world, addresses) = world_with_companies(1).await;
+    let (world, addresses) = create_world_with_companies(1).await;
 
     world
         .modules
@@ -133,8 +126,7 @@ async fn should_not_penalize_a_ddos_on_a_company_no_guild_owns() {
         .await
         .unwrap();
 
-    // Act
-    let applied = world
+    let is_penalty_applied = world
         .modules
         .guilds
         .guilds
@@ -142,14 +134,12 @@ async fn should_not_penalize_a_ddos_on_a_company_no_guild_owns() {
         .await
         .unwrap();
 
-    // Assert
-    assert!(!applied);
+    assert!(!is_penalty_applied);
 }
 
 #[tokio::test]
 async fn should_halve_a_guilds_points_while_a_companys_administrator_is_missing() {
-    // Arrange
-    let (mut world, addresses) = world_with_companies(1).await;
+    let (mut world, addresses) = create_world_with_companies(1).await;
     let network = network_of(&world, &addresses[0]).await;
     let admin = world
         .modules
@@ -169,19 +159,18 @@ async fn should_halve_a_guilds_points_while_a_companys_administrator_is_missing(
         .unwrap()
         .user;
 
-    guild(&mut world, "Owls", "owls-bank", false).await;
+    create_guild(&mut world, "Owls", "owls-bank", false).await;
     own(&mut world, &addresses[0], "owls-bank").await;
 
-    let before = world
+    let points_before = world
         .modules
         .guilds
         .guilds
-        .guild_leaderboard()
+        .compute_guild_leaderboard()
         .await
         .unwrap()[0]
         .total_points;
 
-    // Act
     world
         .modules
         .npcs
@@ -190,11 +179,11 @@ async fn should_halve_a_guilds_points_while_a_companys_administrator_is_missing(
         .await
         .unwrap();
 
-    let missing = world
+    let points_without_admin = world
         .modules
         .guilds
         .guilds
-        .guild_leaderboard()
+        .compute_guild_leaderboard()
         .await
         .unwrap()[0]
         .total_points;
@@ -207,41 +196,40 @@ async fn should_halve_a_guilds_points_while_a_companys_administrator_is_missing(
         .await
         .unwrap();
 
-    let hired = world
+    let points_after_rehire = world
         .modules
         .guilds
         .guilds
-        .guild_leaderboard()
+        .compute_guild_leaderboard()
         .await
         .unwrap()[0]
         .total_points;
 
     world.tick(5 * DAY).await.unwrap();
 
-    let recovering = world
+    let points_during_recovery = world
         .modules
         .guilds
         .guilds
-        .guild_leaderboard()
+        .compute_guild_leaderboard()
         .await
         .unwrap()[0]
         .total_points;
 
     world.tick(DAY).await.unwrap();
 
-    // Assert
-    assert!(missing < before);
-    assert_eq!(hired, missing);
-    assert!(recovering >= hired);
+    assert!(points_without_admin < points_before);
+    assert_eq!(points_after_rehire, points_without_admin);
+    assert!(points_during_recovery >= points_after_rehire);
     assert!(
         world
             .modules
             .guilds
             .guilds
-            .guild_leaderboard()
+            .compute_guild_leaderboard()
             .await
             .unwrap()[0]
             .total_points
-            >= recovering
+            >= points_during_recovery
     );
 }

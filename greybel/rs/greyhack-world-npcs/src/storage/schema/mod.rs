@@ -1,10 +1,8 @@
-//! NPC, mail, and NPC-switch routine tables.
-
 pub(crate) mod mail;
+pub(crate) mod migrations;
 pub(crate) mod npcs;
 pub(crate) mod routines;
 
-/// Deletes script logins while retaining sessions belonging to online NPCs.
 pub(crate) const VOLATILE: greyhack_world_storage::TableSet =
     greyhack_world_storage::TableSet::volatile(
         "DELETE FROM computer_sessions

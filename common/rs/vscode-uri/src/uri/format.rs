@@ -105,10 +105,12 @@ impl Uri {
         Cow::Borrowed(path)
     }
 
-    pub(super) fn file_system_path(&self) -> String {
+    #[must_use]
+    pub fn slash_fs_path(&self) -> String {
         let mut characters = self.components.path.chars();
         let (first, second, third) = (characters.next(), characters.next(), characters.next());
-        let value = if !self.components.authority.is_empty()
+
+        if !self.components.authority.is_empty()
             && self.components.path.encode_utf16().nth(1).is_some()
             && self.components.scheme == Self::FILE
         {
@@ -122,12 +124,6 @@ impl Uri {
             format!("{letter}{}", &self.components.path[2..])
         } else {
             self.components.path.clone()
-        };
-
-        if cfg!(windows) {
-            value.replace('/', "\\")
-        } else {
-            value
         }
     }
 }

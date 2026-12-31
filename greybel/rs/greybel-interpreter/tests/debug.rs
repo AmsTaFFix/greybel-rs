@@ -1,13 +1,13 @@
-//! Tests debugger breakpoints, stepping, pausing, and frame and variable inspection.
-
 use greybel_interpreter::{RunResult, StepMode};
 use greybel_test_support::future::block_on;
 
-use crate::support::debug::{PROGRAM, debugged, line, paused_with_breakpoints, resume, uri};
+use crate::support::debug::{
+    PROGRAM, create_debug_interpreter, create_paused_interpreter, line, resume, uri,
+};
 
 #[test]
 fn should_run_to_the_end_without_breakpoints() {
-    let (mut interpreter, output, _) = debugged(PROGRAM);
+    let (mut interpreter, output, _) = create_debug_interpreter(PROGRAM);
 
     let result = resume(&mut interpreter);
 
@@ -17,7 +17,7 @@ fn should_run_to_the_end_without_breakpoints() {
 
 #[test]
 fn should_stop_at_a_lines_breakpoint() {
-    let (mut interpreter, output, _) = paused_with_breakpoints(PROGRAM, &[7]);
+    let (mut interpreter, output, _) = create_paused_interpreter(PROGRAM, &[7]);
 
     let result = resume(&mut interpreter);
 
@@ -27,7 +27,7 @@ fn should_stop_at_a_lines_breakpoint() {
 
 #[test]
 fn should_stop_at_a_breakpoint_inside_a_function() {
-    let (mut interpreter, _, _) = paused_with_breakpoints(PROGRAM, &[2]);
+    let (mut interpreter, _, _) = create_paused_interpreter(PROGRAM, &[2]);
 
     let result = resume(&mut interpreter);
 
@@ -37,7 +37,7 @@ fn should_stop_at_a_breakpoint_inside_a_function() {
 
 #[test]
 fn should_stop_at_the_first_statement_when_paused() {
-    let (mut interpreter, _, control) = debugged(PROGRAM);
+    let (mut interpreter, _, control) = create_debug_interpreter(PROGRAM);
 
     control.pause();
 
@@ -47,8 +47,30 @@ fn should_stop_at_the_first_statement_when_paused() {
 }
 
 #[test]
+fn should_stop_at_an_else_if_condition() {
+    let code = "if false then\n  print 1\nelse if true then\n  print 2\nend if";
+    let (mut interpreter, output, _) = create_paused_interpreter(code, &[3]);
+
+    let result = resume(&mut interpreter);
+
+    assert_eq!(line(&result), Some(3));
+    assert!(output.borrow().is_empty());
+}
+
+#[test]
+fn should_stop_at_an_else_clause() {
+    let code = "if false then\n  print 1\nelse\n  print 2\nend if";
+    let (mut interpreter, output, _) = create_paused_interpreter(code, &[3]);
+
+    let result = resume(&mut interpreter);
+
+    assert_eq!(line(&result), Some(3));
+    assert!(output.borrow().is_empty());
+}
+
+#[test]
 fn should_step_over_a_call() {
-    let (mut interpreter, _, control) = paused_with_breakpoints(PROGRAM, &[6]);
+    let (mut interpreter, _, control) = create_paused_interpreter(PROGRAM, &[6]);
 
     resume(&mut interpreter);
 
@@ -63,7 +85,7 @@ fn should_step_over_a_call() {
 
 #[test]
 fn should_step_into_a_call() {
-    let (mut interpreter, _, control) = paused_with_breakpoints(PROGRAM, &[6]);
+    let (mut interpreter, _, control) = create_paused_interpreter(PROGRAM, &[6]);
 
     resume(&mut interpreter);
     control.set_breakpoints(&uri(&interpreter), []);
@@ -77,7 +99,7 @@ fn should_step_into_a_call() {
 
 #[test]
 fn should_step_out_of_a_call() {
-    let (mut interpreter, _, control) = paused_with_breakpoints(PROGRAM, &[6]);
+    let (mut interpreter, _, control) = create_paused_interpreter(PROGRAM, &[6]);
 
     resume(&mut interpreter);
     control.set_breakpoints(&uri(&interpreter), []);
@@ -93,7 +115,7 @@ fn should_step_out_of_a_call() {
 
 #[test]
 fn should_show_the_frames_and_their_locals() {
-    let (mut interpreter, _, _) = paused_with_breakpoints(PROGRAM, &[3]);
+    let (mut interpreter, _, _) = create_paused_interpreter(PROGRAM, &[3]);
 
     resume(&mut interpreter);
 
@@ -132,7 +154,7 @@ fn should_show_the_frames_and_their_locals() {
 
 #[test]
 fn should_not_stop_inside_injected_code() {
-    let (mut interpreter, output, _) = paused_with_breakpoints(PROGRAM, &[2, 7]);
+    let (mut interpreter, output, _) = create_paused_interpreter(PROGRAM, &[2, 7]);
 
     resume(&mut interpreter);
 

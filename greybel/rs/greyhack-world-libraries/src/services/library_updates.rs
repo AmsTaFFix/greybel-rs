@@ -1,13 +1,10 @@
-//! Library updates a network reports (`Persona.UpdateReportedNetworks`, `NetworkLan.ReportedLibUpdate`,
-//! `FileSystem.ApplyReportedLibUpdates`).
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use greyhack_behaviour::{
     FileKind, LIBRARY_FOLDER, LibraryKind, ROUTER_NODE_LABEL, Rng, TOP_LEVEL_DOMAINS,
-    compare_versions, library_path,
+    compare_versions, to_library_path,
 };
 use greyhack_world_core::{ComputerId, LibraryId, NetworkId, Result};
 use mono_random::Random;
@@ -16,28 +13,23 @@ use crate::{ComputerDraft, Library};
 
 type ChoiceSet = Vec<(LibraryKind, Library)>;
 
-/// Why a library update was not reported (`Persona.UpdateReportedNetworks`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LibraryReportFailure {
-    /// The world has no library of that name (`VersionsControl.lastLibs`).
     UnknownLibrary,
-    /// The guild owning the company turned Admin Restore off for it (`Guilds.IsAdminRestoreDisabledForCompany`).
     AdminRestoreOff,
 }
 
-/// Methods of [`World`] for exploits library updates.
 impl UpdateService {
     pub async fn report_library_update(
         &self,
         public_ip: &str,
         library: &str,
     ) -> Result<Option<Result<(), LibraryReportFailure>>> {
-        let Some(router) = self.networks.router_at(public_ip).await? else {
+        let Some(router) = self.networks.find_router_at(public_ip).await? else {
             return Ok(None);
         };
 
-        // The guild's switch is checked before the library is looked up (`Persona.UpdateReportedNetworks`).
-        if self.guilds.is_admin_restore_disabled(public_ip).await? {
+        if self.guilds.is_admin_restore_off(public_ip).await? {
             return Ok(Some(Err(LibraryReportFailure::AdminRestoreOff)));
         }
 
@@ -51,27 +43,28 @@ impl UpdateService {
         self.libraries
             .set_network_library_choice(router.network, newest.0, newest.1)
             .await?;
-        self.apply_reported_library_updates(router.network).await?;
+        self.apply_reported_library_update_to_network(router.network, newest.0, newest.1)
+            .await?;
 
         Ok(Some(Ok(())))
     }
 
     pub async fn register_library(&self, library: &Library) -> Result<()> {
-        self.libraries.library_id(library).await?;
+        self.libraries.find_or_create_library_id(library).await?;
         self.libraries
             .files
-            .library_row(library.kind, &library.version)
+            .resolve_library_row(library.kind, &library.version)
             .await?;
 
         Ok(())
     }
 
     pub async fn register_saved_library(&self, library: &Library) -> Result<()> {
-        let id = self.libraries.library_id(library).await?;
+        let id = self.libraries.find_or_create_library_id(library).await?;
 
         self.libraries
             .files
-            .library_row(library.kind, &library.version)
+            .resolve_library_row(library.kind, &library.version)
             .await?;
 
         self.library_versions.save_library(library.kind, id).await
@@ -90,14 +83,14 @@ impl UpdateService {
             };
             let fs = &mut draft.filesystem;
 
-            if let Some(folder) = fs.folder(LIBRARY_FOLDER, false) {
+            if let Some(folder) = fs.find_folder(LIBRARY_FOLDER, false) {
                 for file in fs.files(folder).to_vec() {
                     let node = fs.node_mut(file);
                     let is_library = node
                         .data()
                         .is_some_and(|data| data.kind == FileKind::Library);
 
-                    if is_library && LibraryKind::of_file(&node.name) == Some(kind) {
+                    if is_library && LibraryKind::from_file_name(&node.name) == Some(kind) {
                         node.library = Some(Box::new(library.clone()));
                     }
                 }
@@ -137,7 +130,6 @@ impl UpdateService {
         Ok(records)
     }
 
-    /// Returns the router-node's selected version for each library kind.
     pub async fn network_library_versions(
         &self,
         network: NetworkId,
@@ -151,7 +143,7 @@ impl UpdateService {
         Ok(versions)
     }
 
-    /// Reproduces the router-node draw: its top-level-domain draw precedes one index per saved library kind.
+    /// The top-level-domain draw precedes one index per saved library kind.
     pub async fn ensure_network_library_choices(
         &self,
         network: NetworkId,
@@ -193,14 +185,13 @@ impl UpdateService {
         Ok(())
     }
 
-    /// Applies an explicitly mirrored router-node choice once the saved contents have been registered.
     pub async fn set_network_library_choices(
         &self,
         network: NetworkId,
         choices: &[(LibraryKind, String)],
     ) -> Result<()> {
         for (kind, version) in choices {
-            if let Some(library) = self.files.library_of(*kind, version).await? {
+            if let Some(library) = self.files.find_library_of(*kind, version).await? {
                 self.libraries
                     .set_network_library_choice(network, *kind, library)
                     .await?;
@@ -212,7 +203,6 @@ impl UpdateService {
         Ok(())
     }
 
-    /// Uses a network's saved version for every library on a generated computer.
     pub async fn apply_network_choices(
         &self,
         network: NetworkId,
@@ -222,14 +212,14 @@ impl UpdateService {
             let kind = *kind;
             let fs = &mut draft.filesystem;
 
-            if let Some(folder) = fs.folder(LIBRARY_FOLDER, false) {
+            if let Some(folder) = fs.find_folder(LIBRARY_FOLDER, false) {
                 for file in fs.files(folder).to_vec() {
                     let node = fs.node_mut(file);
                     let is_library = node
                         .data()
                         .is_some_and(|data| data.kind == FileKind::Library);
 
-                    if is_library && LibraryKind::of_file(&node.name) == Some(kind) {
+                    if is_library && LibraryKind::from_file_name(&node.name) == Some(kind) {
                         node.library = Some(Box::new(library.clone()));
                     }
                 }
@@ -245,9 +235,6 @@ impl UpdateService {
         Ok(())
     }
 
-    /// Fills only unwritten library nodes of an explicit network layout. A copied node's full library or serialized
-    /// content is authoritative; reported updates apply when the game generates or restores a computer, not when a
-    /// snapshot copies its current state.
     pub async fn apply_network_choices_to_layout(
         &self,
         network: NetworkId,
@@ -257,7 +244,7 @@ impl UpdateService {
             let kind = *kind;
             let fs = &mut draft.filesystem;
 
-            if let Some(folder) = fs.folder(LIBRARY_FOLDER, false) {
+            if let Some(folder) = fs.find_folder(LIBRARY_FOLDER, false) {
                 for file in fs.files(folder).to_vec() {
                     let node = fs.node_mut(file);
                     let is_library = node
@@ -266,7 +253,9 @@ impl UpdateService {
                     let has_content = node.library.is_some()
                         || node.data().is_some_and(|data| !data.content.is_empty());
 
-                    if is_library && LibraryKind::of_file(&node.name) == Some(kind) && !has_content
+                    if is_library
+                        && LibraryKind::from_file_name(&node.name) == Some(kind)
+                        && !has_content
                     {
                         node.library = Some(Box::new(library.clone()));
                     }
@@ -277,7 +266,6 @@ impl UpdateService {
         Ok(())
     }
 
-    /// The player computer uses the random saved-version overload rather than its network's choice.
     pub async fn apply_random_saved_libraries(
         &self,
         draft: &mut ComputerDraft,
@@ -292,13 +280,13 @@ impl UpdateService {
 
             let Some(library) = self
                 .libraries
-                .library(versions[rng.index(versions.len())])
+                .library(versions[rng.draw_index(versions.len())])
                 .await?
             else {
                 continue;
             };
             let fs = &mut draft.filesystem;
-            let Some(folder) = fs.folder(LIBRARY_FOLDER, false) else {
+            let Some(folder) = fs.find_folder(LIBRARY_FOLDER, false) else {
                 continue;
             };
 
@@ -308,7 +296,7 @@ impl UpdateService {
                 if node
                     .data()
                     .is_some_and(|data| data.kind == FileKind::Library)
-                    && LibraryKind::of_file(&node.name) == Some(kind)
+                    && LibraryKind::from_file_name(&node.name) == Some(kind)
                 {
                     node.library = Some(Box::new(library.clone()));
                 }
@@ -318,7 +306,6 @@ impl UpdateService {
         Ok(())
     }
 
-    /// Refreshes generated computers after a mirrored history has been registered.
     pub async fn apply_network_choices_to_computers(&self, network: NetworkId) -> Result<()> {
         let mut choices = Vec::new();
 
@@ -328,24 +315,28 @@ impl UpdateService {
             }
         }
 
-        for computer in self.computers.computers_in(network).await? {
+        for computer in self.computers.list_computers_in(network).await? {
             if computer.id == self.world.player() {
                 continue;
             }
 
             for (kind, choice) in choices.iter().copied() {
-                let path = library_path(kind.file_name());
-                let Some(node) = self.files.lookup.file(computer.id, &path, false).await? else {
+                let path = to_library_path(kind.file_name());
+                let Some(node) = self
+                    .files
+                    .lookup
+                    .find_file(computer.id, &path, false)
+                    .await?
+                else {
                     continue;
                 };
 
-                // Mirrored fixtures can install a library with authored weaknesses or malformed content. A saved choice
-                // only fills an unwritten node; it must not replace that explicit content or give it a valid identity.
+                // A saved choice only fills an unwritten node, never explicit content or a valid identity.
                 if node.data().is_some_and(|data| !data.content.is_empty()) {
                     continue;
                 }
 
-                if self.files.node_library(node.id).await?.is_some() {
+                if self.files.find_node_library(node.id).await?.is_some() {
                     continue;
                 }
 
@@ -365,29 +356,32 @@ impl UpdateService {
         &self,
         name: &str,
     ) -> Result<Option<(LibraryKind, LibraryId)>> {
-        let Some(kind) = LibraryKind::of_file(name) else {
+        let Some(kind) = LibraryKind::from_file_name(name) else {
             return Ok(None);
         };
 
         Ok(self
             .files
-            .latest_library(kind)
+            .find_latest_library(kind)
             .await?
             .map(|library| (kind, library)))
     }
 
-    pub async fn apply_reported_library_updates(&self, network: NetworkId) -> Result<()> {
-        let updates = self.libraries.network_library_updates(network).await?;
-
-        for computer in self.computers.computers_in(network).await? {
+    /// A computer applies only the reports newer than the last one it applied (Grey Hack
+    /// `ConfigOS.libUpdatesRevision`); it applies each report when it's made, so only this one is new.
+    pub async fn apply_reported_library_update_to_network(
+        &self,
+        network: NetworkId,
+        kind: LibraryKind,
+        update: LibraryId,
+    ) -> Result<()> {
+        for computer in self.computers.list_computers_in(network).await? {
             if computer.id == self.world.player() {
                 continue;
             }
 
-            for (kind, update) in &updates {
-                self.apply_reported_library_update(computer.id, *kind, *update)
-                    .await?;
-            }
+            self.apply_reported_library_update(computer.id, kind, update)
+                .await?;
         }
 
         Ok(())
@@ -399,8 +393,8 @@ impl UpdateService {
         kind: LibraryKind,
         update: LibraryId,
     ) -> Result<()> {
-        let path = library_path(kind.file_name());
-        let Some(node) = self.files.lookup.file(computer, &path, false).await? else {
+        let path = to_library_path(kind.file_name());
+        let Some(node) = self.files.lookup.find_file(computer, &path, false).await? else {
             return Ok(());
         };
 
@@ -426,7 +420,6 @@ impl UpdateService {
     }
 }
 
-/// A world service with only its declared dependencies.
 pub struct UpdateService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) libraries: std::rc::Rc<crate::storage::LibraryRepository>,
@@ -435,8 +428,7 @@ pub struct UpdateService {
     pub(crate) files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
     pub(crate) networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,
     pub(crate) guilds: greyhack_world_modules::Dep<greyhack_world_guilds::GuildService>,
-    pub(crate) generator: greyhack_world_modules::Dep<crate::Generator>,
-    /// Full selected libraries, read once per network instead of once per generated computer.
+    pub(crate) generator: greyhack_world_modules::Dep<crate::LibraryFileService>,
     choice_records: RefCell<HashMap<NetworkId, Rc<ChoiceSet>>>,
 }
 
@@ -453,7 +445,7 @@ impl UpdateService {
         files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
         networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,
         guilds: greyhack_world_modules::Dep<greyhack_world_guilds::GuildService>,
-        generator: greyhack_world_modules::Dep<crate::Generator>,
+        generator: greyhack_world_modules::Dep<crate::LibraryFileService>,
     ) -> Self {
         Self {
             world: world.clone(),

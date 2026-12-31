@@ -8,12 +8,12 @@ fn should_round_trip_game_dates() {
         "31/Oct/2026 - 12:34",
     ];
 
-    let formatted: Vec<String> = dates
+    let formatted_dates: Vec<String> = dates
         .iter()
         .map(|date| format_date(parse_date(date)))
         .collect();
 
-    assert_eq!(formatted, dates);
+    assert_eq!(formatted_dates, dates);
 }
 
 #[test]

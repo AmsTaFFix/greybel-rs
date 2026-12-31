@@ -5,14 +5,14 @@ use text_mesh_webgl::*;
 fn should_index_quads_the_way_tmp_mesh_info_does() {
     let quads = 2;
 
-    let indices = Mesh::indices(quads);
+    let indices = Mesh::create_indices(quads);
 
     assert_eq!(indices, [0, 1, 2, 2, 3, 0, 4, 5, 6, 6, 7, 4]);
 }
 
 #[test]
 fn should_interleave_glyph_vertices_before_decoration_vertices() {
-    let vertex = |x: f32| Vertex {
+    let create_vertex = |x: f32| Vertex {
         position: [x, 2.0],
         uv: [0.5, 0.25],
         scale: -1.0,
@@ -20,8 +20,8 @@ fn should_interleave_glyph_vertices_before_decoration_vertices() {
     };
     let mesh = Mesh {
         material: MeshMaterial::Sprites,
-        glyphs: vec![vertex(1.0)],
-        decorations: vec![vertex(3.0)],
+        glyphs: vec![create_vertex(1.0)],
+        decorations: vec![create_vertex(3.0)],
     };
 
     let data = mesh.vertex_data();

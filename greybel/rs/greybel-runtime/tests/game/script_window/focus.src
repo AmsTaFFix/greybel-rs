@@ -1,0 +1,8 @@
+window = create_window("focus", 360, 260)
+window.add_input("input", "Focused")
+window.add_button("button", "Button")
+window.add_checkbox("checkbox", "Checkbox", 0)
+window.show
+while true
+	window.wait_event
+end while

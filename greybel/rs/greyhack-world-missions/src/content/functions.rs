@@ -1,51 +1,51 @@
 use greyhack_behaviour::{
-    FileData, FileKind, Gender, LogAction, LogEntry, ROOT_USER, Word, format_date, parse_date,
-    web_domain,
+    FileData, FileKind, Gender, LogAction, LogEntry, ROOT_USER, Word, format_date,
+    generate_web_domain, parse_date,
 };
 use greyhack_world_assets::{GameTextTable, content_file};
 use mono_random::Random;
 
 use super::computer::ComputerContent;
-use super::context::Context;
+use super::context::MissionContext;
 use super::mission_file::MissionFile;
 use super::mission_mail::MissionMail;
 use super::resolver::Resolver;
 use crate::config::{Archetype, CompanionFileSpec};
 use crate::model::{ComputerMission, FileItem, ItemKind, MissionItem, TagMap};
-use crate::tags::{between, next_word};
+use crate::tags::{generate_in_range, generate_word};
 
-pub(super) fn text(id: &str) -> String {
+pub(super) fn resolve_game_text(id: &str) -> String {
     GameTextTable::english()
         .get(id)
         .map_or_else(|| id.to_owned(), str::to_owned)
 }
 
-pub(super) fn json(value: &str) -> String {
+pub(super) fn encode_json(value: &str) -> String {
     serde_json::to_string(value).expect("a string is JSON")
 }
 
-pub(super) fn json_map(entries: &[(String, String)]) -> String {
+pub(super) fn encode_json_object(entries: &[(String, String)]) -> String {
     let body: Vec<String> = entries
         .iter()
-        .map(|(key, value)| format!("{}:{}", json(key), json(value)))
+        .map(|(key, value)| format!("{}:{}", encode_json(key), encode_json(value)))
         .collect();
 
     format!("{{{}}}", body.join(","))
 }
 
 /// `Router.TryParseTagIndex`.
-pub(super) fn tag_index(placeholder: &str, prefix: &str) -> Option<usize> {
+pub(super) fn parse_tag_index(placeholder: &str, prefix: &str) -> Option<usize> {
     placeholder.strip_prefix(prefix)?.parse().ok()
 }
 
 /// `IP.GetSeedFromIP`.
-pub fn seed_from_ip(address: &str) -> i32 {
+pub fn derive_seed_from_ip(address: &str) -> i32 {
     address
         .parse::<std::net::Ipv4Addr>()
         .map_or(0, |address| i32::from_le_bytes(address.octets()))
 }
 
-/// `MissionTextReplacer.ApplyKeyReplacements`: replaces the longest keys first.
+/// Grey Hack `MissionTextReplacer.ApplyKeyReplacements`: longest keys first.
 pub(super) fn apply_replacements(text: &str, tags: &TagMap) -> String {
     let mut keys: Vec<&String> = tags.keys().collect();
 
@@ -77,10 +77,10 @@ pub(super) fn shuffle_rows(text: &str, seed: i32) -> String {
         let body = &tail[body_start..body_start + end];
         let mut rows: Vec<&str> = body.split('\n').collect();
 
-        for at in (1..rows.len()).rev() {
-            let other = random.next_below(at + 1);
+        for position in (1..rows.len()).rev() {
+            let swap_index = random.next_below(position + 1);
 
-            rows.swap(at, other);
+            rows.swap(position, swap_index);
         }
 
         result.push_str(&tail[..start]);
@@ -93,11 +93,10 @@ pub(super) fn shuffle_rows(text: &str, seed: i32) -> String {
     result
 }
 
-/// Placeholders with what they stand for.
 pub(super) type PlaceholderList = Vec<(String, String)>;
 
 /// The lines of a conversation text: speaker (0 sends, 1 receives) and text.
-pub(super) fn conversation_lines(id: &str) -> Vec<(u8, String)> {
+pub(super) fn parse_conversation_lines(id: &str) -> Vec<(u8, String)> {
     #[derive(serde::Deserialize)]
     struct Line {
         #[serde(rename = "idNpc")]
@@ -105,7 +104,7 @@ pub(super) fn conversation_lines(id: &str) -> Vec<(u8, String)> {
         text: String,
     }
 
-    serde_json::from_str::<Vec<Line>>(&text(id)).map_or_else(
+    serde_json::from_str::<Vec<Line>>(&resolve_game_text(id)).map_or_else(
         |_| Vec::new(),
         |lines| {
             lines
@@ -117,24 +116,23 @@ pub(super) fn conversation_lines(id: &str) -> Vec<(u8, String)> {
 }
 
 /// `Router.BuildMissionMailAddress`.
-pub(super) fn mission_mail_address(forced_surname: &str, random: &mut Random) -> String {
+pub(super) fn build_mission_mail_address(forced_surname: &str, random: &mut Random) -> String {
     let surname = if forced_surname.is_empty() {
-        next_word(Word::Surname, random)
+        generate_word(Word::Surname, random)
     } else {
         forced_surname.to_owned()
     };
-    let company = next_word(Word::Corporation, random);
+    let company = generate_word(Word::Corporation, random);
 
-    format!("{surname}@{}", web_domain(&company, random))
+    format!("{surname}@{}", generate_web_domain(&company, random))
 }
 
-pub(super) fn date_text(seconds: u64) -> String {
+pub(super) fn format_date_text(seconds: u64) -> String {
     format_date(seconds)
 }
 
-/// Writes the generated items of one mission computer.
 struct ItemWriter<'a, 'b> {
-    context: &'a Context<'b>,
+    context: &'a MissionContext<'b>,
     random: &'a mut Random,
     content: &'a mut ComputerContent,
     owner: &'a String,
@@ -142,7 +140,7 @@ struct ItemWriter<'a, 'b> {
 }
 
 impl ItemWriter<'_, '_> {
-    fn chat_log(&mut self, item: &MissionItem, tags: &TagMap) {
+    fn write_chat_log(&mut self, item: &MissionItem, tags: &TagMap) {
         let ItemKind::ChatLog {
             force_npc_receive,
             index_npc,
@@ -161,18 +159,18 @@ impl ItemWriter<'_, '_> {
         } else {
             Gender::Female
         };
-        let receive = if *force_npc_receive {
+        let recipient_name = if *force_npc_receive {
             self.context
                 .npcs
                 .get(usize::try_from(*index_npc).unwrap_or(usize::MAX))
                 .map(|npc| npc.name.clone())
                 .unwrap_or_default()
         } else {
-            gender.first_name_with_index(|length| self.random.next_below(length))
+            gender.select_first_name(|length| self.random.next_below(length))
         };
-        let body = resolver.conversation_json(&item.id, self.owner, &receive, tags);
-        let name = format!("chat{}.log", between(self.random, 0, 1000));
-        let mut data = FileData::text(&body);
+        let body = resolver.to_conversation_json(&item.id, self.owner, &recipient_name, tags);
+        let name = format!("chat{}.log", generate_in_range(self.random, 0, 1000));
+        let mut data = FileData::from_text(&body);
 
         data.kind = FileKind::ChatLog;
         data.default_content = true;
@@ -196,7 +194,7 @@ impl ItemWriter<'_, '_> {
         });
     }
 
-    fn system_log(&mut self, item: &MissionItem) {
+    fn write_system_log(&mut self, item: &MissionItem) {
         let ItemKind::SystemLog {
             action,
             port,
@@ -208,30 +206,30 @@ impl ItemWriter<'_, '_> {
         };
 
         let mut ip = self.context.public_ip.to_owned();
-        let mut other = usize::try_from(*to_computer_idx)
+        let mut remote_ip = usize::try_from(*to_computer_idx)
             .ok()
             .and_then(|index| self.context.group.get(index))
             .cloned()
             .unwrap_or_default();
 
         if *is_receiving_conn {
-            std::mem::swap(&mut ip, &mut other);
+            std::mem::swap(&mut ip, &mut remote_ip);
         }
 
-        self.content.log.push(LogEntry {
+        self.content.log_entries.push(LogEntry {
             action: LogAction::from_code(i64::from(*action)).unwrap_or(LogAction::Open),
             ip,
-            fecha: date_text(self.context.now),
+            fecha: format_date_text(self.context.now),
             puerto: i64::from(*port),
             file: "system.log".to_owned(),
-            bounce_ip: other,
+            bounce_ip: remote_ip,
             player_net_id: String::new(),
             tutorial: false,
             token_trace: String::new(),
         });
     }
 
-    fn mails(&mut self, item: &MissionItem, tags: &TagMap) {
+    fn write_mails(&mut self, item: &MissionItem, tags: &TagMap) {
         let ItemKind::Mails {
             force_npc_receive,
             index_npc,
@@ -245,8 +243,8 @@ impl ItemWriter<'_, '_> {
             context: self.context,
         };
 
-        let outsider = if *use_network_npc_sender {
-            mission_mail_address("", self.random)
+        let counterparty_address = if *use_network_npc_sender {
+            build_mission_mail_address("", self.random)
         } else {
             let preset = if *force_npc_receive {
                 self.context
@@ -258,14 +256,14 @@ impl ItemWriter<'_, '_> {
                 String::new()
             };
 
-            mission_mail_address(&preset, self.random)
+            build_mission_mail_address(&preset, self.random)
         };
-        let lines = conversation_lines(&item.id)
+        let lines = parse_conversation_lines(&item.id)
             .into_iter()
             .map(|(speaker, line)| {
                 let line = apply_replacements(&line, tags);
 
-                (speaker, mail_text(&resolver, &line, tags))
+                (speaker, resolve_mail_text(&resolver, &line, tags))
             })
             .collect();
 
@@ -273,19 +271,18 @@ impl ItemWriter<'_, '_> {
             title: if title_id.is_empty() {
                 "RE: stuff".to_owned()
             } else {
-                text(title_id)
+                resolve_game_text(title_id)
             },
-            outsider,
-            outsider_is_sender: *use_network_npc_sender,
+            counterparty_address,
+            is_counterparty_sender: *use_network_npc_sender,
             lines,
         });
     }
 }
 
-/// What `PostGenMission` gives `computer` of a mission network, or `None` when the game does not (a computer without
-/// accounts). `proc_archetype` objectives are prepared first.
-pub fn computer_content(
-    context: &Context<'_>,
+/// Grey Hack `Router.PostGenMission`.
+pub fn build_computer_content(
+    context: &MissionContext<'_>,
     computer: &ComputerMission,
 ) -> Option<ComputerContent> {
     if context.users.is_empty() {
@@ -294,7 +291,7 @@ pub fn computer_content(
 
     let resolver = Resolver { context };
     let mut random = Random::new(context.seed);
-    let owner = mission_owner(context, computer, &mut random);
+    let owner = select_mission_owner(context, computer, &mut random);
     let owner_password = context
         .users
         .iter()
@@ -331,9 +328,9 @@ pub fn computer_content(
         }
 
         match &item.kind {
-            ItemKind::ChatLog { .. } => writer.chat_log(item, &tags),
+            ItemKind::ChatLog { .. } => writer.write_chat_log(item, &tags),
             ItemKind::TextFile(file) => {
-                text_file(
+                write_text_file(
                     &resolver,
                     writer.content,
                     item,
@@ -344,8 +341,8 @@ pub fn computer_content(
                     &home,
                 );
             }
-            ItemKind::SystemLog { .. } => writer.system_log(item),
-            ItemKind::Mails { .. } => writer.mails(item, &tags),
+            ItemKind::SystemLog { .. } => writer.write_system_log(item),
+            ItemKind::Mails { .. } => writer.write_mails(item, &tags),
             ItemKind::Service { .. } | ItemKind::Firewall(_) => {}
         }
     }
@@ -353,21 +350,26 @@ pub fn computer_content(
     Some(content)
 }
 
-/// `HelperConversation.ResolveText` after the tags: placeholders of the network.
-pub(super) fn mail_text(resolver: &Resolver<'_>, line: &str, tags: &TagMap) -> String {
-    let (public, local, npcs) = resolver.references(&[apply_replacements(line, tags)]);
+/// Grey Hack `HelperConversation.ResolveText`.
+pub(super) fn resolve_mail_text(resolver: &Resolver<'_>, line: &str, tags: &TagMap) -> String {
+    let (public_references, local_references, npc_references) =
+        resolver.collect_references(&[apply_replacements(line, tags)]);
     let mut text = apply_replacements(line, tags);
 
-    for (key, value) in public.into_iter().chain(local).chain(npcs) {
+    for (key, value) in public_references
+        .into_iter()
+        .chain(local_references)
+        .chain(npc_references)
+    {
         text = text.replace(&key, &value);
     }
 
     text.replace("$IP_ZERODAY", resolver.context.zero_day_ip)
 }
 
-/// `Router.GetMissionOwnerUser`: the account the files of the computer belong to.
-pub(super) fn mission_owner(
-    context: &Context<'_>,
+/// Grey Hack `Router.GetMissionOwnerUser`.
+pub(super) fn select_mission_owner(
+    context: &MissionContext<'_>,
     computer: &ComputerMission,
     random: &mut Random,
 ) -> String {
@@ -394,7 +396,7 @@ pub(super) fn mission_owner(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn text_file(
+pub(super) fn write_text_file(
     resolver: &Resolver<'_>,
     content: &mut ComputerContent,
     item: &MissionItem,
@@ -411,28 +413,28 @@ pub(super) fn text_file(
     let apply = |text: &str| apply_replacements(&shuffle_rows(text, file.row_shuffle_seed), tags);
     let name = apply(&file.file_name);
     let body = if file.is_pdf {
-        resolver.pdf_json(&item.id, tags)
+        resolver.to_pdf_json(&item.id, tags)
     } else if file.is_web {
         apply(content_file(&item.id))
     } else if file.is_binary {
         apply(&file.raw_content)
     } else {
-        resolver.resolve_text(&text(&item.id), Some(file), tags)
+        resolver.resolve_text(&resolve_game_text(&item.id), Some(file), tags)
     };
     let mut data = if file.is_pdf {
         FileData {
             kind: FileKind::Pdf,
-            ..FileData::binary(FileData::binary_size(&name, false))
+            ..FileData::from_binary_size(FileData::calculate_binary_size(&name, false))
         }
     } else if file.is_script {
-        FileData::script(&body)
+        FileData::from_script(&body)
     } else if file.is_image {
         FileData {
             kind: FileKind::Image,
-            ..FileData::binary(FileData::binary_size(&name, false))
+            ..FileData::from_binary_size(FileData::calculate_binary_size(&name, false))
         }
     } else if file.is_binary {
-        FileData::binary(FileData::binary_size(&name, false))
+        FileData::from_binary_size(FileData::calculate_binary_size(&name, false))
     } else {
         FileData::default()
     };
@@ -487,13 +489,13 @@ pub(super) fn text_file(
     });
 
     for companion in &file.companion_files {
-        content.files.push(companion_file(
+        content.files.push(build_companion_file(
             resolver, file, companion, &folder, owner, tags,
         ));
     }
 }
 
-pub(super) fn companion_file(
+pub(super) fn build_companion_file(
     resolver: &Resolver<'_>,
     file: &FileItem,
     companion: &CompanionFileSpec,
@@ -504,9 +506,9 @@ pub(super) fn companion_file(
     let body = if companion.text_id.is_empty() {
         companion.content.clone()
     } else {
-        resolver.resolve_text(&text(&companion.text_id), Some(file), tags)
+        resolver.resolve_text(&resolve_game_text(&companion.text_id), Some(file), tags)
     };
-    let mut data = FileData::text(&body);
+    let mut data = FileData::from_text(&body);
 
     data.default_content = true;
 
@@ -530,10 +532,9 @@ pub(super) fn companion_file(
     }
 }
 
-/// `Router.PrepareProceduralObjective`: the files that make the goal of the mission checkable, and the tags it
-/// gives the evidence.
+/// Grey Hack `Router.PrepareProceduralObjective`.
 pub(super) fn prepare_objective(
-    context: &Context<'_>,
+    context: &MissionContext<'_>,
     archetype: Archetype,
     owner: &str,
     home: &str,
@@ -548,7 +549,7 @@ pub(super) fn prepare_objective(
                file_owner: &str,
                key: Option<&str>| {
         let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
-        let mut data = FileData::text(body);
+        let mut data = FileData::from_text(body);
 
         data.default_content = true;
 
@@ -578,17 +579,20 @@ pub(super) fn prepare_objective(
         Archetype::CorporateEspionage => add(
             content,
             &format!("{home}/tender_dossier.txt"),
-            &text("PROCM_OBJECTIVE_DOSSIER"),
+            &resolve_game_text("PROCM_OBJECTIVE_DOSSIER"),
             owner,
             None,
         ),
         Archetype::Ransomware => {
-            let key = format!("restore{}", between(&mut random, 10_000_000, 99_999_999));
+            let key = format!(
+                "restore{}",
+                generate_in_range(&mut random, 10_000_000, 99_999_999)
+            );
 
             add(
                 content,
                 &format!("{home}/client_backup.enc"),
-                &text("PROCM_OBJECTIVE_BACKUP"),
+                &resolve_game_text("PROCM_OBJECTIVE_BACKUP"),
                 owner,
                 Some(&key),
             );
@@ -597,28 +601,29 @@ pub(super) fn prepare_objective(
         Archetype::Extortion => add(
             content,
             &format!("{home}/publication_package.txt"),
-            &text("PROCM_OBJECTIVE_PUBLICATION"),
+            &resolve_game_text("PROCM_OBJECTIVE_PUBLICATION"),
             owner,
             None,
         ),
         Archetype::EvidenceFabrication => {
-            let original = format!("{:08X}", random.next_int());
-            let mut fake;
+            let original_session = format!("{:08X}", random.next_int());
+            let mut fabricated_session;
 
             loop {
-                fake = format!("{:08X}", random.next_int());
+                fabricated_session = format!("{:08X}", random.next_int());
 
-                if fake != original {
+                if fabricated_session != original_session {
                     break;
                 }
             }
 
-            tags.insert("$ORIGINAL_SESSION".to_owned(), original);
-            tags.insert("$FABRICATED_SESSION".to_owned(), fake.clone());
+            tags.insert("$ORIGINAL_SESSION".to_owned(), original_session);
+            tags.insert("$FABRICATED_SESSION".to_owned(), fabricated_session.clone());
             add(
                 content,
                 &format!("{home}/incident_report.txt"),
-                &text("PROCM_OBJECTIVE_INCIDENT").replace("$FABRICATED_SESSION", &fake),
+                &resolve_game_text("PROCM_OBJECTIVE_INCIDENT")
+                    .replace("$FABRICATED_SESSION", &fabricated_session),
                 owner,
                 None,
             );
@@ -631,9 +636,8 @@ pub(super) fn prepare_objective(
     tags
 }
 
-/// The bounce entries of the main router of a network (`NetworkLan.ConfigureRouterLogs`): one for each system log
-/// item that bounces, from the computer's local address to the network it bounces to.
-pub fn router_log(
+/// Grey Hack `NetworkLan.ConfigureRouterLogs`.
+pub fn build_router_log(
     group: &[String],
     mission_computers: &[(String, &ComputerMission)],
     now: u64,
@@ -653,7 +657,7 @@ pub fn router_log(
                 entries.push(LogEntry {
                     action: LogAction::Bounce,
                     ip: local_ip.clone(),
-                    fecha: date_text(now),
+                    fecha: format_date_text(now),
                     puerto: i64::from(*port),
                     file: "system.log".to_owned(),
                     bounce_ip: usize::try_from(*to_computer_idx)

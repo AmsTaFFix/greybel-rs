@@ -1,9 +1,9 @@
-//! Decodes LSP semantic tokens for assertions.
-
 use greybel_lsp::types as lsp;
 
-/// Converts delta-encoded tokens to absolute `(line, character, length, token_type)` tuples using `legend`.
-pub fn absolute(tokens: &[lsp::SemanticToken], legend: &[String]) -> Vec<(u32, u32, u32, String)> {
+pub fn to_absolute(
+    tokens: &[lsp::SemanticToken],
+    legend: &[String],
+) -> Vec<(u32, u32, u32, String)> {
     let mut line = 0;
     let mut character = 0;
 

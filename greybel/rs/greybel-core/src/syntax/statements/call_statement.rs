@@ -1,4 +1,3 @@
-use super::shortcut::is_at_clause_end;
 use crate::ast::{AstNode, DumpContext, NodeFieldContainer, NodeId};
 use crate::error::ParseResult;
 use crate::lexer::Punct;
@@ -33,12 +32,12 @@ impl CallStatement {
         start: Span,
     ) -> ParseResult<NodeId> {
         let scope = parser.stream.scopes.current();
-        let mut arguments = parser.stream.nodes.list_buffer();
+        let mut arguments = parser.stream.nodes.take_list_buffer();
 
         while !parser.token().is_eof() {
             arguments.push(parser.parse_expr(None)?);
 
-            if parser.is_at_any(groups::BLOCK_END_OF_LINE) || is_at_clause_end(parser) {
+            if parser.is_at_any(groups::BLOCK_END_OF_LINE) || parser.is_at_clause_end() {
                 break;
             }
 

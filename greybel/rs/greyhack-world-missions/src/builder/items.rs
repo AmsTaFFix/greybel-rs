@@ -1,5 +1,3 @@
-//! Mission items built from beats: payloads, files, chat logs, and cross information.
-
 use std::collections::HashMap;
 
 use mono_random::Random;
@@ -8,14 +6,14 @@ use super::beat::Beat;
 use super::build::TagStore;
 use super::build_error::BuildError;
 use super::runtime_tags::resolve_runtime_tags;
-use super::state::State;
+use super::state::BuildState;
 use crate::config::{
     ClosureEntry, ClosureType, FileOptionSpec, Modality, NextMode, PayloadType, TemplateOption,
 };
 use crate::model::{FileItem, ItemKind, MissionItem, TagMap};
-use crate::tags::between;
+use crate::tags::generate_in_range;
 
-pub(super) fn item_from_payload(
+pub(super) fn build_item_from_payload(
     payload: PayloadType,
     option: &TemplateOption,
     is_evidence: bool,
@@ -38,7 +36,7 @@ pub(super) fn item_from_payload(
 
             item
         }
-        PayloadType::File => file_item(option, is_evidence, random, suffix),
+        PayloadType::File => build_file_item(option, is_evidence, random, suffix),
     }
 }
 
@@ -47,8 +45,10 @@ pub(super) fn build_item_from_option(beat: &Beat<'_>, random: &mut Random) -> Op
     let option = beat.option;
 
     Some(match beat.modality {
-        Modality::ChatLog => item_from_payload(PayloadType::ChatLog, option, false, random, None),
-        Modality::File => item_from_payload(PayloadType::File, option, false, random, None),
+        Modality::ChatLog => {
+            build_item_from_payload(PayloadType::ChatLog, option, false, random, None)
+        }
+        Modality::File => build_item_from_payload(PayloadType::File, option, false, random, None),
         Modality::Email => MissionItem::new(
             &option.text_id,
             ItemKind::Mails {
@@ -62,13 +62,13 @@ pub(super) fn build_item_from_option(beat: &Beat<'_>, random: &mut Random) -> Op
             let spec = option.cross_info_spec.as_ref()?;
             let suffix = (spec.current_type == PayloadType::File).then_some("xcur");
 
-            item_from_payload(spec.current_type, option, false, random, suffix)
+            build_item_from_payload(spec.current_type, option, false, random, suffix)
         }
     })
 }
 
 /// `ProcMissionBuilder.BuildSupportChatLogItem`.
-pub(super) fn support_chat_log_item(beat: &Beat<'_>, tags: &TagMap) -> Option<MissionItem> {
+pub(super) fn build_support_chat_log_item(beat: &Beat<'_>, tags: &TagMap) -> Option<MissionItem> {
     let option = beat.option;
 
     option.generate_support_chat_log.then(|| {
@@ -89,12 +89,16 @@ pub(super) fn support_chat_log_item(beat: &Beat<'_>, tags: &TagMap) -> Option<Mi
 }
 
 /// `ProcMissionBuilder.BuildClosureItem`.
-pub(super) fn closure_item(entry: &ClosureEntry, tags: TagMap, random: &mut Random) -> MissionItem {
+pub(super) fn build_closure_item(
+    entry: &ClosureEntry,
+    tags: TagMap,
+    random: &mut Random,
+) -> MissionItem {
     let payload = match entry.kind {
         ClosureType::File => PayloadType::File,
         ClosureType::ChatLog => PayloadType::ChatLog,
     };
-    let mut item = item_from_payload(payload, &entry.option, true, random, None);
+    let mut item = build_item_from_payload(payload, &entry.option, true, random, None);
 
     item.runtime_tags = tags;
 
@@ -102,14 +106,14 @@ pub(super) fn closure_item(entry: &ClosureEntry, tags: TagMap, random: &mut Rand
 }
 
 /// `ProcMissionBuilder.BuildFileItem`.
-pub(super) fn file_item(
+pub(super) fn build_file_item(
     option: &TemplateOption,
     is_evidence: bool,
     random: &mut Random,
     suffix: Option<&str>,
 ) -> MissionItem {
     let spec = &option.file_spec;
-    let automatic = auto_file_name(spec, random, suffix);
+    let automatic_file_name = build_auto_file_name(spec, random, suffix);
     let label = spec.file_name.as_str();
     let use_automatic = spec.random_file_name || label.trim().is_empty();
     let row_shuffle_seed = random.next_int();
@@ -118,7 +122,7 @@ pub(super) fn file_item(
         ItemKind::TextFile(Box::new(FileItem {
             row_shuffle_seed,
             file_name: if use_automatic {
-                automatic
+                automatic_file_name
             } else {
                 label.trim().to_owned()
             },
@@ -151,12 +155,12 @@ pub(super) fn file_item(
 }
 
 /// `ProcMissionBuilder.BuildAutoFileName`.
-pub(super) fn auto_file_name(
+pub(super) fn build_auto_file_name(
     spec: &FileOptionSpec,
     random: &mut Random,
     suffix: Option<&str>,
 ) -> String {
-    let mut name = format!("file{}", between(random, 0, 1000));
+    let mut name = format!("file{}", generate_in_range(random, 0, 1000));
 
     if let Some(suffix) = suffix.filter(|suffix| !suffix.is_empty()) {
         name = format!("{name}_{}", suffix.trim());
@@ -179,14 +183,14 @@ pub(super) fn auto_file_name(
     format!("{name}.{extension}")
 }
 
-/// `ProcMissionBuilder.CollectCrossInfoInjectedItems`: what a cross-information beat adds to the beat after it.
+/// Grey Hack `ProcMissionBuilder.CollectCrossInfoInjectedItems`.
 pub(super) fn collect_cross_info_items(
-    state: &mut State<'_>,
+    state: &mut BuildState<'_>,
     beats: &[Beat<'_>],
     index: usize,
     closure: &Beat<'_>,
-    common: &mut [Option<TagStore>],
-    extras: &mut HashMap<i32, Vec<MissionItem>>,
+    shared_tag_stores: &mut [Option<TagStore>],
+    additional_items: &mut HashMap<i32, Vec<MissionItem>>,
 ) -> Result<(), BuildError> {
     let beat = &beats[index];
 
@@ -202,7 +206,7 @@ pub(super) fn collect_cross_info_items(
     let has_next = index + 1 < beats.len();
 
     if spec.next_mode == NextMode::ReplaceNextBeat && has_next {
-        let (current, next) = common.split_at_mut(index + 1);
+        let (current, next) = shared_tag_stores.split_at_mut(index + 1);
 
         next[0].clone_from(&current[index]);
 
@@ -210,12 +214,19 @@ pub(super) fn collect_cross_info_items(
     }
 
     let target = if has_next { &beats[index + 1] } else { closure };
-    let after = (target.index != closure.index).then(|| beats.get(index + 2).unwrap_or(closure));
-    let tags = resolve_runtime_tags(state, target, after, &spec.next_option, &mut common[index])?;
+    let following_beat =
+        (target.index != closure.index).then(|| beats.get(index + 2).unwrap_or(closure));
+    let tags = resolve_runtime_tags(
+        state,
+        target,
+        following_beat,
+        &spec.next_option,
+        &mut shared_tag_stores[index],
+    )?;
     let suffix = (spec.next_mode == NextMode::CoexistWithNextBeat
         && spec.next_type == PayloadType::File)
         .then_some("xnext");
-    let mut item = item_from_payload(
+    let mut item = build_item_from_payload(
         spec.next_type,
         &spec.next_option,
         false,
@@ -224,7 +235,7 @@ pub(super) fn collect_cross_info_items(
     );
 
     item.runtime_tags = tags;
-    extras.entry(target.index).or_default().push(item);
+    additional_items.entry(target.index).or_default().push(item);
 
     Ok(())
 }

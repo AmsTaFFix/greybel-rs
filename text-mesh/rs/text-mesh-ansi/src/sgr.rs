@@ -34,7 +34,7 @@ impl Sgr {
         }
     }
 
-    pub(crate) fn blank(default: Color, background: Color, paint: bool) -> Self {
+    pub(crate) fn new_blank(default: Color, background: Color, paint: bool) -> Self {
         Self {
             foreground: paint.then(|| default.blend(background)),
             background: paint.then_some(background),

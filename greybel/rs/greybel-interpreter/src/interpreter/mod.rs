@@ -12,7 +12,7 @@ use crate::api::Register;
 use crate::bytecode::Program;
 use crate::compiler::CompileOptions;
 use crate::value::{MapLabel, Value};
-use crate::vm::{InstructionBudget, RunResult, Scheduler, Vm, VmOptions};
+use crate::vm::{InstructionBudget, Profile, RunResult, Scheduler, Vm, VmOptions};
 
 pub const INJECTED_TARGET: &str = "injected";
 
@@ -97,6 +97,10 @@ impl<P: AsyncResourceProvider, S: Scheduler> Interpreter<P, S> {
         self.vm.as_mut()
     }
 
+    pub fn take_profile(&mut self) -> Option<Profile> {
+        self.vm.as_mut()?.take_profile()
+    }
+
     pub async fn compile(&mut self) -> Result<Rc<Program>, InterpreterError> {
         let target = self.options.target.clone();
         let program = Rc::new(self.load(&target, None, self.options.debug).await?);
@@ -129,6 +133,7 @@ impl<P: AsyncResourceProvider, S: Scheduler> Interpreter<P, S> {
             stdout: Rc::clone(&self.options.stdout),
             stdin: Rc::clone(&self.options.stdin),
             clock: Rc::clone(&self.options.clock),
+            profile: self.options.profile,
         };
         let mut vm = Vm::new(program, options);
 
@@ -203,7 +208,7 @@ impl<P: AsyncResourceProvider, S: Scheduler> Interpreter<P, S> {
                 environment: self.options.environment.clone(),
                 strict_mode: self.options.strict_mode,
                 syntax_features: self.options.syntax_features,
-                mono_number_parsing: true,
+                mono_numbers: true,
                 ..ParserOptions::new(self.options.dialect)
             },
             native_imports: self.options.native_imports,

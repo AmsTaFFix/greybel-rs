@@ -1,6 +1,5 @@
 ---
 source: greybel-transpiler/tests/greyscript.rs
-assertion_line: 36
 expression: out
 input_file: greybel-transpiler/tests/fixtures/greyscript/scripts/greybel-utils.src
 ---
@@ -23,7 +22,7 @@ end if
 return @__REQUIRE_EVAL(@MODULES[ns],ns).exports
 end function
 MODULES["B"]=function(r)
-module={}
+module={"exports":{}}
 AsciiGen={}
 map={}
 map.a=["||¯|| ","||_|| ","|| || "]
@@ -165,10 +164,7 @@ print("sub-import.src")
 //debugger
 print(7)
 print("greybel-utils.src")
-print("print ""1..""
-print ""2..""
-print ""3..""
-print ""hello world""")
+print("print ""1..""¶print ""2..""¶print ""3..""¶print ""hello world""".replace("¶",char(10)))
 --- dependencies/envar-include.src
 myvar2="""foo"""
 --- dependencies/sub-sub-sub-import.src
@@ -219,7 +215,7 @@ end if
 return @F(@C[ns],ns).exports
 end function
 C["B"]=function(AI)
-H={}
+H={"exports":{}}
 K={}
 map={}
 map.a=[AZ,AY,AV]
@@ -359,10 +355,7 @@ print("sub-import.src")
 //debugger
 print(7)
 print("greybel-utils.src")
-print("print ""1..""
-print ""2..""
-print ""3..""
-print ""hello world""")
+print("print ""1..""¶print ""2..""¶print ""3..""¶print ""hello world""".replace("¶",char(10)))
 --- dependencies/envar-include.src
 AP="""foo"""
 --- dependencies/sub-sub-sub-import.src
@@ -390,7 +383,7 @@ __REQUIRE = function(ns)
 	return @__REQUIRE_EVAL(@MODULES[ns], ns).exports
 end function
 MODULES["B"] = function(r)
-	module = {}
+	module = { "exports": {} }
 	AsciiGen = {}
 
 map = {}
@@ -864,10 +857,7 @@ print "sub-import.src"
 print 7
 print "greybel-utils.src"
 
-print "print ""1..""
-print ""2..""
-print ""3..""
-print ""hello world"""
+print "print ""1..""¶print ""2..""¶print ""3..""¶print ""hello world""".replace("¶", char(10))
 --- dependencies/envar-include.src
 myvar2 = """foo"""
 --- dependencies/sub-sub-sub-import.src

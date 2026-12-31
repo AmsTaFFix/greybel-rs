@@ -1,23 +1,16 @@
-//! Computer user, group, and password management (`ComputerIntrinsics`).
-
 use greyhack_world_programs::protocol::{Outcome, UserGroups};
 
 use crate::objects::Access;
 use crate::routes::Result;
 use crate::routes::conversions::IntoProtocol as _;
 
-/// Changes `user`'s password with root permission.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
 pub async fn change_password(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     access: &Access,
     user: &str,
     password: &str,
 ) -> Result<Outcome> {
-    Ok(user_outcome(
+    Ok(to_user_outcome(
         world
             .module::<crate::CoreModule>()
             .computers
@@ -27,11 +20,6 @@ pub async fn change_password(
     ))
 }
 
-/// Returns `name`'s group memberships or the lookup failure.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn groups(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     access: &Access,
@@ -42,7 +30,7 @@ pub async fn groups(
             .module::<crate::CoreModule>()
             .computers
             .users
-            .user_groups(access.computer, name)
+            .list_user_groups(access.computer, name)
             .await?
         {
             None => UserGroups::Null,
@@ -52,18 +40,13 @@ pub async fn groups(
     )
 }
 
-/// Adds `user` to `group` with root permission.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
 pub async fn create_group(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     access: &Access,
     user: &str,
     group: &str,
 ) -> Result<Outcome> {
-    Ok(user_outcome(
+    Ok(to_user_outcome(
         world
             .module::<crate::CoreModule>()
             .computers
@@ -73,18 +56,13 @@ pub async fn create_group(
     ))
 }
 
-/// Removes `user` from `group` with root permission.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
 pub async fn delete_group(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     access: &Access,
     user: &str,
     group: &str,
 ) -> Result<Outcome> {
-    Ok(user_outcome(
+    Ok(to_user_outcome(
         world
             .module::<crate::CoreModule>()
             .computers
@@ -94,18 +72,13 @@ pub async fn delete_group(
     ))
 }
 
-/// Creates `user` with `password` using root permission.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
 pub async fn create_user(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     access: &Access,
     user: &str,
     password: &str,
 ) -> Result<Outcome> {
-    Ok(user_outcome(
+    Ok(to_user_outcome(
         world
             .module::<crate::CoreModule>()
             .computers
@@ -115,18 +88,13 @@ pub async fn create_user(
     ))
 }
 
-/// Deletes `name` and optionally its home directory when `remove_home` is set.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
 pub async fn delete_user(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     access: &Access,
     name: &str,
     remove_home: bool,
 ) -> Result<Outcome> {
-    Ok(user_outcome(
+    Ok(to_user_outcome(
         world
             .module::<crate::CoreModule>()
             .computers
@@ -136,8 +104,7 @@ pub async fn delete_user(
     ))
 }
 
-/// Converts a user operation result, using `null` once the computer no longer exists.
-fn user_outcome(result: Option<std::result::Result<(), crate::ComputerFailure>>) -> Outcome {
+fn to_user_outcome(result: Option<std::result::Result<(), crate::ComputerFailure>>) -> Outcome {
     match result {
         None => Outcome::Null,
         Some(Ok(())) => Outcome::True,

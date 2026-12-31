@@ -1,6 +1,6 @@
 [package]
 name = "greybel-vs-assets"
-description = "What greybel-vs and greybel-editor-web take from the libraries, kept up to date by its tests: the game's scripts as snippets, greybel.json's JSON Schema, and the defaults greybel-vs's settings declare"
+description = "Tests that generate greybel-vs's command snippets, preview protocol, settings types and schema-derived package.json settings, and check the settings' protocol-constant defaults"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,11 +13,12 @@ autotests = false
 doctest = false
 
 [dev-dependencies]
-greybel-lsp.workspace = true
-greybel-project.workspace = true
+greybel-test-support.workspace = true
 greyhack-world-assets.workspace = true
+indexmap = { version = "2", features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
+typedef-schema.workspace = true
 
 [[test]]
 name = "main"

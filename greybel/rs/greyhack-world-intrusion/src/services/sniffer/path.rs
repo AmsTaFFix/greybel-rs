@@ -1,16 +1,12 @@
-//! Sniffers along a network path: starting them and finding which see a connection
-//! (`NetworkLan.GetSniffers`).
-
 use greyhack_behaviour::{DeviceKind, is_lan_ip};
 use greyhack_world_core::{ComputerId, Result, RouterId};
 use greyhack_world_effects::WorkId;
 
 use crate::{SnifferPacket, SnifferService};
 
-/// Methods of [`World`] for intrusion sniffer path.
 impl SnifferService {
     pub async fn start_sniffer(&self, computer: ComputerId) -> Result<Option<WorkId>> {
-        let Some(computer) = self.computers.computer(computer).await? else {
+        let Some(computer) = self.computers.find_computer(computer).await? else {
             return Ok(None);
         };
 
@@ -29,14 +25,14 @@ impl SnifferService {
         Ok(())
     }
 
-    pub async fn sniffers_on_path(&self, devices: &[ComputerId]) -> Result<Vec<WorkId>> {
+    pub async fn find_sniffers_on_path(&self, devices: &[ComputerId]) -> Result<Vec<WorkId>> {
         let mut parents = Vec::new();
         let mut roots = Vec::new();
 
         for &device in devices {
             match self
                 .computers
-                .computer(device)
+                .find_computer(device)
                 .await?
                 .and_then(|row| row.router)
             {
@@ -47,7 +43,7 @@ impl SnifferService {
 
         let mut sniffers = Vec::new();
 
-        for id in self.subscribers.sniffers_on(&parents).await? {
+        for id in self.subscribers.find_sniffers_by_routers(&parents).await? {
             if self
                 .subscribers
                 .sniffer_computer(id)
@@ -58,10 +54,9 @@ impl SnifferService {
             }
         }
 
-        // Routers have no parent ID, so `sniffers_on` cannot find sniffers running directly on a
-        // router.
+        // Sniffers running directly on a router need a separate query: routers have no parent ID.
         for root in roots {
-            sniffers.extend(self.subscribers.active_sniffers_on(root).await?);
+            sniffers.extend(self.subscribers.find_sniffers_by_computer(root).await?);
         }
 
         sniffers.sort_unstable();
@@ -70,31 +65,30 @@ impl SnifferService {
         Ok(sniffers)
     }
 
-    pub async fn login_path(
+    pub async fn resolve_login_path(
         &self,
         source: ComputerId,
         destination: ComputerId,
         address: &str,
     ) -> Result<Vec<ComputerId>> {
-        let source_path = self.ancestry(source).await?;
-        let lan = is_lan_ip(address);
+        let source_path = self.resolve_ancestry(source).await?;
+        let is_lan = is_lan_ip(address);
         let mut path_destination = destination;
 
-        // ConnectionService to a router LAN address stop at that router even if its ports forward
-        // elsewhere.
-        if lan
+        // A connection to a router's LAN address stops at that router even if its ports forward elsewhere.
+        if is_lan
             && let Some(root) = source_path.last()
             && self
                 .computers
-                .computer(*root)
+                .find_computer(*root)
                 .await?
                 .is_some_and(|row| row.local_ip == address)
         {
             path_destination = *root;
         }
 
-        let destination_path = self.ancestry(path_destination).await?;
-        let common = source_path.iter().find_map(|source| {
+        let destination_path = self.resolve_ancestry(path_destination).await?;
+        let common_ancestor = source_path.iter().find_map(|source| {
             destination_path
                 .iter()
                 .position(|device| device == source)
@@ -102,17 +96,15 @@ impl SnifferService {
         });
         let mut path = Vec::new();
 
-        if lan && let Some((common, destination_index)) = common {
+        if is_lan && let Some((common_ancestor, destination_index)) = common_ancestor {
             let source_index = source_path
                 .iter()
-                .position(|device| *device == common)
+                .position(|device| *device == common_ancestor)
                 .expect("the common ancestor came from the source path");
 
             path.extend_from_slice(&source_path[..=source_index]);
             path.extend(destination_path[..destination_index].iter().rev().copied());
         } else {
-            // Public connections traverse the source LAN to its router, then the destination router
-            // to the target.
             path.extend(source_path);
             path.extend(destination_path);
         }
@@ -126,7 +118,7 @@ impl SnifferService {
 }
 
 impl SnifferService {
-    pub async fn ancestry(&self, device: ComputerId) -> Result<Vec<ComputerId>> {
+    pub async fn resolve_ancestry(&self, device: ComputerId) -> Result<Vec<ComputerId>> {
         let mut path = Vec::new();
         let mut current = Some(device);
 
@@ -138,7 +130,7 @@ impl SnifferService {
             path.push(device);
             current = self
                 .computers
-                .computer(device)
+                .find_computer(device)
                 .await?
                 .and_then(|row| row.router)
                 .map(RouterId::computer);
@@ -152,7 +144,7 @@ impl SnifferService {
         endpoint: ComputerId,
         path: &mut Vec<ComputerId>,
     ) -> Result<()> {
-        let Some(row) = self.computers.computer(endpoint).await? else {
+        let Some(row) = self.computers.find_computer(endpoint).await? else {
             return Ok(());
         };
         let Some(parent) = row.parent else {
@@ -161,14 +153,14 @@ impl SnifferService {
 
         if self
             .computers
-            .computer(parent)
+            .find_computer(parent)
             .await?
             .is_none_or(|row| row.kind != DeviceKind::Hub)
         {
             return Ok(());
         }
 
-        for peer in self.computers.computers_in(row.network).await? {
+        for peer in self.computers.list_computers_in(row.network).await? {
             if peer.parent == Some(parent) && peer.id != endpoint && !path.contains(&peer.id) {
                 path.push(peer.id);
             }

@@ -1,10 +1,7 @@
-//! Grey Hack failure text for smart appliances, police traffic networks, and clock phones.
-
 use super::computer::COMPUTER_UNAVAILABLE;
 use crate::protocol::{AlarmFailure, DeviceFailure};
 
-/// Formats `SmartApplianceIntrinsics` and `TrafficNetIntrinsics` failures.
-pub(super) fn device_text(intrinsic: &str, failure: &DeviceFailure) -> String {
+pub(super) fn format_device_failure(intrinsic: &str, failure: &DeviceFailure) -> String {
     match failure {
         DeviceFailure::ComputerUnavailable => COMPUTER_UNAVAILABLE,
         DeviceFailure::NoInternet => "error: No internet access.",
@@ -49,8 +46,7 @@ pub(super) fn device_text(intrinsic: &str, failure: &DeviceFailure) -> String {
     .to_owned()
 }
 
-/// Formats `FileHelperServer.ModifyClockPhoneServerRpc` failures.
-pub(super) fn alarm_text(failure: AlarmFailure) -> String {
+pub(super) fn format_alarm_failure(failure: AlarmFailure) -> String {
     match failure {
         AlarmFailure::IncorrectTime => {
             "Error: Incorrect time. A 24-hour format is expected.".to_owned()

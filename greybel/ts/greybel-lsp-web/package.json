@@ -1,6 +1,6 @@
 {
   "name": "greybel-lsp-web",
-  "version": "0.1.1",
+  "version": "0.1.4",
   "description": "greybel-lsp as a browser worker script (dist/worker.js), and the language server protocol's client a language client connects to it with",
   "license": "MIT",
   "type": "module",
@@ -24,11 +24,16 @@
     "test": "vite build --mode test && vitest run"
   },
   "dependencies": {
-    "duplex-core": "^0.1.0",
+    "@typeport/duplex-channel": "^1.0.1",
+    "@typeport/duplex-client": "^1.0.1",
+    "@typeport/duplex-core": "^1.0.1",
+    "@typeport/duplex-transport": "^1.0.1",
+    "@typeport/typecast-binary": "^1.0.1",
+    "@typeport/typedef-core": "^1.0.1",
     "vscode-jsonrpc": "8.2.0"
   },
   "devDependencies": {
-    "duplex-driver-worker": "^0.1.0",
+    "@typeport/duplex-client-driver-worker": "^1.0.1",
     "esbuild": "0.21.0",
     "playwright": "1.64.1",
     "wasm-host": "^0.1.0"

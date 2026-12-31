@@ -8,12 +8,9 @@ use std::task::{Context, Poll, Wake, Waker};
 use super::RuntimeState;
 use super::host::Host;
 
-/// Callback whose future resolves after the host handles queued events, including incoming worker messages.
 pub type Yielder = Rc<dyn Fn() -> Pin<Box<dyn Future<Output = ()>>>>;
 
 impl<H: Host> RuntimeState<H> {
-    /// Polls `future` and invokes the host yielder when it self-wakes while pending, allowing browser hosts to handle
-    /// editor messages between microtasks.
     pub(crate) async fn run_with_yields<F: Future>(&self, future: F) -> F::Output {
         let Some(yielder) = self.yielder.borrow().clone() else {
             return future.await;
@@ -35,9 +32,9 @@ impl<H: Host> RuntimeState<H> {
 
             let waker = Waker::from(Arc::clone(&signal));
             let poll_result = future.as_mut().poll(&mut Context::from_waker(&waker));
-            let woke_itself = signal.unwatch();
+            let has_self_wake = signal.unwatch();
 
-            if poll_result.is_pending() && woke_itself {
+            if poll_result.is_pending() && has_self_wake {
                 let mut wait = yielder();
 
                 if wait.as_mut().poll(context).is_ready() {
@@ -53,12 +50,11 @@ impl<H: Host> RuntimeState<H> {
     }
 }
 
-/// Wraps the inner future's waker: wakes during polling mark self-yield; other wakes notify the parent task.
 #[derive(Default)]
 struct Signal {
     task: Mutex<Option<Waker>>,
-    polling: AtomicBool,
-    woken: AtomicBool,
+    is_polling: AtomicBool,
+    is_woken: AtomicBool,
 }
 
 impl Signal {
@@ -72,13 +68,13 @@ impl Signal {
             *slot = Some(task.clone());
         }
 
-        self.polling.store(true, Ordering::Relaxed);
+        self.is_polling.store(true, Ordering::Relaxed);
     }
 
     fn unwatch(&self) -> bool {
-        self.polling.store(false, Ordering::Relaxed);
+        self.is_polling.store(false, Ordering::Relaxed);
 
-        self.woken.swap(false, Ordering::Relaxed)
+        self.is_woken.swap(false, Ordering::Relaxed)
     }
 }
 
@@ -88,8 +84,8 @@ impl Wake for Signal {
     }
 
     fn wake_by_ref(self: &Arc<Self>) {
-        if self.polling.load(Ordering::Relaxed) {
-            self.woken.store(true, Ordering::Relaxed);
+        if self.is_polling.load(Ordering::Relaxed) {
+            self.is_woken.store(true, Ordering::Relaxed);
         } else if let Some(task) = self
             .task
             .lock()

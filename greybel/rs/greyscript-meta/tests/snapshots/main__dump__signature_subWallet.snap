@@ -1,8 +1,8 @@
 ---
 source: greyscript-meta/tests/dump.rs
-assertion_line: 10
 expression: part
 ---
+classID: subwallet
 definitionOrder:
   - get_balance
   - set_info
@@ -349,7 +349,7 @@ descriptionOrder:
   - wallet_username
 descriptions:
   $meta:
-    description: "A `subWallet` object can be obtained by either using [get_subwallet](#COIN_GET_SUBWALLET) or [get_subwallets](#COIN_GET_SUBWALLETS). The `classID` used for this object is `\"subwallet\"`."
+    description: "A `subWallet` object can be obtained by either using [get_subwallet](#COIN_GET_SUBWALLET) or [get_subwallets](#COIN_GET_SUBWALLETS)."
     example: ~
   check_password:
     description: "Returns a `number` with the value one if the credentials are correct, otherwise, the value is zero. For some cases, this method will return a `string` with an error message."

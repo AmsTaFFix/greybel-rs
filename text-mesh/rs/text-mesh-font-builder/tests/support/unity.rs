@@ -1,4 +1,4 @@
-/// Known differences from Unity per font and field, with the cause; a listed difference that disappears fails the test.
+/// A listed difference that disappears fails the test.
 pub struct KnownDifference {
     pub font: &'static str,
     pub field: &'static str,
@@ -40,7 +40,7 @@ pub const KNOWN_DIFFERENCES: &[KnownDifference] = &[
 ];
 
 impl KnownDifference {
-    pub fn of(font: &str, field: &str) -> Option<&'static Self> {
+    pub fn find(font: &str, field: &str) -> Option<&'static Self> {
         KNOWN_DIFFERENCES
             .iter()
             .find(|known| known.font == font && known.field == field)

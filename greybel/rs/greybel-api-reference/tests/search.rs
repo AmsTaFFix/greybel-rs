@@ -1,7 +1,5 @@
-//! Tests reference search by type and member name, including excluded-tag filtering.
-
 use crate::support::Harness;
-use crate::support::search::path;
+use crate::support::search::create_member_path;
 
 #[test]
 fn should_match_members_by_type_and_name_ignoring_case() {
@@ -13,8 +11,8 @@ fn should_match_members_by_type_and_name_ignoring_case() {
     assert_eq!(
         matches.members,
         [
-            path("ftpShell", "host_computer"),
-            path("shell", "host_computer")
+            create_member_path("ftpShell", "host_computer"),
+            create_member_path("shell", "host_computer")
         ]
     );
 }
@@ -26,7 +24,11 @@ fn should_match_a_type_and_all_its_members_by_its_name() {
     let matches = harness.search("ftpShell", &[]);
 
     assert_eq!(matches.types, ["ftpShell"]);
-    assert!(matches.members.contains(&path("ftpShell", "host_computer")));
+    assert!(
+        matches
+            .members
+            .contains(&create_member_path("ftpShell", "host_computer"))
+    );
     assert!(
         matches
             .members
@@ -43,16 +45,19 @@ fn should_leave_out_members_with_an_excluded_tag() {
     let without_methods = harness.search("", &["method"]);
 
     assert!(without_methods.types.contains(&"general".to_owned()));
-    assert!(all.members.contains(&path("shell", "host_computer")));
+    assert!(
+        all.members
+            .contains(&create_member_path("shell", "host_computer"))
+    );
     assert!(
         !without_methods
             .members
-            .contains(&path("shell", "host_computer"))
+            .contains(&create_member_path("shell", "host_computer"))
     );
     assert!(
         without_methods
             .members
-            .contains(&path("general", "get_shell"))
+            .contains(&create_member_path("general", "get_shell"))
     );
 }
 

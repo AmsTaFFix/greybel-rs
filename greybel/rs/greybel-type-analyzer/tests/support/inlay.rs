@@ -3,7 +3,6 @@ use greybel_type_analyzer::{Analyzer, Dialect, InlayHintKind, InlayHintOptions};
 
 use super::{PATH, uri, with_document};
 
-/// `(line, character, label, kind)` of each inlay hint of `source`.
 pub fn hints(source: &str, options: InlayHintOptions) -> Vec<(u32, u32, String, InlayHintKind)> {
     let workspace = with_document(Dialect::Greybel, source);
     let range = Range::new(Position::new(1, 1), Position::new(u32::MAX, 1));
@@ -30,8 +29,7 @@ pub enum HintOption {
     ReturnTypes,
 }
 
-/// Options with only `option` turned on.
-pub fn only(option: HintOption) -> InlayHintOptions {
+pub fn enable_only(option: HintOption) -> InlayHintOptions {
     InlayHintOptions {
         variable_types: matches!(option, HintOption::VariableTypes),
         parameter_names: matches!(option, HintOption::ParameterNames),

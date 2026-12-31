@@ -1,12 +1,11 @@
-//! Port snapshots (`PortIntrinsics`). Programs read captured port data directly, so no operations are registered.
+//! Programs read captured port data directly, so no operations are registered (`PortIntrinsics`).
 
 use greyhack_world_programs::protocol;
 
 use crate::Port;
 
-/// Converts port data to protocol form with the LAN address from its computer or forward.
 #[must_use]
-pub fn snapshot(port: &Port, lan_ip: &str) -> protocol::Port {
+pub fn convert_port(port: &Port, lan_ip: &str) -> protocol::Port {
     protocol::Port {
         number: port.number,
         internal_port: port.number,

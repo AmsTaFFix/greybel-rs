@@ -12,7 +12,7 @@ namespace TextMeshReference.Editor
     {
         public static void Run()
         {
-            var setup = Setup.FromCommandLine();
+            var setup = Setup.LoadFromCommandLine();
             ProjectSetup.Generate(setup);
             var output = CommandLine.GetRequiredArgument("-exportOutput");
             var atlases = Path.Combine(output, "atlases");

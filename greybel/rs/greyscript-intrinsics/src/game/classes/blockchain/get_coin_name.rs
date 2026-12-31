@@ -1,11 +1,10 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::blockchain;
+use super::find_blockchain;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::BlockchainGetCoinName;
 
-/// Returns the name of the script user's coin when `user`/`password` authenticate its creator.
 #[native(method)]
 pub fn get_coin_name(
     vm: &mut Vm,
@@ -13,7 +12,7 @@ pub fn get_coin_name(
     user: &Value,
     password: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let Some(blockchain) = blockchain(vm, this) else {
+    let Some(blockchain) = find_blockchain(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = BlockchainGetCoinName {
@@ -26,6 +25,6 @@ pub fn get_coin_name(
     Ok(respond(
         vm,
         server(vm)?.send_blockchain_get_coin_name(&message),
-        |_, name| name.response("get_coin_name"),
+        |_, name| name.into_value("get_coin_name"),
     ))
 }

@@ -11,26 +11,26 @@ fn should_hold_the_text_and_header() {
 
 #[test]
 fn should_hold_empty_and_unicode_texts() {
-    let empty = ThinStr::new((), "");
+    let empty_text = ThinStr::new((), "");
 
-    assert_eq!(&*empty, "");
+    assert_eq!(&*empty_text, "");
 
-    let unicode = ThinStr::new((), "aé😀");
+    let unicode_text = ThinStr::new((), "aé😀");
 
-    assert_eq!(&*unicode, "aé😀");
-    assert_eq!(unicode.chars().count(), 3);
+    assert_eq!(&*unicode_text, "aé😀");
+    assert_eq!(unicode_text.chars().count(), 3);
 }
 
 #[test]
 fn should_join_the_parts() {
-    let joined = ThinStr::concat(7_u8, &["s", "", "12", "é"]);
+    let joined_text = ThinStr::concat(7_u8, &["s", "", "12", "é"]);
 
-    assert_eq!(&*joined, "s12é");
-    assert_eq!(joined.header(), 7);
+    assert_eq!(&*joined_text, "s12é");
+    assert_eq!(joined_text.header(), 7);
 
-    let none = ThinStr::concat(0_u8, &[]);
+    let empty_text = ThinStr::concat(0_u8, &[]);
 
-    assert_eq!(&*none, "");
+    assert_eq!(&*empty_text, "");
 }
 
 #[test]
@@ -46,10 +46,10 @@ fn should_count_and_share_clones() {
     drop(copy);
     assert_eq!(ThinStr::strong_count(&text), 1);
 
-    let equal = ThinStr::new((), "shared");
+    let equal_text = ThinStr::new((), "shared");
 
-    assert!(!ThinStr::ptr_eq(&text, &equal));
-    assert_eq!(&*text, &*equal);
+    assert!(!ThinStr::ptr_eq(&text, &equal_text));
+    assert_eq!(&*text, &*equal_text);
 }
 
 #[test]
@@ -68,18 +68,18 @@ fn should_keep_the_text_after_the_original_drops() {
 fn should_align_a_wide_header() {
     #[derive(Clone, Copy, PartialEq, Debug)]
     #[repr(align(32))]
-    struct Wide(u8);
+    struct WideHeader(u8);
 
-    let text = ThinStr::new(Wide(9), "xyz");
+    let text = ThinStr::new(WideHeader(9), "xyz");
 
-    assert_eq!(text.header(), Wide(9));
+    assert_eq!(text.header(), WideHeader(9));
     assert_eq!(&*text, "xyz");
 }
 
 #[test]
 fn should_hold_long_texts() {
-    let long = "ab".repeat(10_000);
-    let text = ThinStr::concat(false, &[&long, &long]);
+    let long_text = "ab".repeat(10_000);
+    let text = ThinStr::concat(false, &[&long_text, &long_text]);
 
     assert_eq!(text.len(), 40_000);
     assert!(text.starts_with("abab") && text.ends_with("abab"));

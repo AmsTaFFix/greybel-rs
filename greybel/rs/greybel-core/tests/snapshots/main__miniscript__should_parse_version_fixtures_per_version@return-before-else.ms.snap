@@ -15,10 +15,10 @@ Chunk[1:1-2:1][]
 --- tree
 Chunk[1:1-2:1][
 	IfStatement[1:1-1:31][
-		IfShortcutClause[1:1-1:22][Identifier[1:4-1:5][a]
+		IfShorthandClause[1:1-1:22][Identifier[1:4-1:5][a]
 			ReturnStatement[1:11-1:17][null]
 		]
-		ElseShortcutClause[1:23-1:31][
+		ElseShorthandClause[1:23-1:31][
 			ReturnStatement[1:23-1:31][Literal[1:30-1:31][1]]
 		}]
 	]

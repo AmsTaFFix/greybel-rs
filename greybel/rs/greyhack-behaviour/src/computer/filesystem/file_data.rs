@@ -1,5 +1,3 @@
-//! The data of a file: its kind, content, size, and command.
-
 use greybel_source_map::SourceMap;
 
 use super::kinds::{Command, FileKind};
@@ -8,17 +6,13 @@ use super::kinds::{Command, FileKind};
 pub struct FileData {
     pub kind: FileKind,
     pub content: String,
-    /// Application launched by the file when its raw command names a known GUI program.
     pub command: Option<Command>,
-    /// Unmodified game command string (`Fichero.comando`), also used to identify apt caches and record viewers.
     pub command_name: String,
-    /// Binary size in bytes, or text length in UTF-16 code units as recorded by `Archivo.SetContenido`.
+    /// Bytes for binary files, UTF-16 code units for text.
     pub size: u64,
     pub allow_import: bool,
     pub encrypt_password: String,
-    /// Source locations for built-program lines, used by runtime errors.
     pub source_map: SourceMap,
-    /// Marks one of the game's built-in compiled scripts (`Archivo.isDefaultContent`).
     pub default_content: bool,
 }
 
@@ -40,7 +34,7 @@ impl Default for FileData {
 
 impl FileData {
     #[must_use]
-    pub fn text(content: &str) -> Self {
+    pub fn from_text(content: &str) -> Self {
         let mut data = Self::default();
 
         data.set_content(content);
@@ -48,9 +42,8 @@ impl FileData {
         data
     }
 
-    /// Creates binary data of `size` bytes.
     #[must_use]
-    pub fn binary(size: u64) -> Self {
+    pub fn from_binary_size(size: u64) -> Self {
         Self {
             kind: FileKind::Binary,
             size,
@@ -58,34 +51,30 @@ impl FileData {
         }
     }
 
-    /// Creates an application binary of `size` bytes that launches `command`.
     #[must_use]
-    pub fn application(command: Command, size: u64) -> Self {
+    pub fn from_command(command: Command, size: u64) -> Self {
         Self {
             command: Some(command),
             command_name: command.name().to_owned(),
-            ..Self::binary(size)
+            ..Self::from_binary_size(size)
         }
     }
 
-    /// Creates a library file of `size` bytes.
     #[must_use]
-    pub fn library(size: u64) -> Self {
+    pub fn from_library_size(size: u64) -> Self {
         Self {
             kind: FileKind::Library,
-            ..Self::binary(size)
+            ..Self::from_binary_size(size)
         }
     }
 
-    /// Derives size from the filename like `CacheBinarySize.GetSize`: 110,000–7,100,009 bytes,
-    /// with a maximum of 650,009 bytes for libraries.
     #[must_use]
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "CacheBinarySize.GetSize truncates weighted doubles like C# (int)"
     )]
-    pub fn binary_size(name: &str, library: bool) -> u64 {
+    pub fn calculate_binary_size(name: &str, library: bool) -> u64 {
         const MIN: f64 = 110_000.0;
         let span = if library { 650_000.0 } else { 7_100_000.0 } - MIN;
         let weight: f64 = name
@@ -98,7 +87,6 @@ impl FileData {
         scaled_size + (weight % 10.0) as u64
     }
 
-    /// Replaces content and updates its size like `Archivo.SetContenido`.
     pub fn set_content(&mut self, content: &str) {
         content.clone_into(&mut self.content);
 
@@ -107,8 +95,7 @@ impl FileData {
         if !self.is_binary() {
             self.size = length as u64;
         } else if self.kind == FileKind::Program && !self.default_content {
-            // `(long)((float)length * 0.65f)`: the game's runtime multiplies the two floats without rounding the
-            // product back to float before truncating, so a length of 2080 gives 1351, not 1352.
+            // The game truncates the unrounded float product: length 2080 gives 1351, not 1352.
             #[expect(
                 clippy::cast_possible_truncation,
                 clippy::cast_sign_loss,
@@ -123,9 +110,8 @@ impl FileData {
         }
     }
 
-    /// Creates program data from GreyScript source.
     #[must_use]
-    pub fn script(source: &str) -> Self {
+    pub fn from_script(source: &str) -> Self {
         Self {
             kind: FileKind::Program,
             content: source.to_owned(),
@@ -133,19 +119,17 @@ impl FileData {
         }
     }
 
-    /// Creates an `aireplay` capture containing JSON consumed by `aircrack`.
     #[must_use]
     pub fn capture(content: &str) -> Self {
         Self {
             content: content.to_owned(),
-            ..Self::binary(content.len() as u64)
+            ..Self::from_binary_size(content.len() as u64)
         }
     }
 
-    /// Creates a program that retains source for `launch` and derives its size from the source.
     #[must_use]
-    pub fn binary_from_source(source: &str) -> Self {
-        let mut data = Self::script(source);
+    pub fn from_binary_source(source: &str) -> Self {
+        let mut data = Self::from_script(source);
 
         data.set_content(source);
 
@@ -153,17 +137,17 @@ impl FileData {
     }
 
     #[must_use]
-    pub fn is_encrypted(&self) -> bool {
+    pub fn has_encryption(&self) -> bool {
         !self.encrypt_password.is_empty()
     }
 
     #[must_use]
     pub fn is_executable(&self) -> bool {
-        !self.is_encrypted() && (!self.command_name.is_empty() || self.kind == FileKind::Program)
+        !self.has_encryption() && (!self.command_name.is_empty() || self.kind == FileKind::Program)
     }
 
     #[must_use]
     pub fn is_binary(&self) -> bool {
-        self.kind.is_binary() || self.is_executable() || self.is_encrypted()
+        self.kind.is_binary() || self.is_executable() || self.has_encryption()
     }
 }

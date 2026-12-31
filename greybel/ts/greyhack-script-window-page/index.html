@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Grey Hack window</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #1e2328;
+        color: #c8d0d8;
+        font:
+          13px system-ui,
+          sans-serif;
+      }
+
+      body {
+        display: grid;
+        grid-template-rows: auto 1fr;
+      }
+
+      #status {
+        padding: 6px 10px;
+        background: #14181c;
+      }
+
+      #window {
+        display: grid;
+        place-items: center;
+        padding: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="status">Connecting to greybel…</div>
+    <div id="window"></div>
+    <script type="module" src="./src/page.ts"></script>
+  </body>
+</html>

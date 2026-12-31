@@ -73,7 +73,7 @@ public static class ContractExtractor
         {
             if (handlers.TryGetValue(message, out IMethod? handler))
             {
-                message.Window = WindowReader.FromReply(
+                message.Window = WindowReader.FindReplyWindow(
                     message,
                     handler,
                     sentLayouts,

@@ -1,3 +1,0 @@
-mod ts;
-
-mod support;

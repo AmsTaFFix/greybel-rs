@@ -1,7 +1,7 @@
 #[path = "support/literals.rs"]
 mod support;
 
-use support::{number, string};
+use support::{create_number_literal, create_string_literal};
 
 use super::*;
 use crate::emit::LineBreakStyle;
@@ -12,10 +12,10 @@ fn should_hoist_after_three_long_enough_occurrences() {
     let mut literals = LiteralTable::default();
 
     for _ in 0..3 {
-        literals.add(&string(), "\"abcd\"", &mut variables);
+        literals.add(&create_string_literal(), "\"abcd\"", &mut variables);
     }
 
-    let hoisted = literals.hoisted_variable(&string(), "\"abcd\"");
+    let hoisted = literals.hoisted_variable(&create_string_literal(), "\"abcd\"");
 
     assert_eq!(hoisted, Some("A"));
 }
@@ -26,33 +26,33 @@ fn should_not_hoist_literals_too_short_to_pay_off() {
     let mut literals = LiteralTable::default();
 
     for _ in 0..3 {
-        literals.add(&string(), "\"abcd\"", &mut variables);
+        literals.add(&create_string_literal(), "\"abcd\"", &mut variables);
     }
 
     for _ in 0..3 {
-        literals.add(&number(), "12", &mut variables);
+        literals.add(&create_number_literal(), "12", &mut variables);
     }
 
-    let hoisted = literals.hoisted_variable(&number(), "12");
+    let hoisted = literals.hoisted_variable(&create_number_literal(), "12");
 
     assert_eq!(hoisted, None);
 }
 
 #[test]
 fn should_include_the_negation_in_the_key() {
-    let negated = Literal {
+    let negated_literal = Literal {
         value: LiteralValue::Number(1.5),
-        negated: true,
+        has_negation: true,
     };
-    let key = LiteralTable::key(&negated, "1.5");
+    let key = LiteralTable::compute_key(&negated_literal, "1.5");
 
     assert_eq!(key, "-1.5");
 }
 
 #[test]
 fn should_borrow_the_key_of_a_literal_that_is_not_negated() {
-    let literal = string();
-    let key = LiteralTable::key(&literal, "\"abcd\"");
+    let literal = create_string_literal();
+    let key = LiteralTable::compute_key(&literal, "\"abcd\"");
 
     assert!(matches!(key, Cow::Borrowed(_)));
 }
@@ -63,11 +63,11 @@ fn should_list_hoisted_multiline_strings_after_the_other_literals() {
     let mut literals = LiteralTable::default();
 
     for _ in 0..3 {
-        literals.add(&string(), "\"ab\ncd\"", &mut variables);
+        literals.add(&create_string_literal(), "\"ab\ncd\"", &mut variables);
     }
 
     for _ in 0..3 {
-        literals.add(&string(), "\"abcdef\"", &mut variables);
+        literals.add(&create_string_literal(), "\"abcdef\"", &mut variables);
     }
 
     let entries: Vec<_> = literals

@@ -1,17 +1,15 @@
-//! Tests `HostProvider` reads and path resolution through an editor on the same thread.
-
 use duplex_core::ErrorCode;
 use greybel_core::{Dialect, ParserOptions};
 use greybel_documents::{AsyncResourceProvider, DocumentOptions, ModuleGraph};
 
 use crate::support::{
-    FILES, connected, connected_to_a_failing_editor, connected_with_extensions, uri,
+    FILES, connect, connect_to_failing_editor, connect_with_extensions, parse_uri,
 };
 
 #[test]
 fn should_read_a_file_by_uri() {
-    let host = connected(FILES);
-    let file = uri("file:///work/My%20Folder/a.src");
+    let host = connect(FILES);
+    let file = parse_uri("file:///work/My%20Folder/a.src");
 
     let content = host.drive(host.provider.read(&file)).expect("reads");
 
@@ -21,13 +19,16 @@ fn should_read_a_file_by_uri() {
 
 #[test]
 fn should_read_nothing_for_a_missing_file_by_uri() {
-    let host = connected(FILES);
+    let host = connect(FILES);
 
-    host.drive(host.provider.read(&uri("file:///work/My%20Folder/a.src")))
-        .expect("reads");
+    host.drive(
+        host.provider
+            .read(&parse_uri("file:///work/My%20Folder/a.src")),
+    )
+    .expect("reads");
 
     let missing = host
-        .drive(host.provider.read(&uri("file:///work/missing.src")))
+        .drive(host.provider.read(&parse_uri("file:///work/missing.src")))
         .expect("reads");
 
     assert_eq!(missing, None);
@@ -39,25 +40,25 @@ fn should_read_nothing_for_a_missing_file_by_uri() {
 
 #[test]
 fn should_try_each_extension_for_an_import() {
-    let host = connected(FILES);
+    let host = connect(FILES);
 
     let lib = host
         .drive(
             host.provider
-                .relative_to(&uri("file:///work/main.src"), "lib"),
+                .resolve_relative(&parse_uri("file:///work/main.src"), "lib"),
         )
         .expect("resolves");
 
-    assert_eq!(lib, uri("file:///work/lib.src"));
+    assert_eq!(lib, parse_uri("file:///work/lib.src"));
 }
 
 #[test]
 fn should_read_the_found_import_once() {
-    let host = connected(FILES);
+    let host = connect(FILES);
     let lib = host
         .drive(
             host.provider
-                .relative_to(&uri("file:///work/main.src"), "lib"),
+                .resolve_relative(&parse_uri("file:///work/main.src"), "lib"),
         )
         .expect("resolves");
 
@@ -72,21 +73,21 @@ fn should_read_the_found_import_once() {
 
 #[test]
 fn should_start_absolute_imports_at_the_workspace_folder() {
-    let host = connected(FILES);
+    let host = connect(FILES);
 
     let lib = host
         .drive(
             host.provider
-                .relative_to(&uri("file:///work/a/b.src"), "/lib.src"),
+                .resolve_relative(&parse_uri("file:///work/a/b.src"), "/lib.src"),
         )
         .expect("resolves");
 
-    assert_eq!(lib, uri("file:///work/lib.src"));
+    assert_eq!(lib, parse_uri("file:///work/lib.src"));
 }
 
 #[test]
 fn should_take_entries_as_uris_or_paths() {
-    let host = connected(FILES);
+    let host = connect(FILES);
     let cases = [
         ("file:///work/main.src", "file:///work/main.src"),
         (
@@ -102,67 +103,67 @@ fn should_take_entries_as_uris_or_paths() {
         .map(|(text, _)| host.drive(host.provider.resolve(text)).expect("resolves"))
         .collect();
 
-    for ((text, expected), entry) in cases.iter().zip(&outcomes) {
-        assert_eq!(entry.to_string(), *expected, "{text}");
+    for ((text, expected_uri), entry) in cases.iter().zip(&outcomes) {
+        assert_eq!(entry.to_string(), *expected_uri, "{text}");
     }
 }
 
 #[test]
 fn should_index_the_files_of_the_host() {
-    let host = connected_with_extensions();
+    let host = connect_with_extensions();
 
-    let found = host
+    let indexed_count = host
         .drive(host.provider.index("**/*.src", None))
         .expect("finds");
 
-    assert_eq!(found, 3);
+    assert_eq!(indexed_count, 3);
 }
 
 #[test]
 fn should_resolve_an_indexed_import_without_reading() {
-    let host = connected_with_extensions();
+    let host = connect_with_extensions();
 
     host.drive(host.provider.index("**/*.src", None))
         .expect("finds");
 
-    let main = uri("file:///work/main.src");
+    let main = parse_uri("file:///work/main.src");
 
     let lib = host
-        .drive(host.provider.relative_to(&main, "lib.src"))
+        .drive(host.provider.resolve_relative(&main, "lib.src"))
         .expect("resolves");
 
-    assert_eq!(lib, uri("file:///work/lib.src"));
+    assert_eq!(lib, parse_uri("file:///work/lib.src"));
     assert_eq!(host.files.reads(), Vec::<String>::new());
 }
 
 #[test]
 fn should_read_a_deleted_indexed_file_from_the_host() {
-    let host = connected_with_extensions();
+    let host = connect_with_extensions();
 
     host.drive(host.provider.index("**/*.src", None))
         .expect("finds");
 
-    let main = uri("file:///work/main.src");
+    let main = parse_uri("file:///work/main.src");
     let lib = host
-        .drive(host.provider.relative_to(&main, "lib.src"))
+        .drive(host.provider.resolve_relative(&main, "lib.src"))
         .expect("resolves");
 
     host.provider.record_deletion(&lib);
 
     let lib = host
-        .drive(host.provider.relative_to(&main, "lib.src"))
+        .drive(host.provider.resolve_relative(&main, "lib.src"))
         .expect("resolves");
 
-    assert_eq!(lib, uri("file:///work/lib.src"));
+    assert_eq!(lib, parse_uri("file:///work/lib.src"));
     assert_eq!(host.files.reads(), ["file:///work/lib.src"]);
 }
 
 #[test]
 fn should_fail_a_read_the_host_fails() {
-    let (provider, queue, _editor) = connected_to_a_failing_editor();
+    let (provider, queue, _editor) = connect_to_failing_editor();
 
     let error = queue
-        .drive(provider.read(&uri("file:///a.src")))
+        .drive(provider.read(&parse_uri("file:///a.src")))
         .expect_err("fails");
 
     assert_eq!(error.to_string(), ErrorCode::DroppedMessage.message());
@@ -170,14 +171,14 @@ fn should_fail_a_read_the_host_fails() {
 
 #[test]
 fn should_fail_a_resolution_the_host_fails() {
-    let (provider, queue, _editor) = connected_to_a_failing_editor();
+    let (provider, queue, _editor) = connect_to_failing_editor();
 
     queue
-        .drive(provider.read(&uri("file:///a.src")))
+        .drive(provider.read(&parse_uri("file:///a.src")))
         .expect_err("fails");
 
     let error = queue
-        .drive(provider.relative_to(&uri("file:///main.src"), "a"))
+        .drive(provider.resolve_relative(&parse_uri("file:///main.src"), "a"))
         .expect_err("fails");
 
     assert_eq!(error.to_string(), ErrorCode::DroppedMessage.message());
@@ -185,7 +186,7 @@ fn should_fail_a_resolution_the_host_fails() {
 
 #[test]
 fn should_load_a_program_through_the_host() {
-    let host = connected(FILES);
+    let host = connect(FILES);
     let options = DocumentOptions {
         parser: ParserOptions::new(Dialect::Greybel),
         ..DocumentOptions::default()
@@ -193,7 +194,7 @@ fn should_load_a_program_through_the_host() {
 
     let graph = host
         .drive(ModuleGraph::load_async(
-            &uri("file:///work/main.src"),
+            &parse_uri("file:///work/main.src"),
             &options,
             &host.provider,
         ))
@@ -201,9 +202,9 @@ fn should_load_a_program_through_the_host() {
 
     let entry = graph.module(graph.entry().expect("has an entry"));
 
-    assert_eq!(entry.uri, uri("file:///work/main.src"));
+    assert_eq!(entry.uri, parse_uri("file:///work/main.src"));
 
     let lib = graph.module(entry.dependencies()[0].module);
 
-    assert_eq!(lib.uri, uri("file:///work/lib.src"));
+    assert_eq!(lib.uri, parse_uri("file:///work/lib.src"));
 }

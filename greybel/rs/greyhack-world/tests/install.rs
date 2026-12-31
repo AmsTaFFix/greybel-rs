@@ -1,21 +1,23 @@
-use greyhack_behaviour::ServiceId;
+use greyhack_behaviour::{DeviceKind, LibraryKind, NetworkKind, ServiceId};
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_assets::{ssh_decode, ssh_encode};
+
+use crate::support::npcs_jobs::create_world_with_network;
 
 #[tokio::test]
 async fn should_install_ssh_with_its_config_and_port() {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
     let player = world.handle.player();
 
-    let installed = world
+    let install_success = world
         .modules
         .services
-        .installs
+        .installer
         .install_service(player, ServiceId::Ssh, "1.2.0")
         .await
         .unwrap();
 
-    assert!(installed);
+    assert!(install_success);
     assert!(
         world
             .modules
@@ -32,7 +34,7 @@ async fn should_install_ssh_with_its_config_and_port() {
         .core
         .computers
         .processes
-        .ports(player)
+        .list_ports(player)
         .await
         .unwrap()
         .into_iter()
@@ -46,7 +48,7 @@ async fn should_install_ssh_with_its_config_and_port() {
             .core
             .files
             .lookup
-            .content(player, "/server/conf/sshd.conf", false)
+            .read_content(player, "/server/conf/sshd.conf", false)
             .await
             .unwrap()
             .unwrap()
@@ -58,7 +60,7 @@ async fn should_install_ssh_with_its_config_and_port() {
             .core
             .files
             .lookup
-            .content(player, "/server/encode.src", false)
+            .read_content(player, "/server/encode.src", false)
             .await
             .unwrap(),
         Some(ssh_encode().to_owned())
@@ -69,7 +71,7 @@ async fn should_install_ssh_with_its_config_and_port() {
             .core
             .files
             .lookup
-            .content(player, "/server/decode.bin", false)
+            .read_content(player, "/server/decode.bin", false)
             .await
             .unwrap(),
         Some(ssh_decode().to_owned())
@@ -80,7 +82,7 @@ async fn should_install_ssh_with_its_config_and_port() {
             .core
             .computers
             .processes
-            .processes(player)
+            .list_processes(player)
             .await
             .unwrap()
             .iter()
@@ -96,7 +98,7 @@ async fn should_install_the_repository_packages() {
     world
         .modules
         .services
-        .installs
+        .installer
         .install_service(player, ServiceId::Repository, "1.0.0")
         .await
         .unwrap();
@@ -107,7 +109,7 @@ async fn should_install_the_repository_packages() {
             .core
             .files
             .lookup
-            .content(player, "/server/aptfiles/helloworld", false)
+            .read_content(player, "/server/aptfiles/helloworld", false)
             .await
             .unwrap(),
         Some("print(\"hello world!\")".to_owned())
@@ -118,7 +120,7 @@ async fn should_install_the_repository_packages() {
             .core
             .files
             .lookup
-            .content(player, "/server/aptfiles/heythere", false)
+            .read_content(player, "/server/aptfiles/heythere", false)
             .await
             .unwrap(),
         Some("print(\"hey there!\")".to_owned())
@@ -134,7 +136,7 @@ async fn should_configure_smtp_with_the_routers_domain() {
         .core
         .networks
         .topology
-        .router_of(player)
+        .find_router_of(player)
         .await
         .unwrap()
         .map(|router| router.domain)
@@ -144,7 +146,7 @@ async fn should_configure_smtp_with_the_routers_domain() {
     world
         .modules
         .services
-        .installs
+        .installer
         .install_service(player, ServiceId::Smtp, "1.0.0")
         .await
         .unwrap();
@@ -155,7 +157,7 @@ async fn should_configure_smtp_with_the_routers_domain() {
             .core
             .files
             .lookup
-            .content(player, "/server/conf/smtpd.conf", false)
+            .read_content(player, "/server/conf/smtpd.conf", false)
             .await
             .unwrap(),
         Some(domain)
@@ -166,7 +168,7 @@ async fn should_configure_smtp_with_the_routers_domain() {
             .core
             .files
             .lookup
-            .file(player, "/server/conf/UserConfig.sys", false)
+            .find_file(player, "/server/conf/UserConfig.sys", false)
             .await
             .unwrap()
             .is_none()
@@ -181,7 +183,7 @@ async fn should_not_add_a_second_port_when_installing_again() {
     world
         .modules
         .services
-        .installs
+        .installer
         .install_service(player, ServiceId::Ssh, "1.0.0")
         .await
         .unwrap();
@@ -189,7 +191,7 @@ async fn should_not_add_a_second_port_when_installing_again() {
     world
         .modules
         .services
-        .installs
+        .installer
         .install_service(player, ServiceId::Ssh, "1.0.0")
         .await
         .unwrap();
@@ -200,7 +202,7 @@ async fn should_not_add_a_second_port_when_installing_again() {
             .core
             .computers
             .processes
-            .ports(player)
+            .list_ports(player)
             .await
             .unwrap()
             .iter()
@@ -208,4 +210,72 @@ async fn should_not_add_a_second_port_when_installing_again() {
             .count(),
         1
     );
+}
+
+#[tokio::test]
+async fn should_install_a_smartphones_adb_with_the_library_of_its_network() {
+    let (world, network) = create_world_with_network(NetworkKind::Supermarket).await;
+    let phone = world
+        .modules
+        .core
+        .computers
+        .list_computers_in(network)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|computer| computer.kind == DeviceKind::Smartphone)
+        .unwrap();
+    let network_version = world
+        .modules
+        .libraries
+        .updates
+        .network_library_versions(network)
+        .await
+        .unwrap()
+        .into_iter()
+        .find_map(|(kind, version)| (kind == LibraryKind::Adb).then_some(version))
+        .unwrap();
+
+    let install_success = world
+        .modules
+        .services
+        .installer
+        .install_smartphone_adb(phone.id)
+        .await
+        .unwrap();
+    let port = world
+        .modules
+        .core
+        .computers
+        .processes
+        .list_ports(phone.id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|port| port.service == ServiceId::Adb)
+        .unwrap();
+    let library_file = world
+        .modules
+        .core
+        .files
+        .lookup
+        .find_file(phone.id, "/lib/libadb.so", false)
+        .await
+        .unwrap()
+        .unwrap();
+    let library = world
+        .modules
+        .libraries
+        .generator
+        .full_library_of(&library_file)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert!(install_success);
+    assert_eq!(port.number, 5555);
+    assert_eq!(port.version, network_version);
+    assert_eq!(library.version, network_version);
+    assert_eq!(library_file.owner, "root");
+    assert_eq!(library_file.permissions.as_str(), "-rw-r-----");
 }

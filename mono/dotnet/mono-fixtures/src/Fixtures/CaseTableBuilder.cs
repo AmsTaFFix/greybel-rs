@@ -9,14 +9,14 @@ internal sealed class CaseTableBuilder : IFixtureBuilder
     public void Write(Crate crate)
     {
         TextInfo info = CultureInfo.InvariantCulture.TextInfo;
-        var rust = new StringBuilder();
-        AppendTable(rust, "UPPER", info.ToUpper);
-        rust.Append('\n');
-        AppendTable(rust, "LOWER", info.ToLower);
-        OutputFile.WriteText(crate.GetPath("src", "case", "data.rs"), rust.ToString());
+        var rustSource = new StringBuilder();
+        AppendTable(rustSource, "UPPERCASE_MAPPINGS", info.ToUpper);
+        rustSource.Append('\n');
+        AppendTable(rustSource, "LOWERCASE_MAPPINGS", info.ToLower);
+        OutputFile.WriteText(crate.GetPath("src", "case", "tables.rs"), rustSource.ToString());
     }
 
-    private static void AppendTable(StringBuilder rust, string name, Func<char, char> map)
+    private static void AppendTable(StringBuilder rustSource, string name, Func<char, char> map)
     {
         var pairs = new List<string>();
         for (int unit = 0; unit <= 0xFFFF; unit++)
@@ -34,16 +34,20 @@ internal sealed class CaseTableBuilder : IFixtureBuilder
                 );
             }
         }
-        rust.Append("#[rustfmt::skip]\n");
-        rust.Append("pub(super) const ")
+        rustSource.Append("#[rustfmt::skip]\n");
+        rustSource
+            .Append("pub(super) const ")
             .Append(name)
             .Append(": [(u16, u16); ")
             .Append(pairs.Count)
             .Append("] = [\n");
         for (int i = 0; i < pairs.Count; i += 5)
         {
-            rust.Append("    ").Append(string.Join(", ", pairs.Skip(i).Take(5))).Append(",\n");
+            rustSource
+                .Append("    ")
+                .Append(string.Join(", ", pairs.Skip(i).Take(5)))
+                .Append(",\n");
         }
-        rust.Append("];\n");
+        rustSource.Append("];\n");
     }
 }

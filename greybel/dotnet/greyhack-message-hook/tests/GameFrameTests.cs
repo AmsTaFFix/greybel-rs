@@ -50,8 +50,8 @@ public class GameFrameTests
         Assert.Equal("short", CompressString.StringCompressor.Unzip(shortText));
 
         string longText = string.Concat(Enumerable.Repeat("a repetitive source line\n", 100));
-        byte[] zipped = CompressString.StringCompressor.Zip(longText);
-        Assert.Equal(1, zipped[0]);
-        Assert.Equal(longText, CompressString.StringCompressor.Unzip(zipped));
+        byte[] compressedText = CompressString.StringCompressor.Zip(longText);
+        Assert.Equal(1, compressedText[0]);
+        Assert.Equal(longText, CompressString.StringCompressor.Unzip(compressedText));
     }
 }

@@ -1,6 +1,5 @@
 use crate::outline::ControlBox;
 
-/// Bitmap FreeType allocates for an outline, in full pixels with y up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PixelBox {
     pub left: i64,
@@ -10,9 +9,8 @@ pub struct PixelBox {
 }
 
 impl PixelBox {
-    /// Applies monochrome pixel rounding and expands a collapsed box by one pixel toward the outline.
     #[must_use]
-    pub fn monochrome(bounds: Option<ControlBox>) -> Self {
+    pub fn from_monochrome_bounds(bounds: Option<ControlBox>) -> Self {
         let bounds = bounds.unwrap_or(ControlBox {
             x_min: 0,
             y_min: 0,
@@ -30,10 +28,8 @@ impl PixelBox {
         }
     }
 
-    /// Anti-aliasing rule: the edges move out to full pixels; an empty
-    /// outline has an empty box.
     #[must_use]
-    pub fn smooth(bounds: Option<ControlBox>) -> Self {
+    pub fn from_smooth_bounds(bounds: Option<ControlBox>) -> Self {
         let Some(bounds) = bounds else {
             return Self {
                 left: 0,

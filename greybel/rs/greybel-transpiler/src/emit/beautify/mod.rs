@@ -43,115 +43,123 @@ impl BeautifyEmitter {
         }
     }
 
-    fn push_indent(&self, s: &mut EmitState<'_>) {
-        s.push_fmt(format_args!("{}", self.indentation()));
+    fn push_indent(&self, state: &mut EmitState<'_>) {
+        state.push_fmt(format_args!("{}", self.indentation()));
     }
 
-    fn single_line(
+    fn with_single_line(
         &mut self,
-        s: &mut EmitState<'_>,
+        state: &mut EmitState<'_>,
         f: impl FnOnce(&mut Self, &mut EmitState<'_>) -> Result<()>,
     ) -> Result<()> {
-        let previous = std::mem::replace(&mut self.single_line, true);
-        let result = f(self, s);
+        let previous_single_line = std::mem::replace(&mut self.single_line, true);
+        let result = f(self, state);
 
-        self.single_line = previous;
+        self.single_line = previous_single_line;
 
         result
     }
 
     fn with_indent(
         &mut self,
-        s: &mut EmitState<'_>,
+        state: &mut EmitState<'_>,
         f: impl FnOnce(&mut Self, &mut EmitState<'_>) -> Result<()>,
     ) -> Result<()> {
         self.indent += 1;
 
-        let result = f(self, s);
+        let result = f(self, state);
 
         self.indent -= 1;
 
         result
     }
 
-    fn emit_function_tail(&mut self, s: &mut EmitState<'_>, function: NodeId) -> Result<()> {
-        let NodeKind::Function(node) = s.kind(function) else {
+    fn emit_function_tail(&mut self, state: &mut EmitState<'_>, function: NodeId) -> Result<()> {
+        let NodeKind::Function(node) = state.kind(function) else {
             return Ok(());
         };
 
-        s.eol();
-        self.with_indent(s, |this, s| this.emit_function_body(s, node))?;
-        s.push_fmt(format_args!(
+        state.push_eol();
+        self.with_indent(state, |this, state| this.emit_function_body(state, node))?;
+        state.push_fmt(format_args!(
             "{}{}",
             self.indentation(),
             Keyword::EndFunction
         ));
-        Self::emit_end_trailing_comments(s, function);
+        Self::emit_end_trailing_comments(state, function);
 
         Ok(())
     }
 
     fn emit_collection(
         &mut self,
-        s: &mut EmitState<'_>,
+        state: &mut EmitState<'_>,
         id: NodeId,
         fields: &[NodeId],
-        (open, close): (&str, &str),
+        (open_delim, close_delim): (&str, &str),
         sort_deferred: bool,
     ) -> Result<()> {
-        match fields {
-            [] => s.push_fmt(format_args!("{open}{close}")),
-            &[field] => {
-                let deferred_functions = s.deferred_function(field, id);
+        let has_comments = Self::has_collection_comments(state, id, fields);
 
-                s.push_fmt(format_args!("{open} "));
+        match fields {
+            [] if !has_comments => state.push_fmt(format_args!("{open_delim}{close_delim}")),
+            &[field] if !has_comments => {
+                let deferred_function = state.deferred_function(field, id);
+
+                state.push_fmt(format_args!("{open_delim} "));
 
                 let flags = EmitFlags {
-                    header_only: deferred_functions.is_some(),
+                    header_only: deferred_function.is_some(),
                     ..EmitFlags::default()
                 };
 
-                self.emit(s, field, flags)?;
-                s.push_fmt(format_args!(" {close}"));
-                Self::emit_trailing_comments(s, field, None);
-                if let Some(function) = deferred_functions {
-                    self.emit_function_tail(s, function)?;
+                self.emit(state, field, flags)?;
+                state.push_fmt(format_args!(" {close_delim}"));
+                if let Some(function) = deferred_function {
+                    self.emit_function_tail(state, function)?;
                 }
             }
             _ if !self.single_line => {
-                self.with_indent(s, |this, s| {
-                    s.push(open);
-                    s.eol();
+                self.with_indent(state, |this, state| {
+                    state.push(open_delim);
+                    Self::emit_open_bracket_comments(state, id);
+                    state.push_eol();
                     for &field in fields {
-                        if s.is_noop(field) {
-                            this.emit_blank_line(s, field);
+                        if state.is_noop(field) {
+                            this.emit_blank_line(state, field);
                             continue;
                         }
 
-                        this.emit_leading_comments(s, field);
-                        this.push_indent(s);
-                        this.emit(s, field, EmitFlags::default())?;
-                        s.punct(Punct::Comma);
-                        Self::emit_trailing_comments(s, field, None);
-                        s.eol();
+                        this.emit_leading_comments(state, field);
+                        this.push_indent(state);
+                        this.emit(state, field, EmitFlags::default())?;
+                        state.push_punct(Punct::Comma);
+                        Self::emit_trailing_comments(state, field, None);
+                        state.push_eol();
                     }
+
+                    this.emit_close_bracket_comments(state, id);
 
                     Ok(())
                 })?;
-                s.push_fmt(format_args!("{}{close}", self.indentation()));
+                state.push_fmt(format_args!("{}{close_delim}", self.indentation()));
+            }
+            [] => {
+                state.push_fmt(format_args!("{open_delim}{close_delim}"));
+                Self::append_collection_comments(state, id, fields);
             }
             _ => {
-                s.push_fmt(format_args!("{open} "));
+                state.push_fmt(format_args!("{open_delim} "));
 
                 let mut deferred_functions = Vec::new();
-                let last = fields.len() - 1;
+                let last_index = fields.len() - 1;
 
                 for (index, &field) in fields.iter().enumerate() {
-                    if s.is_noop(field) {
+                    if state.is_noop(field) {
                         continue;
                     }
 
-                    let function = s.deferred_function(field, id);
+                    let function = state.deferred_function(field, id);
 
                     deferred_functions.extend(function);
 
@@ -160,20 +168,24 @@ impl BeautifyEmitter {
                         ..EmitFlags::default()
                     };
 
-                    self.emit(s, field, flags)?;
-                    if index != last {
-                        s.punct(Punct::Comma);
-                        s.push(" ");
+                    self.emit(state, field, flags)?;
+                    if index != last_index {
+                        state.push_punct(Punct::Comma);
+                        state.push(" ");
                     }
                 }
 
-                s.push_fmt(format_args!(" {close}"));
+                state.push_fmt(format_args!(" {close_delim}"));
+                if has_comments {
+                    Self::append_collection_comments(state, id, fields);
+                }
+
                 if sort_deferred {
-                    deferred_functions.sort_by_key(|&function| s.end_line(function));
+                    deferred_functions.sort_by_key(|&function| state.end_line(function));
                 }
 
                 for function in deferred_functions {
-                    self.emit_function_tail(s, function)?;
+                    self.emit_function_tail(state, function)?;
                 }
             }
         }
@@ -181,14 +193,19 @@ impl BeautifyEmitter {
         Ok(())
     }
 
-    fn emit_without_parens(&mut self, s: &mut EmitState<'_>, id: NodeId) -> Result<()> {
-        self.emit(s, s.unwrap_from_parens(id), EmitFlags::default())
+    fn emit_without_parens(&mut self, state: &mut EmitState<'_>, id: NodeId) -> Result<()> {
+        self.emit(state, state.unwrap_from_parens(id), EmitFlags::default())
     }
 
-    fn emit_block(&mut self, s: &mut EmitState<'_>, body: &[NodeId], end: Keyword) -> Result<()> {
-        s.eol();
-        self.with_indent(s, |this, s| this.emit_body(s, body))?;
-        s.push_fmt(format_args!("{}{end}", self.indentation()));
+    fn emit_block(
+        &mut self,
+        state: &mut EmitState<'_>,
+        body: &[NodeId],
+        end: Keyword,
+    ) -> Result<()> {
+        state.push_eol();
+        self.with_indent(state, |this, state| this.emit_body(state, body))?;
+        state.push_fmt(format_args!("{}{end}", self.indentation()));
 
         Ok(())
     }

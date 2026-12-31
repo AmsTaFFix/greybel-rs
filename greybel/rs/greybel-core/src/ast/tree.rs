@@ -3,10 +3,11 @@ use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 use super::{
-    Atom, Comment, DescendantIter, Node, NodeCommentContainer, NodeId, NodeKind, NodeList,
-    NodeStore, OperatorChain, ScopeData, TextSpan, Visitor, dump, walk,
+    Atom, Comment, DescendantIter, EnvConditionSite, Node, NodeCommentContainer, NodeId, NodeKind,
+    NodeList, NodeStore, OperatorChain, ScopeData, TextSpan, Visitor,
 };
-use crate::parser::ChunkData;
+use crate::error::ParseError;
+use crate::parser::{ChunkData, Parser, ParserOptions};
 use crate::position::{ColumnSettings, LineIndex, Span};
 use crate::syntax::Chunk;
 use crate::syntax::greybel::{TypeSyntax, ValueExpansions};
@@ -26,11 +27,16 @@ pub struct Ast {
     pub injects: Vec<NodeId>,
     pub native_imports: Vec<NodeId>,
     pub debuggers: Vec<NodeId>,
+    pub env_conditions: Vec<EnvConditionSite>,
     pub expansions: ValueExpansions,
     pub type_syntax: TypeSyntax,
 }
 
 impl Ast {
+    pub fn parse(source: &str, options: ParserOptions) -> Result<Self, ParseError> {
+        Parser::new(source, options).parse()
+    }
+
     pub(crate) fn new(
         nodes: NodeStore,
         root: NodeId,
@@ -50,9 +56,10 @@ impl Ast {
             lines,
             imports: chunk_data.imports,
             includes: chunk_data.includes,
-            injects: chunk_data.injects,
+            injects: chunk_data.inject_directives,
             native_imports: chunk_data.native_imports,
-            debuggers: chunk_data.debuggers,
+            debuggers: chunk_data.debugger_statements,
+            env_conditions: chunk_data.env_conditions,
             expansions: ValueExpansions::default(),
             type_syntax: TypeSyntax::default(),
         }
@@ -96,8 +103,8 @@ impl Ast {
         self.nodes.children(id)
     }
 
-    pub fn for_each_child(&self, id: NodeId, f: impl FnMut(NodeId)) {
-        self.nodes.for_each_child(id, f);
+    pub fn visit_children(&self, id: NodeId, f: impl FnMut(NodeId)) {
+        self.nodes.visit_children(id, f);
     }
 
     #[must_use]
@@ -161,8 +168,8 @@ impl Ast {
         let mut current = self.root;
 
         loop {
-            let mut child_with_end_at_offset = None;
-            let mut inside = None;
+            let mut boundary_child = None;
+            let mut inner_child = None;
 
             for child in self.nodes.children(current) {
                 let span = self.span(child);
@@ -172,14 +179,14 @@ impl Ast {
                 }
 
                 if offset < span.end {
-                    inside = Some(child);
+                    inner_child = Some(child);
                     break;
                 }
 
-                child_with_end_at_offset.get_or_insert(child);
+                boundary_child.get_or_insert(child);
             }
 
-            if let Some(child) = inside.or(child_with_end_at_offset) {
+            if let Some(child) = inner_child.or(boundary_child) {
                 path.push(child);
                 current = child;
 
@@ -237,7 +244,7 @@ impl Ast {
                 extents: vec![Span::default(); self.nodes.len()],
             };
 
-            walk(&self.nodes, self.root, &mut collector);
+            self.nodes.walk(self.root, &mut collector);
 
             collector.extents
         });
@@ -246,7 +253,7 @@ impl Ast {
     }
 
     pub fn walk(&self, id: NodeId, visitor: &mut impl Visitor) {
-        walk(&self.nodes, id, visitor);
+        self.nodes.walk(id, visitor);
     }
 
     #[must_use]
@@ -255,7 +262,7 @@ impl Ast {
     }
 
     pub fn dump(&self, id: NodeId, columns: ColumnSettings) -> String {
-        dump::render(&self.nodes, &self.source, self.lines(), columns, id)
+        self.nodes.render(&self.source, self.lines(), columns, id)
     }
 }
 
@@ -297,7 +304,7 @@ impl Visitor for ExtentCollector<'_> {
             Span::empty(span.start)
         };
 
-        self.nodes.for_each_child(id, |child| {
+        self.nodes.visit_children(id, |child| {
             let child = self.extents.get(child.index()).copied().unwrap_or_default();
 
             if child.is_empty() {

@@ -1,62 +1,42 @@
-//! Player-script lookups (`PlayerIntrinsics`): routers and switches, directory changes, libraries,
-//! account fields, mail login, and CTF accounts.
-
 use greyhack_behaviour::{
     DeviceKind, FileKind, LibraryClass, Permission, Refusal, check_ctf_password, is_lan_ip,
     is_valid_ip, verify_password,
 };
 use greyhack_world_core::{ComputerId, Login, Result, RouterId, WorldError};
 
-/// Account field of the player's person (`PlayerIntrinsics.user_mail_address`, `user_bank_number`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlayerAccount {
-    /// Registered mail address.
     MailAddress,
-    /// Registered bank account number.
     BankNumber,
 }
 
-/// Target of a `cd` (`PlayerIntrinsics.cd`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FolderLookup {
-    /// No folder exists at the path.
     Missing,
-    /// The folder exists but the user cannot enter it.
     Denial,
-    /// Normalized path of the enterable folder.
     Folder(String),
 }
 
-/// Result of a `cd` (`PlayerIntrinsics.cd`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FolderChange {
-    /// Whether the current folder still exists.
-    pub current_exists: bool,
-    /// What the target path resolves to.
+    pub has_current_folder: bool,
     pub target: FolderLookup,
 }
 
-/// Library `include_lib` loads (`PlayerIntrinsics.include_lib`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IncludedLibrary {
-    /// Script object type of the library.
     pub class: LibraryClass,
-    /// Version of the library.
     pub version: String,
 }
 
-/// Why a CTF password reset failed (`PlayerIntrinsics.reset_ctf_password`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CtfPasswordFailure {
-    /// The computer has no CTF account.
     NoAccount,
-    /// The password breaks an argument rule.
     Refusal(Refusal),
 }
 
-/// Methods of [`World`] for player lookups.
 impl Player {
-    pub async fn network_router(
+    pub async fn resolve_network_router(
         &self,
         computer: ComputerId,
         terminal_computers: &[ComputerId],
@@ -75,20 +55,20 @@ impl Player {
             Ok(self
                 .networks
                 .topology
-                .computer(computer)
+                .find_computer(computer)
                 .await?
                 .and_then(|computer| computer.router))
         } else if !is_valid_ip(address) {
             Ok(None)
         } else if is_lan_ip(address) {
-            self.lan_device(computer, address, &[DeviceKind::Router, DeviceKind::Switch])
+            self.resolve_lan_device(computer, address, &[DeviceKind::Router, DeviceKind::Switch])
                 .await
         } else {
             self.network_generation.router_or_generate(address).await
         }
     }
 
-    pub async fn lan_switch(
+    pub async fn resolve_lan_switch(
         &self,
         computer: ComputerId,
         address: &str,
@@ -97,7 +77,7 @@ impl Player {
             return Ok(None);
         }
 
-        self.lan_device(computer, address, &[DeviceKind::Switch])
+        self.resolve_lan_device(computer, address, &[DeviceKind::Switch])
             .await
     }
 
@@ -108,12 +88,18 @@ impl Player {
         current: &str,
         path: &str,
     ) -> Result<Option<FolderChange>> {
-        if self.networks.topology.computer(computer).await?.is_none() {
+        if self
+            .networks
+            .topology
+            .find_computer(computer)
+            .await?
+            .is_none()
+        {
             return Ok(None);
         }
 
-        let user = self.computers.users.user(computer, user).await?;
-        let target = match self.files.lookup.folder(computer, path, true).await? {
+        let user = self.computers.users.find_user(computer, user).await?;
+        let target = match self.files.lookup.find_folder(computer, path, true).await? {
             None => FolderLookup::Missing,
             Some(folder)
                 if !self
@@ -131,29 +117,35 @@ impl Player {
             }
             Some(folder) => FolderLookup::Folder(folder.path),
         };
-        let current_exists = self
+        let has_current_folder = self
             .files
             .lookup
-            .folder(computer, current, true)
+            .find_folder(computer, current, true)
             .await?
             .is_some();
 
         Ok(Some(FolderChange {
-            current_exists,
+            has_current_folder,
             target,
         }))
     }
 
-    pub async fn included_library(
+    pub async fn resolve_included_library(
         &self,
         computer: ComputerId,
         path: &str,
     ) -> Result<Option<IncludedLibrary>> {
-        if self.networks.topology.computer(computer).await?.is_none() {
+        if self
+            .networks
+            .topology
+            .find_computer(computer)
+            .await?
+            .is_none()
+        {
             return Ok(None);
         }
 
-        let Some(node) = self.files.lookup.file(computer, path, true).await? else {
+        let Some(node) = self.files.lookup.find_file(computer, path, true).await? else {
             return Ok(None);
         };
 
@@ -172,10 +164,12 @@ impl Player {
             return Ok(None);
         };
 
-        Ok(LibraryClass::of(library.kind).map(|class| IncludedLibrary {
-            class,
-            version: library.version,
-        }))
+        Ok(
+            LibraryClass::from_kind(library.kind).map(|class| IncludedLibrary {
+                class,
+                version: library.version,
+            }),
+        )
     }
 
     pub async fn player_account(
@@ -214,10 +208,14 @@ impl Player {
             return Ok(None);
         }
 
-        Ok(Some(self.mail.mail_login(address, password).await?))
+        Ok(Some(
+            self.mail
+                .authenticate_mail_account(address, password)
+                .await?,
+        ))
     }
 
-    pub async fn ctf_login(&self, event: &str, user: &str, password: &str) -> Result<bool> {
+    pub async fn verify_ctf_login(&self, event: &str, user: &str, password: &str) -> Result<bool> {
         Ok(self.ctf.ctf_event(event).await?.is_some_and(|event| {
             event.user == user && verify_password(&event.password_hash, password)
         }))
@@ -243,7 +241,7 @@ impl Player {
 }
 
 impl Player {
-    pub async fn lan_device(
+    pub async fn resolve_lan_device(
         &self,
         computer: ComputerId,
         address: &str,
@@ -252,13 +250,13 @@ impl Player {
         let Some(network) = self
             .networks
             .topology
-            .computer(computer)
+            .find_computer(computer)
             .await?
             .map(|computer| computer.network)
         else {
             return Ok(None);
         };
-        let Some(lan) = self.networks.lan.lan(network).await? else {
+        let Some(lan) = self.networks.lan.build_lan(network).await? else {
             return Ok(None);
         };
 
@@ -266,19 +264,18 @@ impl Player {
             .find(address)
             .map(|node| lan.node(node))
             .filter(|node| kinds.contains(&node.kind))
-            .map(|node| RouterId::of(node.key)))
+            .map(|node| RouterId::from_computer(node.key)))
     }
 }
 
-/// A world service with only its declared dependencies.
 pub struct Player {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
     pub(crate) files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
     pub(crate) networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,
     pub(crate) network_generation:
-        greyhack_world_modules::Dep<greyhack_world_creation::NetworkGeneration>,
-    pub(crate) generator: greyhack_world_modules::Dep<greyhack_world_libraries::Generator>,
+        greyhack_world_modules::Dep<greyhack_world_creation::NetworkGenerationService>,
+    pub(crate) generator: greyhack_world_modules::Dep<greyhack_world_libraries::LibraryFileService>,
     pub(crate) mail: greyhack_world_modules::Dep<greyhack_world_npcs::Mail>,
     pub(crate) npcs: greyhack_world_modules::Dep<greyhack_world_npcs::NpcService>,
     pub(crate) bank: greyhack_world_modules::Dep<greyhack_world_economy::Bank>,
@@ -289,15 +286,15 @@ impl Player {
     pub(crate) fn new(registry: &std::rc::Rc<greyhack_world_modules::Registry>) -> Self {
         Self {
             world: registry.world::<greyhack_world_core::WorldRef>().clone(),
-            computers: registry.get(),
-            files: registry.get(),
-            networks: registry.get(),
-            network_generation: registry.get(),
-            generator: registry.get(),
-            mail: registry.get(),
-            npcs: registry.get(),
-            bank: registry.get(),
-            ctf: registry.get(),
+            computers: registry.request(),
+            files: registry.request(),
+            networks: registry.request(),
+            network_generation: registry.request(),
+            generator: registry.request(),
+            mail: registry.request(),
+            npcs: registry.request(),
+            bank: registry.request(),
+            ctf: registry.request(),
         }
     }
 }

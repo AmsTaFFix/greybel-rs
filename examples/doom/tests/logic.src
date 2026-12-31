@@ -1,0 +1,84 @@
+#import assets from "../src/assets.src"
+#import {GameMap} from "../src/map.src"
+#import {Game} from "../src/game.src"
+#import save from "../src/save.src"
+
+game_map = GameMap.create(assets.read_parts("map"))
+pieces = 0
+for sector in game_map.sectors
+	pieces += sector.pieces.len
+end for
+print(game_map.name + ": " + game_map.sectors.len + " sectors, " + game_map.lines.len + " lines, " + game_map.segs.len + " segs, " + game_map.subsectors.len + " subsectors, " + game_map.nodes.len + " nodes, " + pieces + " floor pieces, " + game_map.things.len + " things")
+
+agree = 0
+for sector in game_map.sectors
+	for piece in sector.pieces
+		x = 0
+		y = 0
+		for point in piece
+			x += point[0] / piece.len
+			y += point[1] / piece.len
+		end for
+		if game_map.sector_at(x, y) == sector then agree += 1
+	end for
+end for
+print("BSP agrees with " + agree + " of " + pieces + " floor pieces")
+
+// Every line is in the blockmap along its whole length, also along a cell edge.
+missing = 0
+for line in game_map.lines
+	for k in range(0, 10)
+		x = line.x0 + line.dx * k / 10
+		y = line.y0 + line.dy * k / 10
+		if game_map.lines_in_box(x - 1, y - 1, x + 1, y + 1).indexOf(line) == null then missing += 1
+	end for
+end for
+print("points of lines missing from the blockmap: " + missing)
+
+game = Game.create(game_map, 2, 180)
+player = game.player
+print("start: sector " + player.sector.index + ", floor " + player.sector.floor + ", ceiling " + player.sector.ceiling)
+print("free at the start: " + (game_map.check_lines(player.x, player.y, 16, 0) != null))
+place = game_map.check_lines(544, -712, 16, 0)
+print("room under a closed door: " + (place.ceiling - place.floor))
+print("sight across the start room: " + game_map.check_sight(-416, -256, 41, -200, -256, 0, 56))
+print("sight through a closed door: " + game_map.check_sight(504, -712, 41, 600, -712, 0, 56))
+
+idle = {"forward": 0, "side": 0, "turn": 0, "fire": 0, "use": 0, "slot": 0}
+turn = {"forward": 0, "side": 0, "turn": 1, "fire": 0, "use": 0, "slot": 0}
+steps = []
+for tic in range(1, 12)
+	before = player.angle
+	game.tic(turn)
+	steps.push(round((player.angle - before + 360) % 360, 2))
+end for
+print("turn steps: " + steps.join(" "))
+game.tic(idle)
+
+// Three 16-unit steps on consecutive tics: the view never falls below
+// half its height and returns to VIEW_HEIGHT after a few tics.
+heights = []
+for tic in range(1, 12)
+	if tic <= 3 then
+		player.floor_z = player.sector.floor - 16
+		player.z = player.floor_z
+		player.try_move(player.x, player.y)
+	end if
+	game.tic(idle)
+	heights.push(round(player.view_height, 2))
+end for
+print("view after stairs: " + heights.join(" "))
+
+// The use key reaches through the door frame 16 units in front of a door.
+door = game_map.lines[345]
+player.x = 2256
+player.y = -276
+player.angle = 90
+game.use_line(player)
+print("use through a door frame: " + (door.back_sector.mover != null))
+
+settings = {"skill": 3, "turn_speed": 240, "renderer": "text", "best_times": {3: 83.5}}
+failure = save.store(settings)
+actual = save.load
+if failure == null then failure = "written"
+print("save: " + failure + ", skill " + actual.skill + ", turn speed " + actual.turn_speed + ", renderer " + actual.renderer + ", best " + save.format_time(actual.best_times[3]))

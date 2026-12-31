@@ -1,5 +1,3 @@
-//! Reverse-shell registrations stored by the libraries domain.
-
 use greyhack_behaviour::MAX_REVERSE_SHELLS_PER_PORT;
 use greyhack_world_core::{ComputerId, Database, Result, RouterId};
 use greyhack_world_storage::sql::{FromRow, RowView, execute, fetch_all, fetch_value};
@@ -19,8 +17,6 @@ impl FromRow for ReverseShell {
     }
 }
 
-/// Queries of [`Database`] for reverse-shell registrations.
-/// Queries of the tables owned by this area.
 pub(crate) struct ReverseShellRepository {
     db: Database,
 }
@@ -44,7 +40,7 @@ impl ReverseShellRepository {
         router: RouterId,
         shell: &ReverseShell,
     ) -> Result<bool> {
-        // `RouterConfigOS.AddReverseShell` checks the port's count even when this key replaces an entry.
+        // The port's count is checked even when this key replaces an entry.
         let count = fetch_value::<i64>(
             &self.db.connection(),
             "SELECT COUNT(*) FROM reverse_shells WHERE router_id = ?1 AND port = ?2",
@@ -73,7 +69,7 @@ impl ReverseShellRepository {
                 shell.pid,
                 shell.port,
                 shell.user.as_str(),
-                greyhack_world_core::storage::seconds(shell.creation_second)
+                greyhack_world_core::storage::to_database_seconds(shell.creation_second)
             ],
         )
         .await?;

@@ -1,0 +1,181 @@
+union GuiOp {
+    CreateWindow { window: u32, title: string, program: string, width: u32, height: u32 },
+    AddWidget {
+        window: u32,
+        id: string,
+        widget: GuiWidget,
+        parent?: string,
+        text?: string,
+        value?: string,
+        items?: list<string>,
+        rows?: u32,
+        /// Setter calls in the same flush as the add merge into it (GuiState.PendingOp).
+        enabled?: bool,
+        visible?: bool,
+        color?: string,
+    },
+    SetWidget {
+        window: u32,
+        id: string,
+        text?: string,
+        value?: string,
+        items?: list<string>,
+        enabled?: bool,
+        visible?: bool,
+        color?: string,
+    },
+    ShowWindow { window: u32 },
+    CloseWindow { window: u32 },
+    RemoveWidget { window: u32, id: string },
+}
+
+/// Values as ScriptGui.GuiWidgetType.
+enum GuiWidget {
+    Label = 0,
+    Button = 1,
+    Input = 2,
+    Password = 3,
+    Checkbox = 4,
+    Dropdown = 5,
+    List = 6,
+    Progress = 7,
+    Row = 8,
+    Column = 9,
+    TextArea = 10,
+}
+
+/// Values as ScriptGui.GuiEventType.
+enum GuiEventKind {
+    Click = 0,
+    Close = 1,
+    Submit = 2,
+    Change = 3,
+}
+
+/// Why the program drops a window event: `GuiEventServerRpc`, `AppLauncher.SetPendingGuiEvent` and
+/// `GuiState.AddEvent`.
+enum GuiEventDrop {
+    /// Outside `GuiEvent.IsWithinLimits`.
+    Limits,
+    /// `AppLauncher` already queued 16 events.
+    FullInbox,
+    /// No window is open.
+    NoWindow,
+    /// The event is for another window than the open one.
+    OtherWindow,
+    /// The window isn't shown.
+    InvisibleWindow,
+    /// The window already queued 16 events.
+    FullQueue,
+    /// The widget is disabled.
+    InactiveWidget,
+    /// The widget or one of its containers is hidden.
+    InvisibleWidget,
+    /// No widget has the event's id.
+    UnknownWidget,
+    /// The event's type doesn't fit the widget, such as a click on a label.
+    WrongWidget,
+}
+
+enum CensorMode {
+    Ip,
+    Url,
+    Email,
+    Bank,
+}
+
+/// Mirrors `TerminalListAdapter.GetPasswordBuildLine`.
+enum Echo {
+    Visible,
+    Masked,
+    Hidden,
+}
+
+enum ReadFailure {
+    Cancellation,
+}
+
+union Output {
+    Print {
+        text: string,
+        flatten options: PrintOptions,
+        /// The text the program printed, when `text` differs from it: the terminal extension moved the commands of
+        /// a transaction to its `Commit`.
+        original?: string,
+    },
+    Clear,
+}
+
+struct TerminalUpdate {
+    /// The program's print calls in the update; absent counts the update's `Print` entries.
+    prints?: u32,
+    /// Whether the update replaces the terminal, including when its entries contain `Clear`.
+    replacement?: bool,
+    /// Interpreter time since the previous update, without time spent awaiting calls such as `wait` and input.
+    work_microseconds?: u64,
+    /// Grey Hack's report of the game frame that drew the update; absent from the simulator.
+    game_frame?: GameFrame,
+}
+
+/// The message hook's measurements of one game frame. Layout, text and terminal-extension measurements require a
+/// terminal capture.
+struct GameFrame {
+    /// From the start of the program's context in the message hook.
+    time_microseconds: u64,
+    /// Time Grey Hack's terminal took to lay out the printed text that arrived in the frame.
+    layout_microseconds?: u64,
+    /// Characters of that text.
+    character_count?: u32,
+    /// Time to decode and execute the terminal-extension commands in the frame.
+    extension_microseconds?: u64,
+    /// Characters of the terminal-extension command lines in the frame.
+    command_character_count?: u32,
+    /// Scene `Show` commands Grey Hack ran in the frame.
+    show_count?: u32,
+    /// Grey Hack's image of the terminal at the frame's end, when frame images are enabled.
+    png?: bytes,
+    /// Time Grey Hack's main thread spent drawing and encoding `png`, which lengthens the frame.
+    capture_microseconds?: u64,
+}
+
+struct KeyPollResult {
+    /// Absent when no key was pressed since the previous poll and none is down.
+    key?: Key,
+    /// Every press since the previous poll, oldest first, for terminal-extension key capture; absent from a page that
+    /// reports only `key`.
+    presses?: list<Key>,
+    /// The keys still down, oldest press first; absent from a page that reports no key-ups.
+    active_keys?: list<Key>,
+}
+
+struct PrintOptions {
+    new_line: bool,
+    replace: bool,
+}
+
+union Key {
+    Char(char),
+    Enter,
+    Escape,
+    Tab,
+    Backspace,
+    Delete,
+    Insert,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Up,
+    Down,
+    Left,
+    Right,
+    F(u8),
+    Shift(Side),
+    Control(Side),
+    Alt(Side),
+}
+
+enum Side {
+    Left,
+    Right,
+}

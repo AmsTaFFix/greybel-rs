@@ -2,6 +2,7 @@
 source: greyscript-meta/tests/dump.rs
 expression: part
 ---
+classID: shell
 definitionOrder:
   - host_computer
   - start_terminal
@@ -111,7 +112,7 @@ definitions:
           opt: false
           types:
             - string
-      description: "Connects to SSH or FTP and returns a shell, or an error `string` on failure. Invalid arguments and missing internet now return strings. Valid credentials for a dead or fired NPC return `\"This account is disabled.\"`; SSH encryption still raises."
+      description: "Connects to SSH or FTP and returns a shell, or an error `string` on failure. Invalid arguments and missing internet return strings. Valid credentials for a dead or fired NPC return `\"This account is disabled.\"`; SSH encryption still raises."
       example:
         - shell = get_shell
         - "connectionResult = shell.connect_service(\"12.12.12.12\", 22, \"test\", \"test\")"
@@ -248,7 +249,7 @@ definitions:
           opt: false
           types:
             - string
-      description: "Returns one for a reachable address, zero for an unreachable one, and an error `string` for invalid input. Signature mismatches return `\"ping: Invalid arguments\"` instead of raising."
+      description: "Returns one for a reachable address, zero for an unreachable one, and an error `string` for invalid input. Signature mismatches return `\"ping: Invalid arguments\"`."
       example:
         - shell = get_shell
         - "isPingable = shell.ping(\"12.12.12.12\")"
@@ -397,7 +398,7 @@ descriptionOrder:
   - scp
 descriptions:
   $meta:
-    description: "A `shell` object can be acquired by either using [get_shell](#GENERAL_GET_SHELL), [connect_service](#SHELL_CONNECT_SERVICE) or [overflow](#METALIB_OVERFLOW). The `classID` used for this object is `\"shell\"`. In case you want to use [connect_service](#SHELL_CONNECT_SERVICE) to connect to a SSH port it will be usually at port `22`."
+    description: "A `shell` object can be acquired by either using [get_shell](#GENERAL_GET_SHELL), [connect_service](#SHELL_CONNECT_SERVICE) or [overflow](#METALIB_OVERFLOW). In case you want to use [connect_service](#SHELL_CONNECT_SERVICE) to connect to a SSH port it will be usually at port `22`."
     example: ~
   build:
     description: "Builds source into a binary and returns an empty `string` on success or an error `string` on failure. Invalid argument types return `\"build: Invalid arguments\"`; source and destination paths require execute permission on every parent folder."
@@ -413,7 +414,7 @@ descriptions:
       - "   print(\"File has been compiled.\")"
       - end if
   connect_service:
-    description: "Connects to SSH or FTP and returns a shell, or an error `string` on failure. Invalid arguments and missing internet now return strings. Valid credentials for a dead or fired NPC return `\"This account is disabled.\"`; SSH encryption still raises."
+    description: "Connects to SSH or FTP and returns a shell, or an error `string` on failure. Invalid arguments and missing internet return strings. Valid credentials for a dead or fired NPC return `\"This account is disabled.\"`; SSH encryption still raises."
     example:
       - shell = get_shell
       - "connectionResult = shell.connect_service(\"12.12.12.12\", 22, \"test\", \"test\")"
@@ -434,7 +435,7 @@ descriptions:
       - "shell = get_shell(\"root\", \"test\")"
       - "shell.launch(\"/bin/cat\", \"/etc/passwd\")"
   ping:
-    description: "Returns one for a reachable address, zero for an unreachable one, and an error `string` for invalid input. Signature mismatches return `\"ping: Invalid arguments\"` instead of raising."
+    description: "Returns one for a reachable address, zero for an unreachable one, and an error `string` for invalid input. Signature mismatches return `\"ping: Invalid arguments\"`."
     example:
       - shell = get_shell
       - "isPingable = shell.ping(\"12.12.12.12\")"

@@ -1,11 +1,8 @@
-//! Snapshot tests for all URI and path operations over `tests/fixtures/inputs.json`. Baselines were recorded from
-//! vscode-uri 3.2.0 and Node's `path.posix`; snapshot differences indicate behavioral differences. File paths use
-//! POSIX semantics.
-
 #![cfg(not(windows))]
 
 use support::operations::{
-    ManyPaths, Names, OnePath, base, cases, change, inputs, list, outcome, strings, text,
+    NamePair, PathListOperation, PathOperation, base, change, create_cases, create_outcome, inputs,
+    list, strings, text,
 };
 use vscode_uri::{PosixPath, Uri, UriComponentContainer};
 
@@ -15,8 +12,8 @@ use crate::support;
 fn should_parse() {
     let inputs = inputs();
 
-    let cases = cases(list(&inputs, "parse"), |input| {
-        outcome(Uri::parse(text(input)))
+    let cases = create_cases(list(&inputs, "parse"), |input| {
+        create_outcome(Uri::parse(text(input)))
     });
 
     insta::assert_yaml_snapshot!(cases);
@@ -26,8 +23,8 @@ fn should_parse() {
 fn should_parse_strictly() {
     let inputs = inputs();
 
-    let cases = cases(list(&inputs, "parse"), |input| {
-        outcome(Uri::parse_strict(text(input)))
+    let cases = create_cases(list(&inputs, "parse"), |input| {
+        create_outcome(Uri::parse_strict(text(input)))
     });
 
     insta::assert_yaml_snapshot!(cases);
@@ -37,8 +34,8 @@ fn should_parse_strictly() {
 fn should_build_file_uris() {
     let inputs = inputs();
 
-    let cases = cases(list(&inputs, "file"), |input| {
-        outcome(Ok(Uri::file(text(input))))
+    let cases = create_cases(list(&inputs, "file"), |input| {
+        create_outcome(Ok(Uri::file(text(input))))
     });
 
     insta::assert_yaml_snapshot!(cases);
@@ -48,10 +45,10 @@ fn should_build_file_uris() {
 fn should_build_from_components() {
     let inputs = inputs();
 
-    let cases = cases(list(&inputs, "from"), |input| {
+    let cases = create_cases(list(&inputs, "from"), |input| {
         let field = |name: &str| input.get(name).map(text).unwrap_or_default().to_owned();
 
-        outcome(Uri::from_components(UriComponentContainer {
+        create_outcome(Uri::from_components(UriComponentContainer {
             scheme: field("scheme"),
             authority: field("authority"),
             path: field("path"),
@@ -67,8 +64,8 @@ fn should_build_from_components() {
 fn should_apply_changes() {
     let inputs = inputs();
 
-    let cases = cases(list(&inputs, "with"), |input| {
-        outcome(base(input).with(change(&input["change"])))
+    let cases = create_cases(list(&inputs, "with"), |input| {
+        create_outcome(base(input).with(change(&input["change"])))
     });
 
     insta::assert_yaml_snapshot!(cases);
@@ -78,8 +75,8 @@ fn should_apply_changes() {
 fn should_join_paths() {
     let inputs = inputs();
 
-    let cases = cases(list(&inputs, "joinPath"), |input| {
-        outcome(base(input).join_path(&strings(&input["paths"])))
+    let cases = create_cases(list(&inputs, "joinPath"), |input| {
+        create_outcome(base(input).join_path(&strings(&input["paths"])))
     });
 
     insta::assert_yaml_snapshot!(cases);
@@ -89,8 +86,8 @@ fn should_join_paths() {
 fn should_resolve_paths() {
     let inputs = inputs();
 
-    let cases = cases(list(&inputs, "resolvePath"), |input| {
-        outcome(base(input).resolve_path(&strings(&input["paths"])))
+    let cases = create_cases(list(&inputs, "resolvePath"), |input| {
+        create_outcome(base(input).resolve_path(&strings(&input["paths"])))
     });
 
     insta::assert_yaml_snapshot!(cases);
@@ -100,8 +97,8 @@ fn should_resolve_paths() {
 fn should_take_the_dirname() {
     let inputs = inputs();
 
-    let cases = cases(list(&inputs, "dirname"), |input| {
-        outcome(Uri::parse(text(input)).expect("a base").dirname())
+    let cases = create_cases(list(&inputs, "dirname"), |input| {
+        create_outcome(Uri::parse(text(input)).expect("a base").dirname())
     });
 
     insta::assert_yaml_snapshot!(cases);
@@ -111,10 +108,10 @@ fn should_take_the_dirname() {
 fn should_take_basename_and_extname() {
     let inputs = inputs();
 
-    let cases = cases(list(&inputs, "names"), |input| {
+    let cases = create_cases(list(&inputs, "names"), |input| {
         let uri = Uri::parse(text(input)).expect("a base");
 
-        Names {
+        NamePair {
             basename: uri.basename().to_owned(),
             extname: uri.extname().to_owned(),
         }
@@ -127,7 +124,7 @@ fn should_take_basename_and_extname() {
 fn should_apply_posix_single_path_functions() {
     let inputs = inputs();
     let posix = &inputs["posix"];
-    let functions: [(&str, OnePath); 4] = [
+    let functions: [(&str, PathOperation); 4] = [
         ("normalize", PosixPath::normalize),
         ("dirname", |path| PosixPath::dirname(path).to_owned()),
         ("basename", |path| PosixPath::basename(path).to_owned()),
@@ -137,7 +134,7 @@ fn should_apply_posix_single_path_functions() {
     let snapshots = functions.map(|(name, function)| {
         (
             name,
-            cases(list(posix, name), |input| function(text(input))),
+            create_cases(list(posix, name), |input| function(text(input))),
         )
     });
 
@@ -150,13 +147,13 @@ fn should_apply_posix_single_path_functions() {
 fn should_apply_posix_multi_path_functions() {
     let inputs = inputs();
     let posix = &inputs["posix"];
-    let functions: [(&str, ManyPaths); 2] =
+    let functions: [(&str, PathListOperation); 2] =
         [("join", PosixPath::join), ("resolve", PosixPath::resolve)];
 
     let snapshots = functions.map(|(name, function)| {
         (
             name,
-            cases(list(posix, name), |input| function(&strings(input))),
+            create_cases(list(posix, name), |input| function(&strings(input))),
         )
     });
 

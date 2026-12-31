@@ -1,11 +1,10 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::{is_admin, number};
+use super::{is_admin, to_number};
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminSeed;
 
-/// Returns the world seed.
 #[native(method)]
 pub fn seed(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
     if !is_admin(vm, this, "seed") {
@@ -17,6 +16,6 @@ pub fn seed(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
         server(vm)?.send_admin_seed(&AdminSeed {
             program: program(vm)?,
         }),
-        |_, seed| number(seed),
+        |_, seed| to_number(seed),
     ))
 }

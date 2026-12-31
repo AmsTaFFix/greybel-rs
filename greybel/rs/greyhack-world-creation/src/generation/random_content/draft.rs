@@ -4,9 +4,6 @@ use mono_random::Random;
 
 use super::RandomContent;
 
-/// Adds the random files and images of `computer` (`Router.GenerateRandomContent`) drawn from
-/// `seed`, which the game derives from the network seed and the computer's LAN address. Files
-/// whose name a home already has are skipped, images replace entries of their name.
 pub(crate) fn add_to_draft(computer: &mut ComputerDraft, seed: i32, neurobox: bool) {
     let users: Vec<String> = computer
         .users
@@ -19,7 +16,7 @@ pub(crate) fn add_to_draft(computer: &mut ComputerDraft, seed: i32, neurobox: bo
         &users,
         neurobox,
         &|user, name| {
-            fs.folder(&path::home(user), false)
+            fs.find_folder(&path::home(user), false)
                 .is_some_and(|home| fs.has_child(home, name))
         },
         &|_| false,
@@ -27,16 +24,16 @@ pub(crate) fn add_to_draft(computer: &mut ComputerDraft, seed: i32, neurobox: bo
 
     for file in content.files {
         let fs = &mut computer.filesystem;
-        let Some(home) = fs.folder(&path::home(&file.user), false) else {
+        let Some(home) = fs.find_folder(&path::home(&file.user), false) else {
             continue;
         };
 
         fs.add(
             home,
-            NodeDraft::file(
+            NodeDraft::new_file(
                 &file.name,
                 &file.user,
-                PermissionSet::default_for(false),
+                PermissionSet::from_folder_flag(false),
                 file.data,
             ),
         );

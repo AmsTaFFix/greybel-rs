@@ -1,18 +1,15 @@
-//! Generates computers, users, services, library weaknesses, and LAN addresses.
-
 use greyhack_behaviour::{
     COMPUTER_SERVICES, DeviceKind, FIRST_VERSION, FileKind, KERNEL_ROUTER_PATH, LIBRARY_FOLDER,
     LibraryKind, PermissionSet, ROOT_USER, ROUTER_PORT, Rng, ServiceId, SmartApplianceSettings,
-    Word, lan_hosts, library_path,
+    Word, iterate_lan_hosts, to_library_path,
 };
 use greyhack_world_core::model::{STANDARD_DISK_MB, STANDARD_RAM_MB};
 use greyhack_world_core::{Hardware, NetCard, Part, Port, User};
 use greyhack_world_libraries::{ComputerDraft, Library, LibraryGeneration as _};
 
 use super::filesystem::{add_libraries, build_filesystem};
-use super::{ComputerOptions, library_version, system_processes};
+use super::{ComputerOptions, create_system_processes, generate_library_version};
 
-/// Computer name shared by routers and switches.
 pub(crate) const ROUTER_NAME: &str = "router";
 
 const MAX_SERVICES: u32 = 3;
@@ -20,10 +17,7 @@ const MIN_GENERATED_USERS: u32 = 1;
 const MAX_GENERATED_USERS: u32 = 3;
 const NETWORK_CARD: &str = "Realtek RTL8111";
 
-/// Chooses a LAN address for a new computer behind `router_ip`. Returns `choice` if it is unused
-/// and in the router subnet; otherwise draws an unused address from `used_addresses` with `rng`.
-/// Returns `None` if no address is available.
-pub(crate) fn lan_address(
+pub(crate) fn resolve_lan_address(
     rng: &mut Rng,
     router_ip: &str,
     used_addresses: &[String],
@@ -33,13 +27,13 @@ pub(crate) fn lan_address(
         Some(address)
             if used_addresses.contains(address)
                 || *address == router_ip
-                || !lan_hosts(router_ip).any(|host| host == *address) =>
+                || !iterate_lan_hosts(router_ip).any(|host| host == *address) =>
         {
             None
         }
         Some(address) => Some(address.clone()),
         None => {
-            let unused_addresses = lan_hosts(router_ip)
+            let unused_addresses = iterate_lan_hosts(router_ip)
                 .filter(|address| !used_addresses.contains(address))
                 .collect::<Vec<_>>();
 
@@ -48,8 +42,7 @@ pub(crate) fn lan_address(
     }
 }
 
-/// Generates the non-root users for a computer.
-fn computer_users(
+fn generate_computer_users(
     rng: &mut Rng,
     options: &ComputerOptions,
     device_kind: DeviceKind,
@@ -60,17 +53,13 @@ fn computer_users(
             vec![("iot".to_owned(), Word::Password.generate(rng))]
         }
         _ => {
-            let count = rng.range(MIN_GENERATED_USERS, MAX_GENERATED_USERS) as usize;
+            let count = rng.draw_in_range(MIN_GENERATED_USERS, MAX_GENERATED_USERS) as usize;
             let mut users: Vec<(String, String)> = Vec::with_capacity(count);
 
             while users.len() < count {
                 let name = Word::Surname.generate(rng);
 
-                if name != ROOT_USER
-                    && users
-                        .iter()
-                        .all(|(used_addresses, _)| *used_addresses != name)
-                {
+                if name != ROOT_USER && users.iter().all(|(used_name, _)| *used_name != name) {
                     users.push((name, Word::Password.generate(rng)));
                 }
             }
@@ -80,7 +69,7 @@ fn computer_users(
     })
 }
 
-fn computer_services(
+fn generate_computer_services(
     rng: &mut Rng,
     options: &ComputerOptions,
     device_kind: DeviceKind,
@@ -101,7 +90,7 @@ fn computer_services(
             };
             let mut pool = device_services.to_vec();
             let service_list = if matches!(device_kind, DeviceKind::Computer) {
-                (0..rng.range(1, MAX_SERVICES))
+                (0..rng.draw_in_range(1, MAX_SERVICES))
                     .map(|_| rng.take(&mut pool))
                     .collect()
             } else {
@@ -118,9 +107,7 @@ fn computer_services(
     services
 }
 
-/// Builds computer `id` at `lan_ip` from `options` and `rng`, including users, services, ports,
-/// files, and libraries. Also returns the router forwards for its service ports.
-pub(crate) fn computer(
+pub(crate) fn generate_computer(
     rng: &mut Rng,
     lan_ip: &str,
     options: &ComputerOptions,
@@ -134,8 +121,8 @@ pub(crate) fn computer(
         .root_password
         .clone()
         .unwrap_or_else(|| Word::Password.generate(rng));
-    let users = computer_users(rng, options, device_kind);
-    let services = computer_services(rng, options, device_kind);
+    let users = generate_computer_users(rng, options, device_kind);
+    let services = generate_computer_services(rng, options, device_kind);
     let mut computer = ComputerDraft::new(&name, lan_ip);
 
     computer.kind = if options.is_switch {
@@ -154,9 +141,10 @@ pub(crate) fn computer(
             Word::Corporation.generate(rng),
             rng.next_u64()
         );
-        let required_power = i32::try_from(rng.range(600, 1500)).expect("the power range fits i32");
+        let required_power =
+            i32::try_from(rng.draw_in_range(600, 1500)).expect("the power range fits i32");
         let required_temperature =
-            i32::try_from(rng.range(20, 60)).expect("the temperature range fits i32");
+            i32::try_from(rng.draw_in_range(20, 60)).expect("the temperature range fits i32");
 
         computer.smart = Some(SmartApplianceSettings::new(
             &model,
@@ -165,7 +153,7 @@ pub(crate) fn computer(
         ));
     }
 
-    computer.hardware = Hardware::standard(
+    computer.hardware = Hardware::new_standard(
         STANDARD_RAM_MB,
         STANDARD_DISK_MB,
         &options.miner_hardware,
@@ -184,7 +172,7 @@ pub(crate) fn computer(
             user
         }))
         .collect();
-    computer.processes = system_processes();
+    computer.processes = create_system_processes();
     build_filesystem(&mut computer);
     add_libraries(
         &mut computer,
@@ -213,7 +201,7 @@ pub(crate) fn computer(
         .collect();
 
     computer.ports.clone_from(&ports);
-    if device_kind == DeviceKind::Computer && rng.range(0, 1) == 1 {
+    if device_kind == DeviceKind::Computer && rng.draw_in_range(0, 1) == 1 {
         let user = computer
             .users
             .get(1)
@@ -226,11 +214,9 @@ pub(crate) fn computer(
     (computer, ports)
 }
 
-/// Builds a router or switch computer (`Router`, `LanRouter`) with root account `root_password`,
-/// router layout, libraries, and `kernel` as `kernel_router.so`. Includes the closed hidden HTTP
-/// service at `http_version` used by `Router.RouterConfig`, with its installation files.
+/// Includes the closed, hidden HTTP service backing the router configuration page.
 #[must_use]
-pub fn router_computer(
+pub fn generate_router_computer(
     rng: &mut Rng,
     kind: DeviceKind,
     local_ip: &str,
@@ -249,14 +235,13 @@ pub fn router_computer(
 
     let fs = &mut computer.filesystem;
 
-    if let Some(file) = fs.file(KERNEL_ROUTER_PATH, false) {
+    if let Some(file) = fs.find_file(KERNEL_ROUTER_PATH, false) {
         fs.node_mut(file).library = Some(Box::new(kernel));
     }
 
-    if let Some(file) = fs.file(&library_path(ServiceId::Http.library()), false) {
+    if let Some(file) = fs.find_file(&to_library_path(ServiceId::Http.library()), false) {
         let node = fs.node_mut(file);
 
-        // Service libraries are executable (`Computer.PostConfigServices`).
         node.permissions = PermissionSet::parse("-rwxr-xr-x").expect("valid permissions");
         node.library = Some(Box::new(Library::generate(
             rng,
@@ -277,25 +262,21 @@ pub fn router_computer(
     computer
 }
 
-/// Generates versions and weaknesses for every `Library` file in `/lib`.
 fn assign_libraries(computer: &mut ComputerDraft, rng: &mut Rng) {
-    assign_libraries_with(computer, rng, library_version);
+    assign_libraries_with(computer, rng, generate_library_version);
 }
 
-/// Generates weaknesses for every `Library` file in the player `/lib`, all at the first version.
 pub fn assign_player_libraries(computer: &mut ComputerDraft, rng: &mut Rng) {
     assign_libraries_with(computer, rng, |_| FIRST_VERSION.to_owned());
 }
 
-/// Generates weaknesses for `/lib` `Library` files that lack them, using the version selected by
-/// `version`.
 fn assign_libraries_with(
     computer: &mut ComputerDraft,
     rng: &mut Rng,
     version: impl Fn(&mut Rng) -> String,
 ) {
     let fs = &mut computer.filesystem;
-    let Some(lib) = fs.folder(LIBRARY_FOLDER, false) else {
+    let Some(lib) = fs.find_folder(LIBRARY_FOLDER, false) else {
         return;
     };
 
@@ -305,7 +286,7 @@ fn assign_libraries_with(
             .data()
             .is_some_and(|data| data.kind == FileKind::Library)
             && node.library.is_none();
-        let Some(kind) = LibraryKind::of_file(&node.name).filter(|_| is_library) else {
+        let Some(kind) = LibraryKind::from_file_name(&node.name).filter(|_| is_library) else {
             continue;
         };
         let version = version(rng);
@@ -315,11 +296,10 @@ fn assign_libraries_with(
     }
 }
 
-/// Returns the `/lib` version of the library used by `service` on `computer`.
 fn service_version(computer: &ComputerDraft, service: ServiceId) -> String {
     computer
         .filesystem
-        .library(&library_path(service.library()), false)
+        .find_library(&to_library_path(service.library()), false)
         .map_or_else(
             || FIRST_VERSION.to_owned(),
             |library| library.version.clone(),

@@ -1,14 +1,5 @@
 #![deny(clippy::await_holding_refcell_ref)]
 
-//! The Grey Hack intrusion domain: file and Wi-Fi cryptography, path sniffers and captured
-//! packets, and script-driven floods and DDoS attacks.
-//!
-//! [`IntrusionModule`] registers the domain schema, services, typed-work ownership, event
-//! subscribers, and NPC capability implementations. The composition root registers
-//! [`routes::register`] for its concrete world and the libraries domain's
-//! [`LibraryObjectAccess`] implementation. Public entities, object handles, and services are
-//! re-exported at the crate root; repositories remain private to the domain.
-
 pub mod model;
 pub mod objects;
 pub mod routes;
@@ -30,14 +21,10 @@ pub use services::sniffer::encoder::EncoderFailure;
 pub use services::{Crypto, FloodService, LibraryObjectAccess, ObjectAccessFuture, SnifferService};
 use storage::SubscriberRepository;
 
-/// Services, typed-work ownership, and subscriber storage of the intrusion domain.
 #[derive(Clone)]
 pub struct IntrusionModule {
-    /// File encryption, monitor mode, Wi-Fi capture, and key recovery.
     pub crypto: Rc<Crypto>,
-    /// Sniffer paths, captured packets, NPC logins, and encoders.
     pub sniffers: Rc<SnifferService>,
-    /// Floods and DDoS rules.
     pub floods: Rc<FloodService>,
     pub(crate) library_objects: Dep<dyn LibraryObjectAccess>,
 }
@@ -50,21 +37,20 @@ impl IntrusionModule {
         let floods = Rc::new(FloodService::new(
             world,
             subscribers,
-            registry.get(),
-            registry.get(),
-            registry.get(),
-            registry.get(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
         ));
 
         Self {
-            crypto: Rc::new(Crypto::new(world, registry.get(), registry.get())),
+            crypto: Rc::new(Crypto::new(world, registry.request(), registry.request())),
             sniffers,
             floods,
-            library_objects: registry.get(),
+            library_objects: registry.request(),
         }
     }
 
-    /// Returns the intrusion schema in creation order.
     #[must_use]
     pub fn schema() -> DomainSchema {
         DomainSchema::new(
@@ -87,7 +73,7 @@ impl Module for IntrusionModule {
         registry.register_async_subscriber({
             let sniffers = module.sniffers.clone();
 
-            move |event: &greyhack_world_guilds::FloodClear| {
+            move |event: &greyhack_world_guilds::FloodClearance| {
                 let sniffers = sniffers.clone();
 
                 Box::pin(async move {

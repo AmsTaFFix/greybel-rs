@@ -1,11 +1,9 @@
-//! Server-side SSH encode/decode phases of an encrypted `connect_service` login.
-
 use std::rc::Rc;
 
 use greybel_interpreter::{InterpreterError, NativeOutput, PrintOptions, Stdout, Value};
 use greyhack_behaviour::{self as sshd, GUEST_USER, SSH_SCRIPT_FOLDER, SSH_SCRIPT_PARAM, path};
 
-use super::{NAME, shell_output};
+use super::{NAME, create_shell_output};
 use crate::error::IntrinsicError;
 use crate::game::client::object::Access;
 use crate::game::client::server::operate;
@@ -15,17 +13,14 @@ use crate::protocol::{
 };
 use crate::runtime::ChildRunner;
 
-/// Login encrypted according to the server's SSH configuration.
 pub(super) struct EncryptedLogin {
     pub(super) runner: ChildRunner,
     pub(super) game: Game,
     pub(super) stdout: Rc<dyn Stdout>,
-    /// Server guest shell used to execute the scripts.
     pub(super) guest: Access,
     pub(super) source: ObjectId,
     pub(super) address: String,
     pub(super) port: u16,
-    /// User attempting the login.
     pub(super) user: String,
     pub(super) service: String,
     pub(super) failure: Option<LoginFailure>,
@@ -34,28 +29,27 @@ pub(super) struct EncryptedLogin {
 }
 
 impl EncryptedLogin {
-    /// Runs encode on the original password and decode on its output, then completes login with both results (`HelperScript.SendPendingSshSec`, `ShellIntrinsics.connect_service`).
     pub(super) async fn run(self, password: &str) -> NativeOutput {
         let encoded_password = match self
-            .phase(EncryptionMethod::Encode, &self.encode, password)
+            .run_phase(EncryptionMethod::Encode, &self.encode, password)
             .await
         {
             Ok(encoded_password) => encoded_password,
-            Err(error) => return self.failure(error),
+            Err(error) => return self.report_phase_failure(error),
         };
         let decoded_password = match self
-            .phase(EncryptionMethod::Decode, &self.decode, &encoded_password)
+            .run_phase(EncryptionMethod::Decode, &self.decode, &encoded_password)
             .await
         {
             Ok(decoded_password) => decoded_password,
-            Err(error) => return self.failure(error),
+            Err(error) => return self.report_phase_failure(error),
         };
 
         match self
             .complete(password, &encoded_password, &decoded_password)
             .await
         {
-            Ok(ServiceLoginResult::Shell { shell, ftp }) => shell_output(Access {
+            Ok(ServiceLoginResult::Shell { shell, ftp }) => create_shell_output(Access {
                 object: self.game.server.object(shell),
                 computer: None,
                 ftp,
@@ -65,8 +59,6 @@ impl EncryptedLogin {
         }
     }
 
-    /// Sends both script results to the server.
-    /// The server revalidates a changed decoded password and records the encoded password like `PlayerUtils.ConnectService`.
     async fn complete(
         &self,
         password: &str,
@@ -95,8 +87,7 @@ impl EncryptedLogin {
         operate(NAME, request).await
     }
 
-    /// On phase failure, prints background output and returns no shell without recording a sniffer packet (`HelperScript.HelperSshSec.GetBgSalida`, `PlayerUtils.ConnectService`).
-    fn failure(&self, error: EncryptionPhaseError) -> NativeOutput {
+    fn report_phase_failure(&self, error: EncryptionPhaseError) -> NativeOutput {
         let output = match error {
             EncryptionPhaseError::Execution(error) => error.to_string(),
             EncryptionPhaseError::MissingResult(output) => output,
@@ -110,15 +101,13 @@ impl EncryptedLogin {
         NativeOutput::new(Value::Null)
     }
 
-    /// Runs a server-side SSH encode/decode script and extracts its result or error output.
-    /// Both scripts run in the server guest shell from `/server/conf` with program path `/`, launched by the connecting program with parameters `ssh_enc <input>` (`HelperScript.SendPendingSshSec`).
-    async fn phase(
+    async fn run_phase(
         &self,
         method: EncryptionMethod,
         script: &SourceFile,
         input: &str,
     ) -> Result<String, EncryptionPhaseError> {
-        let mut game = self.game.child(
+        let mut game = self.game.create_child(
             Session {
                 shell: self.guest.clone(),
                 user: GUEST_USER.to_owned(),
@@ -129,10 +118,8 @@ impl EncryptedLogin {
             self.game.program,
         );
 
-        game.encrypts_login = true;
+        game.login_encryption = true;
 
-        // `PlayerUtils.ConfigCodeEnc` appends the call producing `HelperScript.HelperSshSec.Completed`'s marker.
-        // `HelperScript.SendPendingSshSec` inserts parameters before that call.
         let source = format!(
             "params = [\"{SSH_SCRIPT_PARAM}\",\"{input}\"];{}\nargs = \"{input}\"\nprint(\">END;\" + {}(args) + \";1\")",
             script.source,
@@ -148,19 +135,18 @@ impl EncryptedLogin {
             self.report_error(error);
         }
 
-        if let Some(result) = sshd::end_result(&capture.output) {
+        if let Some(result) = sshd::parse_end_result(&capture.output) {
             return Ok(result.to_owned());
         }
 
         match capture.error {
             Some(InterpreterError::Runtime(_)) | None => Err(EncryptionPhaseError::MissingResult(
-                sshd::before_end(&capture.output).to_owned(),
+                sshd::strip_end_marker(&capture.output).to_owned(),
             )),
             Some(error) => Err(EncryptionPhaseError::Execution(error)),
         }
     }
 
-    /// Sends background-VM runtime errors to the invoking terminal instead of captured output (`HelperScript.AddOutput`).
     fn report_error(&self, error: &InterpreterError) {
         let InterpreterError::Runtime(error) = error else {
             return;
@@ -178,7 +164,6 @@ impl EncryptedLogin {
     }
 }
 
-/// Function called by `PlayerUtils.ConfigCodeEnc` after the server method body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EncryptionMethod {
     Encode,
@@ -194,11 +179,8 @@ impl EncryptionMethod {
     }
 }
 
-/// Reason an SSH encode/decode phase produced no password.
 #[derive(Debug)]
 enum EncryptionPhaseError {
-    /// Script execution failed, for example during compilation.
     Execution(InterpreterError),
-    /// Script completed without printing its result; contains prior output.
     MissingResult(String),
 }

@@ -33,10 +33,10 @@ Chunk[1:1-1:13][
 1.6, latest: ok
 Chunk[1:1-1:29][
 	IfStatement[1:1-1:29][
-		IfShortcutClause[1:1-1:21][Identifier[1:4-1:5][a]
+		IfShorthandClause[1:1-1:21][Identifier[1:4-1:5][a]
 			AssignmentStatement[1:11-1:16][Identifier[1:11-1:12][x] = Literal[1:15-1:16][1]]
 		]
-		ElseShortcutClause[1:22-1:29][
+		ElseShorthandClause[1:22-1:29][
 			AssignmentStatement[1:22-1:27][Identifier[1:22-1:23][x] = Literal[1:26-1:27][1]]
 		}]
 	]
@@ -46,7 +46,7 @@ Chunk[1:1-1:29][
 1.6, latest: ok
 Chunk[1:1-1:26][
 	IfStatement[1:1-1:26][
-		IfShortcutClause[1:1-1:26][Identifier[1:4-1:5][a]
+		IfShorthandClause[1:1-1:26][Identifier[1:4-1:5][a]
 			AssignmentStatement[1:11-1:20][Identifier[1:11-1:12][x] = Identifier[1:15-1:20][fooor]]
 		]
 	]

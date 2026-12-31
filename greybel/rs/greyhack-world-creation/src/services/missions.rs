@@ -1,40 +1,34 @@
-//! The world changes of a procedural mission: its computers' accounts, files, logs, mails and the passwords it
-//! teaches (`NetworkLan.CreateMission`, `Router.PostGenMission`, `Router.PrepareProceduralObjective`).
-
 use greyhack_behaviour::{
     FileData, LogEntry, NetworkKind, PermissionSet, ROOT_USER, ROUTER_NODE_LABEL,
-    SYSTEM_LOG_FOLDER, SYSTEM_LOG_NAME, ServiceId, SystemLog, Word, kind_for_ip, path,
+    SYSTEM_LOG_FOLDER, SYSTEM_LOG_NAME, ServiceId, SystemLog, Word, derive_kind_for_ip, path,
 };
 use greyhack_world_assets::{GameTextTable, website_default};
 use greyhack_world_core::{ComputerId, NetworkId, Result};
 use greyhack_world_libraries::{ComputerDraft, NodeDraft};
 use greyhack_world_missions::{
-    Assignment, ComputerContent, ComputerMission, Context, MissionFile,
-    MissionPlacement as MissionPlan, PreGenNpc, computer_content, router_log, seed_from_ip,
+    Assignment, ComputerContent, ComputerMission, MissionContext, MissionFile, MissionPlacement,
+    PreGenNpc, build_computer_content, build_router_log, derive_seed_from_ip,
 };
 
 use super::mission_drafts::{
-    add_content, ensure_folder, mission_node, rename_account, replaced_account, system_log_data,
+    add_content, build_mission_node, build_system_log_data, ensure_folder, rename_account,
+    replaced_account,
 };
 use crate::generation::lan::{ComputerPlan, LanPlan};
 
-/// Procedural-mission placement.
-impl MissionPlacement {
+impl MissionPlacementService {
     pub fn apply_mission_to_draft(
         &self,
         public_ip: &str,
         computer_plan: &ComputerPlan,
-        placement: &MissionPlan,
+        placement: &MissionPlacement,
         draft: &mut ComputerDraft,
     ) {
         let Some(assignment) = placement.assignment_at(&computer_plan.local_ip) else {
             return;
         };
-        let mission = &placement.request.part.computers[assignment.computer];
+        let mission = &placement.request.part.computers[assignment.computer_index];
 
-        // `Computer.ConfiguringServices` writes the website of an http service before `PostGenMission` adds the
-        // mission's files, so a mission's web file replaces it. The website of a computer the mission gave the http
-        // service is the text of the item (`NetworkLan.ConfigureChainMission`, `LanPcInfo.website`).
         if computer_plan
             .services
             .iter()
@@ -56,11 +50,11 @@ impl MissionPlacement {
 
             draft.filesystem.add(
                 folder,
-                NodeDraft::file(
+                NodeDraft::new_file(
                     "website.html",
                     ROOT_USER,
-                    PermissionSet::default_for(false),
-                    FileData::text(&website),
+                    PermissionSet::from_folder_flag(false),
+                    FileData::from_text(&website),
                 ),
             );
         }
@@ -68,13 +62,18 @@ impl MissionPlacement {
         if let Some(npc) = usize::try_from(mission.clone_npc_pc_idx)
             .ok()
             .and_then(|index| placement.npcs().get(index))
-            && let Some(old) = replaced_account(draft, npc, assignment)
+            && let Some(old_account) = replaced_account(draft, npc, assignment)
         {
-            rename_account(draft, &old, &npc.surname, npc.forced_pass.as_deref());
+            rename_account(
+                draft,
+                &old_account,
+                &npc.surname,
+                npc.forced_pass.as_deref(),
+            );
         }
 
         let Some(content) =
-            self.mission_content(public_ip, &computer_plan.local_ip, placement, draft)
+            self.build_draft_mission_content(public_ip, &computer_plan.local_ip, placement, draft)
         else {
             return;
         };
@@ -87,11 +86,11 @@ impl MissionPlacement {
         computer: ComputerId,
         public_ip: &str,
         computer_plan: &ComputerPlan,
-        placement: &MissionPlan,
+        placement: &MissionPlacement,
         draft: &ComputerDraft,
     ) -> Result<()> {
         let Some(content) =
-            self.mission_content(public_ip, &computer_plan.local_ip, placement, draft)
+            self.build_draft_mission_content(public_ip, &computer_plan.local_ip, placement, draft)
         else {
             return Ok(());
         };
@@ -100,15 +99,15 @@ impl MissionPlacement {
             let Some(folder) = self
                 .files
                 .lookup
-                .folder(computer, &file.folder, false)
+                .find_folder(computer, &file.folder, false)
                 .await?
             else {
                 continue;
             };
-            let node = mission_node(file);
+            let node = build_mission_node(file);
             let path = path::join(&file.folder, &file.name);
 
-            if let Some(current) = self.files.lookup.file(computer, &path, false).await? {
+            if let Some(current) = self.files.lookup.find_file(computer, &path, false).await? {
                 if current.owner == node.owner
                     && current.permissions == node.permissions
                     && current.data() == node.data()
@@ -125,23 +124,23 @@ impl MissionPlacement {
         Ok(())
     }
 
-    pub fn mission_content_of(
+    pub fn build_mission_content(
         &self,
         public_ip: &str,
         local_ip: &str,
-        placement: &MissionPlan,
+        placement: &MissionPlacement,
         users: &[(String, String)],
         computer: usize,
     ) -> Option<ComputerContent> {
         let group = &placement.request.group;
-        let remote = |network: usize| -> Vec<String> {
+        let remote_local_ips = |network: usize| -> Vec<String> {
             let Some(address) = group.get(network) else {
                 return Vec::new();
             };
-            let kind = kind_for_ip(&self.world.world_seed(), address);
+            let kind = derive_kind_for_ip(&self.world.world_seed(), address);
 
             self.network_generation
-                .lan_plan(address, kind, true, true)
+                .generate_lan_plan(address, kind, true, true)
                 .1
                 .and_then(|plan| plan.mission)
                 .map(|placement| placement.local_ips)
@@ -151,38 +150,38 @@ impl MissionPlacement {
             .world
             .world_seed()
             .derive_int(ROUTER_NODE_LABEL, &[public_ip]);
-        let context = Context {
+        let context = MissionContext {
             public_ip,
             group,
             local_ips: &placement.local_ips,
             npcs: placement.npcs(),
-            remote_local_ips: &remote,
+            remote_local_ips: &remote_local_ips,
             users,
             now: self.world.time_seconds(),
             zero_day_ip: "",
-            seed: network_seed.wrapping_add(seed_from_ip(local_ip)),
+            seed: network_seed.wrapping_add(derive_seed_from_ip(local_ip)),
             objective_seed: self
                 .world
                 .world_seed()
                 .derive_int("procedural-objective", &[public_ip, local_ip]),
         };
 
-        computer_content(&context, &placement.request.part.computers[computer])
+        build_computer_content(&context, &placement.request.part.computers[computer])
     }
 
-    pub fn mission_router_log(&self, placement: &MissionPlan) -> Vec<LogEntry> {
+    pub fn build_mission_router_log(&self, placement: &MissionPlacement) -> Vec<LogEntry> {
         let computers: Vec<(String, &ComputerMission)> = placement
             .assignments
             .iter()
             .map(|assignment| {
                 (
                     assignment.local_ip.clone(),
-                    &placement.request.part.computers[assignment.computer],
+                    &placement.request.part.computers[assignment.computer_index],
                 )
             })
             .collect();
 
-        router_log(
+        build_router_log(
             &placement.request.group,
             &computers,
             self.world.time_seconds(),
@@ -205,7 +204,7 @@ impl MissionPlacement {
                 files: vec![MissionFile {
                     folder: SYSTEM_LOG_FOLDER.to_owned(),
                     name: SYSTEM_LOG_NAME.to_owned(),
-                    data: system_log_data(&log),
+                    data: build_system_log_data(&log),
                     owner: ROOT_USER.to_owned(),
                     permissions: None,
                     symlink: String::new(),
@@ -223,14 +222,12 @@ impl MissionPlacement {
         network: NetworkId,
         public_ip: &str,
         plan: &LanPlan,
-        placement: &MissionPlan,
+        placement: &MissionPlacement,
     ) -> Result<()> {
-        // `NetworkLan.missionCreated`; the starter mission mail names the group's first network, or the first mission
-        // computer when that network is this one (`Persona.GenerateMailStarterMission`).
-        if let Some(first_local) = placement.local_ips.first() {
+        if let Some(first_local_ip) = placement.local_ips.first() {
             let contact = match placement.request.group.first() {
                 Some(first) if first != public_ip => first,
-                _ => first_local,
+                _ => first_local_ip,
             };
 
             self.networks.set_mission_contact(network, contact).await?;
@@ -240,15 +237,15 @@ impl MissionPlacement {
             let Some(computer) = self
                 .networks
                 .topology
-                .device(network, &assignment.local_ip)
+                .find_device(network, &assignment.local_ip)
                 .await?
             else {
                 continue;
             };
-            let mission = &placement.request.part.computers[assignment.computer];
+            let mission = &placement.request.part.computers[assignment.computer_index];
             let mut users: Vec<(String, String)> = self
                 .computers
-                .users(computer)
+                .list_users(computer)
                 .await?
                 .into_iter()
                 .map(|user| (user.name, user.password))
@@ -256,12 +253,12 @@ impl MissionPlacement {
 
             users.sort_by_key(|(name, _)| name != ROOT_USER);
 
-            let Some(content) = self.mission_content_of(
+            let Some(content) = self.build_mission_content(
                 public_ip,
                 &assignment.local_ip,
                 placement,
                 &users,
-                assignment.computer,
+                assignment.computer_index,
             ) else {
                 continue;
             };
@@ -300,13 +297,13 @@ impl MissionPlacement {
             };
 
             for mail in &content.mails {
-                let (send, receive) = if mail.outsider_is_sender {
-                    (mail.outsider.as_str(), address.as_str())
+                let (sender, recipient) = if mail.is_counterparty_sender {
+                    (mail.counterparty_address.as_str(), address.as_str())
                 } else {
-                    (address.as_str(), mail.outsider.as_str())
+                    (address.as_str(), mail.counterparty_address.as_str())
                 };
 
-                self.add_mission_mail(&address, &mail.title, send, receive, &mail.lines)
+                self.add_mission_mail(&address, &mail.title, sender, recipient, &mail.lines)
                     .await?;
             }
         }
@@ -314,17 +311,17 @@ impl MissionPlacement {
         Ok(())
     }
 
-    pub fn takes_missions(kind: NetworkKind) -> bool {
+    pub fn can_take_missions(kind: NetworkKind) -> bool {
         kind != NetworkKind::RentServer
     }
 }
 
-impl MissionPlacement {
-    pub fn mission_content(
+impl MissionPlacementService {
+    pub fn build_draft_mission_content(
         &self,
         public_ip: &str,
         local_ip: &str,
-        placement: &MissionPlan,
+        placement: &MissionPlacement,
         draft: &ComputerDraft,
     ) -> Option<ComputerContent> {
         let assignment = placement.assignment_at(local_ip)?;
@@ -334,7 +331,13 @@ impl MissionPlacement {
             .map(|user| (user.name.clone(), user.password.clone()))
             .collect();
 
-        self.mission_content_of(public_ip, local_ip, placement, &users, assignment.computer)
+        self.build_mission_content(
+            public_ip,
+            local_ip,
+            placement,
+            &users,
+            assignment.computer_index,
+        )
     }
 
     pub fn mission_mail_alias(
@@ -356,9 +359,9 @@ impl MissionPlacement {
             .find(|computer| computer.local_ip == assignment.local_ip)?;
         let draft = self
             .network_generation
-            .draft_of_plan(public_ip, computer_plan, kind, None);
+            .draft_from_plan(public_ip, computer_plan, kind, None);
 
-        replaced_account(&draft, npc, assignment).filter(|old| *old != npc.surname)
+        replaced_account(&draft, npc, assignment).filter(|old_account| *old_account != npc.surname)
     }
 
     pub async fn ensure_mission_npc(
@@ -375,7 +378,7 @@ impl MissionPlacement {
             .into_iter()
             .find(|npc| npc.user == user)
         {
-            if let Some(mut person) = self.computers.person(npc.person).await?
+            if let Some(mut person) = self.computers.find_person(npc.person).await?
                 && !name.trim().is_empty()
                 && person.name != name
             {
@@ -400,10 +403,16 @@ impl MissionPlacement {
         } else {
             name.to_owned()
         };
-        let next = self.world.time_seconds();
+        let next_switch_time = self.world.time_seconds();
 
         self.npcs
-            .add_npc_with_mail_name(computer, user, mail_alias.unwrap_or(user), &name, next)
+            .add_npc_with_mail_name(
+                computer,
+                user,
+                mail_alias.unwrap_or(user),
+                &name,
+                next_switch_time,
+            )
             .await
     }
 
@@ -411,15 +420,15 @@ impl MissionPlacement {
         &self,
         address: &str,
         title: &str,
-        send: &str,
-        receive: &str,
+        sender: &str,
+        recipient: &str,
         lines: &[(u8, String)],
     ) -> Result<()> {
         let mut id: Option<String> = None;
 
         for (speaker, message) in lines {
-            let from = if *speaker == 0 { send } else { receive };
-            let body = if from == send {
+            let author = if *speaker == 0 { sender } else { recipient };
+            let body = if author == sender {
                 format!("> {message}")
             } else {
                 message.clone()
@@ -427,7 +436,11 @@ impl MissionPlacement {
 
             match &id {
                 None => {
-                    id = Some(self.mail.insert_email(address, from, title, &body).await?);
+                    id = Some(
+                        self.mail
+                            .insert_email(address, author, title, &body)
+                            .await?,
+                    );
                 }
                 Some(id) => {
                     self.mail.insert_reply(address, id, &body).await?;
@@ -439,32 +452,31 @@ impl MissionPlacement {
     }
 }
 
-/// A world service with only its declared dependencies.
-pub struct MissionPlacement {
+pub struct MissionPlacementService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
     pub(crate) files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
     pub(crate) networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,
-    pub(crate) generator: greyhack_world_modules::Dep<greyhack_world_libraries::Generator>,
+    pub(crate) generator: greyhack_world_modules::Dep<greyhack_world_libraries::LibraryFileService>,
     pub(crate) mail: greyhack_world_modules::Dep<greyhack_world_npcs::Mail>,
     pub(crate) npcs: greyhack_world_modules::Dep<greyhack_world_npcs::NpcService>,
-    pub(crate) network_generation: greyhack_world_modules::Dep<crate::NetworkGeneration>,
+    pub(crate) network_generation: greyhack_world_modules::Dep<crate::NetworkGenerationService>,
 }
 
-impl MissionPlacement {
+impl MissionPlacementService {
     pub(crate) fn new(
         world: &greyhack_world_core::WorldRef,
         registry: &std::rc::Rc<greyhack_world_modules::Registry>,
     ) -> Self {
         Self {
             world: world.clone(),
-            computers: registry.get(),
-            files: registry.get(),
-            networks: registry.get(),
-            generator: registry.get(),
-            mail: registry.get(),
-            npcs: registry.get(),
-            network_generation: registry.get(),
+            computers: registry.request(),
+            files: registry.request(),
+            networks: registry.request(),
+            generator: registry.request(),
+            mail: registry.request(),
+            npcs: registry.request(),
+            network_generation: registry.request(),
         }
     }
 }

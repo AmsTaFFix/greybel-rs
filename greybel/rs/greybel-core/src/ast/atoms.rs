@@ -18,14 +18,6 @@ pub struct AtomTable {
     by_hash: HashMap<u32, Atom, BuildHasherDefault<PassthroughHasher>>,
 }
 
-pub(crate) fn atom_hash(text: &str) -> u32 {
-    let mut hasher = rustc_hash::FxHasher::default();
-
-    hasher.write(text.as_bytes());
-
-    (hasher.finish() >> 32) as u32
-}
-
 #[derive(Debug, Clone, Copy, Default)]
 struct PassthroughHasher(u64);
 
@@ -46,14 +38,33 @@ impl Hasher for PassthroughHasher {
 }
 
 impl AtomTable {
+    pub(crate) fn hash(text: &str) -> u32 {
+        let mut hasher = rustc_hash::FxHasher::default();
+
+        hasher.write(text.as_bytes());
+
+        (hasher.finish() >> 32) as u32
+    }
+
     pub fn reserve(&mut self, additional: usize) {
         self.ends.reserve(additional);
         self.text.reserve(additional * 8);
         self.by_hash.reserve(additional);
     }
 
+    pub fn shrink_to_fit(&mut self) {
+        self.ends.shrink_to_fit();
+        self.text.shrink_to_fit();
+        self.by_hash.shrink_to_fit();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn excess_capacity(&self) -> usize {
+        self.ends.capacity() - self.ends.len() + self.text.capacity() - self.text.len()
+    }
+
     pub fn insert(&mut self, text: &str) -> Atom {
-        self.insert_with_hash(text, atom_hash(text))
+        self.insert_with_hash(text, Self::hash(text))
     }
 
     pub(crate) fn insert_with_hash(&mut self, text: &str, hash: u32) -> Atom {
@@ -73,25 +84,26 @@ impl AtomTable {
 
     #[must_use]
     pub fn get(&self, text: &str) -> Option<Atom> {
-        self.find(atom_hash(text), text)
+        self.find(Self::hash(text), text)
     }
 
     fn find(&self, hash: u32, text: &str) -> Option<Atom> {
         let &atom = self.by_hash.get(&hash)?;
         let text = text.as_bytes();
 
-        if Self::same(self.bytes_at(atom.0 as usize), text) {
+        if Self::is_same(self.bytes_at(atom.0 as usize), text) {
             return Some(atom);
         }
 
-        let index = (0..self.ends.len()).find(|&index| Self::same(self.bytes_at(index), text))?;
+        let index =
+            (0..self.ends.len()).find(|&index| Self::is_same(self.bytes_at(index), text))?;
 
         Some(Atom(
             u32::try_from(index).expect("value fits the target integer type"),
         ))
     }
 
-    fn same(atom_bytes: &[u8], text: &[u8]) -> bool {
+    fn is_same(atom_bytes: &[u8], text: &[u8]) -> bool {
         atom_bytes.len() == text.len() && atom_bytes.iter().zip(text).all(|(a, b)| a == b)
     }
 

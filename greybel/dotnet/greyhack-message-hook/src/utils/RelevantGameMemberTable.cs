@@ -5,6 +5,7 @@ using System.Reflection;
 using HarmonyLib;
 using Miniscript;
 using NetworkMessages;
+using UI.Dialogs;
 using Util;
 
 namespace GreyHackMessageHook
@@ -46,6 +47,10 @@ namespace GreyHackMessageHook
             typeof(PlayerClient),
             "ProcessReceivedData",
             new[] { typeof(MessageClient) }
+        );
+        public static readonly FieldInfo DialogMaximizeState = AccessTools.Field(
+            typeof(uDialog),
+            "isMaximized"
         );
 
         public static readonly FieldInfo MachineStack = AccessTools.Field(
@@ -97,13 +102,50 @@ namespace GreyHackMessageHook
             "ListenProcessMessages"
         );
 
+        /// <summary>Grey Hack 0.9.7442 added script windows.</summary>
+        [OptionalMember]
+        public static readonly FieldInfo InterpreterGui = AccessTools.Field(
+            typeof(GreyInterpreter),
+            "gui"
+        );
+
+        [OptionalMember]
+        public static readonly MethodInfo GuiStateCloseWindowAbove =
+            InterpreterGui == null
+                ? null
+                : AccessTools.Method(
+                    InterpreterGui.FieldType,
+                    "CloseWindowAbove",
+                    new[] { typeof(int) }
+                );
+
+        [OptionalMember]
+        public static readonly MethodInfo InterpreterWaitGuiEvent = AccessTools.Method(
+            typeof(GreyInterpreter),
+            "WaitGuiEvent"
+        );
+
         public static IReadOnlyList<string> GetMissingMembers()
         {
-            return typeof(RelevantGameMemberTable)
+            return GetMissingMembers(typeof(RelevantGameMemberTable), isOptional: false);
+        }
+
+        public static IReadOnlyList<string> GetMissingOptionalMembers()
+        {
+            return GetMissingMembers(typeof(RelevantGameMemberTable), isOptional: true);
+        }
+
+        public static IReadOnlyList<string> GetMissingMembers(Type table, bool isOptional)
+        {
+            return table
                 .GetFields(BindingFlags.Public | BindingFlags.Static)
+                .Where(field => field.IsDefined(typeof(OptionalMemberAttribute)) == isOptional)
                 .Where(field => field.GetValue(null) == null)
                 .Select(field => field.Name)
                 .ToList();
         }
     }
+
+    [AttributeUsage(AttributeTargets.Field)]
+    public sealed class OptionalMemberAttribute : Attribute { }
 }

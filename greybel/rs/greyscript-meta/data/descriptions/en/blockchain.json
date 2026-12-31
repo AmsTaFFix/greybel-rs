@@ -1,6 +1,6 @@
 {
   "$meta": {
-    "description": "A `blockchain` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB). The `classID` used for this object is `\"blockchainLib\"`."
+    "description": "A `blockchain` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB)."
   },
   "coin_price": {
     "description": "Returns a `number` representing the current unit value of the cryptocurrency. In case of an error, a `string` with the error details will be returned. If the provided `coinName` is anything other than a `string`, the method will return `null`.",

@@ -1,0 +1,16 @@
+use core 2.0;
+
+/// Each payload holds one JSON-RPC message.
+protocol LanguageServer = "greybel-language-server" {
+    provider Server {
+        message ClientMessage {
+            json: string,
+        } limit 16MiB
+    }
+
+    client Client {
+        message ServerMessage {
+            json: string,
+        }
+    }
+}

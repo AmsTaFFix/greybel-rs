@@ -1,6 +1,5 @@
-use greybel_core::{Dialect, ParserOptions, Version, parse};
+use greybel_core::{Ast, Dialect, ParserOptions, Version};
 
-/// Greybel's syntax, which Grey Hack's compiler rejects.
 pub const GREYBEL_SYNTAX: [&str; 39] = [
     "x = 5 & 3",
     "x = 5 | 3",
@@ -43,7 +42,6 @@ pub const GREYBEL_SYNTAX: [&str; 39] = [
     "type Id = number",
 ];
 
-/// Whether `source` parses in `dialect` at `version`, in strict mode or not.
 pub fn parses(source: &str, dialect: Dialect, version: Version, strict_mode: bool) -> bool {
     let options = ParserOptions {
         version,
@@ -51,5 +49,5 @@ pub fn parses(source: &str, dialect: Dialect, version: Version, strict_mode: boo
         ..ParserOptions::new(dialect)
     };
 
-    parse(source, options).is_ok()
+    Ast::parse(source, options).is_ok()
 }

@@ -1,4 +1,5 @@
 import vscode, { Uri } from 'vscode';
+import { LibraryUri } from '../language-server/library-uri';
 
 export interface ErrorLocation {
   readonly uri: string;
@@ -26,7 +27,7 @@ export class ErrorReporter {
         if (selection !== 'Go to error') return;
 
         const position = new vscode.Position(location.line - 1, Math.max(location.character - 1, 0));
-        const document = await vscode.workspace.openTextDocument(Uri.parse(location.uri));
+        const document = await vscode.workspace.openTextDocument(LibraryUri.parseProtocol(location.uri));
 
         vscode.window.showTextDocument(document, { selection: new vscode.Range(position, position) });
       });

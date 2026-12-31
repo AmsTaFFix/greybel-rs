@@ -1,6 +1,5 @@
 use super::DistanceScale;
 
-/// Measures Unity SDFAA distances with Unity's corner and diagonal handling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AntiAliasedDistance {
     width: usize,
@@ -24,24 +23,24 @@ struct NearestEdge<'a> {
 impl Gradient {
     const DIAGONAL: f64 = std::f64::consts::SQRT_2;
 
-    fn of(image: &[f64], width: usize, height: usize, index: usize) -> Self {
+    fn from_image(image: &[f64], width: usize, height: usize, index: usize) -> Self {
         let (row, column) = (index / width, index % width);
 
         if row == 0 || column == 0 || row + 1 >= height || column + 1 >= width {
             return Self::default();
         }
 
-        let at = |offset_row: usize, offset_column: usize| {
+        let read_pixel = |offset_row: usize, offset_column: usize| {
             image[(row + offset_row - 1) * width + column + offset_column - 1]
         };
-        let x = -at(0, 0) - Self::DIAGONAL * at(1, 0) - at(2, 0)
-            + at(0, 2)
-            + Self::DIAGONAL * at(1, 2)
-            + at(2, 2);
-        let y = -at(0, 0) - Self::DIAGONAL * at(0, 1) - at(0, 2)
-            + at(2, 0)
-            + Self::DIAGONAL * at(2, 1)
-            + at(2, 2);
+        let x = -read_pixel(0, 0) - Self::DIAGONAL * read_pixel(1, 0) - read_pixel(2, 0)
+            + read_pixel(0, 2)
+            + Self::DIAGONAL * read_pixel(1, 2)
+            + read_pixel(2, 2);
+        let y = -read_pixel(0, 0) - Self::DIAGONAL * read_pixel(0, 1) - read_pixel(0, 2)
+            + read_pixel(2, 0)
+            + Self::DIAGONAL * read_pixel(2, 1)
+            + read_pixel(2, 2);
         let length = (x * x + y * y).sqrt();
 
         if length > 0.0 {
@@ -98,15 +97,16 @@ impl<'a> NearestEdge<'a> {
                 if coverage >= 1.0 {
                     0.0
                 } else if coverage > 0.0 {
-                    Gradient::of(self.image, self.width, self.height, index).edge_distance(coverage)
+                    Gradient::from_image(self.image, self.width, self.height, index)
+                        .edge_distance(coverage)
                 } else {
-                    self.nearest(index)
+                    self.find_nearest_distance(index)
                 }
             })
             .collect()
     }
 
-    fn nearest(&self, index: usize) -> f64 {
+    fn find_nearest_distance(&self, index: usize) -> f64 {
         let (row, column) = ((index / self.width) as i64, (index % self.width) as i64);
         let mut best: Option<(i64, f64)> = None;
 
@@ -167,8 +167,6 @@ impl AntiAliasedDistance {
         }
     }
 
-    /// Alpha values for `coverage` (`width` by `height`, rows from the
-    /// top).
     #[must_use]
     pub fn alpha(&self, coverage: &[u8]) -> Vec<u8> {
         let image: Vec<f64> = coverage
@@ -184,7 +182,7 @@ impl AntiAliasedDistance {
         outside
             .iter()
             .zip(&inside)
-            .map(|(outside, inside)| scale.alpha(inside.max(0.0) - outside.max(0.0)))
+            .map(|(outside, inside)| scale.to_alpha(inside.max(0.0) - outside.max(0.0)))
             .collect()
     }
 }

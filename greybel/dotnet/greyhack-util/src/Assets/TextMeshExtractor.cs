@@ -80,6 +80,15 @@ internal sealed class TextMeshExtractor(GameData game)
                     .ToArray()
             )
         );
+        using (var fieldReader = new ManagedFieldReader(game, game.ManagedFolder))
+        {
+            files.Add(
+                (
+                    ScriptWindowExtractor.FileName,
+                    new ScriptWindowExtractor(game, fieldReader).Extract()
+                )
+            );
+        }
         foreach (var (file, contents) in FontSourceCatalog.Load(cache))
         {
             files.Add(($"fonts/{file}", contents));
@@ -115,9 +124,8 @@ internal sealed class TextMeshExtractor(GameData game)
 
     private JsonObject ExtractFrame()
     {
-        AssetTypeValueField parameters = game.GetAssetsOfClass("TerminalListAdapter")
-            .First()
-            .Fields["_Params"];
+        GameAsset adapter = game.GetAssetsOfClass("TerminalListAdapter").First();
+        AssetTypeValueField parameters = adapter.Fields["_Params"];
         AssetTypeValueField padding = parameters["_ContentPadding"];
         int[] sides = new[] { "m_Left", "m_Right", "m_Top", "m_Bottom" }
             .Select(side => padding[side].AsInt)
@@ -133,7 +141,29 @@ internal sealed class TextMeshExtractor(GameData game)
             ["padding"] = (float)sides[0],
             ["itemGap"] = ExtractNumber(parameters["_ContentSpacing"]),
             ["itemMinHeight"] = ExtractNumber(parameters["_DefaultItemSize"]),
+            ["viewportInset"] = ExtractViewportInset(adapter, parameters),
         };
+    }
+
+    /// <summary>
+    /// The list's viewport stretches across the list less this width, which the vertical scrollbar takes.
+    /// </summary>
+    private float ExtractViewportInset(GameAsset adapter, AssetTypeValueField parameters)
+    {
+        AssetTypeValueField viewport = Require(
+            game.Dereference(adapter, parameters["_Viewport"]),
+            "the terminal's viewport"
+        ).Fields;
+        if (
+            viewport["m_AnchorMin"]["x"].AsFloat != 0f
+            || viewport["m_AnchorMax"]["x"].AsFloat != 1f
+        )
+        {
+            throw new InvalidDataException(
+                "the terminal's viewport doesn't stretch across the list horizontally"
+            );
+        }
+        return -viewport["m_SizeDelta"]["x"].AsFloat;
     }
 
     private JsonObject ExtractTheme()
@@ -306,7 +336,7 @@ internal sealed class TextMeshExtractor(GameData game)
         return rgba;
     }
 
-    private static string Decode(byte[] data)
+    internal static string Decode(byte[] data)
     {
         System.Text.Encoding encoding = data switch
         {

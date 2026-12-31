@@ -1,14 +1,14 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::sub_wallet;
+use super::find_sub_wallet;
 use crate::error::IntrinsicError;
-use crate::game::client::failure::failure_value;
+use crate::game::client::failure::create_failure_value;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{Figure, SubWalletGetBalance};
 
 #[native(method)]
 pub fn get_balance_subwallet(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let Some(sub_wallet) = sub_wallet(vm, this) else {
+    let Some(sub_wallet) = find_sub_wallet(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = SubWalletGetBalance {
@@ -22,7 +22,7 @@ pub fn get_balance_subwallet(vm: &mut Vm, this: &Value) -> Result<NativeFuture, 
         |_, balance| match balance {
             Figure::Null => Ok::<_, IntrinsicError>(Value::Null),
             Figure::Number(balance) => Ok(Value::from(balance)),
-            Figure::Failure(failure) => failure_value("get_balance", &failure),
+            Figure::Failure(failure) => create_failure_value("get_balance", &failure),
         },
     ))
 }

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Calls the Rust bridge through the plugin's generated NativeMethods.g.cs and tests the input gates, which need no Unity; the bridge tests need ULTRALIGHT_SDK, an extracted Ultralight SDK. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../src/native/NativeMethods.g.cs" Link="NativeMethods.g.cs" />
+    <Compile Include="../src/game-browser/ButtonPressGate.cs" Link="ButtonPressGate.cs" />
+    <Compile Include="../src/native/ClipboardWriteGate.cs" Link="ClipboardWriteGate.cs" />
+  </ItemGroup>
+
+  <Target Name="BuildBridge" BeforeTargets="Build">
+    <Exec
+      Command="cargo build --quiet -p greyhack-browser-bridge"
+      WorkingDirectory="$(GreybelRust)"
+    />
+  </Target>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="GreybelRust" Value="$(GreybelRust)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

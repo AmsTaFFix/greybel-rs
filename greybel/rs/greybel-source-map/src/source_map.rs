@@ -1,7 +1,5 @@
 use crate::{Location, Mapping};
 
-/// Associates generated lines with source files and lines. [`Self::sources`] contains file names;
-/// [`Self::mappings`] contains ordered, non-overlapping mappings. Unmapped generated lines have no source location.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SourceMap {
     pub(crate) sources: Vec<String>,
@@ -9,8 +7,6 @@ pub struct SourceMap {
 }
 
 impl SourceMap {
-    /// Creates a source map from `sources` and `mappings`, discarding invalid source or line ranges and any mapping
-    /// that overlaps an earlier one.
     #[must_use]
     pub fn new(sources: Vec<String>, mut mappings: Vec<Mapping>) -> Self {
         let count = u32::try_from(sources.len()).unwrap_or(u32::MAX);
@@ -22,16 +18,15 @@ impl SourceMap {
         Self { sources, mappings }
     }
 
-    /// Creates a source map from per-line locations. A `None` entry omits its generated line from the map.
     #[must_use]
-    pub fn of_lines<'a>(locations: impl IntoIterator<Item = Option<Location<'a>>>) -> Self {
+    pub fn from_lines<'a>(locations: impl IntoIterator<Item = Option<Location<'a>>>) -> Self {
         let mut map = Self::default();
 
         for (output_line, location) in (1..).zip(locations) {
             let Some(Location { source, line }) = location else {
                 continue;
             };
-            let source = map.source_index(source);
+            let source = map.insert_source(source);
 
             match map.mappings.last_mut() {
                 Some(last) if last.continues_at(output_line, source, line) => {
@@ -39,20 +34,18 @@ impl SourceMap {
                 }
                 _ => map
                     .mappings
-                    .push(Mapping::single(output_line, source, line)),
+                    .push(Mapping::from_output_line(output_line, source, line)),
             }
         }
 
         map
     }
 
-    /// Creates an identity line mapping for `lines` generated lines in `source`.
     #[must_use]
-    pub fn entire(source: &str, lines: u32) -> Self {
-        Self::of_lines((1..=lines).map(|line| Some(Location::new(source, line))))
+    pub fn from_source(source: &str, lines: u32) -> Self {
+        Self::from_lines((1..=lines).map(|line| Some(Location::new(source, line))))
     }
 
-    /// Applies `name` to every current source name.
     #[must_use]
     pub fn map_sources(mut self, mut name: impl FnMut(&str) -> String) -> Self {
         for source in &mut self.sources {
@@ -77,7 +70,36 @@ impl SourceMap {
         self.mappings.is_empty()
     }
 
-    /// Resolves `output_line` to a source location, or `None` when unmapped.
+    /// Slices the inclusive output-line range and rebases it to line 1.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `1 <= first <= last`.
+    #[must_use]
+    pub fn slice(&self, first: u32, last: u32) -> Self {
+        assert!(first >= 1 && first <= last);
+
+        let mappings = self
+            .mappings
+            .iter()
+            .filter_map(|mapping| {
+                let mapping_first = mapping.first.max(first);
+                let mapping_last = mapping.last.min(last);
+
+                (mapping_first <= mapping_last).then(|| {
+                    Mapping::new(
+                        mapping_first - first + 1,
+                        mapping_last - first + 1,
+                        mapping.source,
+                        mapping.line + mapping_first - mapping.first,
+                    )
+                })
+            })
+            .collect();
+
+        Self::new(self.sources.clone(), mappings)
+    }
+
     #[must_use]
     pub fn locate(&self, output_line: u32) -> Option<Location<'_>> {
         let index = self
@@ -90,12 +112,11 @@ impl SourceMap {
 
         Some(Location::new(
             &self.sources[mapping.source as usize],
-            mapping.line_of(output_line),
+            mapping.translate_line(output_line),
         ))
     }
 
-    /// Returns `source`'s index, inserting it when absent.
-    pub(crate) fn source_index(&mut self, source: &str) -> u32 {
+    pub(crate) fn insert_source(&mut self, source: &str) -> u32 {
         let index = self
             .sources
             .iter()

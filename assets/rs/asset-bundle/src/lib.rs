@@ -1,7 +1,4 @@
-//! Stores deflate-compressed files for embedding and decompresses each file on demand.
-//!
-//! The little-endian format starts with `BNDL` magic and version 1, followed by a file-name and size table and
-//! deflate streams. The `fingerprint` feature verifies decompressed files against SHA-256 hashes.
+//! Little-endian `BNDL` version 1: a file-name/size table followed by deflate streams.
 
 use std::io::{Read, Write};
 use std::ops::Range;
@@ -22,7 +19,6 @@ pub use fingerprint::Fingerprint;
 const MAGIC: &[u8; 4] = b"BNDL";
 const VERSION: u8 = 1;
 
-/// Error for an invalid version-1 bundle.
 #[derive(Debug, thiserror::Error)]
 pub enum BundleError {
     #[error("not a bundle: no BNDL magic")]
@@ -35,7 +31,6 @@ pub enum BundleError {
     Name,
 }
 
-/// Parsed bundle that caches each file after its first decompression.
 #[derive(Debug)]
 pub struct Bundle {
     bytes: &'static [u8],
@@ -45,9 +40,7 @@ pub struct Bundle {
 #[derive(Debug)]
 struct Entry {
     name: &'static str,
-    /// Size of the decompressed file in bytes.
     size: usize,
-    /// Byte range containing the file's deflate stream.
     stream: Range<usize>,
     contents: OnceLock<Box<[u8]>>,
 }
@@ -58,42 +51,36 @@ struct Cursor<'a> {
 }
 
 impl<'a> Cursor<'a> {
-    fn take(&mut self, count: usize, what: &'static str) -> Result<&'a [u8], BundleError> {
+    fn take(&mut self, count: usize, section: &'static str) -> Result<&'a [u8], BundleError> {
         let end = self
             .position
             .checked_add(count)
-            .ok_or(BundleError::Incomplete(what))?;
+            .ok_or(BundleError::Incomplete(section))?;
         let slice = self
             .bytes
             .get(self.position..end)
-            .ok_or(BundleError::Incomplete(what))?;
+            .ok_or(BundleError::Incomplete(section))?;
 
         self.position = end;
 
         Ok(slice)
     }
 
-    fn u16(&mut self, what: &'static str) -> Result<usize, BundleError> {
-        let bytes = self.take(2, what)?;
+    fn read_u16(&mut self, section: &'static str) -> Result<usize, BundleError> {
+        let bytes = self.take(2, section)?;
 
         Ok(usize::from(u16::from_le_bytes([bytes[0], bytes[1]])))
     }
 
-    fn u32(&mut self, what: &'static str) -> Result<usize, BundleError> {
-        let bytes = self.take(4, what)?;
+    fn read_u32(&mut self, section: &'static str) -> Result<usize, BundleError> {
+        let bytes = self.take(4, section)?;
         let value = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
 
-        usize::try_from(value).map_err(|_| BundleError::Incomplete(what))
+        usize::try_from(value).map_err(|_| BundleError::Incomplete(section))
     }
 }
 
 impl Bundle {
-    /// Parses the header and file table without decompressing any files.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for unsupported magic or version, non-UTF-8 file names, or tables and streams extending
-    /// beyond `bytes`.
     pub fn read(bytes: &'static [u8]) -> Result<Self, BundleError> {
         let mut cursor = Cursor { bytes, position: 0 };
 
@@ -107,15 +94,15 @@ impl Bundle {
             return Err(BundleError::Version(version));
         }
 
-        let count = cursor.u32("file count")?;
+        let count = cursor.read_u32("file count")?;
         let mut table = Vec::with_capacity(count.min(MAX_PREALLOCATED_ENTRIES));
 
         for _ in 0..count {
-            let length = cursor.u16("table")?;
+            let length = cursor.read_u16("table")?;
             let name = std::str::from_utf8(cursor.take(length, "table")?)
                 .map_err(|_| BundleError::Name)?;
-            let size = cursor.u32("table")?;
-            let stream_size = cursor.u32("table")?;
+            let size = cursor.read_u32("table")?;
+            let stream_size = cursor.read_u32("table")?;
 
             table.push((name, size, stream_size));
         }
@@ -137,11 +124,6 @@ impl Bundle {
         Ok(Self { bytes, entries })
     }
 
-    /// Returns and caches the decompressed contents of `name`, or `None` if absent.
-    ///
-    /// # Panics
-    ///
-    /// Panics if deflate data is corrupt or its decompressed size differs from the file table.
     #[must_use]
     pub fn file(&self, name: &str) -> Option<&[u8]> {
         let entry = self.entry(name)?;
@@ -153,12 +135,6 @@ impl Bundle {
         )
     }
 
-    /// Returns an owned decompressed copy of `name`, or `None` if absent. Reads cached contents when available
-    /// without adding new entries to the cache.
-    ///
-    /// # Panics
-    ///
-    /// Panics for the same reasons as [`Bundle::file`].
     #[must_use]
     pub fn unpack(&self, name: &str) -> Option<Vec<u8>> {
         let entry = self.entry(name)?;
@@ -169,11 +145,6 @@ impl Bundle {
         })
     }
 
-    /// Returns owned decompressed contents of `name` as UTF-8 text, or `None` if absent.
-    ///
-    /// # Panics
-    ///
-    /// Panics for the same reasons as [`Bundle::file`] or when contents are not UTF-8.
     #[must_use]
     pub fn unpack_text(&self, name: &str) -> Option<String> {
         self.unpack(name).map(|contents| {
@@ -201,11 +172,6 @@ impl Bundle {
         contents
     }
 
-    /// Returns cached decompressed contents of `name` as UTF-8 text, or `None` if absent.
-    ///
-    /// # Panics
-    ///
-    /// Panics for the same reasons as [`Bundle::file`] or when contents are not UTF-8.
     #[must_use]
     pub fn text(&self, name: &str) -> Option<&str> {
         self.file(name).map(|contents| {
@@ -214,13 +180,11 @@ impl Bundle {
         })
     }
 
-    /// Returns file names in their bundle order.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.entries.iter().map(|entry| entry.name)
     }
 }
 
-/// Builds a bundle while preserving file insertion order.
 #[derive(Debug, Default)]
 pub struct BundleWriter {
     files: Vec<(String, Vec<u8>)>,
@@ -239,11 +203,6 @@ impl BundleWriter {
         self
     }
 
-    /// Encodes the bundle using maximum deflate compression for every file.
-    ///
-    /// # Panics
-    ///
-    /// Panics if a file name exceeds 65,535 bytes or a file's original or compressed size exceeds `u32::MAX`.
     #[must_use]
     pub fn finish(self) -> Vec<u8> {
         let streams: Vec<Vec<u8>> = self
@@ -259,7 +218,7 @@ impl BundleWriter {
                 encoder.finish().expect("writing to memory succeeds")
             })
             .collect();
-        let size = |length: usize| {
+        let encode_size = |length: usize| {
             u32::try_from(length)
                 .expect("a file under 4 GiB")
                 .to_le_bytes()
@@ -267,7 +226,7 @@ impl BundleWriter {
         let mut bytes = MAGIC.to_vec();
 
         bytes.push(VERSION);
-        bytes.extend(size(self.files.len()));
+        bytes.extend(encode_size(self.files.len()));
         for ((name, contents), stream) in self.files.iter().zip(&streams) {
             bytes.extend(
                 u16::try_from(name.len())
@@ -275,8 +234,8 @@ impl BundleWriter {
                     .to_le_bytes(),
             );
             bytes.extend(name.as_bytes());
-            bytes.extend(size(contents.len()));
-            bytes.extend(size(stream.len()));
+            bytes.extend(encode_size(contents.len()));
+            bytes.extend(encode_size(stream.len()));
         }
 
         for stream in streams {

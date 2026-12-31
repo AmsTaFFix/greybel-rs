@@ -1,11 +1,12 @@
-use duplex_core::{Channel, ChannelOptions};
-use duplex_test_support::local::run_local;
+use duplex_channel::ChannelOptions;
+use duplex_client::Client;
 use greybel_test_support::future::block_on;
 use greybel_test_support::greyhack;
-use greybel_test_support::interpreter::{constant_clock, snapshot_options};
-use greybel_test_support::world::{change_computer, work_ends};
+use greybel_test_support::interpreter::{create_constant_clock, create_snapshot_options};
+use greybel_test_support::local::run_local;
+use greybel_test_support::world::{change_computer, drain_work_completions};
 use greyhack_behaviour::{DeviceKind, ServiceId};
-use greyhack_world::{DatabaseOpen, PlayerOptions, World};
+use greyhack_world::{PlayerOptions, World, WorldDatabase};
 use greyhack_world_assets::ssh_encode;
 use greyhack_world_core::Database;
 use greyhack_world_intrusion::SnifferPacket;
@@ -14,22 +15,21 @@ use greyscript_intrinsics::protocol::{
     IncludedLibrary, MetaxploitSniffer, PlayerIncludeLib, Program, StartProgram,
 };
 
-use crate::support::network::{SERVICE_SEED, literal};
+use crate::support::network::{SERVICE_SEED, format_literal};
 use crate::support::scripts::run_both_on_host;
-use crate::support::sniffer::remote_service;
-use crate::support::{read_routers, world_options};
+use crate::support::sniffer::find_remote_service;
+use crate::support::{create_world_options, read_routers};
 
 #[test]
 fn should_capture_a_connection_through_the_sniffers_network() {
-    // Arrange
-    let world =
-        block_on(World::generate(&world_options(SERVICE_SEED, 1))).expect("a generated world");
-    let target = remote_service(&world);
+    let world = block_on(World::generate(&create_world_options(SERVICE_SEED, 1)))
+        .expect("a generated world");
+    let target = find_remote_service(&world);
     let player = world.handle.player();
     let player_ip = format!(
         "{}/{}",
-        block_on(world.modules.core.networks.topology.public_ip(player)).unwrap(),
-        block_on(world.modules.core.networks.topology.computer(player))
+        block_on(world.modules.core.networks.topology.read_public_ip(player)).unwrap(),
+        block_on(world.modules.core.networks.topology.find_computer(player))
             .unwrap()
             .unwrap()
             .local_ip
@@ -38,7 +38,6 @@ fn should_capture_a_connection_through_the_sniffers_network() {
         .unwrap()
         .unwrap();
 
-    // Act
     block_on(world.modules.core.networks.connect.connect_service(
         player,
         &target.address,
@@ -51,8 +50,7 @@ fn should_capture_a_connection_through_the_sniffers_network() {
     .unwrap()
     .unwrap();
 
-    // Assert
-    let ends = work_ends(&world);
+    let ends = drain_work_completions(&world);
 
     assert_eq!(ends.len(), 1);
     assert_eq!(ends[0].id, sniffer);
@@ -71,16 +69,14 @@ fn should_capture_a_connection_through_the_sniffers_network() {
 
 #[test]
 fn should_capture_a_failed_login() {
-    // Arrange
-    let world =
-        block_on(World::generate(&world_options(SERVICE_SEED, 1))).expect("a generated world");
-    let target = remote_service(&world);
+    let world = block_on(World::generate(&create_world_options(SERVICE_SEED, 1)))
+        .expect("a generated world");
+    let target = find_remote_service(&world);
     let player = world.handle.player();
     let sniffer = block_on(world.modules.intrusion.sniffers.start_sniffer(player))
         .unwrap()
         .unwrap();
 
-    // Act
     let result = block_on(world.modules.core.networks.connect.connect_service(
         player,
         &target.address,
@@ -92,10 +88,9 @@ fn should_capture_a_failed_login() {
     ))
     .unwrap();
 
-    // Assert
     assert!(result.is_err());
 
-    let ends = work_ends(&world);
+    let ends = drain_work_completions(&world);
 
     assert_eq!(ends.len(), 1);
     assert_eq!(ends[0].id, sniffer);
@@ -110,21 +105,25 @@ fn should_capture_a_failed_login() {
 
 #[test]
 fn should_capture_only_the_devices_on_a_packets_path() {
-    // Arrange
-    let world =
-        block_on(World::generate(&world_options(SERVICE_SEED, 1))).expect("a generated world");
-    let target = remote_service(&world);
+    let world = block_on(World::generate(&create_world_options(SERVICE_SEED, 1)))
+        .expect("a generated world");
+    let target = find_remote_service(&world);
     let target_computer = target.computer;
-    let unrelated = *target
+    let unrelated_device = *target
         .devices
         .iter()
         .find(|device| **device != target_computer)
         .expect("an unrelated device on the target LAN");
-    let unrelated_sniffer = block_on(world.modules.intrusion.sniffers.start_sniffer(unrelated))
-        .unwrap()
-        .unwrap();
+    let unrelated_sniffer = block_on(
+        world
+            .modules
+            .intrusion
+            .sniffers
+            .start_sniffer(unrelated_device),
+    )
+    .unwrap()
+    .unwrap();
 
-    // Act: the first packet goes to the target, not its sibling; the second reaches the target.
     let player = world.handle.player();
 
     block_on(world.modules.core.networks.connect.connect_service(
@@ -138,7 +137,7 @@ fn should_capture_only_the_devices_on_a_packets_path() {
     ))
     .unwrap()
     .unwrap();
-    assert!(work_ends(&world).is_empty());
+    assert!(drain_work_completions(&world).is_empty());
 
     let target_sniffer = block_on(
         world
@@ -164,8 +163,7 @@ fn should_capture_only_the_devices_on_a_packets_path() {
     .unwrap()
     .unwrap();
 
-    // Assert
-    let ends = work_ends(&world);
+    let ends = drain_work_completions(&world);
 
     assert_eq!(ends.len(), 1);
     assert_eq!(ends[0].id, target_sniffer);
@@ -174,10 +172,9 @@ fn should_capture_only_the_devices_on_a_packets_path() {
 
 #[test]
 fn should_capture_on_the_destination_router() {
-    // Arrange
-    let world =
-        block_on(World::generate(&world_options(SERVICE_SEED, 1))).expect("a generated world");
-    let target = remote_service(&world);
+    let world = block_on(World::generate(&create_world_options(SERVICE_SEED, 1)))
+        .expect("a generated world");
+    let target = find_remote_service(&world);
     let sniffer = block_on(
         world
             .modules
@@ -188,7 +185,6 @@ fn should_capture_on_the_destination_router() {
     .unwrap()
     .unwrap();
 
-    // Act
     let player = world.handle.player();
 
     block_on(world.modules.core.networks.connect.connect_service(
@@ -203,8 +199,7 @@ fn should_capture_on_the_destination_router() {
     .unwrap()
     .unwrap();
 
-    // Assert
-    let ends = work_ends(&world);
+    let ends = drain_work_completions(&world);
 
     assert_eq!(ends.len(), 1);
     assert_eq!(ends[0].id, sniffer);
@@ -219,24 +214,23 @@ fn should_capture_on_the_destination_router() {
 
 #[test]
 fn should_capture_on_hub_siblings() {
-    // Arrange
-    let mut world =
-        block_on(World::generate(&world_options(SERVICE_SEED, 1))).expect("a generated world");
-    let target = remote_service(&world);
+    let mut world = block_on(World::generate(&create_world_options(SERVICE_SEED, 1)))
+        .expect("a generated world");
+    let target = find_remote_service(&world);
     let holder = block_on(
         world
             .modules
             .core
             .networks
             .topology
-            .computer(target.computer),
+            .find_computer(target.computer),
     )
     .unwrap()
     .unwrap()
     .parent
     .expect("the destination's device");
     let peer = block_on(world.modules.creation.network_generation.add_computer_to(
-        greyhack_world_core::RouterId::of(holder),
+        greyhack_world_core::RouterId::from_computer(holder),
         &greyhack_world_creation::ComputerOptions::default(),
     ))
     .unwrap()
@@ -250,7 +244,6 @@ fn should_capture_on_hub_siblings() {
         .unwrap()
         .unwrap();
 
-    // Act
     let player = world.handle.player();
 
     block_on(world.modules.core.networks.connect.connect_service(
@@ -265,8 +258,7 @@ fn should_capture_on_hub_siblings() {
     .unwrap()
     .unwrap();
 
-    // Assert
-    let ends = work_ends(&world);
+    let ends = drain_work_completions(&world);
 
     assert_eq!(ends.len(), 1);
     assert_eq!(ends[0].id, sniffer);
@@ -281,10 +273,9 @@ fn should_capture_on_hub_siblings() {
 
 #[test]
 fn should_keep_lan_endpoints_in_a_captured_login() {
-    // Arrange
-    let world =
-        block_on(World::generate(&world_options(SERVICE_SEED, 1))).expect("a generated world");
-    let target = remote_service(&world);
+    let world = block_on(World::generate(&create_world_options(SERVICE_SEED, 1)))
+        .expect("a generated world");
+    let target = find_remote_service(&world);
     let target_computer = target.computer;
     let target_ip = block_on(
         world
@@ -292,7 +283,7 @@ fn should_keep_lan_endpoints_in_a_captured_login() {
             .core
             .networks
             .topology
-            .computer(target_computer),
+            .find_computer(target_computer),
     )
     .unwrap()
     .unwrap()
@@ -304,8 +295,8 @@ fn should_keep_lan_endpoints_in_a_captured_login() {
         .expect("a source on the same LAN");
     let source_ip = format!(
         "{}/{}",
-        block_on(world.modules.core.networks.topology.public_ip(source)).unwrap(),
-        block_on(world.modules.core.networks.topology.computer(source))
+        block_on(world.modules.core.networks.topology.read_public_ip(source)).unwrap(),
+        block_on(world.modules.core.networks.topology.find_computer(source))
             .unwrap()
             .unwrap()
             .local_ip
@@ -314,7 +305,6 @@ fn should_keep_lan_endpoints_in_a_captured_login() {
         .unwrap()
         .unwrap();
 
-    // Act
     block_on(world.modules.core.networks.connect.connect_service(
         source,
         &target_ip,
@@ -327,8 +317,7 @@ fn should_keep_lan_endpoints_in_a_captured_login() {
     .unwrap()
     .unwrap();
 
-    // Assert
-    let ends = work_ends(&world);
+    let ends = drain_work_completions(&world);
 
     assert_eq!(ends.len(), 1);
     assert_eq!(ends[0].id, sniffer);
@@ -347,15 +336,16 @@ fn should_keep_lan_endpoints_in_a_captured_login() {
 
 #[test]
 fn should_not_capture_a_connection_of_other_networks() {
-    // Arrange
-    let world =
-        block_on(World::generate(&world_options(SERVICE_SEED, 2))).expect("a generated world");
-    let target = remote_service(&world);
+    let world = block_on(World::generate(&create_world_options(SERVICE_SEED, 2)))
+        .expect("a generated world");
+    let target = find_remote_service(&world);
     let player = world.handle.player();
     let other_devices = read_routers(&world)
         .into_iter()
         .filter(|router| router.id != target.router)
-        .map(|router| block_on(world.modules.core.networks.topology.devices(router.id)).unwrap())
+        .map(|router| {
+            block_on(world.modules.core.networks.topology.list_devices(router.id)).unwrap()
+        })
         .find(|devices| !devices.contains(&player))
         .expect("a third network");
 
@@ -369,7 +359,6 @@ fn should_not_capture_a_connection_of_other_networks() {
     .unwrap()
     .unwrap();
 
-    // Act
     block_on(world.modules.core.networks.connect.connect_service(
         player,
         &target.address,
@@ -382,19 +371,17 @@ fn should_not_capture_a_connection_of_other_networks() {
     .unwrap()
     .unwrap();
 
-    // Assert
-    assert!(work_ends(&world).is_empty());
+    assert!(drain_work_completions(&world).is_empty());
 }
 
 #[test]
 fn should_capture_the_clients_encoded_ssh_password_after_decode() {
-    // Arrange: the remote SSH service prefixes the password with `enc_`, then decodes it successfully.
-    let world =
-        block_on(World::generate(&world_options(SERVICE_SEED, 1))).expect("a generated world");
-    let target = remote_service(&world);
+    let world = block_on(World::generate(&create_world_options(SERVICE_SEED, 1)))
+        .expect("a generated world");
+    let target = find_remote_service(&world);
     let target_computer = target.computer;
 
-    block_on(world.modules.services.installs.install_service(
+    block_on(world.modules.services.installer.install_service(
         target_computer,
         ServiceId::Ssh,
         "1.0.0",
@@ -419,14 +406,11 @@ fn should_capture_the_clients_encoded_ssh_password_after_decode() {
     ];
 
     for (path, content) in files {
-        let mut file = block_on(
-            world
-                .modules
-                .core
-                .files
-                .lookup
-                .file(target_computer, path, false),
-        )
+        let mut file = block_on(world.modules.core.files.lookup.find_file(
+            target_computer,
+            path,
+            false,
+        ))
         .unwrap()
         .unwrap();
 
@@ -434,25 +418,26 @@ fn should_capture_the_clients_encoded_ssh_password_after_decode() {
         block_on(world.modules.core.files.changes.save_node(&file)).unwrap();
     }
 
-    let connecting = format!(
+    let connection_script = format!(
         "shell = get_shell.connect_service({}, {}, {}, {})\nprint shell != null",
-        literal(&address),
+        format_literal(&address),
         target.port,
-        literal(&target.user),
-        literal(&password)
+        format_literal(&target.user),
+        format_literal(&password)
     );
 
-    // Act: a protocol-level sniffer avoids blocking a second interpreter while the real client runs both SSH scripts.
-    let (captured, connected, error) = run_local(async {
+    let (capture_result, connection_output, error) = run_local(async {
         let server = WorldServer::with_database(
             world,
-            Database::in_memory().await.unwrap(),
-            constant_clock(),
+            Database::open_in_memory().await.unwrap(),
+            create_constant_clock(),
         )
         .await
         .unwrap();
-        let sniffer =
-            Channel::<Program, _>::new(&server.connect_on_tokio(), ChannelOptions::default());
+        let transport = server.connect_on_tokio();
+        let sniffer = Client::<Program, _>::new(&transport, ChannelOptions::default())
+            .connect()
+            .unwrap();
         let user = PlayerOptions::default().user;
         let session = sniffer
             .send(&StartProgram {
@@ -482,59 +467,60 @@ fn should_capture_the_clients_encoded_ssh_password_after_decode() {
                 program_path: "/bin/sniffer".into(),
             })
             .unwrap();
-        let (lines, options) = snapshot_options();
-        let (captured, error) = futures_util::future::join(
+        let (lines, options) = create_snapshot_options();
+        let (capture_result, error) = futures_util::future::join(
             request,
-            greyhack::run_in(&server, &connecting, &user, true, options),
+            greyhack::run_in_server(&server, &connection_script, &user, true, options),
         )
         .await;
 
-        (captured.unwrap(), lines.text(), error)
+        (capture_result.unwrap(), lines.text(), error)
     });
 
-    // Assert: `PlayerUtils.ConnectService` records encPass only after the client's encode/decode flow.
     assert_eq!(error, None);
-    assert!(connected.ends_with("\n1"), "{connected}");
+    assert!(connection_output.ends_with("\n1"), "{connection_output}");
 
-    let captured = captured.unwrap();
+    let captured_packet = capture_result.unwrap();
 
-    assert!(captured.encrypted);
-    assert_eq!(captured.password, format!("enc_{password}"), "{captured:?}");
+    assert!(captured_packet.encrypted);
+    assert_eq!(
+        captured_packet.password,
+        format!("enc_{password}"),
+        "{captured_packet:?}"
+    );
 }
 
 #[test]
 fn should_wait_for_a_packet_and_save_its_encoder_when_requested() {
-    // Arrange
-    let world =
-        block_on(World::generate(&world_options(SERVICE_SEED, 1))).expect("a generated world");
-    let target = remote_service(&world);
+    let world = block_on(World::generate(&create_world_options(SERVICE_SEED, 1)))
+        .expect("a generated world");
+    let target = find_remote_service(&world);
     let target_computer = target.computer;
 
-    block_on(world.modules.services.installs.install_service(
+    block_on(world.modules.services.installer.install_service(
         target_computer,
         ServiceId::Ssh,
         "1.0.0",
     ))
     .unwrap();
 
-    let sniffing = "meta = include_lib(\"/lib/metaxploit.so\")\ncaptured = meta.sniffer(1)\nget_shell.host_computer.touch(\"/home/test\", \"captured\")\nprint captured.indexOf(\"Incoming data captured\") != null";
-    let connecting = format!(
+    let sniffer_script = "meta = include_lib(\"/lib/metaxploit.so\")\ncaptured = meta.sniffer(1)\nget_shell.host_computer.touch(\"/home/test\", \"captured\")\nprint captured.indexOf(\"Incoming data captured\") != null";
+    let connection_script = format!(
         "while not get_shell.host_computer.File(\"/home/test/captured\")\n  get_shell.connect_service({}, {}, {}, {}, {})\nend while\nprint \"done\"",
-        literal(&target.address),
+        format_literal(&target.address),
         target.port,
-        literal(&target.user),
-        literal(&target.password),
-        literal(&target.service)
+        format_literal(&target.user),
+        format_literal(&target.password),
+        format_literal(&target.service)
     );
 
-    // Act
-    let (captured, connected, world) = run_both_on_host(sniffing, &connecting, world);
+    let (sniffer_output, connection_output, world) =
+        run_both_on_host(sniffer_script, &connection_script, world);
 
-    // Assert
-    assert_eq!(captured, "1");
-    assert_eq!(connected, "done");
+    assert_eq!(sniffer_output, "1");
+    assert_eq!(connection_output, "done");
     assert_eq!(
-        block_on(world.modules.core.files.lookup.content(
+        block_on(world.modules.core.files.lookup.read_content(
             world.handle.player(),
             "/home/test/encode.src",
             false

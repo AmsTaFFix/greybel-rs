@@ -1,9 +1,7 @@
-//! `metaLib` objects for computer library files and router `kernel_router.so`.
-
 use greybel_interpreter::{Native, Value, Vm};
 
 use crate::game::client::receiver;
-use crate::game::client::receiver::receiver;
+use crate::game::client::receiver::find_receiver;
 use crate::protocol::ObjectId;
 
 mod debug_tools;
@@ -20,7 +18,6 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ("overflow", &overflow::overflow::NATIVE),
 ];
 
-/// Returns the server identity of `metaLib` `this`.
-fn library(vm: &Vm, this: &Value) -> Option<ObjectId> {
-    receiver::<receiver::MetaLib>(vm, this).map(|library| library.reference())
+fn find_library(vm: &Vm, this: &Value) -> Option<ObjectId> {
+    find_receiver::<receiver::MetaLib>(vm, this).map(|library| library.reference())
 }

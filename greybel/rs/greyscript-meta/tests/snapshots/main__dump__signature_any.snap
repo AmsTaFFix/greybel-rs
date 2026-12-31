@@ -64,7 +64,7 @@ definitions:
           opt: true
           types:
             - any
-      description: "Lookups index of value within `map`s, `list`s, or `string`s. For `list`s and `string`s, the behavior is very similar. On success, you'll receive a `number` representing the found index. On failure, it will return `null`. For `map`s, it's a bit different since the returned value could be of any type. On failure, it will return `null` as well."
+      description: "Returns the index of the first matching value in a map, list, or string, or `null` when no match exists. Lists and strings return a numeric index. Maps return the matching entry's key."
       example:
         - "index = \"test\".indexOf(\"e\")"
         - "print(\"e is at: \" + index)"
@@ -177,7 +177,7 @@ definitions:
     id: pop
     json:
       arguments: []
-      description: "When passing a `list` to this method, it will return the value at the last index and remove it from the `list`. Additionally, if a `map` is passed, it will always return the value corresponding to the first matching key and mutate the `map` object accordingly. However, passing a map-like object such as `file` or `computer` will result in an error, interrupting further script execution."
+      description: "For a list, returns and removes the last item. For a map, returns and removes the first key. Empty collections and unsupported values return `null`. Game objects such as `file` and `computer` raise a runtime error."
       example:
         - "list = [0, 1, 2, 3, 4, 5]"
         - "print(\"The last item is: \" + list.pop)"
@@ -201,11 +201,11 @@ definitions:
     id: pull
     json:
       arguments: []
-      description: "When passing a `list` to this method, it will return the value at the first index and remove it from the `list`. Additionally, if a `map` is passed, it will always return the value corresponding to the first matching key and mutate the `map` object accordingly. However, passing a map-like object such as `file` or `computer` will result in an error, interrupting further script execution."
+      description: "For a list, returns and removes the first item. For a map, returns and removes the first key. Empty collections and unsupported values return `null`. Game objects such as `file` and `computer` raise a runtime error."
       example:
         - "myList = [42, 1, 3]"
-        - answer = myList.pull
-        - "print(\"Answer to everything: \" + answer)"
+        - result = myList.pull
+        - "print(\"Result: \" + result)"
       isProtected: false
       returns:
         - any
@@ -236,7 +236,7 @@ definitions:
       example:
         - "list = [0, 1, 2, 3, 4, 5]"
         - list.push(42)
-        - "print(\"The answer to everything is: \" + list.pop)"
+        - "print(\"The result is: \" + list.pop)"
       isProtected: false
       returns:
         - type: list
@@ -268,7 +268,7 @@ definitions:
           opt: false
           types:
             - any
-      description: "Depending on the data type, this function will remove a value in the provided object, potentially mutating the object. This method works with `map`s, `list`s, and `string`s. Each passed type may support different types for the `key` argument. For example, using this method on a string would treat the key as a character index. Therefore, it is advised to review the signatures of each type. Passing a key with the type `null` may cause an error to be thrown, preventing further script execution."
+      description: "Depending on the data type, this function will remove a value in the provided object, potentially mutating the object. This method works with `map`s, `list`s, and `string`s. Each passed type may support different types for the `key` argument. On a string it returns the string without the first occurrence of the key. Therefore, it is advised to review the signatures of each type. Passing a key with the type `null` may cause an error to be thrown, preventing further script execution."
       example:
         - "list = [9, 3, 5, 7]"
         - list.remove(2)
@@ -391,7 +391,7 @@ descriptions:
     example:
       - "print(\"List has index: \" + [1, 2, 3].hasIndex(2))"
   indexOf:
-    description: "Lookups index of value within `map`s, `list`s, or `string`s. For `list`s and `string`s, the behavior is very similar. On success, you'll receive a `number` representing the found index. On failure, it will return `null`. For `map`s, it's a bit different since the returned value could be of any type. On failure, it will return `null` as well."
+    description: "Returns the index of the first matching value in a map, list, or string, or `null` when no match exists. Lists and strings return a numeric index. Maps return the matching entry's key."
     example:
       - "index = \"test\".indexOf(\"e\")"
       - "print(\"e is at: \" + index)"
@@ -412,24 +412,24 @@ descriptions:
       - "length = \"test\".len"
       - "print(\"Length of string is: \" + length)"
   pop:
-    description: "When passing a `list` to this method, it will return the value at the last index and remove it from the `list`. Additionally, if a `map` is passed, it will always return the value corresponding to the first matching key and mutate the `map` object accordingly. However, passing a map-like object such as `file` or `computer` will result in an error, interrupting further script execution."
+    description: "For a list, returns and removes the last item. For a map, returns and removes the first key. Empty collections and unsupported values return `null`. Game objects such as `file` and `computer` raise a runtime error."
     example:
       - "list = [0, 1, 2, 3, 4, 5]"
       - "print(\"The last item is: \" + list.pop)"
   pull:
-    description: "When passing a `list` to this method, it will return the value at the first index and remove it from the `list`. Additionally, if a `map` is passed, it will always return the value corresponding to the first matching key and mutate the `map` object accordingly. However, passing a map-like object such as `file` or `computer` will result in an error, interrupting further script execution."
+    description: "For a list, returns and removes the first item. For a map, returns and removes the first key. Empty collections and unsupported values return `null`. Game objects such as `file` and `computer` raise a runtime error."
     example:
       - "myList = [42, 1, 3]"
-      - answer = myList.pull
-      - "print(\"Answer to everything: \" + answer)"
+      - result = myList.pull
+      - "print(\"Result: \" + result)"
   push:
     description: "Allows pushing a value into an object, supporting `map`s and `list`s. However, it throws an error if you attempt to push a value into itself or into a map-like object such as a `file`, halting further script execution."
     example:
       - "list = [0, 1, 2, 3, 4, 5]"
       - list.push(42)
-      - "print(\"The answer to everything is: \" + list.pop)"
+      - "print(\"The result is: \" + list.pop)"
   remove:
-    description: "Depending on the data type, this function will remove a value in the provided object, potentially mutating the object. This method works with `map`s, `list`s, and `string`s. Each passed type may support different types for the `key` argument. For example, using this method on a string would treat the key as a character index. Therefore, it is advised to review the signatures of each type. Passing a key with the type `null` may cause an error to be thrown, preventing further script execution."
+    description: "Depending on the data type, this function will remove a value in the provided object, potentially mutating the object. This method works with `map`s, `list`s, and `string`s. Each passed type may support different types for the `key` argument. On a string it returns the string without the first occurrence of the key. Therefore, it is advised to review the signatures of each type. Passing a key with the type `null` may cause an error to be thrown, preventing further script execution."
     example:
       - "list = [9, 3, 5, 7]"
       - list.remove(2)

@@ -1,5 +1,3 @@
-//! Blockchain operations (`BlockchainIntrinsics`) that require an online host computer.
-
 use greyhack_world_core::{Access, ComputerId, ObjectTableExt as _};
 use greyhack_world_router::RouteTable;
 
@@ -14,8 +12,8 @@ use crate::{Connectivity, WalletId};
 
 mod coins;
 mod logins;
-use self::coins::{coin_price, mined_amount, show_history};
-use self::logins::{create_wallet, delete_coin, get_coin, get_coin_name, login_wallet};
+use self::coins::{read_coin_price, read_mined_amount, show_history};
+use self::logins::{create_wallet, delete_coin, login_coin, login_wallet, resolve_coin_name};
 
 pub(crate) fn register<
     W: greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId> + 'static,
@@ -38,7 +36,7 @@ fn register_blockchain_prices<
                     message: BlockchainCoinPrice<'static>| {
             let world = &*ctx.modules;
 
-            coin_price(
+            read_coin_price(
                 world,
                 &ctx.trees
                     .objects(call.tree)
@@ -72,7 +70,7 @@ fn register_blockchain_prices<
                     message: BlockchainAmountMined<'static>| {
             let world = &*ctx.modules;
 
-            mined_amount(
+            read_mined_amount(
                 world,
                 &ctx.trees
                     .objects(call.tree)
@@ -100,7 +98,7 @@ fn register_blockchain_access<
                 .objects(call.tree)
                 .blockchain(message.blockchain)?;
             let computer = access.computer;
-            let login = get_coin(
+            let login = login_coin(
                 world,
                 access,
                 &ctx.terminal_computers(call),
@@ -144,7 +142,7 @@ fn register_blockchain_access<
             )
             .await?;
 
-            Ok(wallet(&mut ctx.trees.objects(call.tree), login))
+            Ok(add_wallet_login(&mut ctx.trees.objects(call.tree), login))
         },
     );
     routes.read::<_, _, W, greyhack_world_core::WorldError>(
@@ -163,7 +161,7 @@ fn register_blockchain_access<
             )
             .await?;
 
-            Ok(wallet(&mut ctx.trees.objects(call.tree), login))
+            Ok(add_wallet_login(&mut ctx.trees.objects(call.tree), login))
         },
     );
 }
@@ -198,7 +196,7 @@ fn register_blockchain_lifecycle<
                     message: BlockchainGetCoinName<'static>| {
             let world = &*ctx.modules;
 
-            get_coin_name(
+            resolve_coin_name(
                 world,
                 &ctx.trees
                     .objects(call.tree)
@@ -219,8 +217,7 @@ fn register_blockchain_lifecycle<
     );
 }
 
-/// Converts `login` into a wallet object response.
-fn wallet(
+fn add_wallet_login(
     objects: &mut greyhack_world_programs::ObjectTableHandle<ComputerId>,
     login: Login<WalletId>,
 ) -> WalletLogin {
@@ -231,18 +228,13 @@ fn wallet(
     }
 }
 
-/// Result of a script coin or wallet login.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Login<T> {
-    /// Required credentials were absent.
     Null,
-    /// Login produced an object identity.
     Object(T),
-    /// Login failure returned to the script.
     Failure(Failure),
 }
 
-/// Returns [`EconomyFailure::NoInternet`] unless the blockchain computer is online.
 pub(super) async fn require_online(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     blockchain: &Access,

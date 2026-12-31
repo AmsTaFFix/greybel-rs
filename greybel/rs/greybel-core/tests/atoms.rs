@@ -1,14 +1,14 @@
 use greybel_core::ast::*;
 
-use crate::support::atoms::foo_and_bar;
+use crate::support::atoms::create_sample_atoms;
 
 #[test]
 fn should_return_the_same_atom_for_equal_text() {
-    let (mut atoms, foo, _) = foo_and_bar();
+    let (mut atoms, foo, _) = create_sample_atoms();
 
-    let again = atoms.insert("foo");
+    let repeated_atom = atoms.insert("foo");
 
-    assert_eq!(again, foo);
+    assert_eq!(repeated_atom, foo);
 }
 
 #[test]
@@ -23,7 +23,7 @@ fn should_return_another_atom_for_other_text() {
 
 #[test]
 fn should_resolve_an_atom_to_its_text() {
-    let (atoms, foo, bar) = foo_and_bar();
+    let (atoms, foo, bar) = create_sample_atoms();
 
     let [foo_text, bar_text] = [foo, bar].map(|atom| atoms.resolve(atom));
 
@@ -33,17 +33,17 @@ fn should_resolve_an_atom_to_its_text() {
 
 #[test]
 fn should_get_the_atom_of_inserted_text_only() {
-    let (atoms, _, bar) = foo_and_bar();
+    let (atoms, _, bar) = create_sample_atoms();
 
-    let [found, missing] = ["bar", "baz"].map(|text| atoms.get(text));
+    let [found_atom, missing_atom] = ["bar", "baz"].map(|text| atoms.get(text));
 
-    assert_eq!(found, Some(bar));
-    assert_eq!(missing, None);
+    assert_eq!(found_atom, Some(bar));
+    assert_eq!(missing_atom, None);
 }
 
 #[test]
 fn should_count_each_text_once() {
-    let (atoms, _, _) = foo_and_bar();
+    let (atoms, _, _) = create_sample_atoms();
 
     let len = atoms.len();
 

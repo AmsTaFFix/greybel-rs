@@ -1,52 +1,44 @@
-//! Which part of a mission a public address is and where the mission puts its computers (`NetworkLan.ConfigureMissions`,
-//! `NetworkLan.CreateMission`, `NetworkLan.ConfigureChainMission`).
+//! Grey Hack `NetworkLan.ConfigureMissions`, `NetworkLan.CreateMission`, `NetworkLan.ConfigureChainMission`.
 
 use greyhack_behaviour::{
-    FirewallRule, MissionKind, WorldSeed, ip_group, is_valid_ip, mission_for_group,
+    FirewallRule, MissionKind, WorldSeed, find_ip_group, is_valid_ip, select_mission_for_group,
 };
 
-use crate::group::group_mission;
+use crate::group::build_group_mission;
 use crate::model::{FirewallAction, FirewallItem, FirewallMatch, ItemKind, Mission, PreGenNpc};
 
-/// The part of a mission a network has (`NetworkLan.missionParts[indexIp]`).
+/// Grey Hack `NetworkLan.missionParts[indexIp]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MissionRequest {
-    /// Addresses of the networks of the mission (`NetworkLan.groupIPs`).
+    /// Grey Hack `NetworkLan.groupIPs`.
     pub group: Vec<String>,
-    /// Position of the network in the group.
     pub index: usize,
-    /// Seed of the mission (`MissionGen.GetMissionSeed`).
+    /// Grey Hack `MissionGen.GetMissionSeed`.
     pub seed: i32,
     pub part: Mission,
 }
 
 impl MissionRequest {
-    /// The kind of mission of the group.
     pub fn kind(&self) -> MissionKind {
         self.part.kind
     }
 
-    /// Whether the network is built by `NetworkLan.ConfigureChainMission`: a later network of the chain, or any
-    /// network of a procedural or hidden mission (`NetworkLan.CreateMission`). The others only name their NPCs and
-    /// put the mission's computers in place.
+    /// Grey Hack `NetworkLan.ConfigureChainMission`/`CreateMission`.
     pub fn is_chain(&self) -> bool {
         self.index > 0 || self.kind().is_procedural() || self.kind() == MissionKind::Secret
     }
 
-    /// Whether the computers of the mission must be reachable from the main router (`ConfigureChainMission` of a
-    /// zero-day mission).
+    /// Grey Hack `ConfigureChainMission` of a zero-day mission.
     pub fn needs_reachable_computers(&self) -> bool {
         self.is_chain() && self.kind() == MissionKind::ZeroDay
     }
 
-    /// Whether the network's own generator picks the computers (the first network of the group), rather than the
-    /// mission's seed (`NetworkLan.CreateMission`'s selection random).
-    pub fn picks_with_network_generator(&self) -> bool {
+    /// Grey Hack `NetworkLan.CreateMission`; later networks draw from the mission seed.
+    pub fn uses_network_generator(&self) -> bool {
         self.index == 0
     }
 
-    /// The kind the network takes, where the mission sets one (`NetworkLan.NetworkLan`: `SetTipoRed` to the `tipoRed`
-    /// of the first computer, for the later networks of the chain).
+    /// Grey Hack `NetworkLan.NetworkLan`: `SetTipoRed` to the first computer's `tipoRed` on later chain networks.
     pub fn network_kind(&self) -> Option<greyhack_behaviour::NetworkKind> {
         if self.index == 0 {
             return None;
@@ -59,28 +51,24 @@ impl MissionRequest {
     }
 }
 
-/// Where a computer of the mission went.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Assignment {
     pub local_ip: String,
     /// Index into the computers of the part.
-    pub computer: usize,
-    /// The draw that picks which account of the computer the mission NPC replaces
-    /// (`NetworkLan.GetMissionNpcReplacementIndex`), when the mission puts an NPC on it.
-    pub replacement: Option<f64>,
-    /// The same mission NPC is already on another computer of the network (`NetworkLan.IsMissionNpcAlreadyInLan`).
+    pub computer_index: usize,
+    /// Grey Hack `NetworkLan.GetMissionNpcReplacementIndex`: draw picking the account the mission NPC replaces.
+    pub replacement_draw: Option<f64>,
+    /// Grey Hack `NetworkLan.IsMissionNpcAlreadyInLan`.
     pub npc_in_lan: bool,
 }
 
-/// What a network was given by its mission.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MissionPlacement {
     pub request: MissionRequest,
     pub assignments: Vec<Assignment>,
-    /// Local addresses of the mission computers in the order of the mission (`NetworkLan.GetLocalIPsIdx`).
+    /// Grey Hack `NetworkLan.GetLocalIPsIdx`, in mission order.
     pub local_ips: Vec<String>,
-    /// Computers that got a website from the mission, with its text (`LanPcInfo.website`): the computers the mission
-    /// gave the http service.
+    /// Grey Hack `LanPcInfo.website`: (computer, text) for computers given the http service.
     pub websites: Vec<(String, String)>,
 }
 
@@ -95,9 +83,7 @@ impl MissionPlacement {
             .find(|assignment| assignment.local_ip == local_ip)
     }
 
-    /// The rules the mission adds to the firewall of the main router (`NetworkLan.ConfigurePendingFwItems`): the game
-    /// adds every firewall item collected so far after each computer of the part, so the rules of earlier computers
-    /// repeat.
+    /// Grey Hack `NetworkLan.ConfigurePendingFwItems`: all items so far are re-added after each computer.
     pub fn firewall_rules(&self) -> Vec<FirewallRule> {
         if !self.request.is_chain() {
             return Vec::new();
@@ -116,7 +102,7 @@ impl MissionPlacement {
             rules.extend(
                 queue
                     .iter()
-                    .map(|firewall| firewall_rule(firewall, &self.request.group)),
+                    .map(|firewall| build_firewall_rule(firewall, &self.request.group)),
             );
         }
 
@@ -124,9 +110,9 @@ impl MissionPlacement {
     }
 }
 
-/// `HwFirewallRule.HwFirewallRule` of the values `ConfigurePendingFwItems` gives it.
-fn firewall_rule(item: &FirewallItem, group: &[String]) -> FirewallRule {
-    let address = |status: FirewallMatch, index: i32| {
+/// Grey Hack `HwFirewallRule.HwFirewallRule`.
+fn build_firewall_rule(item: &FirewallItem, group: &[String]) -> FirewallRule {
+    let resolve_address = |status: FirewallMatch, index: i32| {
         if status == FirewallMatch::Any {
             return None;
         }
@@ -143,63 +129,60 @@ fn firewall_rule(item: &FirewallItem, group: &[String]) -> FirewallRule {
         port: (item.status_port == FirewallMatch::Single)
             .then(|| u16::try_from(item.port).ok().filter(|port| *port > 0))
             .flatten(),
-        source: address(item.status_source_ip, item.pc_index_source_ip),
-        destination: address(item.status_dest_ip, item.pc_index_dest_ip),
+        source: resolve_address(item.status_source_ip, item.pc_index_source_ip),
+        destination: resolve_address(item.status_dest_ip, item.pc_index_dest_ip),
     }
 }
 
-/// The mission of the network at `public_ip` (`NetworkLan.ConfigureMissions`): `None` where the address has no
-/// mission, or none for its position in the group. `zero_day_open` is whether a zero-day mission is generated now
-/// (`ZeroDaySystem.IsRumorTime`).
-pub fn request_for(
+/// Grey Hack `NetworkLan.ConfigureMissions`; `zero_day_open` is `ZeroDaySystem.IsRumorTime`.
+pub fn find_mission_request(
     seed: &WorldSeed,
     public_ip: &str,
     zero_day_open: bool,
 ) -> Option<MissionRequest> {
-    let group = ip_group(seed, public_ip)?;
-    let (kind, index) = mission_for_group(seed, &group)?;
-    let mission = group_mission(seed, &group, kind, index, zero_day_open)?;
-    let at = group.iter().position(|address| address == public_ip)?;
-    let part = mission.parts.into_iter().nth(at)?;
+    let group = find_ip_group(seed, public_ip)?;
+    let (kind, index) = select_mission_for_group(seed, &group)?;
+    let mission = build_group_mission(seed, &group, kind, index, zero_day_open)?;
+    let part_index = group.iter().position(|address| address == public_ip)?;
+    let part = mission.parts.into_iter().nth(part_index)?;
 
     Some(MissionRequest {
         group,
-        index: at,
+        index: part_index,
         seed: mission.seed,
         part,
     })
 }
 
-/// `NetworkLan.CreateMission`'s choice of computers: each computer of the part takes one of `available` (the standard
-/// computers of the network, in the order of `NetworkLan.GetAllComputers`). `network_pick` is the network generator's
-/// draw below a count, used by the first network of the group; the others draw from the mission's seed.
+/// Grey Hack `NetworkLan.CreateMission`; `available_local_ips` is in `NetworkLan.GetAllComputers` order and
+/// `draw_network_index` is the network generator's draw.
 pub fn assign_computers(
     request: &MissionRequest,
-    mut available: Vec<String>,
-    mut network_pick: impl FnMut(usize) -> usize,
+    mut available_local_ips: Vec<String>,
+    mut draw_network_index: impl FnMut(usize) -> usize,
 ) -> Vec<Assignment> {
     let mut random = mono_random::Random::new(request.seed);
     let mut assignments: Vec<Assignment> = Vec::new();
     let mut placed_npcs: Vec<i32> = Vec::new();
 
     for (index, computer) in request.part.computers.iter().enumerate() {
-        if available.is_empty() {
+        if available_local_ips.is_empty() {
             break;
         }
 
-        let at = if request.picks_with_network_generator() {
-            network_pick(available.len())
+        let available_index = if request.uses_network_generator() {
+            draw_network_index(available_local_ips.len())
         } else {
-            random.next_below(available.len())
+            random.next_below(available_local_ips.len())
         };
-        let local_ip = available.remove(at);
+        let local_ip = available_local_ips.remove(available_index);
         let npc = computer.clone_npc_pc_idx;
-        let replacement = (npc >= 0).then(|| random.next_double());
+        let replacement_draw = (npc >= 0).then(|| random.next_double());
 
         assignments.push(Assignment {
             local_ip,
-            computer: index,
-            replacement,
+            computer_index: index,
+            replacement_draw,
             npc_in_lan: npc >= 0 && placed_npcs.contains(&npc),
         });
 

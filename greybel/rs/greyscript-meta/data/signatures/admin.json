@@ -1,6 +1,7 @@
 {
   "type": "admin",
   "extends": "map",
+  "classID": "admin",
   "definitions": {
     "seed": {
       "id": "seed",

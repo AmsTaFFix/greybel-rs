@@ -1,5 +1,3 @@
-//! Tests keyword, snippet and doc-comment completions.
-
 use crate::support::keywords::{keyword_labels, labels_at, snippet};
 
 #[test]

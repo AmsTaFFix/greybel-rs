@@ -1,5 +1,3 @@
-//! Shared helpers for `greyhack-behaviour` integration tests.
-
 pub mod domains;
 pub mod exploit_shop;
 pub mod firewall;

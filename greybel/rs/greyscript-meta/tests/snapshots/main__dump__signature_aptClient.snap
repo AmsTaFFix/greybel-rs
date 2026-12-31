@@ -2,6 +2,7 @@
 source: greyscript-meta/tests/dump.rs
 expression: part
 ---
+classID: aptclientLib
 definitionOrder:
   - show
   - search
@@ -411,7 +412,7 @@ descriptionOrder:
   - check_upgrade
 descriptions:
   $meta:
-    description: "A `aptClient` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB). The `classID` used for this object is `\"aptclientLib\"`."
+    description: "An `aptClient` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB)."
     example: ~
   add_repo:
     description: "Inserts a repository address into the `\"/etc/apt/sources.txt\"` file. If any of the provided parameters have a type that deviates from the defined signature, the method will return `null`. On success, it will return an empty `string`. In case of failure, it will return a `string` with an error message."

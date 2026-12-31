@@ -1,6 +1,4 @@
 #version 300 es
-// The multisample resolve: the average of every sample's frame (one layer
-// each).
 precision highp float;
 precision highp sampler2DArray;
 

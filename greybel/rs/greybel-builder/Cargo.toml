@@ -1,7 +1,7 @@
 [package]
 name = "greybel-builder"
 description = "GreyScript builds, imports, and transformations for Grey Hack, with duplex editor and document protocols"
-version = "0.1.1"
+version = "1.0.2"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -13,33 +13,68 @@ doctest = false
 
 [dependencies]
 duplex-core.workspace = true
-greybel-bundler.workspace = true
-greybel-core.workspace = true
-greybel-documents.workspace = true
-greybel-documents-host-provider.workspace = true
-greybel-transpiler.workspace = true
-fastrand.workspace = true
-futures-util.workspace = true
-thiserror.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-client = { workspace = true, optional = true }
+greybel-source-map = { workspace = true, features = ["json"] }
+greybel-bundler = { workspace = true, optional = true }
+greybel-deploy = { workspace = true, optional = true }
+greybel-core = { workspace = true, optional = true }
+greybel-documents = { workspace = true, optional = true }
+greybel-documents-host-provider = { workspace = true, optional = true, features = ["program"] }
+greybel-transpiler = { workspace = true, optional = true }
+fastrand = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["sync"] }
 greyhack-message-hook-client = { workspace = true, optional = true }
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typecast-json.workspace = true
+typedef-core.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+clap = { workspace = true, optional = true }
+duplex-client-driver-worker = { workspace = true, optional = true, features = ["child"] }
+duplex-provider-driver-worker = { workspace = true, optional = true, features = ["child"] }
+greybel-daemon-client = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["sync", "rt", "macros"] }
 
 [features]
-# Enables build and import deployment through Grey Hack's message-hook plugin on native targets.
-game = ["dep:greyhack-message-hook-client"]
-# Runs integration tests against headless Grey Hack via greybel/dotnet/greyhack-test-support. Requires
-# GREY_HACK_PATH, the .NET SDK, and a logged-in Steam session. Kept separate so other crates can enable `game`
-# without enabling these tests.
+default = ["program"]
+protocol = []
+program = [
+    "protocol",
+    "dep:duplex-client",
+    "dep:greybel-bundler",
+    "dep:greybel-deploy",
+    "dep:greybel-core",
+    "dep:greybel-documents",
+    "dep:greybel-documents-host-provider",
+    "dep:greybel-transpiler",
+    "dep:fastrand",
+    "dep:futures-util",
+    "dep:thiserror",
+    "dep:tokio",
+    "dep:clap",
+    "dep:duplex-client-driver-worker", "dep:duplex-provider-driver-worker",
+    "dep:greybel-daemon-client",
+]
+game = ["program", "greybel-deploy/game", "dep:greyhack-message-hook-client"]
+# Requires GREY_HACK_PATH, the .NET SDK, and a logged-in Steam session.
 game-tests = ["game"]
 
 [dev-dependencies]
-duplex-driver-stdio.workspace = true
-duplex-test-support = { workspace = true, features = ["tokio"] }
-duplex-ts.workspace = true
-greybel-io-web.workspace = true
+duplex-client.workspace = true
+png.workspace = true
+greybel-daemon-client.workspace = true
+duplex-client-driver-stream.workspace = true
+duplex-provider-driver-stream.workspace = true
+greybel-io-web = { workspace = true, features = ["program"] }
 greybel-runtime = { workspace = true, features = ["game"] }
-greybel-test-support = { workspace = true, features = ["file-editor", "game", "terminal"] }
-tokio = { workspace = true, features = ["rt", "time"] }
+greybel-test-support = { workspace = true, features = ["file-editor", "game", "memory", "message-hook", "runtime-world", "terminal"] }
+tokio = { workspace = true, features = ["rt", "time", "macros"] }
 
 [[test]]
 name = "main"

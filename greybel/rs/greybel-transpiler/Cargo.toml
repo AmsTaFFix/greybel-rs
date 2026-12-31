@@ -1,7 +1,7 @@
 [package]
 name = "greybel-transpiler"
 description = "Transpiler/bundler for MiniScript/Greybel"
-version = "0.1.1"
+version = "1.0.2"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,7 @@ rustc-hash.workspace = true
 greybel-core.workspace = true
 greybel-symbols.workspace = true
 greybel-documents.workspace = true
+greybel-library.workspace = true
 greybel-source-map.workspace = true
 thiserror.workspace = true
 

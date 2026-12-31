@@ -2,12 +2,14 @@ import { SearchBox } from './search-box.js';
 
 export function Filter({
   query,
+  placeholder,
   tags,
   excludedTags,
   onQuery,
   onToggleTag
 }: {
   query: string;
+  placeholder: string;
   tags: readonly string[];
   excludedTags: ReadonlySet<string>;
   onQuery: (query: string) => void;
@@ -15,7 +17,7 @@ export function Filter({
 }) {
   return (
     <div class="filter">
-      <SearchBox query={query} placeholder="Search the API" onQuery={onQuery} />
+      <SearchBox query={query} placeholder={placeholder} onQuery={onQuery} />
       <div class="tag-filter">
         {tags.map((tag) => (
           <button

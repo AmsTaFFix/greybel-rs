@@ -1,17 +1,13 @@
 namespace GreyHackTestSupport.Game;
 
-/// <summary>Reads the game log (<c>-logFile</c>) while the game writes it.</summary>
 internal static class GameLog
 {
-    /// <summary>Log marker emitted by the test support plugin after the player desktop boots.</summary>
     public const string DesktopReady = "GreyHackTestSupport - desktop ready";
 
-    /// <summary>Number of trailing log lines included in a failure.</summary>
     public const int TailLength = 80;
 
     public static bool Contains(string path, string line) => Read(path).Contains(line);
 
-    /// <summary>Gets the last <paramref name="count"/> log lines, excluding Unity shader warnings.</summary>
     public static IReadOnlyList<string> ReadTail(string path, int count)
     {
         string[] lines = Read(path)
@@ -26,7 +22,6 @@ internal static class GameLog
         return lines[Math.Max(0, lines.Length - count)..];
     }
 
-    /// <summary>Game failure exception containing trailing log output.</summary>
     public static TestSupportException CreateFailure(string failure, string path)
     {
         IEnumerable<string> lines =

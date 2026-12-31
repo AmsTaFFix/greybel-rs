@@ -1,10 +1,10 @@
 # Types and conversion
 
-GreyScript is dynamically typed: a variable can hold values of different types over its lifetime. Values still have concrete runtime types, and operations may require particular types.
+GreyScript is dynamically typed: a variable can contain values of different types over its lifetime. Values still have concrete runtime types, and operations may require particular types.
 
 ## Runtime types
 
-[typeof](#GENERAL_TYPEOF) returns a type name as a string. The language values report `number`, `string`, `list`, `map`, `function`, or `null`. Game objects report names such as `shell`, `computer`, and `file`.
+[typeof](#GENERAL_TYPEOF) returns a type name as a string. The language values report `number`, `string`, `list`, `map`, `function`, or `null`. Game objects report their `classID`, such as `shell`, `computer`, and `file`. Some differ from the API type name: a `metaxploit` object reports `MetaxploitLib` and an `ftpShell` reports `ftpshell`. Each type's section in the API reference names it, and the analyzer narrows `typeof(x) == "MetaxploitLib"` to `metaxploit`.
 
 Use `@` when inspecting a function; otherwise the function is implicitly called and `typeof` receives its return value.
 

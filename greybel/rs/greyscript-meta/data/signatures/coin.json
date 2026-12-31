@@ -1,6 +1,7 @@
 {
   "type": "coin",
   "extends": "map",
+  "classID": "coin",
   "definitions": {
     "set_cycle_mining": {
       "id": "set_cycle_mining",

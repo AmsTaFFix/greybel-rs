@@ -31,14 +31,18 @@ body {
 
 .editor-app > .toolbar {
   display: flex;
+  flex-wrap: nowrap;
   gap: 8px;
   align-items: center;
+  min-width: 0;
   padding: 6px 10px;
+  overflow: hidden;
   border-bottom: 1px solid var(--border);
 }
 
 .editor-app > .toolbar h1 {
   display: flex;
+  flex: none;
   gap: 6px;
   align-items: center;
   margin: 0 8px 0 0;
@@ -51,26 +55,38 @@ body {
   height: 22px;
 }
 
-.editor-app > .toolbar > button {
+.editor-app > .toolbar > button,
+.editor-app > .toolbar .star-link {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 26px;
+  padding: 0;
   white-space: nowrap;
 }
 
+.editor-app > .toolbar .codicon {
+  font-size: 16px;
+}
+
 .editor-app > .toolbar .hint {
+  min-width: 0;
   margin-left: auto;
+  overflow: hidden;
   font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   opacity: 0.7;
 }
 
 .editor-app > .toolbar .star-link {
-  flex: none;
-  padding: 2px 9px;
   border: 1px solid var(--border);
   border-radius: 10px;
   color: var(--text);
-  font-size: 11px;
   text-decoration: none;
-  white-space: nowrap;
   opacity: 0.8;
 }
 
@@ -79,19 +95,30 @@ body {
   opacity: 1;
 }
 
-.editor-app > .toolbar .star-link span {
+.editor-app > .toolbar .star-link .codicon {
   color: #e3b341;
 }
 
 .loading-status {
   display: flex;
+  flex: none;
   gap: 6px;
   align-items: center;
+  min-width: 0;
   white-space: nowrap;
 }
 
+.loading-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .loading-failure {
+  min-width: 0;
+  overflow: hidden;
   color: #f48771;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .spinner {
@@ -106,6 +133,19 @@ body {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 899px) {
+  .editor-app > .toolbar .hint,
+  .editor-app > .toolbar .loading-text {
+    display: none;
+  }
+}
+
+@media (max-width: 599px) {
+  .editor-app > .toolbar .title-text {
+    display: none;
   }
 }
 
@@ -282,6 +322,80 @@ textarea {
 
 .terminal:focus {
   outline: 1px solid var(--accent);
+}
+
+.script-window-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+}
+
+.script-window-frame {
+  position: absolute;
+  touch-action: none;
+  pointer-events: auto;
+}
+
+.profile-report {
+  flex: none;
+  max-height: 220px;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+}
+
+.profile-report table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+.profile-report caption {
+  padding: 4px;
+  text-align: left;
+  opacity: 0.7;
+}
+
+.profile-report th,
+.profile-report td {
+  padding: 3px 6px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.profile-report th:first-child {
+  text-align: left;
+}
+
+.profile-report thead {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+}
+
+.profile-report thead button {
+  padding: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+}
+
+.profile-report tbody .script-function {
+  cursor: pointer;
+}
+
+.profile-report tbody .script-function:hover,
+.profile-report tbody .script-function:focus {
+  background: #37373d;
+  outline: none;
+}
+
+.native-marker {
+  margin-left: 6px;
+  font-size: 9px;
+  text-transform: uppercase;
+  opacity: 0.5;
 }
 
 .debug-panel {
@@ -515,7 +629,6 @@ textarea {
   cursor: pointer;
 }
 
-/* Screen-reader text for the terminal canvas. */
 .terminal-text {
   position: absolute;
   width: 1px;

@@ -1,18 +1,16 @@
-//! Builds every font Unity baked with its settings and compares face info, metrics, atlas rectangles and pixels.
-
-use crate::support::comparison::{BuiltRecording, built_recordings};
+use crate::support::comparison::{BuiltRecording, build_recordings};
 use crate::support::unity::{KNOWN_DIFFERENCES, KnownDifference};
 
 #[test]
 fn should_build_every_recorded_font() {
     let expected = 3;
 
-    let built = built_recordings();
+    let recordings = build_recordings();
 
-    assert_eq!(built.len(), expected);
+    assert_eq!(recordings.len(), expected);
     for known in KNOWN_DIFFERENCES {
         assert!(
-            built.iter().any(|font| font.name() == known.font),
+            recordings.iter().any(|font| font.name() == known.font),
             "{}: no such recording",
             known.font
         );
@@ -21,9 +19,9 @@ fn should_build_every_recorded_font() {
 
 #[test]
 fn should_compute_unitys_face_info() {
-    let built = built_recordings();
+    let recordings = build_recordings();
 
-    let differences: Vec<_> = built
+    let differences: Vec<_> = recordings
         .iter()
         .map(|font| (font.name(), font.face_differences()))
         .filter(|(_, differences)| !differences.is_empty())
@@ -34,9 +32,9 @@ fn should_compute_unitys_face_info() {
 
 #[test]
 fn should_include_unitys_characters() {
-    let built = built_recordings();
+    let recordings = build_recordings();
 
-    let differences: Vec<_> = built
+    let differences: Vec<_> = recordings
         .iter()
         .map(|font| {
             (
@@ -53,9 +51,9 @@ fn should_include_unitys_characters() {
 
 #[test]
 fn should_compute_unitys_glyph_metrics_exactly() {
-    let built = built_recordings();
+    let recordings = build_recordings();
 
-    let differences: Vec<_> = built
+    let differences: Vec<_> = recordings
         .iter()
         .map(|font| (font.name(), font.metric_difference()))
         .filter(|(_, difference)| difference.glyphs > 0)
@@ -66,9 +64,9 @@ fn should_compute_unitys_glyph_metrics_exactly() {
 
 #[test]
 fn should_place_every_glyph_where_unity_does() {
-    let built = built_recordings();
+    let recordings = build_recordings();
 
-    let differences: Vec<_> = built
+    let differences: Vec<_> = recordings
         .iter()
         .map(|font| {
             (
@@ -86,17 +84,17 @@ fn should_place_every_glyph_where_unity_does() {
 
 #[test]
 fn should_render_unitys_atlases_within_the_known_differences() {
-    let built = built_recordings();
+    let recordings = build_recordings();
 
-    let measured: Vec<(&BuiltRecording, _, _)> = built
+    let measurements: Vec<(&BuiltRecording, _, _)> = recordings
         .iter()
         .map(|font| (font, font.pixel_difference(), font.atlas_difference()))
         .collect();
 
-    for (font, difference, atlas) in measured {
+    for (font, difference, atlas) in measurements {
         println!("{}", font.report());
 
-        match KnownDifference::of(font.name(), "atlas pixels") {
+        match KnownDifference::find(font.name(), "atlas pixels") {
             Some(known) => {
                 assert!(
                     difference.mean <= known.mean

@@ -6,7 +6,7 @@ use super::frame::{CallStack, Frame, Iteration};
 use super::native::{
     ArgContainer, AsyncNativeFn, NativeFn, NativeFuture, NativeReturn, NativeReturnKind,
 };
-use super::{State, Vm};
+use super::{ProfileCodeKind, State, Vm};
 use crate::api::sequence::{Cursor, SequenceReturn};
 use crate::bytecode::{Op, SlotLayout};
 use crate::error::{RuntimeError, RuntimeErrorKind};
@@ -60,20 +60,28 @@ impl Vm {
         let self_value = self.call_self(count, params, ctx.as_ref());
         let code = match &function.body {
             FunctionBody::Script(code) => *code,
-            FunctionBody::Native { call, label } => {
-                let (call, label) = (Rc::clone(call), *label);
-                let args = self.native_args(Rc::clone(params), count, skip, self_value);
-                let result = self.call_native(&call, label, &args, discard);
+            FunctionBody::Native {
+                call,
+                label,
+                profile_label,
+            } => {
+                let (call, label, profile_label) = (Rc::clone(call), *label, *profile_label);
+                let args = self.create_native_args(Rc::clone(params), count, skip, self_value);
+                let result = self.call_native(&call, label, profile_label, &args, discard);
 
                 self.recycle(args);
 
                 return result;
             }
-            FunctionBody::AsyncNative { call, label } => {
-                let (call, label) = (Rc::clone(call), *label);
-                let args = self.native_args(Rc::clone(params), count, skip, self_value);
+            FunctionBody::AsyncNative {
+                call,
+                label,
+                profile_label,
+            } => {
+                let (call, label, profile_label) = (Rc::clone(call), *label, *profile_label);
+                let args = self.create_native_args(Rc::clone(params), count, skip, self_value);
 
-                self.call_async_native(&call, label, &args, discard);
+                self.call_async_native(&call, label, profile_label, &args, discard);
                 self.recycle(args);
 
                 return Ok(());
@@ -107,6 +115,7 @@ impl Vm {
             frame.self_value = self_value;
             frame.super_value = super_value;
             self.calls.frames.push(frame);
+            self.push_profile_frame(code, ProfileCodeKind::AnonymousFunction);
 
             return Ok(());
         }
@@ -127,6 +136,7 @@ impl Vm {
         frame.self_value = self_value;
         frame.super_value = super_value;
         self.calls.frames.push(frame);
+        self.push_profile_frame(code, ProfileCodeKind::AnonymousFunction);
 
         Ok(())
     }
@@ -173,7 +183,7 @@ impl Vm {
         }
     }
 
-    fn native_args(
+    fn create_native_args(
         &mut self,
         params: Rc<[Param]>,
         count: usize,
@@ -214,10 +224,12 @@ impl Vm {
         &mut self,
         native: &NativeFn,
         label: Option<&'static str>,
+        profile_label: Option<&'static str>,
         args: &ArgContainer,
         discard: bool,
     ) -> Result<(), RuntimeError> {
         self.native_depth += 1;
+        self.push_native_profile(profile_label);
 
         let result = native(self, args);
 
@@ -226,16 +238,30 @@ impl Vm {
         let outcome = match (result, label) {
             (Err(error), label) => match error.returned_message() {
                 Some(message) => NativeReturn::from(Value::from(message)),
-                None if let Some(label) = label => return Err(error.with_native_label(label)),
-                None => return Err(error),
+                None if let Some(label) = label => {
+                    self.pop_native_profile();
+
+                    return Err(error.with_native_label(label));
+                }
+                None => {
+                    self.pop_native_profile();
+
+                    return Err(error);
+                }
             },
             (Ok(outcome), _) => outcome,
         };
 
         match outcome.0 {
-            NativeReturnKind::Value(value) => self.push_unless(discard, value),
-            NativeReturnKind::Sequence(items) => self.return_sequence(items, discard),
-            NativeReturnKind::Pending(future) => self.await_native(future, label, discard),
+            NativeReturnKind::Value(value) => {
+                self.pop_native_profile();
+                self.push_unless(discard, value);
+            }
+            NativeReturnKind::Sequence(items) => {
+                self.pop_native_profile();
+                self.return_sequence(items, discard);
+            }
+            NativeReturnKind::Future(future) => self.await_native(future, label, discard),
         }
 
         Ok(())
@@ -270,10 +296,12 @@ impl Vm {
         &mut self,
         native: &AsyncNativeFn,
         label: Option<&'static str>,
+        profile_label: Option<&'static str>,
         args: &ArgContainer,
         discard: bool,
     ) {
         self.native_depth += 1;
+        self.push_native_profile(profile_label);
 
         let future = native(self, args);
 
@@ -286,8 +314,10 @@ impl Vm {
             Some(label) => Box::pin(async move { future.await.with_label(label) }),
             None => future,
         });
+        self.is_native_profile_active = self.profiler.is_some();
+        self.start_profile_wait();
         if self.state == State::Active {
-            self.state = State::Pending { discard };
+            self.state = State::Await { discard };
         }
     }
 }

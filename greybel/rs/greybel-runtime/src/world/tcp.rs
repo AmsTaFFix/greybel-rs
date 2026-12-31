@@ -1,20 +1,20 @@
-//! Connects programs to a world server over TCP, which shares one world between processes.
+use std::io;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_driver_stdio::StreamDriver;
+use duplex_client_driver_stream::{ClientStream, StreamOptions};
 use greyscript_intrinsics::ServerConnection;
-use greyscript_intrinsics::protocol::Program;
 use tokio::net::TcpStream;
 
-/// Connects to the world server at `address` on the current Tokio `LocalSet`.
-///
-/// # Errors
-///
-/// Returns an I/O error when TCP connection or stream setup fails.
-pub async fn connect_over_tcp(address: &str) -> std::io::Result<ServerConnection> {
-    let transport = StreamDriver::tcp(TcpStream::connect(address).await?)?;
+/// Blocks until the server accepts the connection, so a program can connect while it sets up its own channels.
+pub fn connect_over_tcp(address: &str) -> io::Result<ServerConnection> {
+    let stream = std::net::TcpStream::connect(address)?;
 
-    Ok(ServerConnection::new(
-        Channel::<Program, StreamDriver>::new(&transport, ChannelOptions::default()),
-    ))
+    stream.set_nonblocking(true)?;
+
+    let transport =
+        ClientStream::prepare_tcp(TcpStream::from_std(stream)?, StreamOptions::default())?;
+    let connection = ServerConnection::open(transport.transport()).map_err(io::Error::other)?;
+
+    transport.start().map_err(io::Error::other)?;
+
+    Ok(connection)
 }

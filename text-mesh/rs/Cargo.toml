@@ -3,7 +3,7 @@ resolver = "3"
 members = ["text-mesh-*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.93"
@@ -17,6 +17,7 @@ text-mesh-font = { path = "text-mesh-font" }
 text-mesh-font-builder = { path = "text-mesh-font-builder" }
 text-mesh-html = { path = "text-mesh-html" }
 text-mesh-layout = { path = "text-mesh-layout" }
+text-mesh-raster = { path = "text-mesh-raster" }
 text-mesh-setup = { path = "text-mesh-setup" }
 text-mesh-test-support = { path = "text-mesh-test-support" }
 text-mesh-unity = { path = "text-mesh-unity" }
@@ -34,7 +35,6 @@ toml = "1"
 ttf-parser = "0.25"
 unicode-general-category = "1"
 
-# Keep local line tables, omitting other debug info and all dependency debug info.
 [profile.dev]
 debug = "line-tables-only"
 

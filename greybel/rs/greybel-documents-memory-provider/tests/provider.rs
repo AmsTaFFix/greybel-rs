@@ -1,7 +1,9 @@
 use greybel_documents::{PathResolution, ResourceProvider, Uri};
 use greybel_documents_memory_provider::*;
 
-use crate::support::provider::{files_in_lib, provider_with_a_replaced_file, relative};
+use crate::support::provider::{
+    create_lib_provider, create_provider_with_replaced_file, resolve_relative_uri,
+};
 
 #[test]
 fn should_normalize_paths() {
@@ -11,16 +13,16 @@ fn should_normalize_paths() {
         ("../../x", "/x"),
         ("/a//b/", "/a/b"),
     ];
-    let outcomes = cases.map(|(path, _)| MemoryProvider::uri(path));
+    let outcomes = cases.map(|(path, _)| MemoryProvider::create_uri(path));
 
-    for ((path, expected), uri) in cases.iter().zip(outcomes) {
-        assert_eq!(uri, Uri::memory(expected), "{path}");
+    for ((path, expected_path), uri) in cases.iter().zip(outcomes) {
+        assert_eq!(uri, Uri::memory(expected_path), "{path}");
     }
 }
 
 #[test]
 fn should_list_the_normalized_paths() {
-    let provider = files_in_lib();
+    let provider = create_lib_provider();
     let paths = provider.paths().collect::<Vec<_>>();
 
     assert_eq!(paths, ["/lib/a.src", "/lib/b"]);
@@ -28,18 +30,18 @@ fn should_list_the_normalized_paths() {
 
 #[test]
 fn should_resolve_a_path_like_the_file_system() {
-    let provider = files_in_lib();
-    let resolved = ResourceProvider::resolve(&provider, "lib/../main").to_string();
+    let provider = create_lib_provider();
+    let resolved_path = ResourceProvider::resolve(&provider, "lib/../main").to_string();
 
-    assert_eq!(resolved, "memory:///main");
+    assert_eq!(resolved_path, "memory:///main");
 }
 
 #[test]
 fn should_find_a_relative_file_like_the_file_system() {
-    let provider = files_in_lib();
+    let provider = create_lib_provider();
     let targets = ["a", "b", "../c"];
     let [extension_added, exact, missing] =
-        targets.map(|target| relative(&provider, "/lib/main.src", target));
+        targets.map(|target| resolve_relative_uri(&provider, "/lib/main.src", target));
 
     assert_eq!(extension_added, "memory:///lib/a.src");
     assert_eq!(exact, "memory:///lib/b");
@@ -48,16 +50,16 @@ fn should_find_a_relative_file_like_the_file_system() {
 
 #[test]
 fn should_read_only_files_it_holds() {
-    let provider = files_in_lib();
+    let provider = create_lib_provider();
     let uris = [
-        MemoryProvider::uri("/lib/a.src"),
-        MemoryProvider::uri("/missing.src"),
+        MemoryProvider::create_uri("/lib/a.src"),
+        MemoryProvider::create_uri("/missing.src"),
         Uri::file("/lib/a.src"),
     ];
-    let [held, missing, elsewhere] =
+    let [stored_content, missing, elsewhere] =
         uris.map(|uri| ResourceProvider::read(&provider, &uri).ok().flatten());
 
-    assert_eq!(held.as_deref(), Some("a"));
+    assert_eq!(stored_content.as_deref(), Some("a"));
     assert_eq!(missing, None);
     assert_eq!(elsewhere, None);
 }
@@ -69,9 +71,10 @@ fn should_append_the_configured_extensions() {
     provider.insert("/lib.src", "a");
 
     let targets = ["lib", "missing"];
-    let [found, missing] = targets.map(|target| relative(&provider, "/main.ms", target));
+    let [resolved_uri, missing] =
+        targets.map(|target| resolve_relative_uri(&provider, "/main.ms", target));
 
-    assert_eq!(found, "memory:///lib.src");
+    assert_eq!(resolved_uri, "memory:///lib.src");
     assert_eq!(missing, "memory:///missing.ms");
 }
 
@@ -96,7 +99,7 @@ fn should_return_the_replaced_content_on_insert() {
 
 #[test]
 fn should_hold_the_latest_inserted_content() {
-    let provider = provider_with_a_replaced_file();
+    let provider = create_provider_with_replaced_file();
     let content = provider.content("/a.src");
 
     assert_eq!(content, Some("2"));
@@ -104,20 +107,20 @@ fn should_hold_the_latest_inserted_content() {
 
 #[test]
 fn should_return_the_removed_content() {
-    let mut provider = provider_with_a_replaced_file();
+    let mut provider = create_provider_with_replaced_file();
     let _ = provider.content("/a.src");
-    let removed = provider.remove("./a.src");
+    let removed_content = provider.remove("./a.src");
 
-    assert_eq!(removed.as_deref(), Some("2"));
+    assert_eq!(removed_content.as_deref(), Some("2"));
 }
 
 #[test]
 fn should_not_contain_a_removed_file() {
-    let mut provider = provider_with_a_replaced_file();
+    let mut provider = create_provider_with_replaced_file();
 
     provider.remove("./a.src");
 
-    let contained = provider.contains("/a.src");
+    let has_file = provider.contains("/a.src");
 
-    assert!(!contained);
+    assert!(!has_file);
 }

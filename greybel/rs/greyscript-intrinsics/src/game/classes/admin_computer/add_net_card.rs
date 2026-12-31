@@ -1,12 +1,11 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::address;
+use super::find_address;
 use crate::error::IntrinsicError;
 use crate::game::client::object::ComputerAddress;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminAddNetCard;
 
-/// Adds a Wi-Fi or Ethernet card, optionally with monitor-mode support.
 #[native(method)]
 pub fn add_net_card(
     vm: &mut Vm,
@@ -15,7 +14,7 @@ pub fn add_net_card(
     #[name = "monitorSupport"] monitor_support: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
     const NAME: &str = "add_net_card";
-    let Some(ComputerAddress { public_ip, lan_ip }) = address(vm, this, NAME) else {
+    let Some(ComputerAddress { public_ip, lan_ip }) = find_address(vm, this, NAME) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let heap = vm.heap();

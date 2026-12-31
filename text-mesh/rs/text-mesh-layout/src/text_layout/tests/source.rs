@@ -5,21 +5,21 @@ mod support;
 
 #[test]
 fn should_end_character_spacing_where_a_spaced_run_closes() {
-    let fonts = support::font_set();
-    let spaced = Style {
+    let fonts = support::create_font_set();
+    let spacing_style = Style {
         character_spacing: 4.0,
-        ..support::style()
+        ..support::create_style()
     };
     let text = Text {
         runs: vec![
             Run::Text {
                 text: "ab".to_owned(),
-                style: spaced,
+                style: spacing_style,
             },
             Run::Layout(LayoutChange::IndentEnd),
             Run::Text {
                 text: " ".to_owned(),
-                style: support::style(),
+                style: support::create_style(),
             },
         ],
     };
@@ -40,10 +40,10 @@ fn should_end_character_spacing_where_a_spaced_run_closes() {
 
 #[test]
 fn should_give_a_line_break_the_style_of_the_text_before_it() {
-    let fonts = support::font_set();
+    let fonts = support::create_font_set();
     let large = Style {
         size: 30.0,
-        ..support::style()
+        ..support::create_style()
     };
     let text = Text {
         runs: vec![
@@ -54,7 +54,7 @@ fn should_give_a_line_break_the_style_of_the_text_before_it() {
             Run::LineBreak,
             Run::Text {
                 text: "b".to_owned(),
-                style: support::style(),
+                style: support::create_style(),
             },
         ],
     };
@@ -68,12 +68,12 @@ fn should_give_a_line_break_the_style_of_the_text_before_it() {
 
 #[test]
 fn should_skip_a_sprite_the_sprite_asset_lacks() {
-    let fonts = support::font_set();
+    let fonts = support::create_font_set();
     let text = Text {
         runs: vec![Run::Sprite {
             index: 3,
             color: Color::WHITE,
-            style: support::style(),
+            style: support::create_style(),
         }],
     };
 

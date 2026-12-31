@@ -1,5 +1,6 @@
 use std::io;
 
+use greybel_library::Library;
 use vscode_uri::Uri;
 
 use super::join::JoinAll;
@@ -20,9 +21,13 @@ pub enum ResourceResponse {
 
 impl ResourceRequest {
     pub fn run(self, provider: &impl ResourceProvider) -> Result<ResourceResponse> {
+        if let Some(response) = self.respond_from_library() {
+            return Ok(response);
+        }
+
         Ok(match self {
             Self::RelativeTo { source, target } => {
-                ResourceResponse::Uri(provider.relative_to(&source, &target))
+                ResourceResponse::Uri(provider.resolve_relative(&source, &target))
             }
             Self::Read(target) => match provider.read(&target) {
                 Ok(content) => ResourceResponse::Content(content),
@@ -35,9 +40,13 @@ impl ResourceRequest {
         self,
         provider: &impl AsyncResourceProvider,
     ) -> Result<ResourceResponse> {
+        if let Some(response) = self.respond_from_library() {
+            return Ok(response);
+        }
+
         Ok(match self {
             Self::RelativeTo { source, target } => {
-                match provider.relative_to(&source, &target).await {
+                match provider.resolve_relative(&source, &target).await {
                     Ok(uri) => ResourceResponse::Uri(uri),
                     Err(error) => return Err(Self::resolve_error(target, error)),
                 }
@@ -71,6 +80,17 @@ impl ResourceRequest {
         .await
         .into_iter()
         .collect()
+    }
+
+    /// `greybel:` modules come from Greybel itself, not from the provider.
+    #[must_use]
+    pub fn respond_from_library(&self) -> Option<ResourceResponse> {
+        match self {
+            Self::RelativeTo { target, .. } => Library::resolve(target).map(ResourceResponse::Uri),
+            Self::Read(uri) => {
+                Library::read(uri).map(|source| ResourceResponse::Content(Some(source.to_owned())))
+            }
+        }
     }
 
     fn resolve_error(target: String, source: io::Error) -> DocumentError {

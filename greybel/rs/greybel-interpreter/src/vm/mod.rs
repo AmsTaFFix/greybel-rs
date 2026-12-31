@@ -8,8 +8,10 @@ mod host;
 mod implementation;
 mod index;
 mod inject;
+mod line_profiler;
 mod native;
 mod operators;
+mod profiler;
 mod property;
 mod scheduler;
 mod stack;
@@ -19,7 +21,7 @@ use std::any::TypeId;
 use std::future::Future;
 use std::rc::Rc;
 
-use ::scheduler::Clock;
+use ::duplex_scheduler::Clock;
 pub use collector::Pin;
 pub use context::{ContextEndFn, ContextEntry, ContextExit};
 pub use debug::{DebugControl, FrameView, StepMode, StopReason};
@@ -29,7 +31,9 @@ use greybel_symbols::names::{
     ENTRY_KEY, ENTRY_VALUE, GLOBALS, IS_GREYBEL, ISA, LOCALS, OUTER, PARAMS, SELF, SUPER,
 };
 use greybel_symbols::types::{FUNC_REF, LIST, MAP, NUMBER, STRING};
+pub use line_profiler::LineProfile;
 pub use native::{ArgContainer, AsyncNativeFn, NativeFn, NativeFuture, NativeOutput, NativeReturn};
+pub use profiler::{CallMeasurement, FunctionProfile, Profile, ProfileCodeKind, ProfileFlags};
 use rustc_hash::FxHashMap;
 pub use scheduler::{DEFAULT_BATCH, DEFAULT_SLICE, InstructionBudget, Scheduler, YieldHook};
 pub use types::{TypeTable, ValueType};
@@ -37,6 +41,8 @@ pub use types::{TypeTable, ValueType};
 use self::collector::Collector;
 use self::frame::{CallStack, Frame};
 use self::host::HostContext;
+use self::line_profiler::LineProfiler;
+use self::profiler::CallProfiler;
 use self::types::ScopeTable;
 use crate::api::Native;
 use crate::bytecode::{Location, Program};
@@ -56,11 +62,12 @@ pub(crate) struct VmOptions {
     pub stdout: Rc<dyn Stdout>,
     pub stdin: Rc<dyn Stdin>,
     pub clock: Rc<dyn Clock>,
+    pub profile: ProfileFlags,
 }
 
 impl VmOptions {
     #[cfg(not(target_family = "wasm"))]
-    fn process_stdio(clock: &Rc<dyn Clock>) -> (Rc<dyn Stdout>, Rc<dyn Stdin>) {
+    fn create_process_stdio(clock: &Rc<dyn Clock>) -> (Rc<dyn Stdout>, Rc<dyn Stdin>) {
         use greybel_io_terminal::{TerminalScreen, TerminalStdin, TerminalStdout};
 
         let stdout: Rc<dyn Stdout> = Rc::new(TerminalStdout::new(
@@ -73,14 +80,14 @@ impl VmOptions {
     }
 
     #[cfg(target_family = "wasm")]
-    fn process_stdio(_clock: &Rc<dyn Clock>) -> (Rc<dyn Stdout>, Rc<dyn Stdin>) {
+    fn create_process_stdio(_clock: &Rc<dyn Clock>) -> (Rc<dyn Stdout>, Rc<dyn Stdin>) {
         (Rc::new(greybel_io::NullIo), Rc::new(greybel_io::NullIo))
     }
 }
 
 impl VmOptions {
     pub(crate) fn new(clock: Rc<dyn Clock>) -> Self {
-        let (stdout, stdin) = Self::process_stdio(&clock);
+        let (stdout, stdin) = Self::create_process_stdio(&clock);
 
         Self {
             params: Vec::new(),
@@ -91,6 +98,7 @@ impl VmOptions {
             stdout,
             stdin,
             clock,
+            profile: ProfileFlags::NONE,
         }
     }
 }
@@ -104,14 +112,14 @@ pub enum RunResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     Active,
-    Pending { discard: bool },
+    Await { discard: bool },
     Yield,
     Pause,
     Complete,
     Failure,
 }
 
-struct Keys {
+struct KeyTable {
     self_key: Key,
     super_key: Key,
     isa: Key,
@@ -132,10 +140,13 @@ pub struct Vm {
     state: State,
     breakpoints: bool,
     debug: Option<Rc<DebugControl>>,
-    keys: Keys,
+    keys: KeyTable,
     collector: Collector,
     native_depth: u32,
     pending_call: Option<NativeFuture>,
+    is_native_profile_active: bool,
+    profiler: Option<CallProfiler>,
+    line_profiler: Option<LineProfiler>,
     host: HostContext,
     spare_arguments: Option<Vec<Value>>,
     failure: Option<RuntimeError>,
@@ -175,9 +186,18 @@ impl Vm {
         let globals =
             heap.add_map_from([(IS_GREYBEL.into(), Value::TRUE), (PARAMS.into(), params)]);
         let entry = Frame::new(program.entry(), Some(globals), None, false);
+        let entry_code = entry.code;
         let exports = vec![None; program.import_count as usize];
+        let profiler = options
+            .profile
+            .contains(ProfileFlags::FUNCTIONS)
+            .then(|| CallProfiler::new(Rc::clone(&options.clock)));
+        let line_profiler = options
+            .profile
+            .contains(ProfileFlags::LINES)
+            .then(|| LineProfiler::new(Rc::clone(&options.clock)));
 
-        Self {
+        let mut vm = Self {
             program,
             heap,
             stack: Vec::new(),
@@ -195,8 +215,11 @@ impl Vm {
             collector: Collector::new(options.collection_threshold, options.memory_limit),
             native_depth: 0,
             pending_call: None,
+            is_native_profile_active: false,
+            profiler,
+            line_profiler,
             host: HostContext::new(options.stdout, options.stdin, options.clock),
-            keys: Keys {
+            keys: KeyTable {
                 self_key: Key::new(SELF),
                 super_key: Key::new(SUPER),
                 isa: Key::new(ISA),
@@ -209,7 +232,11 @@ impl Vm {
             spare_arguments: None,
             failure: None,
             named_types,
-        }
+        };
+
+        vm.push_profile_frame(entry_code, ProfileCodeKind::TopLevel);
+
+        vm
     }
 
     pub fn type_map(&mut self, kind: ValueType) -> Map {
@@ -261,6 +288,7 @@ impl Vm {
             FunctionBody::Native {
                 call: Rc::new(move |vm, args| function(vm, args).map(NativeReturn::from)),
                 label: None,
+                profile_label: None,
             },
         )
     }
@@ -284,16 +312,32 @@ impl Vm {
             FunctionBody::AsyncNative {
                 call: function,
                 label: None,
+                profile_label: None,
             },
         )
     }
 
-    pub fn native_function(&mut self, native: &'static Native) -> Value {
+    pub fn resolve_native_function(&mut self, native: &'static Native) -> Value {
+        self.resolve_native(native, None)
+    }
+
+    pub fn resolve_native_function_with_name(
+        &mut self,
+        native: &'static Native,
+        name: &'static str,
+    ) -> Value {
+        self.resolve_native(native, Some(name))
+    }
+
+    fn resolve_native(&mut self, native: &'static Native, name: Option<&'static str>) -> Value {
         if let Some(value) = self.native_functions.get(&std::ptr::from_ref(native)) {
             return value.clone();
         }
 
-        let value = native.add_function(self);
+        let value = match name {
+            Some(name) => native.add_function_with_name(self, name),
+            None => native.add_function(self),
+        };
 
         self.native_functions
             .insert(std::ptr::from_ref(native), value.clone());
@@ -404,8 +448,8 @@ impl Vm {
         self.state == State::Complete
     }
 
-    pub fn set_breakpoints(&mut self, enabled: bool) {
-        self.breakpoints = enabled;
+    pub fn set_breakpoints(&mut self, is_enabled: bool) {
+        self.breakpoints = is_enabled;
     }
 
     #[must_use]

@@ -1,5 +1,3 @@
-//! Library repositories and the tables they own.
-
 mod debug;
 mod exploits;
 mod libraries;

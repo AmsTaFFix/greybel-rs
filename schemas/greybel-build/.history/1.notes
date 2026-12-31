@@ -1,0 +1,4 @@
+# 1.0
+
++ import source_map
++ struct SourceMapIndex

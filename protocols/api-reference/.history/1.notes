@@ -1,0 +1,35 @@
+# 1.0
+
++ core core
++ protocol protocol
++ protocol settings protocol
++ peer provider
++ peer client
++ struct Overview
++ struct Entry
++ struct Section
++ struct Member
++ union MemberKind
++ struct Argument
++ struct TypeText
++ union TypePart
++ union Literal
++ union Block
++ struct ListItem
++ struct TableRow
++ struct TableCell
++ struct Span
++ enum Style
++ union Link
++ struct Token
++ enum Highlight
++ struct SearchResult
++ struct MemberPath
+
+# 1.1
+
++ field Overview.libraries
++ field Entry.module
++ field Section.alias
++ field Section.binding
++ field Section.exports

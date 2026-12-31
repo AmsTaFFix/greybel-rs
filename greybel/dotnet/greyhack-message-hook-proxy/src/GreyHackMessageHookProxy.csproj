@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- netstandard2.1 so that Unity's Mono loads it; the plugin compiles its sources into itself (see README.md). -->
+  <!-- netstandard2.1 so Unity's Mono loads it. -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
     <RootNamespace>GreyHackMessageHook</RootNamespace>
@@ -13,6 +13,15 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="$(DuplexDotnet)duplex-core/src/DuplexCore.csproj" />
+    <PackageReference Include="Typeport.Duplex.Core" Version="$(TypeportVersion)" />
+    <PackageReference Include="Typeport.Duplex.Provider" Version="$(TypeportVersion)" />
+    <PackageReference
+      Include="Typeport.Duplex.Provider.Driver.Stream"
+      Version="$(TypeportVersion)"
+    />
+    <PackageReference Include="Typeport.Typecast.Binary" Version="$(TypeportVersion)" />
+    <PackageReference Include="Typeport.Typecast.Core" Version="$(TypeportVersion)" />
+    <PackageReference Include="Typeport.Typecast.Stream" Version="$(TypeportVersion)" />
+    <PackageReference Include="Typeport.Typedef.Core" Version="$(TypeportVersion)" />
   </ItemGroup>
 </Project>

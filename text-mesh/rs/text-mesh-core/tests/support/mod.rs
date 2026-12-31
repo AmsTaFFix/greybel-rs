@@ -49,27 +49,27 @@ pub static ASSETS: TextAssetTable = TextAssetTable {
     ]),
 };
 
-pub fn component() -> TextComponent<'static> {
-    component_in(Color::WHITE)
+pub fn create_component() -> TextComponent<'static> {
+    create_component_with_color(Color::WHITE)
 }
 
-pub fn component_in(color: Color) -> TextComponent<'static> {
+pub fn create_component_with_color(color: Color) -> TextComponent<'static> {
     TextComponent::new(color, BASE_SIZE, &ASSETS)
 }
 
 pub fn parse(text: &str) -> Text {
-    component().parse(text)
+    create_component().parse(text)
 }
 
-pub fn plain(text: &str) -> String {
-    parse(text).plain()
+pub fn parse_plain_text(text: &str) -> String {
+    parse(text).to_plain_text()
 }
 
-pub fn styles(text: &str) -> Vec<(String, Style)> {
-    styles_in(&component(), text)
+pub fn parse_styles(text: &str) -> Vec<(String, Style)> {
+    parse_component_styles(&create_component(), text)
 }
 
-pub fn styles_in(component: &TextComponent, text: &str) -> Vec<(String, Style)> {
+pub fn parse_component_styles(component: &TextComponent, text: &str) -> Vec<(String, Style)> {
     component
         .parse(text)
         .runs
@@ -81,19 +81,19 @@ pub fn styles_in(component: &TextComponent, text: &str) -> Vec<(String, Style)> 
         .collect()
 }
 
-pub fn style_of(text: &str, part: &str) -> Style {
-    style_in(&component(), text, part)
+pub fn find_style(text: &str, part: &str) -> Style {
+    find_component_style(&create_component(), text, part)
 }
 
-pub fn style_in(component: &TextComponent, text: &str, part: &str) -> Style {
-    styles_in(component, text)
+pub fn find_component_style(component: &TextComponent, text: &str, part: &str) -> Style {
+    parse_component_styles(component, text)
         .into_iter()
         .find(|(run, _)| run.contains(part))
         .map(|(_, style)| style)
         .unwrap_or_else(|| panic!("no run contains {part:?} in {text:?}"))
 }
 
-pub fn pen_moves(text: &str) -> Vec<String> {
+pub fn parse_pen_moves(text: &str) -> Vec<String> {
     parse(text)
         .runs
         .into_iter()
@@ -110,7 +110,7 @@ pub fn pen_moves(text: &str) -> Vec<String> {
         .collect()
 }
 
-pub fn layout_changes(text: &str) -> Vec<LayoutChange> {
+pub fn parse_layout_changes(text: &str) -> Vec<LayoutChange> {
     parse(text)
         .runs
         .into_iter()
@@ -119,4 +119,8 @@ pub fn layout_changes(text: &str) -> Vec<LayoutChange> {
             _ => None,
         })
         .collect()
+}
+
+pub fn inspect_issues(text: &str) -> Vec<text_mesh_core::TagIssue> {
+    create_component().inspect(text).issues
 }

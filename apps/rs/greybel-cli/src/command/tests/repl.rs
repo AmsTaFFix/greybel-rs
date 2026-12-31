@@ -8,10 +8,10 @@ fn should_go_on_with_unclosed_blocks_and_expressions() {
         "x = 1 +",
         "while true\nprint(1)",
     ] {
-        let error = greybel_core::parse(code, ParserOptions::new(Dialect::GreyScript)).err();
+        let error = greybel_core::Ast::parse(code, ParserOptions::new(Dialect::GreyScript)).err();
 
         assert!(
-            is_unfinished(code, &ParserOptions::new(Dialect::GreyScript)),
+            ReplInput::new(ParserOptions::new(Dialect::GreyScript)).is_incomplete(code),
             "{code:?}: {error:?}"
         );
     }
@@ -26,7 +26,7 @@ fn should_run_finished_code_and_code_with_errors_before_its_end() {
         "x = ) + 1",
     ] {
         assert!(
-            !is_unfinished(code, &ParserOptions::new(Dialect::GreyScript)),
+            !ReplInput::new(ParserOptions::new(Dialect::GreyScript)).is_incomplete(code),
             "{code:?}"
         );
     }

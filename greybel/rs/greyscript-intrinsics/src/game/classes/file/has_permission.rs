@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::file;
+use super::find_file;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::FileHasPermission;
@@ -14,7 +14,7 @@ pub fn has_permission(
     permission: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
     let permission = vm.heap().display(permission).to_string();
-    let Some(file) = file(vm, this, "has_permission") else {
+    let Some(file) = find_file(vm, this, "has_permission") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = FileHasPermission {

@@ -1,0 +1,81 @@
+use typedef 1.0;
+
+/// One JSON line of `greyhack-setup --json` output.
+@lower_case
+union SetupEvent {
+    Progress { message: string },
+    Error { message: string },
+    Status(StatusReport),
+    /// The last line of a command that changes the setup.
+    Done(StatusReport),
+}
+
+struct StatusReport {
+    status: GameStatus,
+    readiness_text: string,
+    bepinex_releases: list<BepInExReleaseLink>,
+    hook_release: string,
+    /// The greyhack protocol's `DEFAULT_PORT`.
+    default_port: u16,
+}
+
+struct GameStatus {
+    folder: string,
+    /// The game's program: `Grey Hack.app`, `Grey Hack.exe` or the `*.x86_64` program.
+    executable: string,
+    bepinex: BepInExInstallation? = null,
+    /// In `BepInEx/plugins`.
+    plugins: list<string> = [],
+    hook: string? = null,
+    hook_version: string? = null,
+    port: u16? = null,
+    /// The Greybel features the message hook enables; its `Features` setting names them as `greybel.json` does.
+    features: list<Feature> = [TerminalExtension],
+    /// The Steam launch option macOS and Linux need to start the game with BepInEx.
+    launch_option: string? = null,
+    /// A `libsteam_api.dylib` in the game folder crashes the game under BepInEx on macOS (Steam's library found twice).
+    duplicate_steam_api: string? = null,
+    readiness: Readiness,
+}
+
+struct BepInExInstallation {
+    major: BepInExMajor,
+    /// The core assembly's product version without build metadata; empty when unreadable.
+    version: string,
+}
+
+/// A Greybel feature the message hook enables.
+@kebab_case
+enum Feature {
+    /// The terminal extension: `greybel:terminal` command responses and execution.
+    TerminalExtension,
+}
+
+enum BepInExMajor {
+    Stable = 5,
+    Beta = 6,
+}
+
+struct BepInExReleaseLink {
+    major: BepInExMajor,
+    version: string,
+    url: string,
+}
+
+/// Identifies a message hook release on GitHub.
+union HookReleaseTag {
+    /// The newest release.
+    Latest,
+    /// The release with the tag `name`, such as `greyhack-message-hook/v2.0.0`.
+    Exact { name: string(1..=128) },
+}
+
+union Readiness {
+    NoBepInEx,
+    NoHook,
+    /// `hook` is the build for the other BepInEx `major`; `assembly_name` is the build it needs.
+    InvalidHook { hook: string, major: BepInExMajor, assembly_name: string },
+    Ready { port: u16 },
+    /// The hook's `version` differs from `target_version`; programs still run.
+    OtherHookVersion { version: string, target_version: string, port: u16 },
+}

@@ -1,5 +1,3 @@
-//! One ordered queue of typed domain events.
-
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -7,22 +5,18 @@ use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
 
-/// Future returned by an asynchronous event subscriber.
 pub type EventFuture<'a> = Pin<Box<dyn Future<Output = Result<(), EventError>> + 'a>>;
 
-/// Error returned by an asynchronous domain event subscriber.
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
 pub struct EventError(Box<dyn std::error::Error>);
 
 impl EventError {
-    /// Erases a concrete subscriber error.
     pub fn new(error: impl std::error::Error + 'static) -> Self {
         Self(Box::new(error))
     }
 }
 
-/// A domain event dispatched at the end of a world cycle.
 pub trait Event: Any + 'static {}
 
 type Subscriber = Rc<dyn Fn(&dyn Any)>;
@@ -30,7 +24,6 @@ type AsyncSubscriber = Rc<dyn Fn(&dyn Any) -> EventFuture<'_>>;
 type SubscriberMap = RefCell<HashMap<TypeId, Vec<Subscriber>>>;
 type AsyncSubscriberMap = RefCell<HashMap<TypeId, Vec<AsyncSubscriber>>>;
 
-/// Published events and their assembly-time subscribers.
 pub struct EventQueue {
     queue: RefCell<Vec<Box<dyn Any>>>,
     subscribers: SubscriberMap,
@@ -61,14 +54,11 @@ impl Default for EventQueue {
 }
 
 impl EventQueue {
-    /// Publishes `event` after every event already queued.
     pub fn publish<E: Event>(&self, event: E) {
         self.queue.borrow_mut().push(Box::new(event));
     }
 
-    /// Publishes `event` directly to its subscribers without changing the queued event order.
-    ///
-    /// This is for boundaries whose subscriber effects must be visible before world work continues.
+    /// Runs subscribers immediately so their effects are visible before world work continues.
     pub async fn publish_now<E: Event>(&self, event: E) -> Result<(), EventError> {
         let event: Box<dyn Any> = Box::new(event);
         let subscribers = self
@@ -96,8 +86,7 @@ impl EventQueue {
         Ok(())
     }
 
-    /// Subscribes `subscriber` to events of type `E`.
-    pub fn on<E: Event>(&self, subscriber: impl Fn(&E) + 'static) {
+    pub fn subscribe<E: Event>(&self, subscriber: impl Fn(&E) + 'static) {
         self.subscribers
             .borrow_mut()
             .entry(TypeId::of::<E>())
@@ -111,8 +100,7 @@ impl EventQueue {
             }));
     }
 
-    /// Dispatches the currently queued events to their subscribers in publish order. Events published by
-    /// subscribers wait for the next dispatch, as they do with a drained cycle queue.
+    /// Events published by subscribers wait for the next dispatch.
     pub fn dispatch(&self) {
         let queue = std::mem::take(&mut *self.queue.borrow_mut());
 
@@ -130,8 +118,7 @@ impl EventQueue {
         }
     }
 
-    /// Subscribes an asynchronous domain handler to `E`.
-    pub fn on_async<E: Event>(
+    pub fn subscribe_async<E: Event>(
         &self,
         subscriber: impl for<'a> Fn(&'a E) -> EventFuture<'a> + 'static,
     ) {
@@ -148,7 +135,6 @@ impl EventQueue {
             }));
     }
 
-    /// Dispatches queued events in publish order, awaiting asynchronous subscribers in place.
     pub async fn dispatch_async(&self) -> Result<(), EventError> {
         let queue = std::mem::take(&mut *self.queue.borrow_mut());
 
@@ -179,13 +165,11 @@ impl EventQueue {
         Ok(())
     }
 
-    /// Returns the number of queued events.
     #[must_use]
     pub fn len(&self) -> usize {
         self.queue.borrow().len()
     }
 
-    /// Returns whether no event is queued.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.queue.borrow().is_empty()

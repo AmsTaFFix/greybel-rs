@@ -3,13 +3,13 @@ use std::borrow::Cow;
 use greybel_symbols::delimiters::STATEMENT_SEPARATOR;
 
 use super::{AnyToken, PendingToken, Token, TokenKind};
-use crate::lexer::{Lexer, TokenStream, is_windows_newline};
+use crate::lexer::{Lexer, TokenStream};
 use crate::position::Span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Eol {
     pub(super) span: Span,
-    pub(super) after_space: bool,
+    pub(super) has_whitespace_before: bool,
 }
 
 impl Eol {
@@ -26,7 +26,7 @@ impl Token for Eol {
     }
 
     fn has_whitespace_before(&self) -> bool {
-        self.after_space
+        self.has_whitespace_before
     }
 
     fn value<'s>(&self, _source: &'s str) -> Cow<'s, str> {
@@ -49,14 +49,20 @@ impl<'src> Lexer<'src> {
         if self.starts_with(stream, STATEMENT_SEPARATOR) {
             stream.cursor.advance(STATEMENT_SEPARATOR.len());
 
-            return token_start.finish(stream, |span, after_space| Eol { span, after_space });
+            return token_start.finish(stream, |span, has_whitespace_before| Eol {
+                span,
+                has_whitespace_before,
+            });
         }
 
-        if is_windows_newline(self.code_at(stream, 0), self.code_at(stream, 1)) {
+        if Lexer::is_windows_newline(self.code_at(stream, 0), self.code_at(stream, 1)) {
             stream.cursor.advance(1);
         }
 
-        let token = token_start.finish(stream, |span, after_space| Eol { span, after_space });
+        let token = token_start.finish(stream, |span, has_whitespace_before| Eol {
+            span,
+            has_whitespace_before,
+        });
 
         stream.cursor.advance(1);
 

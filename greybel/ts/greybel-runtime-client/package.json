@@ -1,0 +1,37 @@
+{
+  "name": "greybel-runtime-client",
+  "version": "0.2.0",
+  "description": "Client side of the Greybel runtime: the world services of the daemon that runtimes run their programs in, described as the Rust greybel-runtime-client describes them, and resetting their worlds",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@typeport/duplex-channel": "^1.0.1",
+    "@typeport/duplex-client": "^1.0.1",
+    "@typeport/duplex-core": "^1.0.1",
+    "@typeport/duplex-transport": "^1.0.1",
+    "@typeport/typecast-binary": "^1.0.1",
+    "@typeport/typedef-core": "^1.0.1",
+    "greybel-daemon-client": "workspace:^",
+    "greyhack-world-operations": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2"
+  }
+}

@@ -1,19 +1,18 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::access_or_crash;
+use super::resolve_access;
 use crate::error::IntrinsicError;
 use crate::game::client::object;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::CryptoIsEncrypted;
 
-/// Tests whether the file at `filePath` is encrypted.
 #[native(method)]
 pub fn is_encrypted(
     vm: &mut Vm,
     this: &Value,
     #[name = "filePath"] path: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(Value::Null));
     }
 
@@ -21,7 +20,7 @@ pub fn is_encrypted(
         return Ok(NativeOutput::ready(Value::Null));
     };
 
-    let Some(access) = access_or_crash(vm, this)? else {
+    let Some(access) = resolve_access(vm, this)? else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -38,6 +37,6 @@ pub fn is_encrypted(
     Ok(respond(
         vm,
         server(vm)?.send_crypto_is_encrypted(&message),
-        |_, outcome| outcome.response("is_encrypted"),
+        |_, outcome| outcome.into_value("is_encrypted"),
     ))
 }

@@ -1,5 +1,3 @@
-//! Tests `greybel repl` execution in one persistent program.
-
 use crate::support::Project;
 
 #[test]

@@ -5,10 +5,8 @@ using GreyHackMessageHook;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Game;
 
-/// <summary>Provides the test player's server, computer, and script user.</summary>
 internal sealed class Player
 {
-    /// <summary>Script user: the fixture user, or root after a fixture performs a root login.</summary>
     public string User { get; set; } = PlayerFixture.TestUser;
 
     public PlayerServer Server =>
@@ -16,14 +14,12 @@ internal sealed class Player
         ?? throw new InvalidOperationException("No player server is connected");
 
     /// <summary>
-    /// Gets the server-side player computer used by game scripts and message-hook contexts. The client copy
-    /// (<c>PlayerClientMethods.pc</c>) contains only displayed state and lacks a new computer's file system. Because
-    /// <c>PlayerServer.GetComputer</c> restores server state from the save on each call, modifications must be saved.
+    /// <c>PlayerServer.GetComputer</c> restores server state from the save on each call, so modifications must be
+    /// saved; the client copy lacks a new computer's file system.
     /// </summary>
     public PlayerComputer Computer =>
         Server.GetComputer() ?? throw new InvalidOperationException("The player has no computer");
 
-    /// <summary>Gets the computer at <paramref name="localIp"/> on the player's current network.</summary>
     public Computer GetLanComputer(string localIp)
     {
         Router playerRouter = Computer.GetMainRouter();
@@ -35,10 +31,7 @@ internal sealed class Player
             ?? throw new InvalidOperationException("No computer at " + localIp);
     }
 
-    /// <summary>
-    /// Gets all instances of the router at <paramref name="localIp"/> on the player's network: the world instance and
-    /// the player-computer instances used by scripts.
-    /// </summary>
+    /// <summary>A router has a world instance and player-computer instances used by scripts.</summary>
     public List<Router> GetRouterInstances(string localIp)
     {
         Computer player = Server.GetComputer();

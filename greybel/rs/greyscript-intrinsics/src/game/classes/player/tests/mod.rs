@@ -9,7 +9,7 @@ fn should_give_keys_their_unity_names() {
         Key::Control(Side::Right),
         Key::Enter,
     ];
-    let [up, f5, left_shift, right_control, enter] = keys.map(input);
+    let [up, f5, left_shift, right_control, enter] = keys.map(format_input_key);
 
     assert_eq!(up.as_deref(), Some("UpArrow"));
     assert_eq!(f5.as_deref(), Some("F5"));
@@ -21,7 +21,7 @@ fn should_give_keys_their_unity_names() {
 #[test]
 fn should_give_characters_themselves_unless_the_terminal_ignores_them() {
     let keys = ['A', ' ', '?', '$', '~', '`'].map(Key::Char);
-    let [letter, space, question, dollar, tilde, backtick] = keys.map(input);
+    let [letter, space, question, dollar, tilde, backtick] = keys.map(format_input_key);
 
     assert_eq!(letter.as_deref(), Some("A"));
     assert_eq!(space.as_deref(), Some(" "));

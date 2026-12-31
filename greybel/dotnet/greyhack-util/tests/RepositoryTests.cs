@@ -13,12 +13,12 @@ public class RepositoryTests
     public void ShouldKeepTheGeneratedProtocolUpToDate()
     {
         ContractSet contracts = ContractSet.Load(ContractDirectory);
-        string written = File.ReadAllText(ProtocolFile);
+        string writtenProtocol = File.ReadAllText(ProtocolFile);
 
-        string generated = ProtocolWriter.Generate(contracts, ProtocolFile);
+        string generatedProtocol = ProtocolWriter.Generate(contracts, ProtocolFile);
 
         Assert.True(
-            generated == written,
+            generatedProtocol == writtenProtocol,
             $"{ProtocolFile} is out of date: run `make generate` in greybel/dotnet/"
         );
     }
@@ -26,17 +26,19 @@ public class RepositoryTests
     [Fact]
     public void ShouldRoundTripTheGameContract()
     {
-        string written = GetGameContract();
+        string writtenContract = GetGameContract();
 
-        string serialized = ContractJson.Serialize(ContractSet.LoadGame(ContractDirectory));
+        string serializedContract = ContractJson.Serialize(ContractSet.LoadGame(ContractDirectory));
 
-        Assert.Equal(written, serialized);
+        Assert.Equal(writtenContract, serializedContract);
     }
 
     [Fact]
     public void ShouldMatchTheGameContractToItsFingerprint()
     {
-        string written = File.ReadAllText(Path.Combine(ContractDirectory, Fingerprint.FileName));
+        string writtenFingerprint = File.ReadAllText(
+            Path.Combine(ContractDirectory, Fingerprint.FileName)
+        );
         ContractFile game = ContractSet.LoadGame(ContractDirectory);
 
         string fingerprint = Fingerprint.Compute(
@@ -44,7 +46,7 @@ public class RepositoryTests
             [(ContractSet.GameFile, System.Text.Encoding.UTF8.GetBytes(GetGameContract()))]
         );
 
-        Assert.Equal(written, fingerprint);
+        Assert.Equal(writtenFingerprint, fingerprint);
     }
 
     [Fact]
@@ -55,12 +57,12 @@ public class RepositoryTests
             assembly == null,
             "the game is not installed (set GREY_HACK_PATH or GREY_HACK_MANAGED_PATH)"
         );
-        string written = GetGameContract();
+        string writtenContract = GetGameContract();
 
-        string extracted = ContractJson.Serialize(ContractExtractor.Extract(assembly!, []));
+        string extractedContract = ContractJson.Serialize(ContractExtractor.Extract(assembly!, []));
 
         Assert.True(
-            extracted == written,
+            extractedContract == writtenContract,
             $"{ContractSet.GameBundle} differs from the installed game: run `make contracts` in greybel/dotnet/"
         );
     }

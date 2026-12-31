@@ -283,7 +283,6 @@ impl AnyToken {
         )
     }
 
-    /// A plain string literal; `#"..."` templates are [`Self::as_template`].
     #[must_use]
     pub fn as_string(&self) -> Option<&StringLiteral> {
         match self {

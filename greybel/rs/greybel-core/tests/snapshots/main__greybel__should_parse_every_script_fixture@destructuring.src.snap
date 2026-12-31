@@ -17,10 +17,10 @@ Chunk[1:1-7:1][
 		AssignmentStatement[3:2-3:6][Identifier[3:2-3:6][name] = UnaryExpression[3:2-3:6][@ MemberExpression[3:2-3:6][Identifier[3:35-3:41][config].Identifier[3:2-3:6][name]]]]
 		AssignmentStatement[3:8-3:17][Identifier[3:16-3:17][p] = UnaryExpression[3:8-3:17][@ MemberExpression[3:8-3:17][Identifier[3:35-3:41][config].Identifier[3:8-3:12][port]]]]
 		IfStatement[3:19-3:31][
-			IfShortcutClause[3:19-3:31][LogicalExpression[3:19-3:31][CallExpression[3:19-3:31][MemberExpression[3:1-3:1][Identifier[3:35-3:41][config].Identifier[3:1-3:1][hasIndex]](Literal[3:19-3:26][timeout])] and BinaryExpression[3:19-3:31][UnaryExpression[3:19-3:31][@ MemberExpression[3:19-3:31][Identifier[3:35-3:41][config].Identifier[3:19-3:26][timeout]]] != Literal[3:1-3:1][null]]]
+			IfShorthandClause[3:19-3:31][LogicalExpression[3:19-3:31][CallExpression[3:19-3:31][MemberExpression[3:1-3:1][Identifier[3:35-3:41][config].Identifier[3:1-3:1][hasIndex]](Literal[3:19-3:26][timeout])] and BinaryExpression[3:19-3:31][UnaryExpression[3:19-3:31][@ MemberExpression[3:19-3:31][Identifier[3:35-3:41][config].Identifier[3:19-3:26][timeout]]] != Literal[3:1-3:1][null]]]
 				AssignmentStatement[3:19-3:31][Identifier[3:19-3:26][timeout] = UnaryExpression[3:19-3:31][@ MemberExpression[3:19-3:31][Identifier[3:35-3:41][config].Identifier[3:19-3:26][timeout]]]]
 			]
-			ElseShortcutClause[3:19-3:31][
+			ElseShorthandClause[3:19-3:31][
 				AssignmentStatement[3:19-3:31][Identifier[3:19-3:26][timeout] = Literal[3:29-3:31][30]]
 			}]
 		]
@@ -40,10 +40,10 @@ Chunk[1:1-7:1][
 	]
 	DestructuringAssignmentStatement[5:1-5:15][
 		IfStatement[5:2-5:7][
-			IfShortcutClause[5:2-5:7][LogicalExpression[5:2-5:7][BinaryExpression[5:2-5:7][MemberExpression[5:1-5:1][Identifier[5:11-5:15][list].Identifier[5:1-5:1][len]] > Literal[5:1-5:1][0]] and BinaryExpression[5:2-5:7][UnaryExpression[5:2-5:7][@ IndexExpression[5:2-5:7][Identifier[5:11-5:15][list][Literal[5:1-5:1][0]]]] != Literal[5:1-5:1][null]]]
+			IfShorthandClause[5:2-5:7][LogicalExpression[5:2-5:7][BinaryExpression[5:2-5:7][MemberExpression[5:1-5:1][Identifier[5:11-5:15][list].Identifier[5:1-5:1][len]] > Literal[5:1-5:1][0]] and BinaryExpression[5:2-5:7][UnaryExpression[5:2-5:7][@ IndexExpression[5:2-5:7][Identifier[5:11-5:15][list][Literal[5:1-5:1][0]]]] != Literal[5:1-5:1][null]]]
 				AssignmentStatement[5:2-5:7][Identifier[5:2-5:3][x] = UnaryExpression[5:2-5:7][@ IndexExpression[5:2-5:7][Identifier[5:11-5:15][list][Literal[5:1-5:1][0]]]]]
 			]
-			ElseShortcutClause[5:2-5:7][
+			ElseShorthandClause[5:2-5:7][
 				AssignmentStatement[5:2-5:7][Identifier[5:2-5:3][x] = Literal[5:6-5:7][5]]
 			}]
 		]

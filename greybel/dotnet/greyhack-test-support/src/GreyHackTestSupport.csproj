@@ -18,7 +18,10 @@
     <ProjectReference Include="$(GreybelDotnet)greyhack-message-hook-proxy/src/GreyHackMessageHookProxy.csproj" />
   </ItemGroup>
 
-  <!-- The plugins it builds and installs into its clone of the game, and where its work folder goes by default. -->
+  <ItemGroup>
+    <PackageReference Include="Typeport.Typecast.Json" Version="$(TypeportVersion)" />
+  </ItemGroup>
+
   <ItemGroup>
     <AssemblyMetadata Include="GreybelDotnet" Value="$(GreybelDotnet)" />
     <AssemblyMetadata

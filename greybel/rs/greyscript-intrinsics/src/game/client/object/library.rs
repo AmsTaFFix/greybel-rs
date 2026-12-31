@@ -4,7 +4,6 @@ use super::{GameObject, Kind};
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{IncludedLibrary, PlayerIncludeLib};
 
-/// Returns the library object resolved by the game server from `path` on the session computer.
 pub(in crate::game) fn from_include(
     vm: &Vm,
     path: &str,
@@ -31,7 +30,7 @@ pub(in crate::game) fn from_include(
                 IncludedLibrary::Service(id) => (Kind::Service, id, GameObject::Service),
             };
 
-            super::create_of(vm, kind, object, id)
+            super::create_from_id(vm, kind, object, id)
         },
     ))
 }

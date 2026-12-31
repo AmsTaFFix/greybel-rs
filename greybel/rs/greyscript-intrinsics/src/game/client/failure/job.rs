@@ -1,10 +1,6 @@
-//! Grey Hack failure text for hiring, firing, and admin rental payments.
-
 use crate::protocol::JobFailure;
 
-/// Formats `NetworkLan.FireNpc`, `BankHelperServer.HireNpcServerRpc`, `HireAdminRentalServerRpc`, `FireAdminRentalServerRpc`
-/// and `BankHelperServer.PagarCompra` failures.
-pub(super) fn job_text(failure: &JobFailure) -> String {
+pub(super) fn format_job_failure(failure: &JobFailure) -> String {
     match failure {
         JobFailure::UnknownPerson => "Unknown error: Unable to find person to fire.".to_owned(),
         JobFailure::Unavailable => "This person cannot be fired.".to_owned(),

@@ -3,7 +3,7 @@ use rustc_hash::FxHashSet;
 
 use super::output::{Output, Part, PendingOutput};
 use super::template::{HEADER, MODULE, Template, emit_boilerplate, emit_multiline_string_function};
-use crate::emit::{ConstantTable, EmitFlags, EmitState, Emitter};
+use crate::emit::{ConstantTable, DirectiveEmitter, EmitFlags, EmitState, Emitter};
 use crate::error::Result;
 use crate::names::{Charset, NameTable};
 use crate::options::TranspileOptions;
@@ -15,8 +15,8 @@ pub(super) struct Bundler<'a, E> {
     template: Template,
     namespaces: Vec<String>,
     constants: ConstantTable,
-    emitted_native_imports: FxHashSet<ModuleId>,
-    wrapper_modules: FxHashSet<ModuleId>,
+    once_file_visits: FxHashSet<ModuleId>,
+    collected_modules: FxHashSet<ModuleId>,
 }
 
 impl<'a, E: Emitter> Bundler<'a, E> {
@@ -33,44 +33,53 @@ impl<'a, E: Emitter> Bundler<'a, E> {
             options,
             template,
             namespaces: module_namespaces(graph, options.obfuscation),
-            constants: ConstantTable::of(graph.ids().map(|id| &*graph.module(id).ast)),
-            emitted_native_imports: FxHashSet::default(),
-            wrapper_modules: FxHashSet::default(),
+            constants: ConstantTable::from_asts(graph.ids().map(|id| &*graph.module(id).ast)),
+            once_file_visits: FxHashSet::default(),
+            collected_modules: FxHashSet::default(),
         })
     }
 
-    pub(super) fn outputs(mut self, main: ModuleId) -> Result<Vec<Output>> {
+    pub(super) fn build_outputs(mut self, entry_module: ModuleId) -> Result<Vec<Output>> {
         let graph = self.graph;
-        let natives = graph.native_imports(main);
-        let main_modules = self.wrap_modules(main)?;
-        let native_modules = natives
+        let native_imports = graph.native_imports(entry_module);
+        let mut main_modules = self.wrap_modules(entry_module)?;
+
+        for file in graph
+            .ids()
+            .filter(|&file| graph.once_plan().is_inline(file))
+        {
+            self.collect(entry_module, file, &mut main_modules)?;
+        }
+
+        let native_modules = native_imports
             .iter()
-            .map(|&native| self.wrap_modules(native))
+            .map(|&native_module| self.wrap_modules(native_module))
             .collect::<Result<Vec<_>>>()?;
         let has_modules =
-            !main_modules.is_empty() || native_modules.iter().any(|modules| !modules.is_empty());
-        let header = Part::plain(emit_boilerplate(&mut self.emitter, HEADER, self.options)?);
+            !main_modules.is_empty() || native_modules.iter().any(|parts| !parts.is_empty());
+        let header =
+            Part::without_origins(emit_boilerplate(&mut self.emitter, HEADER, self.options)?);
         let multiline_string = emit_multiline_string_function(
             &mut self.emitter,
-            graph.dependency_order(main).into_iter(),
+            graph.dependency_order(entry_module).into_iter(),
             self.options,
         )?;
 
         let mut output = PendingOutput::default();
 
         if let Some(function) = multiline_string {
-            output.push(&Part::plain(function));
+            output.push(&Part::without_origins(function));
         }
 
-        let preamble = self.emitter.preamble(&EmitState::for_module(
+        let preamble = self.emitter.preamble(&EmitState::from_module(
             graph,
             &self.namespaces,
-            main,
+            entry_module,
             self.options,
         ));
 
         for line in preamble {
-            output.push(&Part::plain(line));
+            output.push(&Part::without_origins(line));
         }
 
         if has_modules {
@@ -81,34 +90,38 @@ impl<'a, E: Emitter> Bundler<'a, E> {
             output.push(module);
         }
 
-        output.push(&self.emit_module(main)?);
+        if !graph.once_plan().prelude().is_empty() {
+            output.push(&self.emit_prelude(entry_module)?);
+        }
 
-        let mut outputs = vec![output.finish(graph.module(main).uri.clone(), graph)];
+        output.push(&self.emit_module(entry_module)?);
 
-        for (&native, modules) in natives.iter().zip(&native_modules) {
+        let mut outputs = vec![output.finish(graph.module(entry_module).uri.clone(), graph)];
+
+        for (&native_module, parts) in native_imports.iter().zip(&native_modules) {
             let mut output = PendingOutput::default();
 
-            for module in modules {
-                output.push(module);
+            for part in parts {
+                output.push(part);
             }
 
-            output.push(&self.emit_module(native)?);
-            outputs.push(output.finish(graph.module(native).uri.clone(), graph));
+            output.push(&self.emit_module(native_module)?);
+            outputs.push(output.finish(graph.module(native_module).uri.clone(), graph));
         }
 
         Ok(outputs)
     }
 
     fn wrap_modules(&mut self, root: ModuleId) -> Result<Vec<Part>> {
-        let mut modules = Vec::new();
+        let mut parts = Vec::new();
 
-        self.collect(root, root, &mut modules)?;
+        self.collect(root, root, &mut parts)?;
 
-        Ok(modules)
+        Ok(parts)
     }
 
-    fn collect(&mut self, root: ModuleId, id: ModuleId, modules: &mut Vec<Part>) -> Result<()> {
-        if self.wrapper_modules.contains(&id) {
+    fn collect(&mut self, root: ModuleId, id: ModuleId, parts: &mut Vec<Part>) -> Result<()> {
+        if id != root && !self.collected_modules.insert(id) {
             return Ok(());
         }
 
@@ -116,16 +129,14 @@ impl<'a, E: Emitter> Bundler<'a, E> {
         let module = graph.module(id);
 
         if id != root && module.is_imported() {
-            self.wrapper_modules.insert(id);
-
             let code = self.emit_module(id)?;
 
-            modules.push(self.template.fill(&self.namespaces[id.index()], &code));
+            parts.push(self.template.fill(&self.namespaces[id.index()], &code));
         }
 
         for edge in module.dependencies() {
             if edge.kind != ImportKind::NativeImport {
-                self.collect(root, edge.module, modules)?;
+                self.collect(root, edge.module, parts)?;
             }
         }
 
@@ -133,15 +144,42 @@ impl<'a, E: Emitter> Bundler<'a, E> {
     }
 
     fn emit_module(&mut self, id: ModuleId) -> Result<Part> {
-        let state = EmitState::for_module(self.graph, &self.namespaces, id, self.options)
-            .with_constants(&self.constants);
-        let mut state =
-            state.with_emitted_native_imports(std::mem::take(&mut self.emitted_native_imports));
-        let root = state.ast().root();
-        let result = self.emitter.emit(&mut state, root, EmitFlags::default());
-        let (output, native_imports) = state.into_parts();
+        self.emit_with_state(id, |emitter, state| {
+            let root = state.ast().root();
 
-        self.emitted_native_imports = native_imports;
+            emitter.emit(state, root, EmitFlags::default())
+        })
+    }
+
+    fn emit_prelude(&mut self, entry: ModuleId) -> Result<Part> {
+        self.emit_with_state(entry, |emitter, state| {
+            let Some(graph) = state.graph() else {
+                return Ok(());
+            };
+
+            for file in state.take_new_files(graph.once_plan().prelude()) {
+                emitter.emit_once_files(state, &[file])?;
+                if !graph.once_plan().is_inline(file) {
+                    state.push_eol();
+                }
+            }
+
+            Ok(())
+        })
+    }
+
+    fn emit_with_state(
+        &mut self,
+        id: ModuleId,
+        emit: impl FnOnce(&mut E, &mut EmitState<'_>) -> Result<()>,
+    ) -> Result<Part> {
+        let state = EmitState::from_module(self.graph, &self.namespaces, id, self.options)
+            .with_constants(&self.constants);
+        let mut state = state.with_once_file_visits(std::mem::take(&mut self.once_file_visits));
+        let result = emit(&mut self.emitter, &mut state);
+        let (output, once_file_visits) = state.into_parts();
+
+        self.once_file_visits = once_file_visits;
         result?;
 
         let origins = output.origins().to_vec();
@@ -151,14 +189,14 @@ impl<'a, E: Emitter> Bundler<'a, E> {
 }
 
 fn module_namespaces(graph: &ModuleGraph, obfuscation: bool) -> Vec<String> {
-    let mut names = NameTable::new(Charset::modules(obfuscation).chars());
+    let mut name_table = NameTable::new(Charset::build_module_charset(obfuscation).chars());
 
     graph
         .ids()
         .map(|id| {
-            let label = graph.module(id).uri.label();
+            let label = graph.module(id).uri.slash_label();
 
-            names.create(&label).unwrap_or(&label).to_owned()
+            name_table.create(&label).unwrap_or(&label).to_owned()
         })
         .collect()
 }

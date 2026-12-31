@@ -1,9 +1,6 @@
-//! Grey Hack failure text for `crypto.so`.
-
 use crate::protocol::CryptoFailure;
 
-/// Formats `CryptoIntrinsics` failures.
-pub(super) const fn crypto_text(failure: CryptoFailure) -> &'static str {
+pub(super) const fn format_crypto_failure(failure: CryptoFailure) -> &'static str {
     match failure {
         CryptoFailure::Encrypted => "error: file already encrypted",
         CryptoFailure::NotEncrypted => "decrypt: The file is not encrypted.",

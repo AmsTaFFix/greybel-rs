@@ -1,5 +1,5 @@
 use crate::ast::NodeFieldContainer;
-use crate::parser::{Expect, KeywordStatement};
+use crate::parser::{Expectation, KeywordStatement};
 use crate::{AstNode, DumpContext, Keyword, ParseResult, Parser};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NodeFieldContainer)]
@@ -34,13 +34,13 @@ impl KeywordStatement for DebuggerRule {
             .stream
             .chunk_data_mut()
             .current_mut()
-            .debuggers
+            .debugger_statements
             .push(item);
 
         let depth = parser.stream.blocks().depth();
 
         parser.emit_statement(depth, item, true);
-        parser.consume(Expect::Eol)?;
+        parser.consume(Expectation::Eol)?;
 
         Ok(())
     }

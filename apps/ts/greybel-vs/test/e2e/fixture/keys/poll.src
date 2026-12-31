@@ -1,0 +1,10 @@
+poll_input
+print "polling"
+for round in range(1, 2)
+  key = ""
+  while key == ""
+    key = poll_input
+    wait 0.1
+  end while
+  print "key " + round + ": " + key
+end for

@@ -2,25 +2,23 @@ use std::fmt;
 
 use super::{EvaluationFailure, LaunchFailure};
 
+#[cfg(feature = "program")]
 impl LaunchFailure {
-    /// Creates an `Invalid` launch failure containing `message` but no source location.
-    pub(crate) fn invalid(message: impl Into<String>) -> Self {
+    pub(crate) fn create_invalid(message: impl Into<String>) -> Self {
         Self::Invalid {
             message: message.into(),
             location: None,
         }
     }
 
-    /// Creates an `Unreachable` launch failure describing why Grey Hack cannot execute the program.
     #[cfg(feature = "game")]
-    pub(crate) fn unreachable(message: impl Into<String>) -> Self {
+    pub(crate) fn create_unreachable(message: impl Into<String>) -> Self {
         Self::Unreachable {
             message: message.into(),
         }
     }
 }
 
-/// Describes the failure without an `Invalid` failure's location; hosts render locations independently.
 impl fmt::Display for LaunchFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -35,8 +33,8 @@ impl fmt::Display for LaunchFailure {
     }
 }
 
+#[cfg(feature = "program")]
 impl EvaluationFailure {
-    /// Creates a `CodeError` evaluation failure containing `message`.
     pub(crate) fn from_message(message: impl Into<String>) -> Self {
         Self::CodeError {
             message: message.into(),

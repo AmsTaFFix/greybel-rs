@@ -1,0 +1,2853 @@
+{
+  "batches": [
+    {
+      "commands": [
+        {
+          "Hello": {
+            "request": 1,
+            "version": 1
+          }
+        },
+        {
+          "Hello": {
+            "request": 2,
+            "version": 1
+          }
+        },
+        {
+          "Size": {
+            "request": 7
+          }
+        },
+        {
+          "TextSize": {
+            "request": 8
+          }
+        },
+        {
+          "Resize": {
+            "height": 800,
+            "width": 1200
+          }
+        },
+        {
+          "Maximize": {}
+        },
+        {
+          "Restore": {}
+        },
+        {
+          "Move": {
+            "x": -10,
+            "y": 20
+          }
+        },
+        {
+          "Title": {
+            "text": "Doom; E1M1"
+          }
+        },
+        {
+          "Dock": {
+            "side": "Top"
+          }
+        },
+        {
+          "Dock": {
+            "side": "Bottom"
+          }
+        },
+        {
+          "RemoveLines": {
+            "count": 3
+          }
+        },
+        {
+          "ReplaceLine": {
+            "index": 0,
+            "text": "<b>HP</b> 100"
+          }
+        },
+        {
+          "ScrollLock": {
+            "isLocked": true
+          }
+        },
+        {
+          "Palette": {
+            "colors": [
+              4278190335,
+              16711808
+            ],
+            "first": 0
+          }
+        },
+        {
+          "Scene": {
+            "area": {
+              "height": 128,
+              "width": 256,
+              "x": 0.0,
+              "y": 10.0
+            },
+            "background": 255,
+            "kind": "Flat",
+            "scale": 2.5
+          }
+        },
+        {
+          "Frame": {
+            "image": 1,
+            "pixels": [
+              0,
+              1,
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "Patch": {
+            "area": {
+              "height": 1,
+              "width": 2,
+              "x": 2,
+              "y": 3
+            },
+            "image": 1,
+            "pixels": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "Fill": {
+            "area": {
+              "height": 4,
+              "width": 4,
+              "x": 0,
+              "y": 0
+            },
+            "color": 2,
+            "image": 1
+          }
+        },
+        {
+          "Image": {
+            "hasPivot": false,
+            "height": 1,
+            "image": 5,
+            "pivot": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pixels": [
+              0,
+              1
+            ],
+            "width": 2
+          }
+        },
+        {
+          "Blit": {
+            "area": {
+              "height": 32,
+              "width": 32,
+              "x": -4,
+              "y": 8
+            },
+            "image": 1,
+            "shade": 200,
+            "source": 5,
+            "sourceArea": {
+              "height": 16,
+              "width": 16,
+              "x": 0,
+              "y": 0
+            }
+          }
+        },
+        {
+          "ColumnBatch": {
+            "columns": [
+              {
+                "dv": 32768,
+                "height": 120,
+                "shade": 255,
+                "sourceX": 3,
+                "top": -10,
+                "v": -65536,
+                "x": 0
+              },
+              {
+                "dv": -16384,
+                "height": 40,
+                "shade": 128,
+                "sourceX": 7,
+                "top": 20,
+                "v": 327803,
+                "x": 1
+              }
+            ],
+            "image": 1,
+            "source": 5
+          }
+        },
+        {
+          "ColumnBatch": {
+            "columns": [],
+            "image": 1,
+            "source": 5
+          }
+        },
+        {
+          "SpanBatch": {
+            "image": 1,
+            "source": 5,
+            "spans": [
+              {
+                "du": 49152,
+                "dv": 8192,
+                "shade": 200,
+                "u": 32768,
+                "v": -81920,
+                "x1": -4,
+                "x2": 32,
+                "y": 2
+              },
+              {
+                "du": 65536,
+                "dv": 0,
+                "shade": 255,
+                "u": 0,
+                "v": 0,
+                "x1": 0,
+                "x2": 0,
+                "y": 3
+              }
+            ]
+          }
+        },
+        {
+          "SpanBatch": {
+            "image": 1,
+            "source": 5,
+            "spans": []
+          }
+        },
+        {
+          "LineBatch": {
+            "image": 1,
+            "lines": [
+              {
+                "color": 2,
+                "x0": -2,
+                "x1": 8,
+                "y0": 3,
+                "y1": -4
+              },
+              {
+                "color": 1,
+                "x0": 0,
+                "x1": 0,
+                "y0": 0,
+                "y1": 0
+              }
+            ]
+          }
+        },
+        {
+          "LineBatch": {
+            "image": 1,
+            "lines": []
+          }
+        },
+        {
+          "Show": {}
+        },
+        {
+          "DestroyScene": {}
+        },
+        {
+          "Begin": {
+            "transaction": 7
+          }
+        },
+        {
+          "Commit": {
+            "commandCount": 412,
+            "transaction": 7
+          }
+        },
+        {
+          "DestroyImage": {
+            "image": 3
+          }
+        },
+        {
+          "SceneArea": {
+            "area": {
+              "height": 100,
+              "width": 160,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": 2.0
+          }
+        },
+        {
+          "Camera": {
+            "x": -1.0,
+            "y": 160.0,
+            "zoom": 2.0
+          }
+        },
+        {
+          "Sprite": {
+            "hasPivot": true,
+            "image": 3,
+            "object": 7,
+            "order": -2,
+            "pivot": {
+              "x": 0.5,
+              "y": -0.5
+            },
+            "placement": {
+              "rotation": 90.0,
+              "scaleX": -1.0,
+              "scaleY": 2.0,
+              "x": 10.0,
+              "y": -20.0
+            },
+            "source": {
+              "height": 16,
+              "width": 16,
+              "x": 0,
+              "y": 16
+            }
+          }
+        },
+        {
+          "Rectangle": {
+            "area": {
+              "height": 10.0,
+              "width": 20.0,
+              "x": -1.0,
+              "y": 0.0
+            },
+            "fill": 4278190335,
+            "object": 8,
+            "order": 1,
+            "outline": 4294967295,
+            "outlineWidth": 1.0,
+            "placement": {
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "x": 0.0,
+              "y": 0.0
+            }
+          }
+        },
+        {
+          "Circle": {
+            "center": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "fill": 16711935,
+            "object": 9,
+            "order": 2,
+            "outline": 0,
+            "outlineWidth": 0.0,
+            "placement": {
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "radius": 8.0
+          }
+        },
+        {
+          "Polygon": {
+            "fill": 65535,
+            "object": 10,
+            "order": 3,
+            "outline": 255,
+            "outlineWidth": 0.5,
+            "placement": {
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "points": [
+              {
+                "x": 0.0,
+                "y": 0.0
+              },
+              {
+                "x": 2.0,
+                "y": 0.0
+              },
+              {
+                "x": 1.0,
+                "y": 2.0
+              }
+            ]
+          }
+        },
+        {
+          "Segment": {
+            "color": 4294967295,
+            "object": 11,
+            "order": 4,
+            "placement": {
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "width": 1.0,
+            "x0": 0.0,
+            "x1": 10.0,
+            "y0": 0.0,
+            "y1": 10.0
+          }
+        },
+        {
+          "Text": {
+            "color": 4294967295,
+            "isSharp": false,
+            "object": 12,
+            "order": 5,
+            "placement": {
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "size": 8,
+            "text": "HP 100 | é"
+          }
+        },
+        {
+          "Tilemap": {
+            "columns": 2,
+            "image": 3,
+            "object": 13,
+            "order": 0,
+            "placement": {
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "rows": 2,
+            "tileHeight": 8,
+            "tileWidth": 8,
+            "tiles": [
+              1,
+              0,
+              2,
+              3
+            ]
+          }
+        },
+        {
+          "Place": {
+            "object": 7,
+            "x": -2.0,
+            "y": 4.0
+          }
+        },
+        {
+          "Rotate": {
+            "object": 7,
+            "rotation": -180.0
+          }
+        },
+        {
+          "Scale": {
+            "object": 7,
+            "scaleX": 2.0,
+            "scaleY": -1.0
+          }
+        },
+        {
+          "Order": {
+            "object": 7,
+            "order": 9
+          }
+        },
+        {
+          "Tint": {
+            "color": 2155905152,
+            "object": 7
+          }
+        },
+        {
+          "Visibility": {
+            "isVisible": false,
+            "object": 7
+          }
+        },
+        {
+          "SetSprite": {
+            "image": 3,
+            "object": 7,
+            "source": {
+              "height": 16,
+              "width": 16,
+              "x": 16,
+              "y": 16
+            }
+          }
+        },
+        {
+          "SetText": {
+            "object": 12,
+            "text": "HP 99"
+          }
+        },
+        {
+          "SetTiles": {
+            "area": {
+              "height": 1,
+              "width": 2,
+              "x": 0,
+              "y": 1
+            },
+            "object": 13,
+            "tiles": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "DestroyObject": {
+            "object": 11
+          }
+        },
+        {
+          "Fade": {
+            "distance": 1024.0,
+            "level": 64
+          }
+        },
+        {
+          "Flash": {
+            "color": 4278190144
+          }
+        },
+        {
+          "LevelCamera": {
+            "angle": -90.0,
+            "fieldOfView": 90.0,
+            "pitch": -5.625,
+            "shift": -12.5,
+            "x": -2.0,
+            "y": 4.0,
+            "z": 40.0
+          }
+        },
+        {
+          "Wall": {
+            "bottom": -0.5,
+            "image": 2,
+            "light": 200,
+            "object": 9,
+            "top": 4.0,
+            "u": 0.25,
+            "v": -0.125,
+            "x0": -1.0,
+            "x1": 10.0,
+            "y0": 0.0,
+            "y1": 2.0
+          }
+        },
+        {
+          "Plane": {
+            "image": 2,
+            "light": 7,
+            "object": 10,
+            "points": [
+              {
+                "x": 0.0,
+                "y": 0.0
+              },
+              {
+                "x": 2.0,
+                "y": 0.0
+              },
+              {
+                "x": 0.0,
+                "y": 2.0
+              }
+            ],
+            "u": 0.0,
+            "v": 0.5,
+            "z": -1.0
+          }
+        },
+        {
+          "Billboard": {
+            "hasPivot": true,
+            "image": 2,
+            "light": 255,
+            "object": 11,
+            "pivot": {
+              "x": 1.0,
+              "y": 3.0
+            },
+            "scaleX": -1.0,
+            "scaleY": 2.0,
+            "source": {
+              "height": 3,
+              "width": 2,
+              "x": 0,
+              "y": 0
+            },
+            "x": 0.390625,
+            "y": -0.78125,
+            "z": 1.171875
+          }
+        },
+        {
+          "Background": {
+            "image": 2,
+            "object": 12,
+            "top": -2.0,
+            "turnWidth": 1024
+          }
+        },
+        {
+          "Light": {
+            "level": 0,
+            "object": 9
+          }
+        },
+        {
+          "PlaceBatch": {
+            "places": [
+              {
+                "object": 1,
+                "rotation": 90.0,
+                "x": 1.0,
+                "y": -2.0
+              },
+              {
+                "object": 2,
+                "rotation": 0.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            ]
+          }
+        },
+        {
+          "LevelPlaceBatch": {
+            "places": [
+              {
+                "object": 11,
+                "x": -0.00390625,
+                "y": 0.0078125,
+                "z": -0.01171875
+              }
+            ]
+          }
+        },
+        {
+          "Mesh": {
+            "image": 2,
+            "light": 99,
+            "object": 13,
+            "pitch": -22.5,
+            "roll": 0.0054931640625,
+            "scale": 2.0,
+            "triangles": [
+              {
+                "a": 0,
+                "b": 1,
+                "c": 2
+              }
+            ],
+            "vertices": [
+              {
+                "u": 0.0,
+                "v": 0.0,
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              {
+                "u": 8.0,
+                "v": 0.0,
+                "x": 1.0,
+                "y": -1.0,
+                "z": 2.0
+              },
+              {
+                "u": 0.0,
+                "v": -8.0,
+                "x": -1.0,
+                "y": 1.0,
+                "z": 0.0
+              }
+            ],
+            "x": 0.390625,
+            "y": -0.78125,
+            "yaw": 90.0,
+            "z": 1.171875
+          }
+        },
+        {
+          "SpacePlaceBatch": {
+            "places": [
+              {
+                "object": 13,
+                "pitch": -0.0274658203125,
+                "roll": 0.032958984375,
+                "x": -0.00390625,
+                "y": 0.0078125,
+                "yaw": 0.02197265625,
+                "z": -0.01171875
+              }
+            ]
+          }
+        },
+        {
+          "ShadedImage": {
+            "blends": [
+              {
+                "color": 2155905152,
+                "pixel": 1
+              },
+              {
+                "color": 4278190208,
+                "pixel": 3
+              }
+            ],
+            "hasPivot": true,
+            "height": 2,
+            "image": 7,
+            "isWide": true,
+            "pivot": {
+              "x": 0.5,
+              "y": 1.0
+            },
+            "pixels": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "shades": [
+              255,
+              128,
+              0,
+              255
+            ],
+            "width": 2
+          }
+        },
+        {
+          "SetSnapshotSections": {
+            "sections": [
+              "Terminal",
+              "Input",
+              "Stats"
+            ]
+          }
+        },
+        {
+          "SetSnapshotSections": {
+            "sections": []
+          }
+        }
+      ],
+      "line": "\u001b]gb;0,1,0,66|0,1,1,0,2,1,1,7,2,8,3,1200,800,4,5,6,-10,20,7,10,8,0,8,1,9,3,10,0,13,11,1,14,0,2,4278190335,16711808,24,0,0,10,256,128,2.5,255,16,1,4,17,1,2,3,2,1,2,18,1,0,0,4,4,2,15,5,2,1,0,0,0,2,19,1,5,-4,8,32,32,0,0,16,16,200,20,1,5,2,0,-10,120,3,-65536,32768,255,1,20,40,7,327803,-16384,128,20,1,5,0,21,1,5,2,2,-4,32,32768,-81920,49152,8192,200,3,0,0,0,0,65536,0,255,21,1,5,0,22,1,2,-2,3,8,-4,2,0,0,0,0,1,22,1,0,27,28,12,7,13,7,412,23,3,25,0,0,160,100,2,26,-1,160,2,29,7,3,0,16,16,16,1,0.5,-0.5,10,-20,90,-1,2,-2,30,8,-1,0,20,10,4278190335,4294967295,1,0,0,0,1,1,1,31,9,0,0,8,16711935,0,0,0,0,0,1,1,2,32,10,3,0,0,2,0,1,2,65535,255,0.5,0,0,0,1,1,3,33,11,0,0,10,10,4294967295,1,0,0,0,1,1,4,34,12,10,8,4294967295,0,0,0,0,1,1,5,35,13,3,8,8,2,2,4,0,0,0,1,1,0,36,7,-2,4,37,7,-180,38,7,2,-1,39,7,9,40,7,2155905152,41,7,0,42,7,3,16,16,16,16,43,12,5,44,13,0,1,2,1,2,45,11,46,1024,64,47,4278190144,48,-2,4,40,-90,-5.625,90,-12.5,49,9,2,-1,0,10,2,-0.5,4,0.25,-0.125,200,50,10,2,3,0,0,2,0,0,2,-1,0,0.5,7,51,11,2,0,0,2,3,1,1,3,0.390625,-0.78125,1.171875,-1,2,255,52,12,2,1024,-2,53,9,0,54,2,1,1,-2,90,2,0,0,0,55,1,11,-0.00390625,0.0078125,-0.01171875,56,13,2,3,0,0,0,0,0,1,-1,2,8,0,-1,1,0,0,-8,1,0,1,2,0.390625,-0.78125,1.171875,90,-22.5,0.0054931640625,2,99,57,1,13,-0.00390625,0.0078125,-0.01171875,0.02197265625,-0.0274658203125,0.032958984375,59,7,2,2,1,0.5,1,1,4,4,2,1,2155905152,3,4278190208,63,3,0,1,2,63,0|Doom; E1M1<b>HP</b> 100䀀䀁䀁䀀䀀䀁䀀䀁HP 100 | é䀁䀀䀂䀃HP 99䀄䀅䀀䀁䀂䀃䃿䂀䀀䃿\u0007",
+      "name": "every command",
+      "sequence": 1
+    },
+    {
+      "commands": [
+        {
+          "Title": {
+            "text": "Doom; E1M1 \u001b]gb;x\u0007 😀"
+          }
+        },
+        {
+          "ReplaceLine": {
+            "index": 40000,
+            "text": ""
+          }
+        },
+        {
+          "ReplaceLine": {
+            "index": 1,
+            "text": "one\ntwo\r\n~"
+          }
+        },
+        {
+          "SetText": {
+            "object": 6,
+            "text": "FIRST\nSECOND\u0007\u001b~t"
+          }
+        }
+      ],
+      "line": "\u001b]gb;0,0,0,4|7,23,10,40000,0,10,1,14,43,6,20|Doom; E1M1 ~e]gb;x~a 😀one~ntwo~r~n~tFIRST~nSECOND~a~e~tt\u0007",
+      "name": "text with separators, line breaks, escapes and non-BMP characters"
+    },
+    {
+      "commands": [
+        {
+          "Move": {
+            "x": -2147483648,
+            "y": 2147483647
+          }
+        },
+        {
+          "Palette": {
+            "colors": [
+              0,
+              4294967295,
+              16383,
+              16384
+            ],
+            "first": 0
+          }
+        },
+        {
+          "LineBatch": {
+            "image": 4294967295,
+            "lines": [
+              {
+                "color": 65535,
+                "x0": -1999999998,
+                "x1": 2000000002,
+                "y0": -999999998,
+                "y1": 1000000002
+              }
+            ]
+          }
+        }
+      ],
+      "line": "\u001b]gb;0,0,0,3|6,-2147483648,2147483647,14,0,4,0,4294967295,16383,16384,22,4294967295,1,-1999999998,-999999998,2000000002,1000000002,65535|\u0007",
+      "name": "extreme numbers"
+    },
+    {
+      "commands": [],
+      "line": "\u001b]gb;0,0,0,0||\u0007",
+      "name": "an empty batch"
+    },
+    {
+      "commands": [
+        {
+          "Palette": {
+            "colors": [
+              4278190335,
+              16711935
+            ],
+            "first": 0
+          }
+        },
+        {
+          "Image": {
+            "hasPivot": false,
+            "height": 1,
+            "image": 7,
+            "pivot": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pixels": [
+              0,
+              1
+            ],
+            "width": 2
+          }
+        },
+        {
+          "Scene": {
+            "area": {
+              "height": 1,
+              "width": 2,
+              "x": 3.0,
+              "y": 4.0
+            },
+            "background": 255,
+            "kind": "Flat",
+            "scale": 1.5
+          }
+        },
+        {
+          "Sprite": {
+            "hasPivot": true,
+            "image": 7,
+            "object": 1,
+            "order": 0,
+            "pivot": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "placement": {
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "source": {
+              "height": 1,
+              "width": 2,
+              "x": 0,
+              "y": 0
+            }
+          }
+        },
+        {
+          "Show": {}
+        }
+      ],
+      "line": "\u001b]gb;0,0,0,5|14,0,2,4278190335,16711935,15,7,2,1,0,0,0,2,24,0,3,4,2,1,1.5,255,29,1,7,0,0,2,1,1,0,0,0,0,0,1,1,0,27|䀀䀁\u0007",
+      "name": "a red and a green pixel at 1.5 UI pixels each"
+    },
+    {
+      "commands": [
+        {
+          "Dock": {
+            "side": "Bottom"
+          }
+        }
+      ],
+      "line": "\u001b]gb;0,0,0,1|8,1|\u0007",
+      "name": "dock at the bottom"
+    },
+    {
+      "commands": [
+        {
+          "Scene": {
+            "area": {
+              "height": 1,
+              "width": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "background": 255,
+            "kind": "Flat",
+            "scale": 1.0
+          }
+        }
+      ],
+      "line": "\u001b]gb;0,0,0,1|24,0,0,0,1,1,1,255|\u0007",
+      "name": "an empty scene"
+    },
+    {
+      "commands": [
+        {
+          "ReplaceLine": {
+            "index": 0,
+            "text": "done"
+          }
+        }
+      ],
+      "line": "\u001b]gb;0,0,0,1|10,0,4|done\u0007",
+      "name": "replace the last line with done"
+    },
+    {
+      "commands": [
+        {
+          "Show": {}
+        }
+      ],
+      "line": "\u001b]gb;0,0,0,1|27|\u0007",
+      "name": "a show"
+    },
+    {
+      "commands": [
+        {
+          "Tint": {
+            "color": 4294967295,
+            "object": 1
+          }
+        },
+        {
+          "Show": {}
+        }
+      ],
+      "line": "\u001b]gb;0,0,0,2|40,1,4294967295,27|\u0007",
+      "name": "a white tint and a show"
+    },
+    {
+      "commands": [
+        {
+          "Image": {
+            "hasPivot": false,
+            "height": 2,
+            "image": 10,
+            "pivot": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pixels": [
+              0,
+              0,
+              1,
+              1,
+              0,
+              0,
+              1,
+              1
+            ],
+            "width": 4
+          }
+        },
+        {
+          "Image": {
+            "hasPivot": false,
+            "height": 2,
+            "image": 11,
+            "pivot": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pixels": [
+              3,
+              3,
+              3,
+              3
+            ],
+            "width": 2
+          }
+        }
+      ],
+      "compression": {
+        "level": 9
+      },
+      "line": "\u001b]gb;0,7,2,2,33||襥季耀恁琌吾撢뻁䖷내霤ꂬ煳ꂸ䮬浼迗䂒\u0007",
+      "name": "two images, compressed",
+      "sequence": 7
+    },
+    {
+      "commands": [
+        {
+          "Hello": {
+            "request": 1,
+            "version": 1
+          }
+        },
+        {
+          "Hello": {
+            "request": 2,
+            "version": 1
+          }
+        },
+        {
+          "Size": {
+            "request": 7
+          }
+        },
+        {
+          "TextSize": {
+            "request": 8
+          }
+        },
+        {
+          "Resize": {
+            "height": 800,
+            "width": 1200
+          }
+        },
+        {
+          "Maximize": {}
+        },
+        {
+          "Restore": {}
+        },
+        {
+          "Move": {
+            "x": -10,
+            "y": 20
+          }
+        },
+        {
+          "Title": {
+            "text": "Doom; E1M1"
+          }
+        },
+        {
+          "Dock": {
+            "side": "Top"
+          }
+        },
+        {
+          "Dock": {
+            "side": "Bottom"
+          }
+        },
+        {
+          "RemoveLines": {
+            "count": 3
+          }
+        },
+        {
+          "ReplaceLine": {
+            "index": 0,
+            "text": "<b>HP</b> 100"
+          }
+        },
+        {
+          "ScrollLock": {
+            "isLocked": true
+          }
+        },
+        {
+          "Palette": {
+            "colors": [
+              4278190335,
+              16711808
+            ],
+            "first": 0
+          }
+        },
+        {
+          "Scene": {
+            "area": {
+              "height": 128,
+              "width": 256,
+              "x": 0.0,
+              "y": 10.0
+            },
+            "background": 255,
+            "kind": "Flat",
+            "scale": 2.5
+          }
+        },
+        {
+          "Frame": {
+            "image": 1,
+            "pixels": [
+              0,
+              1,
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "Patch": {
+            "area": {
+              "height": 1,
+              "width": 2,
+              "x": 2,
+              "y": 3
+            },
+            "image": 1,
+            "pixels": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "Fill": {
+            "area": {
+              "height": 4,
+              "width": 4,
+              "x": 0,
+              "y": 0
+            },
+            "color": 2,
+            "image": 1
+          }
+        },
+        {
+          "Image": {
+            "hasPivot": false,
+            "height": 1,
+            "image": 5,
+            "pivot": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pixels": [
+              0,
+              1
+            ],
+            "width": 2
+          }
+        },
+        {
+          "Blit": {
+            "area": {
+              "height": 32,
+              "width": 32,
+              "x": -4,
+              "y": 8
+            },
+            "image": 1,
+            "shade": 200,
+            "source": 5,
+            "sourceArea": {
+              "height": 16,
+              "width": 16,
+              "x": 0,
+              "y": 0
+            }
+          }
+        },
+        {
+          "ColumnBatch": {
+            "columns": [
+              {
+                "dv": 32768,
+                "height": 120,
+                "shade": 255,
+                "sourceX": 3,
+                "top": -10,
+                "v": -65536,
+                "x": 0
+              },
+              {
+                "dv": -16384,
+                "height": 40,
+                "shade": 128,
+                "sourceX": 7,
+                "top": 20,
+                "v": 327803,
+                "x": 1
+              }
+            ],
+            "image": 1,
+            "source": 5
+          }
+        },
+        {
+          "ColumnBatch": {
+            "columns": [],
+            "image": 1,
+            "source": 5
+          }
+        },
+        {
+          "SpanBatch": {
+            "image": 1,
+            "source": 5,
+            "spans": [
+              {
+                "du": 49152,
+                "dv": 8192,
+                "shade": 200,
+                "u": 32768,
+                "v": -81920,
+                "x1": -4,
+                "x2": 32,
+                "y": 2
+              },
+              {
+                "du": 65536,
+                "dv": 0,
+                "shade": 255,
+                "u": 0,
+                "v": 0,
+                "x1": 0,
+                "x2": 0,
+                "y": 3
+              }
+            ]
+          }
+        },
+        {
+          "SpanBatch": {
+            "image": 1,
+            "source": 5,
+            "spans": []
+          }
+        },
+        {
+          "LineBatch": {
+            "image": 1,
+            "lines": [
+              {
+                "color": 2,
+                "x0": -2,
+                "x1": 8,
+                "y0": 3,
+                "y1": -4
+              },
+              {
+                "color": 1,
+                "x0": 0,
+                "x1": 0,
+                "y0": 0,
+                "y1": 0
+              }
+            ]
+          }
+        },
+        {
+          "LineBatch": {
+            "image": 1,
+            "lines": []
+          }
+        },
+        {
+          "Show": {}
+        },
+        {
+          "DestroyScene": {}
+        },
+        {
+          "Begin": {
+            "transaction": 7
+          }
+        },
+        {
+          "Commit": {
+            "commandCount": 412,
+            "transaction": 7
+          }
+        },
+        {
+          "DestroyImage": {
+            "image": 3
+          }
+        },
+        {
+          "SceneArea": {
+            "area": {
+              "height": 100,
+              "width": 160,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": 2.0
+          }
+        },
+        {
+          "Camera": {
+            "x": -1.0,
+            "y": 160.0,
+            "zoom": 2.0
+          }
+        },
+        {
+          "Sprite": {
+            "hasPivot": true,
+            "image": 3,
+            "object": 7,
+            "order": -2,
+            "pivot": {
+              "x": 0.5,
+              "y": -0.5
+            },
+            "placement": {
+              "rotation": 90.0,
+              "scaleX": -1.0,
+              "scaleY": 2.0,
+              "x": 10.0,
+              "y": -20.0
+            },
+            "source": {
+              "height": 16,
+              "width": 16,
+              "x": 0,
+              "y": 16
+            }
+          }
+        },
+        {
+          "Rectangle": {
+            "area": {
+              "height": 10.0,
+              "width": 20.0,
+              "x": -1.0,
+              "y": 0.0
+            },
+            "fill": 4278190335,
+            "object": 8,
+            "order": 1,
+            "outline": 4294967295,
+            "outlineWidth": 1.0,
+            "placement": {
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "x": 0.0,
+              "y": 0.0
+            }
+          }
+        },
+        {
+          "Circle": {
+            "center": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "fill": 16711935,
+            "object": 9,
+            "order": 2,
+            "outline": 0,
+            "outlineWidth": 0.0,
+            "placement": {
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "radius": 8.0
+          }
+        },
+        {
+          "Polygon": {
+            "fill": 65535,
+            "object": 10,
+            "order": 3,
+            "outline": 255,
+            "outlineWidth": 0.5,
+            "placement": {
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "points": [
+              {
+                "x": 0.0,
+                "y": 0.0
+              },
+              {
+                "x": 2.0,
+                "y": 0.0
+              },
+              {
+                "x": 1.0,
+                "y": 2.0
+              }
+            ]
+          }
+        },
+        {
+          "Segment": {
+            "color": 4294967295,
+            "object": 11,
+            "order": 4,
+            "placement": {
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "width": 1.0,
+            "x0": 0.0,
+            "x1": 10.0,
+            "y0": 0.0,
+            "y1": 10.0
+          }
+        },
+        {
+          "Text": {
+            "color": 4294967295,
+            "isSharp": false,
+            "object": 12,
+            "order": 5,
+            "placement": {
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "size": 8,
+            "text": "HP 100 | é"
+          }
+        },
+        {
+          "Tilemap": {
+            "columns": 2,
+            "image": 3,
+            "object": 13,
+            "order": 0,
+            "placement": {
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "x": 0.0,
+              "y": 0.0
+            },
+            "rows": 2,
+            "tileHeight": 8,
+            "tileWidth": 8,
+            "tiles": [
+              1,
+              0,
+              2,
+              3
+            ]
+          }
+        },
+        {
+          "Place": {
+            "object": 7,
+            "x": -2.0,
+            "y": 4.0
+          }
+        },
+        {
+          "Rotate": {
+            "object": 7,
+            "rotation": -180.0
+          }
+        },
+        {
+          "Scale": {
+            "object": 7,
+            "scaleX": 2.0,
+            "scaleY": -1.0
+          }
+        },
+        {
+          "Order": {
+            "object": 7,
+            "order": 9
+          }
+        },
+        {
+          "Tint": {
+            "color": 2155905152,
+            "object": 7
+          }
+        },
+        {
+          "Visibility": {
+            "isVisible": false,
+            "object": 7
+          }
+        },
+        {
+          "SetSprite": {
+            "image": 3,
+            "object": 7,
+            "source": {
+              "height": 16,
+              "width": 16,
+              "x": 16,
+              "y": 16
+            }
+          }
+        },
+        {
+          "SetText": {
+            "object": 12,
+            "text": "HP 99"
+          }
+        },
+        {
+          "SetTiles": {
+            "area": {
+              "height": 1,
+              "width": 2,
+              "x": 0,
+              "y": 1
+            },
+            "object": 13,
+            "tiles": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "DestroyObject": {
+            "object": 11
+          }
+        },
+        {
+          "Fade": {
+            "distance": 1024.0,
+            "level": 64
+          }
+        },
+        {
+          "Flash": {
+            "color": 4278190144
+          }
+        },
+        {
+          "LevelCamera": {
+            "angle": -90.0,
+            "fieldOfView": 90.0,
+            "pitch": -5.625,
+            "shift": -12.5,
+            "x": -2.0,
+            "y": 4.0,
+            "z": 40.0
+          }
+        },
+        {
+          "Wall": {
+            "bottom": -0.5,
+            "image": 2,
+            "light": 200,
+            "object": 9,
+            "top": 4.0,
+            "u": 0.25,
+            "v": -0.125,
+            "x0": -1.0,
+            "x1": 10.0,
+            "y0": 0.0,
+            "y1": 2.0
+          }
+        },
+        {
+          "Plane": {
+            "image": 2,
+            "light": 7,
+            "object": 10,
+            "points": [
+              {
+                "x": 0.0,
+                "y": 0.0
+              },
+              {
+                "x": 2.0,
+                "y": 0.0
+              },
+              {
+                "x": 0.0,
+                "y": 2.0
+              }
+            ],
+            "u": 0.0,
+            "v": 0.5,
+            "z": -1.0
+          }
+        },
+        {
+          "Billboard": {
+            "hasPivot": true,
+            "image": 2,
+            "light": 255,
+            "object": 11,
+            "pivot": {
+              "x": 1.0,
+              "y": 3.0
+            },
+            "scaleX": -1.0,
+            "scaleY": 2.0,
+            "source": {
+              "height": 3,
+              "width": 2,
+              "x": 0,
+              "y": 0
+            },
+            "x": 0.390625,
+            "y": -0.78125,
+            "z": 1.171875
+          }
+        },
+        {
+          "Background": {
+            "image": 2,
+            "object": 12,
+            "top": -2.0,
+            "turnWidth": 1024
+          }
+        },
+        {
+          "Light": {
+            "level": 0,
+            "object": 9
+          }
+        },
+        {
+          "PlaceBatch": {
+            "places": [
+              {
+                "object": 1,
+                "rotation": 90.0,
+                "x": 1.0,
+                "y": -2.0
+              },
+              {
+                "object": 2,
+                "rotation": 0.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            ]
+          }
+        },
+        {
+          "LevelPlaceBatch": {
+            "places": [
+              {
+                "object": 11,
+                "x": -0.00390625,
+                "y": 0.0078125,
+                "z": -0.01171875
+              }
+            ]
+          }
+        },
+        {
+          "Mesh": {
+            "image": 2,
+            "light": 99,
+            "object": 13,
+            "pitch": -22.5,
+            "roll": 0.0054931640625,
+            "scale": 2.0,
+            "triangles": [
+              {
+                "a": 0,
+                "b": 1,
+                "c": 2
+              }
+            ],
+            "vertices": [
+              {
+                "u": 0.0,
+                "v": 0.0,
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              {
+                "u": 8.0,
+                "v": 0.0,
+                "x": 1.0,
+                "y": -1.0,
+                "z": 2.0
+              },
+              {
+                "u": 0.0,
+                "v": -8.0,
+                "x": -1.0,
+                "y": 1.0,
+                "z": 0.0
+              }
+            ],
+            "x": 0.390625,
+            "y": -0.78125,
+            "yaw": 90.0,
+            "z": 1.171875
+          }
+        },
+        {
+          "SpacePlaceBatch": {
+            "places": [
+              {
+                "object": 13,
+                "pitch": -0.0274658203125,
+                "roll": 0.032958984375,
+                "x": -0.00390625,
+                "y": 0.0078125,
+                "yaw": 0.02197265625,
+                "z": -0.01171875
+              }
+            ]
+          }
+        },
+        {
+          "ShadedImage": {
+            "blends": [
+              {
+                "color": 2155905152,
+                "pixel": 1
+              },
+              {
+                "color": 4278190208,
+                "pixel": 3
+              }
+            ],
+            "hasPivot": true,
+            "height": 2,
+            "image": 7,
+            "isWide": true,
+            "pivot": {
+              "x": 0.5,
+              "y": 1.0
+            },
+            "pixels": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "shades": [
+              255,
+              128,
+              0,
+              255
+            ],
+            "width": 2
+          }
+        },
+        {
+          "SetSnapshotSections": {
+            "sections": [
+              "Terminal",
+              "Input",
+              "Stats"
+            ]
+          }
+        },
+        {
+          "SetSnapshotSections": {
+            "sections": []
+          }
+        }
+      ],
+      "compression": {
+        "level": 6
+      },
+      "line": "\u001b]gb;0,0,2,66,608||钕鹶䑍낂駙꽧꾳縝ꃘ놼䈃롰䶊职梕䕮椅搚늮䐇崑樔䊈嗅椩救囡뼝淁蚉橋鑈浼踪鉨阼箽륣仙ꦜ筼寧漻馚䀯䀡ꄉ曐閿鷶慖隱諉侷簜冻饸櫽䛛椶ꖢ균鯜鎵禷꽭遖ꫝ衲䀳媏ꤠ걈ꕩ遅ꋄ詡났喑壂䧵呫駌櫄䉄钁ꤒ苖栕䉀扲痒鈃변䁁럀掟堊骃됏欰ꀑ炎観ꓽ荺唙砙牞嘇旆塦䦫䫠馀裢䄛凼ꨖ鈉彅凃椝뀧闊댮莱䯅旨怺辞彁鿮躬飒뷂䛆蚿䨰鼂溯邓飆鞩仂䘱滑괾뀏竴䦭秚嚔긝媸껮沣疖䧀䴥萚狚䷀咮뱯敏䅚뫋䕧槔嘒䗓릌꿹异飌酸獇唂壞苟柩ꦃ秐䚪꾱霄鎳娷膰膏鿯柚竵囹骏葭鲖謠䔮ꢬ愪辁鮳䟇寑鶂禣魜馎治覵纥欩鶁꣇蹀뮭䋝뎙띮伃鲠阮菂揎自峏譟닚瑘䏥硑ꅛ靨蟒嫪禚檸趴鏈石갚Ꙥ琌룣鴏儾吞ꏡ뷳艈䲬岗匧柺䟴埠ꄝꕯ뢫谷芋乧蒹䁍ꆦ鹭릣藂뾑吩ꎭ䭩螺佤볌䱪ꟁ딴亝鈬뻟笔從紱玦떣ꅂ蟷ꀗ꽫䛿鹍玤陊牠枝蟳谫肓耠띠嫂ꮩꨯ砽꺨뺓鯐奁鷔貗䉼澤諔偅牃格ꩩ厗搰纥뼈䀁\u0007",
+      "name": "every command, compressed"
+    }
+  ],
+  "invalid_lines": [
+    {
+      "body": "0,1,0,2|0,7,9,99|",
+      "commands": 1,
+      "error": "terminal extension: command 1: the line isn't valid termbase text: no variant 99 of `Command`",
+      "name": "an unknown command"
+    },
+    {
+      "body": "1,1,0,0||",
+      "commands": 0,
+      "error": "terminal extension: command 0: the line is written with terminal-extension 1.1; this terminal reads up to 1.0",
+      "name": "a newer minor"
+    },
+    {
+      "body": "0,1,3,0||",
+      "commands": 0,
+      "error": "terminal extension: command 0: compression 3 isn't 0 (none), 1 (packed images) or 2 (DEFLATE)",
+      "name": "an unknown compression"
+    },
+    {
+      "body": "0,1,0,0",
+      "commands": 0,
+      "error": "terminal extension: command 0: the line isn't a header, numbers and strings separated by `|`",
+      "name": "no separators"
+    },
+    {
+      "body": "0,1,0,0|4",
+      "commands": 0,
+      "error": "terminal extension: command 0: the line isn't a header, numbers and strings separated by `|`",
+      "name": "one separator"
+    },
+    {
+      "body": "0,0|4|",
+      "commands": 0,
+      "error": "terminal extension: command 0: the header \"0,0\" isn't the minor, the sequence number, the compression and a count",
+      "name": "a header of two numbers"
+    },
+    {
+      "body": "0,1,none,1|4|",
+      "commands": 0,
+      "error": "terminal extension: command 0: the header \"0,1,none,1\" isn't the minor, the sequence number, the compression and a count",
+      "name": "a header with a word"
+    },
+    {
+      "body": "0,1,0,5|23,1|",
+      "commands": 1,
+      "error": "terminal extension: command 1: the next value is missing",
+      "name": "a count larger than the line"
+    },
+    {
+      "body": "0,1,0,1|4,0|",
+      "commands": 1,
+      "error": "terminal extension: command 1: the numbers continue after the last value",
+      "name": "numbers after the batch"
+    },
+    {
+      "body": "0,1,0,1|4|x",
+      "commands": 1,
+      "error": "terminal extension: command 1: the strings continue after the last string",
+      "name": "strings after the batch"
+    },
+    {
+      "body": "0,1,0,2|27,21,1,5,1,2,0,4,0.5,0,65536,0,255|",
+      "commands": 1,
+      "error": "terminal extension: command 1 (spans): spans[0].u is 0.5, not an integer",
+      "name": "a fraction"
+    },
+    {
+      "body": "0,1,0,1|19,1,3,0,0,8,8,0,0,8,8,256|",
+      "commands": 0,
+      "error": "terminal extension: command 0 (blit): shade is 256, outside 0 to 255",
+      "name": "a value outside its type"
+    },
+    {
+      "body": "0,1,0,1|8,2|",
+      "commands": 0,
+      "error": "terminal extension: command 0 (dock): side is 2, not a member of `DockSide`",
+      "name": "a member outside its enumeration"
+    },
+    {
+      "body": "0,1,0,1|23,[1]|",
+      "commands": 0,
+      "error": "terminal extension: command 0 (destroy_image): image is \"[1]\", not a number",
+      "name": "a bracket"
+    },
+    {
+      "body": "0,1,0,1|6,1, 2|",
+      "commands": 0,
+      "error": "terminal extension: command 0 (move): y is \" 2\", not a number",
+      "name": "a space"
+    },
+    {
+      "body": "0,1,0,1|23,null|",
+      "commands": 0,
+      "error": "terminal extension: command 0 (destroy_image): image is \"null\", not a number",
+      "name": "a word in place of a number"
+    },
+    {
+      "body": "0,1,0,1|21,1,5,1,2,0,4,0,0,65536,0|",
+      "commands": 0,
+      "error": "terminal extension: command 0 (spans): spans[0].shade is missing",
+      "name": "a span without its shade"
+    },
+    {
+      "body": "0,1,0,1|7,10|Doom",
+      "commands": 0,
+      "error": "terminal extension: command 0 (title): text is 10 characters long, past the end of the strings",
+      "name": "a string past the strings"
+    },
+    {
+      "body": "0,1,0,1|16,1,3|䀀",
+      "commands": 0,
+      "error": "terminal extension: command 0 (frame): pixels is 3 characters long, past the end of the strings",
+      "name": "pixels past the strings"
+    },
+    {
+      "body": "0,1,0,1|16,1,1|A",
+      "commands": 0,
+      "error": "terminal extension: command 0 (frame): pixels has a character outside the termbase units",
+      "name": "pixels outside the units"
+    },
+    {
+      "body": "0,1,1,2,6||",
+      "commands": 0,
+      "error": "terminal extension: command 0: the compressed batch isn't valid binary data: command variant 23 isn't an image",
+      "name": "another command than an image in packed images",
+      "packed": [
+        99,
+        18,
+        103,
+        76,
+        6,
+        0
+      ]
+    },
+    {
+      "body": "0,1,2,2,6||",
+      "commands": 1,
+      "error": "terminal extension: command 1: the compressed batch isn't valid binary data: no variant 99 of `Command`",
+      "name": "a failing command in a compressed batch",
+      "packed": [
+        99,
+        18,
+        103,
+        76,
+        6,
+        0
+      ]
+    },
+    {
+      "body": "0,1,2,1,4||",
+      "commands": 0,
+      "error": "terminal extension: command 0: the compressed batch isn't valid DEFLATE data",
+      "name": "corrupt DEFLATE data",
+      "packed": [
+        255,
+        255,
+        255,
+        255
+      ]
+    },
+    {
+      "body": "0,1,2,1,9||",
+      "commands": 0,
+      "error": "terminal extension: command 0: the line isn't valid termbase text: unexpected end of input",
+      "name": "a byte count longer than the units",
+      "packed": [
+        99,
+        18,
+        103,
+        76,
+        6,
+        0
+      ]
+    },
+    {
+      "body": "0,1,2,1,6|1|",
+      "commands": 0,
+      "error": "terminal extension: command 0: a compressed batch has no numbers after its header",
+      "name": "numbers in a compressed batch",
+      "packed": [
+        99,
+        18,
+        103,
+        76,
+        6,
+        0
+      ]
+    },
+    {
+      "body": "0,1,1,3,6||",
+      "commands": 0,
+      "error": "terminal extension: command 0: the header names 3 commands; the compressed batch has 2",
+      "name": "packed images of another count than their header",
+      "packed": [
+        99,
+        18,
+        103,
+        76,
+        6,
+        0
+      ]
+    },
+    {
+      "body": "0,1,2,3,6||",
+      "commands": 0,
+      "error": "terminal extension: command 0: the header names 3 commands; the compressed batch has 2",
+      "name": "a compressed batch of another count than its header",
+      "packed": [
+        99,
+        18,
+        103,
+        76,
+        6,
+        0
+      ]
+    },
+    {
+      "body": "0,1,2,1||",
+      "commands": 0,
+      "error": "terminal extension: command 0: a header with compression 2 has 5 numbers",
+      "name": "a compressed header without the byte count"
+    },
+    {
+      "body": "0,1,0,1,4|22,1|",
+      "commands": 0,
+      "error": "terminal extension: command 0: a header with compression 0 has 4 numbers",
+      "name": "an uncompressed header with a byte count"
+    },
+    {
+      "body": "0,1,0,1|7,2|~x",
+      "commands": 0,
+      "error": "terminal extension: command 0 (title): text has the unknown escape \"~x\"",
+      "name": "an unknown escape"
+    },
+    {
+      "body": "0,1,0,1|7,1|~",
+      "commands": 0,
+      "error": "terminal extension: command 0 (title): text ends inside an escape",
+      "name": "a string ending inside an escape"
+    },
+    {
+      "body": "0,0,2|27|",
+      "commands": 0,
+      "error": "terminal extension: command 0: the header \"0,0,2\" isn't the minor, the sequence number, the compression and a count",
+      "name": "a header without a sequence number"
+    },
+    {
+      "body": "0,4294967296,0,1|27|",
+      "commands": 0,
+      "error": "terminal extension: command 0: the header \"0,4294967296,0,1\" isn't the minor, the sequence number, the compression and a count",
+      "name": "a sequence number past 32 bits"
+    }
+  ],
+  "keys": [
+    {
+      "code": 0,
+      "text": "Enter"
+    },
+    {
+      "code": 1,
+      "text": "Backspace"
+    },
+    {
+      "code": 2,
+      "text": "Tab"
+    },
+    {
+      "code": 3,
+      "text": "Escape"
+    },
+    {
+      "code": 4,
+      "text": "Delete"
+    },
+    {
+      "code": 5,
+      "text": "UpArrow"
+    },
+    {
+      "code": 6,
+      "text": "DownArrow"
+    },
+    {
+      "code": 7,
+      "text": "RightArrow"
+    },
+    {
+      "code": 8,
+      "text": "LeftArrow"
+    },
+    {
+      "code": 9,
+      "text": "Insert"
+    },
+    {
+      "code": 10,
+      "text": "Home"
+    },
+    {
+      "code": 11,
+      "text": "End"
+    },
+    {
+      "code": 12,
+      "text": "PageUp"
+    },
+    {
+      "code": 13,
+      "text": "PageDown"
+    },
+    {
+      "code": 14,
+      "text": "F1"
+    },
+    {
+      "code": 15,
+      "text": "F2"
+    },
+    {
+      "code": 16,
+      "text": "F3"
+    },
+    {
+      "code": 17,
+      "text": "F4"
+    },
+    {
+      "code": 18,
+      "text": "F5"
+    },
+    {
+      "code": 19,
+      "text": "F6"
+    },
+    {
+      "code": 20,
+      "text": "F7"
+    },
+    {
+      "code": 21,
+      "text": "F8"
+    },
+    {
+      "code": 22,
+      "text": "F9"
+    },
+    {
+      "code": 23,
+      "text": "F10"
+    },
+    {
+      "code": 24,
+      "text": "F11"
+    },
+    {
+      "code": 25,
+      "text": "F12"
+    },
+    {
+      "code": 26,
+      "text": "F13"
+    },
+    {
+      "code": 27,
+      "text": "F14"
+    },
+    {
+      "code": 28,
+      "text": "F15"
+    },
+    {
+      "code": 32,
+      "text": " "
+    },
+    {
+      "code": 97,
+      "text": "a"
+    },
+    {
+      "code": 90,
+      "text": "Z"
+    },
+    {
+      "code": 55,
+      "text": "7"
+    },
+    {
+      "code": 233,
+      "text": "é"
+    },
+    {
+      "code": 126,
+      "text": "~"
+    }
+  ],
+  "not_lines": [
+    "plain text",
+    "\u001b]gb;",
+    "\u001b]gb;䀀䀀"
+  ],
+  "responses": [
+    {
+      "line": "\u001b]gb;0,0,1|0,16384,1793,993|\u0007",
+      "response": {
+        "Size": {
+          "height": 993,
+          "request": 16384,
+          "width": 1793
+        }
+      }
+    },
+    {
+      "line": "\u001b]gb;0,0,1|1,1,4294967295,1,1200,800,1200,400,1,1,2,97,5,3,120,97,4294966800,121,32,4294967000,122,0,4294967295,1,1,1,5,1,1,97,4294967100,1,2,5,18,6,20,0,2,7,0,412,1,18,8,1,40,0,0,2,3,1048576|\u0007",
+      "response": {
+        "Snapshot": {
+          "input": {
+            "activeKeys": [
+              97,
+              5
+            ],
+            "keyHistory": {
+              "isTruncated": true,
+              "presses": [
+                {
+                  "id": 120,
+                  "key": 97,
+                  "time": 4294966800
+                },
+                {
+                  "id": 121,
+                  "key": 32,
+                  "time": 4294967000
+                },
+                {
+                  "id": 122,
+                  "key": 0,
+                  "time": 4294967295
+                }
+              ]
+            },
+            "releases": [
+              {
+                "key": 97,
+                "time": 4294967100
+              }
+            ],
+            "repeatKeys": [
+              5
+            ]
+          },
+          "stats": {
+            "failures": {
+              "failures": [
+                {
+                  "id": 5,
+                  "kind": 18
+                },
+                {
+                  "id": 6,
+                  "kind": 20
+                }
+              ],
+              "isTruncated": false
+            },
+            "memory": 1048576,
+            "missingLineCount": 3,
+            "transactions": {
+              "isTruncated": false,
+              "results": [
+                {
+                  "arrivalCount": 412,
+                  "failures": [
+                    {
+                      "kind": 18
+                    }
+                  ],
+                  "status": "Success",
+                  "transaction": 7
+                },
+                {
+                  "arrivalCount": 40,
+                  "failures": [],
+                  "status": "Incomplete",
+                  "transaction": 8
+                }
+              ]
+            },
+            "truncationCount": 2
+          },
+          "terminal": {
+            "dock": "Bottom",
+            "height": 800,
+            "textHeight": 400,
+            "textWidth": 1200,
+            "width": 1200
+          },
+          "time": 4294967295,
+          "version": 1
+        }
+      }
+    },
+    {
+      "line": "\u001b]gb;0,0,1|1,1,20,0,1,0,0,0,0,0,0|\u0007",
+      "response": {
+        "Snapshot": {
+          "input": {
+            "activeKeys": [],
+            "keyHistory": {
+              "isTruncated": false,
+              "presses": []
+            },
+            "releases": null,
+            "repeatKeys": null
+          },
+          "stats": null,
+          "terminal": null,
+          "time": 20,
+          "version": 1
+        }
+      }
+    },
+    {
+      "line": "\u001b]gb;0,0,1|1,1,30,0,0,0|\u0007",
+      "response": {
+        "Snapshot": {
+          "input": null,
+          "stats": null,
+          "terminal": null,
+          "time": 30,
+          "version": 1
+        }
+      }
+    },
+    {
+      "line": "\u001b]gb;0,0,1|2,9,2,3,0|\u0007",
+      "response": {
+        "Transaction": {
+          "result": {
+            "arrivalCount": 3,
+            "failures": [],
+            "status": "OverLimit",
+            "transaction": 9
+          }
+        }
+      }
+    },
+    {
+      "line": "\u001b]gb;0,0,1|2,10,3,0,0|\u0007",
+      "response": {
+        "Transaction": {
+          "result": {
+            "arrivalCount": 0,
+            "failures": [],
+            "status": "Abandonment",
+            "transaction": 10
+          }
+        }
+      }
+    },
+    {
+      "line": "\u001b]gb;0,0,1|3,37|the prompt's line has no request | 😀\u0007",
+      "response": {
+        "Error": {
+          "message": "the prompt's line has no request | 😀"
+        }
+      }
+    },
+    {
+      "line": "\u001b]gb;0,0,1|3,24|line one~nline two ~t ~a\u0007",
+      "response": {
+        "Error": {
+          "message": "line one\nline two ~ \u0007"
+        }
+      }
+    }
+  ],
+  "sequences": [
+    {
+      "events": [
+        "hello",
+        1,
+        2,
+        3
+      ],
+      "missing": [
+        0,
+        0,
+        0
+      ],
+      "name": "numbers in order"
+    },
+    {
+      "events": [
+        "hello",
+        1,
+        2,
+        5,
+        6
+      ],
+      "missing": [
+        0,
+        0,
+        2,
+        0
+      ],
+      "name": "a gap"
+    },
+    {
+      "events": [
+        "hello",
+        2
+      ],
+      "missing": [
+        1
+      ],
+      "name": "the first line missing"
+    },
+    {
+      "events": [
+        "hello",
+        1,
+        2,
+        3,
+        2,
+        3
+      ],
+      "missing": [
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "name": "a lower number"
+    },
+    {
+      "events": [
+        "hello",
+        1,
+        0,
+        0,
+        2
+      ],
+      "missing": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "name": "unnumbered lines"
+    },
+    {
+      "events": [
+        3,
+        7,
+        "hello",
+        2
+      ],
+      "missing": [
+        0,
+        0,
+        1
+      ],
+      "name": "lines before hello"
+    },
+    {
+      "events": [
+        "hello",
+        1,
+        2,
+        "hello",
+        1,
+        2
+      ],
+      "missing": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "name": "a new hello"
+    },
+    {
+      "events": [
+        "hello",
+        1,
+        "end",
+        5,
+        "hello",
+        1
+      ],
+      "missing": [
+        0,
+        0,
+        0
+      ],
+      "name": "lines after the end"
+    }
+  ],
+  "unknown_keys": [
+    "LeftShift",
+    "",
+    "ab",
+    "\u0007",
+    "",
+    "😀"
+  ],
+  "valid_lines": [
+    {
+      "body": "0,1,0,1|19,1,3,-4,8,32,32,0,0,16,16,200|",
+      "commands": [
+        {
+          "Blit": {
+            "area": {
+              "height": 32,
+              "width": 32,
+              "x": -4,
+              "y": 8
+            },
+            "image": 1,
+            "shade": 200,
+            "source": 3,
+            "sourceArea": {
+              "height": 16,
+              "width": 16,
+              "x": 0,
+              "y": 0
+            }
+          }
+        }
+      ],
+      "name": "a blit with negative coordinates",
+      "sequence": 1
+    },
+    {
+      "body": "0,2,0,2|21,1,3,2,0,0,319,1310720,-655360,65536,-2048,0,1,0,319,1350720,-685360,65236,-2148,1,7,5|Hello",
+      "commands": [
+        {
+          "SpanBatch": {
+            "image": 1,
+            "source": 3,
+            "spans": [
+              {
+                "du": 65536,
+                "dv": -2048,
+                "shade": 0,
+                "u": 1310720,
+                "v": -655360,
+                "x1": 0,
+                "x2": 319,
+                "y": 0
+              },
+              {
+                "du": 65236,
+                "dv": -2148,
+                "shade": 1,
+                "u": 1350720,
+                "v": -685360,
+                "x1": 0,
+                "x2": 319,
+                "y": 1
+              }
+            ]
+          }
+        },
+        {
+          "Title": {
+            "text": "Hello"
+          }
+        }
+      ],
+      "name": "a span batch with two spans and a title",
+      "sequence": 2
+    },
+    {
+      "body": "0,4294967295,0,3|6,-2147483648,2147483647,14,0,2,4294967295,0,22,1,0|",
+      "commands": [
+        {
+          "Move": {
+            "x": -2147483648,
+            "y": 2147483647
+          }
+        },
+        {
+          "Palette": {
+            "colors": [
+              4294967295,
+              0
+            ],
+            "first": 0
+          }
+        },
+        {
+          "LineBatch": {
+            "image": 1,
+            "lines": []
+          }
+        }
+      ],
+      "name": "negative and large values and an empty list",
+      "sequence": 4294967295
+    },
+    {
+      "body": "0,0,0,2|7,5,4|a|b,c",
+      "commands": [
+        {
+          "Title": {
+            "text": "a|b,c"
+          }
+        },
+        {
+          "Maximize": {}
+        }
+      ],
+      "name": "strings that contain the separators",
+      "sequence": 0
+    },
+    {
+      "body": "0,12,0,1|16,1,3|䀁耀䀁",
+      "commands": [
+        {
+          "Frame": {
+            "image": 1,
+            "pixels": [
+              1,
+              16384
+            ]
+          }
+        }
+      ],
+      "name": "pixels above one unit",
+      "sequence": 12
+    },
+    {
+      "body": "0,3,0,1|7,13|FIRST~nSECOND",
+      "commands": [
+        {
+          "Title": {
+            "text": "FIRST\nSECOND"
+          }
+        }
+      ],
+      "name": "a title with an escaped line break",
+      "sequence": 3
+    },
+    {
+      "body": "0,0,1,3,212||佝鱫䔍栂ꝰ蔺罴䎓啊賌妙稳妘댳妘痳務늻糗装婆蔪鈐褔抖锠䄔搵ꩆꑤ諌厝漷腾拂旅譊鞕沨鵕皦뵝蚆赍驛疶꣯闙枻齯䇾莃螆二弛礱멪곌릹䬋颗錜ꅜꬪꝘ嬆ꋙ笶ꗘ묞ꀹ蜡꘸有ꌹ圹꒸霕ꆹ뜭Ꞹ伃ꉹ漳ꕸ꼛ꃹ鼧꛸缏ꏹ娿酨佃蘃炘䋆瘫뇘䧀긗끸䟅䄿䤄谢䨈䤤槭놽嚟䩝我䀁",
+      "commands": [
+        {
+          "Image": {
+            "hasPivot": false,
+            "height": 2,
+            "image": 0,
+            "pivot": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pixels": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "width": 2
+          }
+        },
+        {
+          "Image": {
+            "hasPivot": false,
+            "height": 1,
+            "image": 1,
+            "pivot": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pixels": [
+              70,
+              71,
+              72,
+              73,
+              74,
+              75,
+              76,
+              77,
+              78,
+              79,
+              80,
+              81,
+              82,
+              83,
+              84,
+              85,
+              86,
+              87,
+              88,
+              89,
+              90,
+              91,
+              92,
+              93,
+              94,
+              95,
+              96,
+              97,
+              98,
+              99,
+              100,
+              101,
+              102,
+              103,
+              104,
+              105,
+              106,
+              107,
+              108,
+              109,
+              110,
+              111,
+              112,
+              113,
+              114,
+              115,
+              116,
+              117,
+              118,
+              119,
+              120,
+              121,
+              122,
+              123,
+              124,
+              125,
+              126,
+              127,
+              128,
+              129,
+              130,
+              131,
+              132,
+              133,
+              134,
+              135,
+              136,
+              137,
+              138,
+              139,
+              140,
+              141,
+              142,
+              143,
+              144,
+              145,
+              146,
+              147,
+              148,
+              149,
+              150,
+              151,
+              152,
+              153,
+              154,
+              155,
+              156,
+              157,
+              158,
+              159,
+              160,
+              161,
+              162,
+              163,
+              164,
+              165,
+              166,
+              167,
+              168,
+              169,
+              170,
+              171,
+              172,
+              173,
+              174,
+              175,
+              176,
+              177,
+              178,
+              179,
+              180,
+              181,
+              182,
+              183,
+              184,
+              185,
+              186,
+              187,
+              188,
+              189,
+              190,
+              191,
+              192,
+              193,
+              194,
+              195,
+              196,
+              197,
+              198,
+              199
+            ],
+            "width": 130
+          }
+        },
+        {
+          "Image": {
+            "hasPivot": true,
+            "height": 2,
+            "image": 2,
+            "pivot": {
+              "x": -3.0,
+              "y": 5.0
+            },
+            "pixels": [
+              0,
+              199
+            ],
+            "width": 1
+          }
+        }
+      ],
+      "name": "an upload file of greybel pack 1.0.3",
+      "sequence": 0
+    }
+  ]
+}

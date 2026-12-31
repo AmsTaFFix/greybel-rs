@@ -5,9 +5,11 @@ input_file: greybel-transpiler/tests/fixtures/greybel/scripts/classes.src
 ---
 === default
 Animal={}
+Animal.__classID="Animal"
 Animal.sound="..."
 Animal.count=0
 Animal.constructor=function(name,age=3)
+if self.__classID then self.classID=self.__classID
 self.tags=[0]
 self.name=name
 self.age=age
@@ -21,11 +23,15 @@ Animal.create=function(name,age=3)
 return (new self).constructor(@name,@age)
 end function
 Dog=new Animal
+Dog.__classID="Dog"
 Dog.sound="woof"
 Puppy=new Dog
+Puppy.__classID="Puppy"
 Puppy.sound="yip"
 Point={}
+Point.__classID="Point"
 Point.constructor=function
+if self.__classID then self.classID=self.__classID
 self.x=1
 return self
 end function
@@ -33,7 +39,9 @@ Point.create=function
 return (new self).constructor
 end function
 Bag={}
+Bag.__classID="Bag"
 Bag.constructor=function
+if self.__classID then self.classID=self.__classID
 self.items=[]
 return self
 end function
@@ -49,9 +57,11 @@ print([Point.create.x,Point.hasIndex("x"),Bag.create.items,Bag.create isa Bag,An
 === uglify
 globals.I=globals
 J={}
+J.__classID="Animal"
 J.sound="..."
 J.count=0
 J.constructor=function(Y,U=3)
+if self.__classID then self.classID=self.__classID
 self.tags=[0]
 self.name=Y
 self.age=U
@@ -65,11 +75,15 @@ J.create=function(Y,U=3)
 return (new self).constructor(@Y,@U)
 end function
 K=new J
+K.__classID="Dog"
 K.sound="woof"
 L=new K
+L.__classID="Puppy"
 L.sound="yip"
 M={}
+M.__classID="Point"
 M.constructor=function
+if self.__classID then self.classID=self.__classID
 self.x=1
 return self
 end function
@@ -77,7 +91,9 @@ M.create=function
 return (new self).constructor
 end function
 N={}
+N.__classID="Bag"
 N.constructor=function
+if self.__classID then self.classID=self.__classID
 self.items=[]
 return self
 end function
@@ -92,9 +108,11 @@ print([O.speak,Q.speak,R.speak,O.age,Q.age,R isa L,R isa K,O.tags,Q.tags])
 print([M.create.x,M.hasIndex("x"),N.create.items,N.create isa N,J.count])
 === beautify
 Animal = {}
+Animal.__classID = "Animal"
 Animal.sound = "..."
 Animal.count = 0
 Animal.constructor = function(name, age = 3)
+	if self.__classID then self.classID = self.__classID
 	self.tags = [ 0 ]
 	self.name = name
 	self.age = age
@@ -108,11 +126,15 @@ Animal.create = function(name, age = 3)
 	return (new self).constructor(@name, @age)
 end function
 Dog = new Animal
+Dog.__classID = "Dog"
 Dog.sound = "woof"
 Puppy = new Dog
+Puppy.__classID = "Puppy"
 Puppy.sound = "yip"
 Point = {}
+Point.__classID = "Point"
 Point.constructor = function
+	if self.__classID then self.classID = self.__classID
 	self.x = 1
 	return self
 end function
@@ -120,7 +142,9 @@ Point.create = function
 	return (new self).constructor
 end function
 Bag = {}
+Bag.__classID = "Bag"
 Bag.constructor = function
+	if self.__classID then self.classID = self.__classID
 	self.items = []
 	return self
 end function

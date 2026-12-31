@@ -1,0 +1,16 @@
+[project]
+kind = "app"
+# Held back from the 2026-12 release until it is tested on Windows; restore `tag = "greyhack-browser/v{version}"` to release it.
+release = false
+uses = ["rs/greyhack-browser-bridge"]
+
+# Calls the Rust bridge and requires ULTRALIGHT_SDK, extracted by .github/scripts/download-ultralight.sh. CI omits suite
+# `browser` while this project has `release = false`; run it with `reman test browser`.
+[tasks.bridge]
+suite = "browser"
+run = "dotnet test --solution GreyHackBrowser.slnx"
+
+# Patches the installed game's assemblies: needs GREY_HACK_PATH or GREY_HACK_MANAGED_PATH.
+[tasks.game]
+suite = "game"
+run = "dotnet test --project game-tests"

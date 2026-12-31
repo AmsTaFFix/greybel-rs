@@ -1,5 +1,3 @@
-//! Matches captures to source assets using dimensions, glyph rectangles, and fingerprints.
-
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::fs;
@@ -11,7 +9,6 @@ use text_mesh_font::{FontAsset, SpriteAsset};
 
 use crate::reference::{PathContext, ReferenceError};
 
-/// Asset's atlas size and count and the rectangles of its glyphs, by unicode (a sprite's by glyph index).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssetRecord {
     pub atlas_width: u16,
@@ -20,7 +17,6 @@ pub struct AssetRecord {
     pub rects: Vec<RecordedRect>,
 }
 
-/// Glyph location in its asset's atlases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 pub struct RecordedRect {
     pub unicode: u32,
@@ -31,7 +27,6 @@ pub struct RecordedRect {
     pub atlas: u8,
 }
 
-/// Record the reference project writes for each asset of a capture (`assets/<name>.json`).
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CapturedAsset {
@@ -43,9 +38,8 @@ struct CapturedAsset {
 }
 
 impl AssetRecord {
-    /// Record of `font`, if it has atlases.
     #[must_use]
-    pub fn of_font(font: &FontAsset) -> Option<Self> {
+    pub fn from_font(font: &FontAsset) -> Option<Self> {
         let atlas = font.atlas?;
 
         Some(Self {
@@ -67,9 +61,8 @@ impl AssetRecord {
         })
     }
 
-    /// Record of `sprites`, if its texture size is known; a sprite sheet is no atlas of a font, so it counts none.
     #[must_use]
-    pub fn of_sprites(sprites: &SpriteAsset) -> Option<Self> {
+    pub fn from_sprites(sprites: &SpriteAsset) -> Option<Self> {
         let texture = sprites.texture?;
 
         Some(Self {
@@ -92,7 +85,6 @@ impl AssetRecord {
         })
     }
 
-    /// Computes a hex SHA-256 fingerprint from atlas dimensions, atlas count, and available glyph rectangles keyed by Unicode.
     #[must_use]
     pub fn fingerprint(&self) -> String {
         let mut rects: Vec<&RecordedRect> =
@@ -124,21 +116,18 @@ impl AssetRecord {
     }
 }
 
-/// Fingerprint of every asset record (`<name>.json`) in `folder`, by asset name.
-///
-/// # Errors
-/// When a record can't be read.
 pub fn fingerprints_of_records(folder: &Path) -> Result<BTreeMap<String, String>, ReferenceError> {
     let mut fingerprints = BTreeMap::new();
 
-    for entry in fs::read_dir(folder).at(folder)? {
-        let path = entry.at(folder)?.path();
+    for entry in fs::read_dir(folder).with_path(folder)? {
+        let path = entry.with_path(folder)?.path();
 
         if path.extension().is_none_or(|extension| extension != "json") {
             continue;
         }
 
-        let asset: CapturedAsset = serde_json::from_str(&fs::read_to_string(&path).at(&path)?)?;
+        let asset: CapturedAsset =
+            serde_json::from_str(&fs::read_to_string(&path).with_path(&path)?)?;
         let record = AssetRecord {
             atlas_width: asset.atlas_width,
             atlas_height: asset.atlas_height,
@@ -152,10 +141,8 @@ pub fn fingerprints_of_records(folder: &Path) -> Result<BTreeMap<String, String>
     Ok(fingerprints)
 }
 
-/// Fingerprints `Capture::write_asset_fingerprints` wrote to `path`, by asset name.
-///
-/// # Errors
-/// When `path` can't be read.
 pub fn read_fingerprints(path: &Path) -> Result<BTreeMap<String, String>, ReferenceError> {
-    Ok(serde_json::from_str(&fs::read_to_string(path).at(path)?)?)
+    Ok(serde_json::from_str(
+        &fs::read_to_string(path).with_path(path)?,
+    )?)
 }

@@ -1,12 +1,10 @@
-//! Random-input tests asserting that no dialect's lexer or parser panics. `FUZZ_INPUTS` increases the input count.
-
 use greybel_core::{Dialect, Version};
 
-use crate::support::fuzz::{NamedParse, input_count, panicking_inputs, parse_all_modes};
+use crate::support::fuzz::{NamedParse, panicking_inputs, parse_all_modes, read_input_count};
 
 #[test]
 fn should_not_panic_on_random_input() {
-    let inputs = input_count();
+    let input_count = read_input_count();
     let dialects: [NamedParse; 4] = [
         ("MiniScript latest", |s| {
             parse_all_modes(Dialect::MiniScript, Version::Latest, s)
@@ -22,7 +20,7 @@ fn should_not_panic_on_random_input() {
         }),
     ];
 
-    let report = panicking_inputs(inputs, &dialects);
+    let report = panicking_inputs(input_count, &dialects);
 
     assert!(
         report.is_empty(),

@@ -4,11 +4,11 @@ use greyhack_behaviour::{
 };
 use greyhack_world_core::{Port, User};
 use greyhack_world_creation::{
-    DeviceLayout, ForwardLayout, LanNodeLayout, NetworkLayout, router_computer,
+    DeviceLayout, ForwardLayout, LanNodeLayout, NetworkLayout, generate_router_computer,
 };
 use greyhack_world_libraries::{ComputerDraft, Library, NodeDraft, RouterDraft};
 
-fn router(kind: DeviceKind, local_ip: &str) -> RouterDraft {
+fn create_router(kind: DeviceKind, local_ip: &str) -> RouterDraft {
     let kernel = Library {
         kind: LibraryKind::KernelRouter,
         version: "1.0.0".to_owned(),
@@ -21,7 +21,7 @@ fn router(kind: DeviceKind, local_ip: &str) -> RouterDraft {
         wifi_password: "wifi".to_owned(),
         firewall_rules: Vec::new(),
         firewall_active: true,
-        computer: Box::new(router_computer(
+        computer: Box::new(generate_router_computer(
             &mut Rng::new(1),
             kind,
             local_ip,
@@ -32,34 +32,33 @@ fn router(kind: DeviceKind, local_ip: &str) -> RouterDraft {
     }
 }
 
-/// Gives `computer` the files its startup checks need (`Computer.CheckInicio`).
-pub fn startup_files(computer: &mut ComputerDraft) {
+pub fn add_startup_files(computer: &mut ComputerDraft) {
     let filesystem = &mut computer.filesystem;
     let root = filesystem.root();
 
     for (path, _) in STARTUP_FILES {
         let (folder, name) = path.rsplit_once('/').expect("an absolute path");
-        let parent = filesystem.folder(folder, false).unwrap_or_else(|| {
+        let parent = filesystem.find_folder(folder, false).unwrap_or_else(|| {
             filesystem.add(
                 root,
-                NodeDraft::folder(
+                NodeDraft::new_folder(
                     folder.trim_start_matches('/'),
                     ROOT_USER,
-                    PermissionSet::default_for(true),
+                    PermissionSet::from_folder_flag(true),
                 ),
             )
         });
-        let permissions = PermissionSet::default_for(false);
-        let node = match StartupContent::of(path) {
+        let permissions = PermissionSet::from_folder_flag(false);
+        let node = match StartupContent::from_path(path) {
             StartupContent::Library => {
                 let data = FileData {
                     kind: FileKind::Library,
                     ..FileData::default()
                 };
-                let mut node = NodeDraft::file(name, ROOT_USER, permissions, data);
+                let mut node = NodeDraft::new_file(name, ROOT_USER, permissions, data);
 
                 node.library = Some(Box::new(Library {
-                    kind: LibraryKind::of_file(name).expect("a library"),
+                    kind: LibraryKind::from_file_name(name).expect("a library"),
                     version: "1.0.0".to_owned(),
                     zones: Vec::new(),
                 }));
@@ -67,7 +66,7 @@ pub fn startup_files(computer: &mut ComputerDraft) {
                 node
             }
             StartupContent::Text => {
-                NodeDraft::file(name, ROOT_USER, permissions, FileData::text(""))
+                NodeDraft::new_file(name, ROOT_USER, permissions, FileData::from_text(""))
             }
             StartupContent::Binary => {
                 let data = FileData {
@@ -75,7 +74,7 @@ pub fn startup_files(computer: &mut ComputerDraft) {
                     ..FileData::default()
                 };
 
-                NodeDraft::file(name, ROOT_USER, permissions, data)
+                NodeDraft::new_file(name, ROOT_USER, permissions, data)
             }
         };
 
@@ -83,18 +82,16 @@ pub fn startup_files(computer: &mut ComputerDraft) {
     }
 }
 
-fn computer(name: &str, local_ip: &str, player: bool) -> Box<ComputerDraft> {
+fn create_computer(name: &str, local_ip: &str, is_player: bool) -> Box<ComputerDraft> {
     Box::new(ComputerDraft {
-        is_player: player,
+        is_player,
         users: vec![User::new("root", "root"), User::new("alice", "secret")],
         ..ComputerDraft::new(name, local_ip)
     })
 }
 
-/// A network like the game's test network: the main router 192.168.1.1 with the player's computer and one forwarding
-/// SSH to a computer behind the LAN router 172.16.3.1, a hub under it with one more computer.
-pub fn layout() -> NetworkLayout {
-    let mut server = computer("server", "172.16.3.7", false);
+pub fn create_layout() -> NetworkLayout {
+    let mut server = create_computer("server", "172.16.3.7", false);
 
     server.ports.push(Port {
         number: 22,
@@ -104,7 +101,7 @@ pub fn layout() -> NetworkLayout {
         visible: true,
     });
 
-    let node = |parent: Option<usize>, gateway: &str, device: DeviceLayout| LanNodeLayout {
+    let create_node = |parent: Option<usize>, gateway: &str, device: DeviceLayout| LanNodeLayout {
         parent,
         gateway: gateway.to_owned(),
         device,
@@ -113,20 +110,20 @@ pub fn layout() -> NetworkLayout {
     NetworkLayout {
         kind: NetworkKind::Residential,
         public_ip: "45.45.45.45".to_owned(),
-        position: greyhack_behaviour::position_for_ip("45.45.45.45"),
+        position: greyhack_behaviour::calculate_position_for_ip("45.45.45.45"),
         domain: String::new(),
         contact: None,
         admin: None,
-        disabled: false,
+        inactive: false,
         net_speed: greyhack_behaviour::DEFAULT_NET_SPEED,
-        rental_admin: false,
+        has_rental_admin: false,
         library_choices: Vec::new(),
         nodes: vec![
-            node(
+            create_node(
                 None,
                 "",
                 DeviceLayout::Router {
-                    draft: router(DeviceKind::Router, "192.168.1.1"),
+                    draft: create_router(DeviceKind::Router, "192.168.1.1"),
                     ports: Vec::new(),
                     forwards: vec![ForwardLayout {
                         number: 2222,
@@ -135,26 +132,26 @@ pub fn layout() -> NetworkLayout {
                     }],
                 },
             ),
-            node(
+            create_node(
                 Some(0),
                 "192.168.1.1",
-                DeviceLayout::Computer(computer("test", "192.168.1.6", true)),
+                DeviceLayout::Computer(create_computer("test", "192.168.1.6", true)),
             ),
-            node(
+            create_node(
                 Some(0),
                 "",
                 DeviceLayout::Router {
-                    draft: router(DeviceKind::Router, "172.16.3.1"),
+                    draft: create_router(DeviceKind::Router, "172.16.3.1"),
                     ports: Vec::new(),
                     forwards: Vec::new(),
                 },
             ),
-            node(Some(2), "172.16.3.1", DeviceLayout::Computer(server)),
-            node(Some(2), "", DeviceLayout::Hub),
-            node(
+            create_node(Some(2), "172.16.3.1", DeviceLayout::Computer(server)),
+            create_node(Some(2), "", DeviceLayout::Hub),
+            create_node(
                 Some(4),
                 "172.16.3.1",
-                DeviceLayout::Computer(computer("hub pc", "172.16.3.9", false)),
+                DeviceLayout::Computer(create_computer("hub pc", "172.16.3.9", false)),
             ),
         ],
     }

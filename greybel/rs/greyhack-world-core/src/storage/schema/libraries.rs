@@ -1,9 +1,7 @@
-//! Library identities shared by files, ports, and router kernels.
-
 use greyhack_world_storage::TableSet;
 
-pub(super) const GROUP: TableSet = TableSet::new(
-    "-- one library per kind and version (`VersionsControl`), shared by every file, port and router of that version
+pub(super) const TABLES: TableSet = TableSet::new(
+    "-- one identity per kind and version (`VersionsControl`), shared by files, ports, routers
 CREATE TABLE IF NOT EXISTS libraries (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     kind    INTEGER NOT NULL,
@@ -11,7 +9,7 @@ CREATE TABLE IF NOT EXISTS libraries (
     UNIQUE (kind, version)
 );
 
--- the newest version of each library kind (`VersionsControl.lastLibs`), what repositories install
+-- newest version per kind (`VersionsControl.lastLibs`), installed by repositories
 CREATE TABLE IF NOT EXISTS library_latest (
     kind       INTEGER PRIMARY KEY,
     library_id INTEGER NOT NULL REFERENCES libraries(id)

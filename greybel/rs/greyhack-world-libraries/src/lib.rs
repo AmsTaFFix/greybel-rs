@@ -1,13 +1,5 @@
 #![deny(clippy::await_holding_refcell_ref)]
 
-//! The Grey Hack libraries domain: library zones and weaknesses, version releases and reports,
-//! Metaxploit scans and sessions, overflow rewards, debug libraries, and the exploit shop.
-//!
-//! [`LibraryModule`] registers the domain schema, services, version-check routine, and the
-//! capabilities used by core and intrusion. The composition root registers [`routes::register`]
-//! for its concrete world. Public entities, object handles, failures, and services are re-exported
-//! at the crate root; repositories remain private to the domain.
-
 pub mod generation;
 pub mod model;
 pub mod objects;
@@ -42,36 +34,25 @@ pub use services::report::{
 pub use services::shop::failure::ExploitShopFailure;
 pub use services::shop::purchase::ExploitPurchase;
 pub use services::{
-    Debug, ExploitService, Generator, LibraryService, Metaxploit, OverflowService, Shop,
-    UpdateService, VersionService,
+    DebugService, ExploitService, LibraryFileService, LibraryService, Metaxploit, OverflowService,
+    ShopService, UpdateService, VersionService,
 };
 use storage::{
     DebugRepository, ExploitRepository, LibraryRepository, LibraryVersionRepository,
     ReverseShellRepository,
 };
 
-/// Services and repositories of the libraries domain.
 #[derive(Clone)]
 pub struct LibraryModule {
-    /// Generated-draft persistence with full library entities.
     pub libraries: Rc<LibraryService>,
-    /// Library files, zones, and weaknesses.
-    pub generator: Rc<Generator>,
-    /// Version releases, weakness uses, and exploit reports.
+    pub generator: Rc<LibraryFileService>,
     pub versions: Rc<VersionService>,
-    /// Metaxploit scans, sessions, and reverse shells.
     pub metaxploit: Rc<Metaxploit>,
-    /// Overflow requirements, rewards, and logs.
     pub overflows: Rc<OverflowService>,
-    /// Exploit scripts and descriptions.
     pub exploits: Rc<ExploitService>,
-    /// Debug accounts, libraries, and zero-days.
-    pub debug: Rc<Debug>,
-    /// Exploit catalog, coupons, and purchases.
-    pub shop: Rc<Shop>,
-    /// Network-reported library updates.
+    pub debug: Rc<DebugService>,
+    pub shop: Rc<ShopService>,
     pub updates: Rc<UpdateService>,
-    /// Scheduled library-version check.
     pub check: Rc<LibraryCheck>,
 }
 
@@ -82,9 +63,9 @@ impl LibraryModule {
         let db = world.db().clone();
         let libraries = Rc::new(LibraryRepository::new(
             db.clone(),
-            registry.get(),
-            registry.get(),
-            registry.get(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
         ));
         let library_versions = Rc::new(LibraryVersionRepository::new(db.clone()));
         let exploits = Rc::new(ExploitRepository::new(db.clone()));
@@ -92,25 +73,32 @@ impl LibraryModule {
         let reverse_shells = Rc::new(ReverseShellRepository::new(db));
 
         let library_service = Rc::new(LibraryService::new(libraries.clone()));
-        let generator = Rc::new(Generator::new(libraries.clone(), registry.get()));
-        let shop = Rc::new(Shop::new(registry, exploits.clone(), libraries.clone()));
+        let generator = Rc::new(LibraryFileService::new(
+            libraries.clone(),
+            registry.request(),
+        ));
+        let shop = Rc::new(ShopService::new(
+            registry,
+            exploits.clone(),
+            libraries.clone(),
+        ));
         let versions = Rc::new(VersionService::new(
             world,
             libraries.clone(),
             library_versions.clone(),
-            registry.get(),
-            registry.get(),
-            registry.get(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
         ));
         let updates = Rc::new(UpdateService::new(
             world,
             libraries.clone(),
             library_versions,
-            registry.get(),
-            registry.get(),
-            registry.get(),
-            registry.get(),
-            registry.get(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
         ));
 
         Self {
@@ -120,32 +108,31 @@ impl LibraryModule {
             metaxploit: Rc::new(Metaxploit::new(
                 world,
                 reverse_shells,
-                registry.get(),
-                registry.get(),
-                registry.get(),
-                registry.get(),
-                registry.get(),
+                registry.request(),
+                registry.request(),
+                registry.request(),
+                registry.request(),
+                registry.request(),
             )),
             overflows: Rc::new(OverflowService::new(registry)),
             exploits: Rc::new(ExploitService::new(exploits)),
-            debug: Rc::new(Debug::new(
+            debug: Rc::new(DebugService::new(
                 world,
                 debug,
-                registry.get(),
-                registry.get(),
-                registry.get(),
-                registry.get(),
-                registry.get(),
-                registry.get(),
-                registry.get(),
+                registry.request(),
+                registry.request(),
+                registry.request(),
+                registry.request(),
+                registry.request(),
+                registry.request(),
+                registry.request(),
             )),
             shop,
             updates,
-            check: Rc::new(LibraryCheck::new(world, registry.get(), scheduler)),
+            check: Rc::new(LibraryCheck::new(world, registry.request(), scheduler)),
         }
     }
 
-    /// Returns the libraries schema in creation order.
     #[must_use]
     pub fn schema() -> DomainSchema {
         DomainSchema::new(

@@ -1,11 +1,8 @@
-//! Mail accounts and the SMTP users of a mail server: creation, authentication, and restoring.
-
 use greyhack_behaviour::{DEFAULT_MAIL_DOMAIN, ServiceId, is_lan_ip, is_valid_ip, verify_password};
 use greyhack_world_core::{ComputerId, Login, Result};
 
 use crate::{Email, Mail, MailAccount, SmtpFailure};
 
-/// Methods of [`World`] for npcs mail accounts.
 impl Mail {
     pub async fn smtp_users(
         &self,
@@ -17,16 +14,16 @@ impl Mail {
             return Ok(Err(SmtpFailure::InvalidAddress));
         }
 
-        if self.networks.topology.computer(from).await?.is_none() {
+        if self.networks.topology.find_computer(from).await?.is_none() {
             return Ok(Err(SmtpFailure::HostDown));
         }
 
         let target = if is_lan_ip(address) {
-            match self.networks.topology.router_of(from).await? {
+            match self.networks.topology.find_router_of(from).await? {
                 Some(router) => {
                     self.networks
                         .topology
-                        .device(router.network, address)
+                        .find_device(router.network, address)
                         .await?
                 }
                 None => None,
@@ -34,19 +31,19 @@ impl Mail {
         } else {
             let Some(router) = self
                 .network_generation
-                .router_or_generate(&self.world, address)
+                .find_or_generate_router(&self.world, address)
                 .await?
             else {
                 return Ok(Err(SmtpFailure::UnknownAddress));
             };
-            let table = self.networks.lan.port_table(router).await?;
+            let table = self.networks.lan.build_port_table(router).await?;
             let Some(entry) = table.iter().find(|entry| entry.number == port) else {
                 return Ok(Err(SmtpFailure::MissingPort(port)));
             };
             let Some(network) = self
                 .networks
                 .routers
-                .router(router)
+                .find_router(router)
                 .await?
                 .map(|router| router.network)
             else {
@@ -55,12 +52,12 @@ impl Mail {
             let target = self
                 .networks
                 .topology
-                .device(network, &entry.lan_ip)
+                .find_device(network, &entry.lan_ip)
                 .await?;
             let valid = match target {
                 Some(target) => self
                     .computers
-                    .port(target, entry.port.number)
+                    .find_port(target, entry.port.number)
                     .await?
                     .is_some_and(|open| open.service == ServiceId::Smtp),
                 None => false,
@@ -78,7 +75,7 @@ impl Mail {
         let has_smtp = self
             .computers
             .processes
-            .ports(target)
+            .list_ports(target)
             .await?
             .iter()
             .any(|open| open.service == ServiceId::Smtp);
@@ -94,7 +91,7 @@ impl Mail {
         Ok(self
             .computers
             .users
-            .users(computer)
+            .list_users(computer)
             .await?
             .into_iter()
             .map(|user| user.name)
@@ -105,7 +102,7 @@ impl Mail {
         Ok(self
             .networks
             .topology
-            .router_of(computer)
+            .find_router_of(computer)
             .await?
             .map(|router| router.domain)
             .filter(|domain| !domain.is_empty())
@@ -146,12 +143,11 @@ impl Mail {
         Ok(true)
     }
 
-    /// Removes an account when a fixture deletes it while a MetaMail object is still alive.
     pub async fn delete_mail_account(&self, address: &str) -> Result<()> {
         self.rows.remove_mail_account(address).await
     }
 
-    pub async fn mail_login(&self, address: &str, password: &str) -> Result<Login> {
+    pub async fn authenticate_mail_account(&self, address: &str, password: &str) -> Result<Login> {
         let valid = self
             .rows
             .mail_account(address)
@@ -191,7 +187,7 @@ impl Mail {
         &self,
         address: &str,
         password: &str,
-        generated: bool,
+        has_npc_contents: bool,
         emails: &[Email],
     ) -> Result<()> {
         self.rows.insert_mail_account(address, password).await?;
@@ -208,6 +204,6 @@ impl Mail {
             }
         }
 
-        self.rows.set_npc_contents(address, generated).await
+        self.rows.set_npc_contents(address, has_npc_contents).await
     }
 }

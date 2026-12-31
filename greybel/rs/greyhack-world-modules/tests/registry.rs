@@ -7,8 +7,8 @@ use super::support::registry::{Call, FirstService, Provider, SecondService};
 #[test]
 fn should_resolve_registered_services_on_first_use() {
     let registry = Rc::new(Registry::new(7_u32));
-    let service = registry.get::<String>();
-    let call = registry.get::<dyn Call>();
+    let service = registry.request::<String>();
+    let call = registry.request::<dyn Call>();
 
     assert_eq!(registry.missing_services().len(), 2);
 
@@ -24,7 +24,7 @@ fn should_resolve_registered_services_on_first_use() {
 #[test]
 fn should_name_an_unregistered_dependency_on_first_use() {
     let registry = Rc::new(Registry::new(()));
-    let missing = registry.get::<dyn Call>();
+    let missing = registry.request::<dyn Call>();
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| missing.call()));
     let error = panic.expect_err("an unregistered dependency panics");
     let text = error
@@ -42,10 +42,10 @@ fn should_name_an_unregistered_dependency_on_first_use() {
 fn should_allow_two_services_to_depend_on_each_other() {
     let registry = Rc::new(Registry::new(()));
     let first = Rc::new(FirstService {
-        other: registry.get(),
+        other: registry.request(),
     });
     let second = Rc::new(SecondService {
-        other: registry.get(),
+        other: registry.request(),
     });
 
     registry.register_service(first.clone());

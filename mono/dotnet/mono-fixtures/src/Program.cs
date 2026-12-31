@@ -3,7 +3,7 @@ using MonoFixtures.Output;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
-IFixtureBuilder[] all =
+IFixtureBuilder[] builders =
 [
     new NumberFixtureBuilder(),
     new CaseTableBuilder(),
@@ -11,7 +11,7 @@ IFixtureBuilder[] all =
     new CollationFixtureBuilder(),
     new DictionaryFixtureBuilder(),
 ];
-foreach (IFixtureBuilder fixtures in all)
+foreach (IFixtureBuilder builder in builders)
 {
-    fixtures.Write(new Crate(fixtures.CrateName));
+    builder.Write(new Crate(builder.CrateName));
 }

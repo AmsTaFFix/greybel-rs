@@ -6,17 +6,15 @@ use zip::ZipArchive;
 
 use super::{BepInExInstallation, BepInExLauncher, BepInExRelease};
 use crate::error::{SetupError, SetupResult};
-use crate::game::GameLayout;
+use crate::game::{GameLayout, GameProcess, SystemGameProcess};
 
-/// Installs and removes BepInEx's loader and `core`, without changing `BepInEx/plugins` and `BepInEx/config`.
 pub struct BepInExInstaller<'a> {
     game: &'a GameLayout,
+    process: &'a dyn GameProcess,
 }
 
 impl<'a> BepInExInstaller<'a> {
-    /// BepInEx's own folders in `BepInEx`.
     const FOLDERS: [&'static str; 5] = ["core", "patchers", "cache", "unity-libs", "interop"];
-    /// The loader's files in the game's folder.
     const LOADER_FILES: [&'static str; 9] = [
         BepInExLauncher::FILE_NAME,
         "libdoorstop.dylib",
@@ -31,10 +29,14 @@ impl<'a> BepInExInstaller<'a> {
 
     #[must_use]
     pub fn new(game: &'a GameLayout) -> Self {
-        Self { game }
+        Self::with_process(game, &SystemGameProcess)
     }
 
-    /// Whether the game has `release`'s major and version.
+    #[must_use]
+    pub fn with_process(game: &'a GameLayout, process: &'a dyn GameProcess) -> Self {
+        Self { game, process }
+    }
+
     #[must_use]
     pub fn has_release(&self, release: &BepInExRelease) -> bool {
         BepInExInstallation::detect(self.game).is_some_and(|installation| {
@@ -42,11 +44,10 @@ impl<'a> BepInExInstaller<'a> {
         })
     }
 
-    /// Replaces the game's BepInEx with the one in the zip file `archive`.
     pub fn install(&self, archive: &Path) -> SetupResult<BepInExInstallation> {
-        let file = File::open(archive).map_err(SetupError::io(archive))?;
+        let file = File::open(archive).map_err(SetupError::map_io(archive))?;
         let mut zip =
-            ZipArchive::new(file).map_err(|error| Self::archive_error(archive, &error))?;
+            ZipArchive::new(file).map_err(|error| Self::create_archive_error(archive, &error))?;
 
         if !zip
             .file_names()
@@ -55,14 +56,15 @@ impl<'a> BepInExInstaller<'a> {
             return Err(SetupError::ArchiveNotBepInEx(archive.to_path_buf()));
         }
 
-        self.remove()?;
+        self.check_process()?;
+        self.remove_files()?;
         self.extract(archive, &mut zip)?;
 
         let installation = BepInExInstallation::detect(self.game)
             .ok_or_else(|| SetupError::BepInExAbsentAfterInstall(archive.to_path_buf()))?;
         let launcher = BepInExLauncher::new(self.game);
 
-        if let Some(architectures) = BepInExLauncher::architectures_for(installation.major)
+        if let Some(architectures) = BepInExLauncher::select_architectures(installation.major)
             && launcher.architectures().is_some()
         {
             launcher.prefer_architectures(architectures)?;
@@ -71,8 +73,21 @@ impl<'a> BepInExInstaller<'a> {
         Ok(installation)
     }
 
-    /// Removes BepInEx's loader, its own folders and its logs.
     pub fn remove(&self) -> SetupResult<()> {
+        self.check_process()?;
+
+        self.remove_files()
+    }
+
+    fn check_process(&self) -> SetupResult<()> {
+        if self.process.is_active(self.game) {
+            return Err(SetupError::GameActive);
+        }
+
+        Ok(())
+    }
+
+    fn remove_files(&self) -> SetupResult<()> {
         let folder = self.game.folder();
         let bepinex = self.game.bepinex_folder();
 
@@ -84,7 +99,7 @@ impl<'a> BepInExInstaller<'a> {
             let path = bepinex.join(name);
 
             if path.is_dir() {
-                std::fs::remove_dir_all(&path).map_err(SetupError::io(&path))?;
+                std::fs::remove_dir_all(&path).map_err(SetupError::map_io(&path))?;
             }
         }
 
@@ -108,32 +123,31 @@ impl<'a> BepInExInstaller<'a> {
         for index in 0..zip.len() {
             let mut entry = zip
                 .by_index(index)
-                .map_err(|error| Self::archive_error(archive, &error))?;
+                .map_err(|error| Self::create_archive_error(archive, &error))?;
             let Some(relative) = entry.enclosed_name() else {
                 continue;
             };
             let path = folder.join(relative);
 
             if entry.is_dir() {
-                std::fs::create_dir_all(&path).map_err(SetupError::io(&path))?;
+                std::fs::create_dir_all(&path).map_err(SetupError::map_io(&path))?;
 
                 continue;
             }
 
             if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).map_err(SetupError::io(parent))?;
+                std::fs::create_dir_all(parent).map_err(SetupError::map_io(parent))?;
             }
 
-            let mut output = File::create(&path).map_err(SetupError::io(&path))?;
+            let mut output = File::create(&path).map_err(SetupError::map_io(&path))?;
 
-            io::copy(&mut entry, &mut output).map_err(SetupError::io(&path))?;
+            io::copy(&mut entry, &mut output).map_err(SetupError::map_io(&path))?;
             Self::make_executable(&path, entry.unix_mode())?;
         }
 
         Ok(())
     }
 
-    /// Marks `run_bepinex.sh` and archive entries with executable permissions as executable for all users.
     #[cfg(unix)]
     fn make_executable(path: &Path, mode: Option<u32>) -> SetupResult<()> {
         use std::os::unix::fs::PermissionsExt;
@@ -147,12 +161,12 @@ impl<'a> BepInExInstaller<'a> {
         }
 
         let mut permissions = std::fs::metadata(path)
-            .map_err(SetupError::io(path))?
+            .map_err(SetupError::map_io(path))?
             .permissions();
 
         permissions.set_mode(permissions.mode() | 0o111);
 
-        std::fs::set_permissions(path, permissions).map_err(SetupError::io(path))
+        std::fs::set_permissions(path, permissions).map_err(SetupError::map_io(path))
     }
 
     #[cfg(not(unix))]
@@ -164,13 +178,13 @@ impl<'a> BepInExInstaller<'a> {
     fn remove_file(path: &Path) -> SetupResult<()> {
         match std::fs::remove_file(path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(SetupError::io(path)(error))
+                Err(SetupError::map_io(path)(error))
             }
             _ => Ok(()),
         }
     }
 
-    fn archive_error(archive: &Path, error: &zip::result::ZipError) -> SetupError {
+    fn create_archive_error(archive: &Path, error: &zip::result::ZipError) -> SetupError {
         SetupError::Archive {
             path: PathBuf::from(archive),
             message: error.to_string(),

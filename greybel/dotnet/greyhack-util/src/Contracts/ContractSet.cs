@@ -18,10 +18,17 @@ public sealed record Message(
 {
     public IReadOnlyList<string>? Senders { get; init; }
 
-    public bool IsTyped => Fields != null;
+    public string? Doc { get; init; }
+
+    public bool HasFields => Fields != null;
 }
 
-public sealed record Field(string Name, FieldType FieldType, bool Optional = false);
+public sealed record Field(string Name, FieldType FieldType, bool Optional = false)
+{
+    public string? Doc { get; init; }
+
+    public string? Default { get; init; }
+}
 
 public sealed record Direction(string Name, string IdEnum, IReadOnlyList<Message> Messages)
 {
@@ -30,7 +37,7 @@ public sealed record Direction(string Name, string IdEnum, IReadOnlyList<Message
     public const string ServerName = "Server";
     public const string ServerIdEnum = "IdServer";
 
-    public IEnumerable<Message> TypedMessages => Messages.Where(m => m.IsTyped);
+    public IEnumerable<Message> TypedMessages => Messages.Where(m => m.HasFields);
 }
 
 public sealed class ContractSet
@@ -55,7 +62,17 @@ public sealed class ContractSet
         GameVersion =
             game.GameVersion ?? throw new ContractException($"{GameFile} has no gameVersion");
         FieldTypes =
-            game.FieldTypes ?? throw new ContractException($"{GameFile} has no fieldTypes");
+        [
+            .. game.FieldTypes ?? throw new ContractException($"{GameFile} has no fieldTypes"),
+            .. extension.FieldTypes ?? [],
+        ];
+        foreach (var group in FieldTypes.GroupBy(f => f.Key).Where(g => g.Count() > 1))
+        {
+            string owner = game.FieldTypes.Any(f => f.Key == group.Key) ? GameFile : ExtensionFile;
+            throw new ContractException(
+                $"{ExtensionFile}: field type {group.Key} is already declared in {owner}"
+            );
+        }
         var fieldTypes = FieldTypes.ToDictionary(fieldType => fieldType.Key);
         Server = Merge(
             Direction.ServerName,
@@ -148,7 +165,11 @@ public sealed class ContractSet
                         $"{message.Name}.{f.Name}: unknown field type {f.FieldType}"
                     ),
                 f.Optional
-            ))
+            )
+            {
+                Doc = f.Doc,
+                Default = f.Default?.GetRawText(),
+            })
             .ToList();
         Field? window = null;
         if (message.Window != null)
@@ -171,6 +192,7 @@ public sealed class ContractSet
         return new Message(origin, message.Name, message.Id, message.Handler, window, fields)
         {
             Senders = message.Senders,
+            Doc = message.Doc,
         };
     }
 }

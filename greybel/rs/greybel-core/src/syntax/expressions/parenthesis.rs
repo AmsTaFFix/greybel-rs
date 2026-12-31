@@ -1,7 +1,7 @@
 use crate::ast::{AstNode, DumpContext, NodeFieldContainer, NodeId};
 use crate::error::ParseResult;
 use crate::lexer::Punct;
-use crate::parser::{Expect, ExprContext, Parser, PrefixRule, Trigger};
+use crate::parser::{Expectation, ExprContext, Parser, PrefixRule, Trigger};
 
 #[derive(Debug, Clone, PartialEq, NodeFieldContainer)]
 pub struct Parenthesis {
@@ -35,7 +35,7 @@ impl PrefixRule for ParenthesisRule {
 
         let expression = parser.parse_expr(None)?;
 
-        parser.require(Expect::Punct(Punct::RParen), Some(start.start))?;
+        parser.require(Expectation::Punct(Punct::RParen), Some(start.start))?;
 
         Ok(parser.alloc(Parenthesis { expression }, parser.span_from(&start)))
     }

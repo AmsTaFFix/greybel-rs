@@ -19,7 +19,7 @@ struct NodeOwner {
 
 impl ConstantTable {
     #[must_use]
-    pub fn of<'a>(asts: impl IntoIterator<Item = &'a Ast>) -> Self {
+    pub fn from_asts<'a>(asts: impl IntoIterator<Item = &'a Ast>) -> Self {
         let mut table = Self::default();
 
         for (file, ast) in asts.into_iter().enumerate() {
@@ -35,7 +35,7 @@ impl ConstantTable {
     }
 
     #[must_use]
-    pub fn get(&self, name: &str, entry: &str) -> Option<&str> {
+    pub fn constant_name(&self, name: &str, entry: &str) -> Option<&str> {
         if self.conflicts.contains(name) {
             return None;
         }
@@ -46,7 +46,7 @@ impl ConstantTable {
     }
 
     #[must_use]
-    pub fn variable_names_in(&self, ast: &Ast) -> FxHashSet<String> {
+    pub fn collect_variable_names(&self, ast: &Ast) -> FxHashSet<String> {
         let enum_assignments: FxHashSet<NodeId> = ast
             .nodes()
             .iter()

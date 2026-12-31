@@ -13,16 +13,13 @@ use crate::render::{GlyphRenderer, RenderedGlyph};
 use crate::render_plan::RenderPlan;
 use crate::settings::FontBuildSettings;
 
-/// Font asset (glyph table, kerning, material and atlas description) and its atlas images.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BuiltFont {
     pub asset: FontAsset,
     pub atlases: Vec<AtlasImage>,
-    /// Requested characters the font has no glyph for.
     pub unmapped_characters: Vec<char>,
 }
 
-/// Reproduces Unity Font Asset Creator font-file builds as a TMP font asset.
 pub struct FontBuilder<'a> {
     font: FontFile<'a>,
     settings: FontBuildSettings,
@@ -35,8 +32,6 @@ struct Placement {
 }
 
 impl<'a> FontBuilder<'a> {
-    /// # Errors
-    /// Returns an error if the font data cannot be decoded.
     pub fn new(data: &'a [u8], settings: FontBuildSettings) -> Result<Self, FontBuildError> {
         Ok(Self {
             font: FontFile::parse(data)?,
@@ -49,11 +44,9 @@ impl<'a> FontBuilder<'a> {
         &self.settings
     }
 
-    /// # Errors
-    /// Returns an error if the atlas cannot fit the margin or a glyph.
     pub fn build(&self) -> Result<BuiltFont, FontBuildError> {
         let settings = &self.settings;
-        let plan = RenderPlan::of(settings.render_mode);
+        let plan = RenderPlan::from_mode(settings.render_mode);
         let margin = plan.packing_margin();
 
         if settings.atlas_width <= margin || settings.atlas_height <= margin {
@@ -133,8 +126,6 @@ impl<'a> FontBuilder<'a> {
         })
     }
 
-    /// Requested characters with their glyphs, first occurrences only,
-    /// and the ones the font lacks.
     fn characters(&self) -> (Vec<(char, u16)>, Vec<char>) {
         let mut character_set = BTreeSet::new();
         let mut characters = Vec::new();
@@ -154,7 +145,6 @@ impl<'a> FontBuilder<'a> {
         (characters, unmapped_characters)
     }
 
-    /// Packs glyphs in `glyph_order` and opens another atlas when full; rectangle size includes twice the padding plus margin.
     fn pack(
         &self,
         rendered_glyphs: &[RenderedGlyph],
@@ -250,7 +240,6 @@ impl<'a> FontBuilder<'a> {
         atlases
     }
 
-    /// Returns pixel kerning at the sampling size between character glyphs, stored as the first glyph's advance adjustment.
     fn kerning(&self, characters: &[(char, u16)]) -> Vec<Kerning> {
         let mut by_glyph_id: BTreeMap<u16, Vec<char>> = BTreeMap::new();
 

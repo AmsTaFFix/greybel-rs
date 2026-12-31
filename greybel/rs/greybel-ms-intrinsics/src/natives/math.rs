@@ -33,14 +33,14 @@ pub fn atan(#[default(0)] y: f64, #[default(1)] x: f64) -> f64 {
     if x == 1.0 { y.atan() } else { y.atan2(x) }
 }
 
-fn bits(
+fn apply_bit_operation(
     i: f64,
     j: f64,
     sign: fn(bool, bool) -> bool,
     magnitude: fn(u64, u64) -> u64,
 ) -> Result<f64, IntrinsicError> {
-    let (a_negative, a) = number::sign_magnitude(i)?;
-    let (b_negative, b) = number::sign_magnitude(j)?;
+    let (a_negative, a) = number::to_sign_magnitude(i)?;
+    let (b_negative, b) = number::to_sign_magnitude(j)?;
 
     Ok(number::from_sign_magnitude(
         sign(a_negative, b_negative),
@@ -50,17 +50,17 @@ fn bits(
 
 #[native]
 pub fn bit_and(#[default(0)] i: f64, #[default(0)] j: f64) -> Result<f64, IntrinsicError> {
-    bits(i, j, |a, b| a & b, |a, b| a & b)
+    apply_bit_operation(i, j, |a, b| a & b, |a, b| a & b)
 }
 
 #[native]
 pub fn bit_or(#[default(0)] i: f64, #[default(0)] j: f64) -> Result<f64, IntrinsicError> {
-    bits(i, j, |a, b| a | b, |a, b| a | b)
+    apply_bit_operation(i, j, |a, b| a | b, |a, b| a | b)
 }
 
 #[native]
 pub fn bit_xor(#[default(0)] i: f64, #[default(0)] j: f64) -> Result<f64, IntrinsicError> {
-    bits(i, j, |a, b| a ^ b, |a, b| a ^ b)
+    apply_bit_operation(i, j, |a, b| a ^ b, |a, b| a ^ b)
 }
 
 #[native]

@@ -11,5 +11,5 @@ pub const PUNCTUATORS: &[Punct] = &[
     Punct::Conditional,
     Punct::Coalesce,
     Punct::OptionalDot,
-    Punct::Exist,
+    Punct::Exclamation,
 ];

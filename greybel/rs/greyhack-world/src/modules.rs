@@ -1,5 +1,3 @@
-//! Composition root of every domain service.
-
 use std::rc::Rc;
 
 use greyhack_world_core::{CoreModule, WorldRef};
@@ -16,47 +14,28 @@ use greyhack_world_shell::ShellModule;
 use greyhack_world_smart_devices::SmartDevicesModule;
 use greyhack_world_traces::TracesModule;
 
-/// Domain modules in dependency order.
 pub struct ModuleSet {
-    /// Base computers, files, and networks.
     pub core: Rc<CoreModule>,
-    /// Banks, coins, wallets, and the market.
     pub economy: Rc<EconomyModule>,
-    /// People, jobs, schedules, and mail.
     pub npcs: NpcModule,
-    /// Guilds, companies, and CrownShield.
     pub guilds: GuildModule,
-    /// Active and passive administrator traces.
     pub traces: TracesModule,
-    /// Package and computer services.
     pub services: Rc<ServicesModule>,
-    /// Cryptography, sniffers, and floods.
     pub intrusion: IntrusionModule,
-    /// Appliances, traffic, and CCTV.
     pub smart_devices: SmartDevicesModule,
-    /// Library content and exploit services.
     pub libraries: LibraryModule,
-    /// Shell sessions, launches, builds, and connections.
     pub shell: ShellModule,
-    /// Network and mission creation and restores.
     pub creation: CreationModule,
-    /// Player accounts, CTF, missions, and game over.
     pub player: PlayerModule,
-    /// Scheduling shared by the domain routine kinds.
     pub routines: Rc<crate::routines::RoutineService>,
 }
 
-/// An assembled module graph and its shared capabilities.
 pub struct WorldAssembly {
-    /// Domain services.
     pub modules: Rc<ModuleSet>,
-    /// Schemas, scheduler, routes, events, and work.
     pub assembly: Assembly,
-    /// Lazy services retained for the lifetime of the world.
     pub registry: Rc<Registry>,
 }
 
-/// Registers every module without resolving lazy service dependencies.
 pub fn assemble(world: &WorldRef) -> WorldAssembly {
     let registry = Rc::new(Registry::new(world.clone()));
 

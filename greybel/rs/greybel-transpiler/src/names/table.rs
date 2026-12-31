@@ -43,18 +43,18 @@ impl NameTable {
     }
 
     #[must_use]
-    pub fn get(&self, original: &str) -> Option<&str> {
+    pub fn alias(&self, original: &str) -> Option<&str> {
         self.aliases.get(original).map(AsRef::as_ref)
     }
 
     pub fn create(&mut self, original: &str) -> Option<&str> {
         self.insert(original);
 
-        self.get(original)
+        self.alias(original)
     }
 
     #[must_use]
-    pub fn next_length(&self) -> usize {
+    pub fn next_alias_length(&self) -> usize {
         let mut candidates = self.candidates.clone();
         let mut buffer = String::new();
 
@@ -102,8 +102,8 @@ impl NameTable {
 
         aliases.insert(original.clone(), name.clone());
         owners.insert(name, original.clone());
-        if let Some(previous) = owners.remove(original) {
-            self.assign(&previous);
+        if let Some(previous_owner) = owners.remove(original) {
+            self.assign(&previous_owner);
         }
     }
 }

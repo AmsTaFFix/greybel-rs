@@ -1,5 +1,3 @@
-//! Parsing and evaluation of Grey Hack's ten-character permission strings.
-
 use std::fmt;
 
 use crate::base::refusal::{Refusal, RuleResult};
@@ -12,7 +10,7 @@ const LEN: usize = 10;
 const TRIPLE: usize = 3;
 const MAX_CHANGE: usize = 3;
 
-/// Access-bit offset within an `rwx` triple; offset 0 is the folder flag.
+/// Offset 0 is the folder flag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Permission {
     Read = 1,
@@ -29,7 +27,6 @@ impl Permission {
         }
     }
 
-    /// Parses the `has_permission` argument: `r`, `w`, or `x` alone (`FileIntrinsics.has_permission`).
     #[must_use]
     pub fn from_mode(mode: &str) -> Option<Self> {
         let mut letters = mode.chars();
@@ -50,7 +47,6 @@ impl Permission {
     }
 }
 
-/// Account attributes used for permission checks, independent of world user records.
 #[derive(Debug, Clone, Copy)]
 pub struct Principal<'a> {
     pub name: &'a str,
@@ -73,22 +69,15 @@ impl<'a> Principal<'a> {
 pub struct PermissionSet([u8; LEN]);
 
 impl PermissionSet {
-    /// `drwxrwx---`: only the owner and the group use the folder.
     pub const GROUP_FOLDER: Self = Self(*b"drwxrwx---");
-    /// `-rw-r-----`: the owner reads and writes the file and the group reads it.
     pub const GROUP_READ_FILE: Self = Self(*b"-rw-r-----");
-    /// `drwxrwxr-x`: the owner and group use the folder; others read and enter it.
     pub const HOME_FOLDER: Self = Self(*b"drwxrwxr-x");
-    /// `-rwxrwxrwx`: every user reads, writes, and runs the file.
     pub const OPEN_FILE: Self = Self(*b"-rwxrwxrwx");
-    /// `drwxrwxrwx`: every user reads, writes, and enters the folder.
     pub const OPEN_FOLDER: Self = Self(*b"drwxrwxrwx");
-    /// `drwx------`: only the owner uses the folder.
     pub const PRIVATE_FOLDER: Self = Self(*b"drwx------");
 
-    /// Returns `drwxr-xr-x` when `folder` is true and `-rwxr-xr-x` otherwise.
     #[must_use]
-    pub const fn default_for(folder: bool) -> Self {
+    pub const fn from_folder_flag(folder: bool) -> Self {
         let mut bits = *b"-rwxr-xr-x";
 
         if folder {
@@ -98,7 +87,6 @@ impl PermissionSet {
         Self(bits)
     }
 
-    /// Accepts exactly ten ASCII characters from `d-rwx`; otherwise returns `None`.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         let bytes: [u8; LEN] = text.as_bytes().try_into().ok()?;
@@ -119,8 +107,6 @@ impl PermissionSet {
         std::str::from_utf8(&self.0).expect("ASCII")
     }
 
-    /// Checks root access first, then owner, group, or other bits. Access is denied when the principal
-    /// is missing.
     #[must_use]
     pub fn allows(
         &self,
@@ -134,8 +120,7 @@ impl PermissionSet {
         };
 
         if principal.is_root() {
-            // `Permisos.TienePermiso`: root cannot execute a regular file when both the owner and
-            // group execute bits are unset.
+            // Root cannot execute a regular file with no execute bit set (`Permisos.TienePermiso`).
             return access != Permission::Execute
                 || self.is_folder()
                 || self.0[Permission::Execute as usize] == b'x'
@@ -154,8 +139,6 @@ impl PermissionSet {
         self.0[access as usize + triple * TRIPLE] == access.letter()
     }
 
-    /// Applies `+` or `-` with up to three `rwx` letters to the `u`, `g`, or `o` triple. Malformed
-    /// changes return `None`.
     #[must_use]
     pub fn with_change(&self, change: &str) -> Option<Self> {
         let sign = change.find(['+', '-'])?;
@@ -203,7 +186,6 @@ impl fmt::Debug for PermissionSet {
     }
 }
 
-/// File attribute changed by `set_owner` or `set_group`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileOwnership {
     Owner,
@@ -211,7 +193,6 @@ pub enum FileOwnership {
 }
 
 impl FileOwnership {
-    /// Validates a new owner or group name (`ValidateOwnerValue` / `ValidateGroupValue`).
     pub fn check(self, name: &str) -> RuleResult {
         if !path::is_alphanumeric(name) {
             Err(Refusal::FileOwnershipInvalidName(self))

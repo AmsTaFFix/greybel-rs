@@ -13,6 +13,7 @@ namespace TextMeshReference.Editor
     public static class FontAssetBuilder
     {
         public const string FontFolder = "Assets/Generated/Fonts";
+        private const float LegacySharpness = 0.5f;
         public const string AssetFolder = "Assets/Generated/Resources/Fonts & Materials";
         private const float Tolerance = 0.01f;
         private const int MaxAtlasScale = 8;
@@ -31,6 +32,8 @@ namespace TextMeshReference.Editor
                     report.AppendLine($"{spec.name}: missing from TMP Essential Resources");
                     continue;
                 }
+                ApplyGameSharpness(spec, asset.material);
+                EditorUtility.SetDirty(asset.material);
                 builtAssets[spec.name] = asset;
             }
             foreach (var spec in setup.fonts)
@@ -50,7 +53,7 @@ namespace TextMeshReference.Editor
             foreach (
                 var spec in setup
                     .fonts.Concat(setup.bundled)
-                    .Where(spec => spec.IsGiven && builtAssets.ContainsKey(spec.name))
+                    .Where(spec => spec.HasAtlases && builtAssets.ContainsKey(spec.name))
             )
             {
                 Compare(spec, builtAssets[spec.name], report);
@@ -72,17 +75,25 @@ namespace TextMeshReference.Editor
 
         private static TMP_FontAsset Bake(Setup setup, FontSpec spec)
         {
-            var font = Import(setup, spec);
             var assetPath = $"{AssetFolder}/{spec.name}.asset";
             AssetDatabase.DeleteAsset(assetPath);
             var unicodes = spec.GetUnicodes();
-            var asset = spec.IsGiven
-                ? BakeToFit(spec, font, unicodes)
-                : BakeSpread(spec, font, unicodes);
+            TMP_FontAsset asset;
+            if (string.IsNullOrEmpty(spec.source))
+            {
+                asset = BakeFromGivenGlyphs(setup, spec);
+            }
+            else
+            {
+                var font = Import(setup, spec);
+                asset = spec.HasAtlases
+                    ? BakeToFit(spec, font, unicodes)
+                    : BakeSpread(spec, font, unicodes);
+            }
             asset.name = spec.name;
             asset.atlasPopulationMode = AtlasPopulationMode.Static;
 
-            if (spec.IsGiven)
+            if (spec.HasAtlases)
             {
                 asset.normalStyle = spec.properties.normalStyle;
                 asset.normalSpacingOffset = spec.properties.normalSpacingOffset;
@@ -111,6 +122,7 @@ namespace TextMeshReference.Editor
                     material.SetFloat(value.name, value.value);
                 }
             }
+            ApplyGameSharpness(spec, material);
             foreach (var color in spec.colors ?? new NamedColor[0])
             {
                 if (material.HasProperty(color.name))
@@ -120,6 +132,74 @@ namespace TextMeshReference.Editor
             }
             AssetDatabase.AddObjectToAsset(material, asset);
             EditorUtility.SetDirty(asset);
+            return asset;
+        }
+
+        /// <summary>
+        /// Grey Hack's Distance Field shader predates _Sharpness and scales the gradient by a fixed 1.5, which
+        /// _Sharpness 0.5 reproduces in this project's shader.
+        /// </summary>
+        private static void ApplyGameSharpness(FontSpec spec, Material material)
+        {
+            if (!(spec.floats ?? new NamedFloat[0]).Any(value => value.name == "_Sharpness"))
+            {
+                material.SetFloat("_Sharpness", LegacySharpness);
+            }
+        }
+
+        /// <summary>
+        /// A font the game ships without a font file, such as GreyHackNull SDF: TextMeshPro needs a face to create
+        /// the asset, so another font of the setup serves; glyphs, metrics and atlases are the given ones.
+        /// </summary>
+        private static TMP_FontAsset BakeFromGivenGlyphs(Setup setup, FontSpec spec)
+        {
+            if (!spec.HasAtlases)
+            {
+                throw new System.InvalidOperationException(
+                    $"{spec.name} has neither a font file nor atlases"
+                );
+            }
+            var face = Import(
+                setup,
+                setup.fonts.First(other => !string.IsNullOrEmpty(other.source))
+            );
+            var asset = TMP_FontAsset.CreateFontAsset(
+                face,
+                spec.pointSize,
+                spec.padding,
+                (GlyphRenderMode)spec.renderMode,
+                spec.atlasWidth,
+                spec.atlasHeight,
+                AtlasPopulationMode.Dynamic,
+                false
+            );
+            asset.glyphTable.Clear();
+            asset.characterTable.Clear();
+            for (var index = 0; index < spec.characters.Length; index++)
+            {
+                var character = spec.characters[index];
+                var glyph = new Glyph(
+                    (uint)index,
+                    new GlyphMetrics(
+                        character.width,
+                        character.height,
+                        character.bearingX,
+                        character.bearingY,
+                        character.advance
+                    ),
+                    new GlyphRect(
+                        character.x,
+                        character.y,
+                        character.rectWidth,
+                        character.rectHeight
+                    ),
+                    1f,
+                    character.atlas
+                );
+                asset.glyphTable.Add(glyph);
+                asset.characterTable.Add(new TMP_Character(character.unicode, asset, glyph));
+            }
+            asset.ReadFontAssetDefinition();
             return asset;
         }
 
@@ -364,18 +444,22 @@ namespace TextMeshReference.Editor
         {
             var face = asset.faceInfo;
             var differences = new List<string>();
-            var largest = new Dictionary<string, float>();
-            void Check(string what, float givenValue, float bakedValue)
+            var largestDifferences = new Dictionary<string, float>();
+            void Check(string metricName, float givenValue, float bakedValue)
             {
                 var difference = Mathf.Abs(givenValue - bakedValue);
                 if (difference <= Tolerance)
                 {
                     return;
                 }
-                differences.Add($"{what}: given {givenValue}, baked {bakedValue}");
-                var kind = what.StartsWith("U+") ? what.Substring(what.IndexOf(' ') + 1) : what;
-                largest[kind] = Mathf.Max(
-                    largest.TryGetValue(kind, out var previousLargest) ? previousLargest : 0f,
+                differences.Add($"{metricName}: given {givenValue}, baked {bakedValue}");
+                var kind = metricName.StartsWith("U+")
+                    ? metricName.Substring(metricName.IndexOf(' ') + 1)
+                    : metricName;
+                largestDifferences[kind] = Mathf.Max(
+                    largestDifferences.TryGetValue(kind, out var previousLargest)
+                        ? previousLargest
+                        : 0f,
                     difference
                 );
             }
@@ -413,7 +497,7 @@ namespace TextMeshReference.Editor
             {
                 report.AppendLine("  missing: " + string.Join(" ", missingCharacters));
             }
-            foreach (var pair in largest.OrderByDescending(pair => pair.Value))
+            foreach (var pair in largestDifferences.OrderByDescending(pair => pair.Value))
             {
                 report.AppendLine($"  {pair.Key}: up to {pair.Value:0.###} px");
             }

@@ -1,6 +1,5 @@
 ---
 source: greybel-transpiler/tests/greybel.rs
-assertion_line: 32
 expression: out
 input_file: greybel-transpiler/tests/fixtures/greybel/scripts/greybel-utils.src
 ---
@@ -23,7 +22,7 @@ end if
 return @__REQUIRE_EVAL(@MODULES[ns],ns).exports
 end function
 MODULES["B"]=function(r)
-module={}
+module={"exports":{}}
 AsciiGen={}
 map={}
 map.a=["||¯|| ","||_|| ","|| || "]
@@ -213,7 +212,7 @@ end if
 return @F(@C[ns],ns).exports
 end function
 C["B"]=function(AI)
-H={}
+H={"exports":{}}
 K={}
 map={}
 map.a=[Aa,AZ,AW]
@@ -376,7 +375,7 @@ __REQUIRE = function(ns)
 	return @__REQUIRE_EVAL(@MODULES[ns], ns).exports
 end function
 MODULES["B"] = function(r)
-	module = {}
+	module = { "exports": {} }
 	AsciiGen = {}
 
 map = {}
@@ -879,7 +878,7 @@ __REQUIRE = function(ns)
           return @__REQUIRE_EVAL(@MODULES[ns], ns).exports
 end function
 MODULES["B"] = function(r)
-          module = {}
+          module = { "exports": {} }
           AsciiGen = {}
 
 map = {}

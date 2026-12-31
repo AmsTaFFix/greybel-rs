@@ -1,12 +1,10 @@
-//! Per-program ended flags and server-requested pauses.
-
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
 
-use duplex_core::NextNotification;
+use duplex_channel::NextNotification;
 use greybel_interpreter::Stdout;
 use tokio::sync::Notify;
 
@@ -15,17 +13,12 @@ use crate::protocol::{
     ProgramEnd, ProgramId, ProgramPrint, ProgramPrintRef, ProgramRouter, ProgramThrottle,
 };
 
-/// Per-program ended flags and pending pauses.
 #[derive(Default)]
 pub(super) struct ProgramTable {
     ends: RefCell<HashSet<u32>>,
-    /// Terminal output of each active program.
     outputs: RefCell<HashMap<u32, Rc<dyn Stdout>>>,
-    /// Pause duration in milliseconds for each throttled program tree.
     pauses: RefCell<HashMap<u32, u32>>,
-    /// Count of received program-end and throttle notifications.
     notice_count: Cell<u64>,
-    /// Wakes tasks waiting for additional program-end or throttle notifications.
     notice_notify: Notify,
 }
 
@@ -35,13 +28,14 @@ impl ProgramTable {
         self.notice_notify.notify_waiters();
     }
 
-    /// Returns the program-end/throttle notification count used by [`ProgramTable::notice_after`].
     pub(super) fn notice_count(&self) -> u64 {
         self.notice_count.get()
     }
 
-    /// Resolves once the notification count exceeds `count`; see [`ProgramTable::notice_count`].
-    pub(super) fn notice_after(self: &Rc<Self>, count: u64) -> impl Future<Output = ()> + 'static {
+    pub(super) fn wait_for_notice(
+        self: &Rc<Self>,
+        count: u64,
+    ) -> impl Future<Output = ()> + 'static {
         let programs = Rc::clone(self);
 
         async move {
@@ -60,7 +54,6 @@ impl ProgramTable {
         }
     }
 
-    /// Removes and returns the longest server-requested pause for `programs`.
     pub(super) fn take_pause(
         &self,
         programs: impl IntoIterator<Item = ProgramId>,
@@ -74,18 +67,15 @@ impl ProgramTable {
             .map(|milliseconds| Duration::from_millis(u64::from(milliseconds)))
     }
 
-    /// Reports whether the game server ended `program`.
     pub(super) fn has_ended(&self, program: ProgramId) -> bool {
         self.ends.borrow().contains(&program.id)
     }
 
-    /// Routes later output of `program` to `stdout`.
     pub(super) fn register_output(&self, program: ProgramId, stdout: Rc<dyn Stdout>) {
         self.outputs.borrow_mut().insert(program.id, stdout);
     }
 
-    /// Removes `program`'s output, ended-state, and pause tracking.
-    pub(super) fn forget(&self, program: ProgramId) {
+    pub(super) fn deregister(&self, program: ProgramId) {
         self.ends.borrow_mut().remove(&program.id);
         self.outputs.borrow_mut().remove(&program.id);
         self.pauses.borrow_mut().remove(&program.id);
@@ -93,12 +83,12 @@ impl ProgramTable {
 }
 
 impl ProgramRouter for Rc<ProgramTable> {
-    fn on_program_end(&self, message: ProgramEnd, _next: NextNotification<ProgramEnd>) {
+    fn handle_program_end(&self, message: ProgramEnd, _next: NextNotification<ProgramEnd>) {
         self.ends.borrow_mut().insert(message.program.id);
         self.count_notice();
     }
 
-    fn on_program_print(
+    fn handle_program_print(
         &self,
         message: ProgramPrintRef<'_>,
         _next: NextNotification<ProgramPrint>,
@@ -110,7 +100,7 @@ impl ProgramRouter for Rc<ProgramTable> {
         }
     }
 
-    fn on_program_throttle(
+    fn handle_program_throttle(
         &self,
         message: ProgramThrottle,
         _next: NextNotification<ProgramThrottle>,

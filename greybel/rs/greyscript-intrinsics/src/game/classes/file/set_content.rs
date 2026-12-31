@@ -1,7 +1,7 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::check_content;
 
-use super::file;
+use super::find_file;
 use crate::error::IntrinsicError;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::server::{program, refuse, respond, server};
@@ -13,7 +13,7 @@ pub fn set_content(
     this: &Value,
     #[default("")] content: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let Some(file) = file(vm, this, "set_content").filter(|_| !content.is_null()) else {
+    let Some(file) = find_file(vm, this, "set_content").filter(|_| !content.is_null()) else {
         return Ok(NativeOutput::ready(Value::from(0.0)));
     };
     let content = vm.heap().display(content).to_string();
@@ -33,6 +33,6 @@ pub fn set_content(
     Ok(respond(
         vm,
         server(vm)?.send_file_set_content(&message),
-        |_, outcome| outcome.response("set_content"),
+        |_, outcome| outcome.into_value("set_content"),
     ))
 }

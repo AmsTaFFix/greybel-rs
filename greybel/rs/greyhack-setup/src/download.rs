@@ -10,8 +10,6 @@ use ureq::Agent;
 use crate::error::{SetupError, SetupResult};
 use crate::platform::Platform;
 
-/// Downloads files into a cache folder and checks them against their SHA-256; a cached file with the right
-/// checksum isn't downloaded again.
 pub struct Downloader {
     agent: Agent,
     cache_folder: PathBuf,
@@ -25,7 +23,6 @@ impl Downloader {
         Self::with_user_agent(cache_folder, Self::USER_AGENT)
     }
 
-    /// A downloader whose requests name `user_agent`, such as `greybel/0.2.0`.
     #[must_use]
     pub fn with_user_agent(cache_folder: PathBuf, user_agent: &str) -> Self {
         let agent = Agent::config_builder()
@@ -42,9 +39,8 @@ impl Downloader {
         }
     }
 
-    /// `greyhack-setup` in the user's cache folder, else in the system's temporary folder.
     #[must_use]
-    pub fn default_cache_folder(platform: Platform) -> PathBuf {
+    pub fn resolve_default_cache_folder(platform: Platform) -> PathBuf {
         platform
             .cache_folder()
             .unwrap_or_else(std::env::temp_dir)
@@ -85,7 +81,6 @@ impl Downloader {
             .map_err(|error| failure(error.to_string()))
     }
 
-    /// The file `url` names, stored as `folder/file_name` in the cache, with the SHA-256 `sha256`.
     pub fn fetch(
         &self,
         url: &str,
@@ -97,19 +92,19 @@ impl Downloader {
         let path = folder.join(file_name);
 
         if path.is_file()
-            && Self::sha256_of(&path).is_ok_and(|actual| actual.eq_ignore_ascii_case(sha256))
+            && Self::compute_sha256(&path).is_ok_and(|actual| actual.eq_ignore_ascii_case(sha256))
         {
             return Ok(path);
         }
 
-        std::fs::create_dir_all(&folder).map_err(SetupError::io(&folder))?;
+        std::fs::create_dir_all(&folder).map_err(SetupError::map_io(&folder))?;
 
         let partial = folder.join(format!("{file_name}.part"));
         let result = self.download(url, &partial).and_then(|()| {
-            let actual = Self::sha256_of(&partial)?;
+            let actual = Self::compute_sha256(&partial)?;
 
             if actual.eq_ignore_ascii_case(sha256) {
-                std::fs::rename(&partial, &path).map_err(SetupError::io(&path))
+                std::fs::rename(&partial, &path).map_err(SetupError::map_io(&path))
             } else {
                 Err(SetupError::ChecksumMismatch {
                     url: url.to_owned(),
@@ -123,12 +118,11 @@ impl Downloader {
         result.map(|()| path)
     }
 
-    /// The lowercase hexadecimal SHA-256 of the file at `path`.
-    pub fn sha256_of(path: &Path) -> SetupResult<String> {
-        let mut file = File::open(path).map_err(SetupError::io(path))?;
+    pub fn compute_sha256(path: &Path) -> SetupResult<String> {
+        let mut file = File::open(path).map_err(SetupError::map_io(path))?;
         let mut hasher = Sha256::new();
 
-        io::copy(&mut file, &mut hasher).map_err(SetupError::io(path))?;
+        io::copy(&mut file, &mut hasher).map_err(SetupError::map_io(path))?;
 
         Ok(hasher
             .finalize()
@@ -159,7 +153,7 @@ impl Downloader {
             });
         }
 
-        let mut file = File::create(target).map_err(SetupError::io(target))?;
+        let mut file = File::create(target).map_err(SetupError::map_io(target))?;
         let mut body = response.body_mut().as_reader();
 
         io::copy(&mut body, &mut file).map_err(|error| failure(error.to_string()))?;

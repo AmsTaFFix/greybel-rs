@@ -7,7 +7,7 @@ internal static class WindowGame
 {
     private static readonly GameAssembly Game = new(typeof(Ventana).Assembly.Location);
 
-    public static (WindowPidReader Reader, Expression Value, AstNode Scope) FindSent(
+    public static (WindowPidReader Reader, Expression Value, AstNode Scope) FindSentValue(
         string type,
         string method
     )

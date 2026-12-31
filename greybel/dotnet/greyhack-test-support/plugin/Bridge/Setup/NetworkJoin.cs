@@ -1,21 +1,15 @@
 using System;
 using GreyHackTestSupport.Plugin.Bridge.Connection;
 using GreyHackTestSupport.Plugin.Bridge.Game;
-using GreyHackTestSupport.Protocol;
-using GameProtocol = GreyHackMessageHook.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
+using GameProtocol = GreyHackMessageHook.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Setup;
 
-/// <summary>Joins a test network and waits for the game's confirmation message.</summary>
 internal sealed class NetworkJoin(MainThread main, Player player)
 {
-    /// <summary>Target network for <see cref="ConnectNetwork"/> while join confirmation is pending.</summary>
     private PendingConnection pendingConnection;
 
-    /// <summary>
-    /// Moves near the router, stabilizes hardware, and joins the Wi-Fi network at <c>request.PublicIp</c> through the
-    /// player path (<c>IwconfigUIServerRpc</c>). Replies after the game confirms the join result.
-    /// </summary>
     public void ConnectNetwork(Requester requester, ConnectNetworkRpc request)
     {
         main.Post(
@@ -71,8 +65,7 @@ internal sealed class NetworkJoin(MainThread main, Player player)
         );
     }
 
-    /// <summary>Returns the game's join result for the network targeted by <see cref="ConnectNetwork"/>.</summary>
-    public void Handle(Duplex.Message message)
+    public void Handle(Typeport.Duplex.Message message)
     {
         switch (message)
         {

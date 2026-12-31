@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using GreyHackMessageHook.Payloads;
 using Miniscript;
-using Newtonsoft.Json;
 
 namespace GreyHackMessageHook
 {
@@ -15,84 +15,56 @@ namespace GreyHackMessageHook
 
         private const int TextLength = 512;
 
-        public class Entry
-        {
-            [JsonProperty("name")]
-            public string Name;
-
-            [JsonProperty("accessor")]
-            public string Accessor;
-
-            [JsonProperty("value")]
-            public Node Value;
-        }
-
-        public class Node
-        {
-            [JsonProperty("typeName")]
-            public string TypeName;
-
-            [JsonProperty("text")]
-            public string Text;
-
-            [JsonProperty("children")]
-            public List<Entry> Children = new List<Entry>();
-
-            [JsonProperty("truncated")]
-            public bool Truncated;
-        }
-
-        public static List<Entry> ToEntries(ValMap map)
+        public static List<DebugEntry> CreateEntries(ValMap map)
         {
             if (map == null)
             {
-                return new List<Entry>();
+                return new List<DebugEntry>();
             }
             return WriteChildren(map, Depth, new HashSet<object>(new IdentityComparer()));
         }
 
-        public static Node ToNode(Value value)
+        public static DebugValue CreateNode(Value value)
         {
-            return ToNode(value, Depth, new HashSet<object>(new IdentityComparer()));
+            return CreateNode(value, Depth, new HashSet<object>(new IdentityComparer()));
         }
 
-        private static Node ToNode(Value value, int depth, HashSet<object> ancestors)
+        private static DebugValue CreateNode(Value value, int depth, HashSet<object> ancestors)
         {
-            var node = new Node { TypeName = GetTypeName(value), Text = GetText(value) };
+            string typeName = GetTypeName(value);
+            string text = GetText(value);
             if (!(value is ValList) && !(value is ValMap))
             {
-                return node;
+                return new DebugValue(typeName, text);
             }
             if (depth == 0 || ancestors.Contains(value))
             {
-                node.Truncated = true;
-                return node;
+                return new DebugValue(typeName, text, truncated: true);
             }
             ancestors.Add(value);
-            node.Children = WriteChildren(value, depth - 1, ancestors);
+            List<DebugEntry> children = WriteChildren(value, depth - 1, ancestors);
             ancestors.Remove(value);
-            return node;
+            return new DebugValue(typeName, text, children);
         }
 
-        private static List<Entry> WriteChildren(Value value, int depth, HashSet<object> ancestors)
+        private static List<DebugEntry> WriteChildren(
+            Value value,
+            int depth,
+            HashSet<object> ancestors
+        )
         {
-            var entries = new List<Entry>();
+            var entries = new List<DebugEntry>();
             if (value is ValList list)
             {
                 for (int index = 0; index < list.values.Count && index < ItemLimit; index++)
                 {
+                    string name = index.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     entries.Add(
-                        new Entry
-                        {
-                            Name = index.ToString(
-                                System.Globalization.CultureInfo.InvariantCulture
-                            ),
-                            Accessor =
-                                "["
-                                + index.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                                + "]",
-                            Value = ToNode(list.values[index], depth, ancestors),
-                        }
+                        new DebugEntry(
+                            name,
+                            "[" + name + "]",
+                            CreateNode(list.values[index], depth, ancestors)
+                        )
                     );
                 }
             }
@@ -109,12 +81,11 @@ namespace GreyHackMessageHook
                         continue;
                     }
                     entries.Add(
-                        new Entry
-                        {
-                            Name = pair.Key is ValString key ? key.value : GetText(pair.Key),
-                            Accessor = GetAccessor(pair.Key),
-                            Value = ToNode(pair.Value, depth, ancestors),
-                        }
+                        new DebugEntry(
+                            pair.Key is ValString key ? key.value : GetText(pair.Key),
+                            GetAccessor(pair.Key),
+                            CreateNode(pair.Value, depth, ancestors)
+                        )
                     );
                 }
             }

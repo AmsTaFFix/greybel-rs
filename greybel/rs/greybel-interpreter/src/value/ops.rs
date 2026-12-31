@@ -25,7 +25,6 @@ impl Value {
         }
     }
 
-    /// Evaluates numeric comparison `operator`; arithmetic operators return `None`.
     #[inline(always)]
     pub(crate) fn compare_numbers(operator: BinaryOp, x: Number, y: Number) -> Option<bool> {
         Some(match operator {
@@ -44,7 +43,7 @@ impl Value {
         })
     }
 
-    fn number_or_zero(&self) -> Option<Number> {
+    fn to_number_or_zero(&self) -> Option<Number> {
         match self {
             Self::Number(number) => Some(*number),
             Self::Null => Some(Number::ZERO),
@@ -52,12 +51,12 @@ impl Value {
         }
     }
 
-    pub(crate) fn arithmetic(
+    pub(crate) fn apply_arithmetic(
         &self,
         other: &Self,
         apply: impl Fn(Number, Number) -> Number,
     ) -> Self {
-        match (self, other.number_or_zero()) {
+        match (self, other.to_number_or_zero()) {
             (Self::Number(x), Some(y)) => Self::Number(apply(*x, y)),
             _ => Self::Null,
         }
@@ -65,7 +64,7 @@ impl Value {
 
     pub(crate) fn compare(&self, other: &Self, test: impl Fn(std::cmp::Ordering) -> bool) -> Self {
         match (self, other) {
-            (Self::Number(x), _) => match other.number_or_zero() {
+            (Self::Number(x), _) => match other.to_number_or_zero() {
                 Some(y) => x.partial_cmp(&y).is_some_and(test).into(),
                 None => Self::Null,
             },
@@ -74,19 +73,19 @@ impl Value {
         }
     }
 
-    pub(crate) fn bitwise(&self, operator: BitwiseOp, other: &Self) -> Self {
-        let (Self::Number(x), Some(y)) = (self, other.number_or_zero()) else {
+    pub(crate) fn apply_bitwise(&self, operator: BitwiseOp, other: &Self) -> Self {
+        let (Self::Number(x), Some(y)) = (self, other.to_number_or_zero()) else {
             return Self::Null;
         };
 
-        Self::Number(x.bitwise(operator, y))
+        Self::Number(x.apply_bitwise(operator, y))
     }
 
     fn is_object(&self) -> bool {
         matches!(self, Self::List(_) | Self::Map(_) | Self::Function(_))
     }
 
-    pub(crate) fn scalar_binary(operator: BinaryOp, a: &Self, b: &Self) -> Option<Self> {
+    pub(crate) fn apply_scalar_binary(operator: BinaryOp, a: &Self, b: &Self) -> Option<Self> {
         if a.is_object() || b.is_object() {
             return None;
         }
@@ -94,21 +93,21 @@ impl Value {
         Some(match operator {
             BinaryOp::Add => match (a, b) {
                 (Self::String(_), _) | (_, Self::String(_)) => Self::concat(a, b, |_, _| {}),
-                _ => a.arithmetic(b, |x, y| x + y),
+                _ => a.apply_arithmetic(b, |x, y| x + y),
             },
             BinaryOp::Subtract => match (a, b) {
                 (Self::String(text), Self::Null) => Self::String(text.clone()),
                 (Self::String(text), Self::String(suffix)) => Self::strip_suffix(text, suffix),
                 (Self::String(_), _) => Self::Null,
-                _ => a.arithmetic(b, |x, y| x - y),
+                _ => a.apply_arithmetic(b, |x, y| x - y),
             },
             BinaryOp::Multiply | BinaryOp::Divide if matches!(a, Self::String(_)) => return None,
-            BinaryOp::Multiply => a.arithmetic(b, |x, y| x * y),
-            BinaryOp::Divide => a.arithmetic(b, |x, y| x / y),
-            BinaryOp::Modulo => a.arithmetic(b, |x, y| x % y),
-            BinaryOp::Power => a.arithmetic(b, Number::pow),
-            BinaryOp::Equal => a.scalar_equal(b).into(),
-            BinaryOp::NotEqual => (!a.scalar_equal(b)).into(),
+            BinaryOp::Multiply => a.apply_arithmetic(b, |x, y| x * y),
+            BinaryOp::Divide => a.apply_arithmetic(b, |x, y| x / y),
+            BinaryOp::Modulo => a.apply_arithmetic(b, |x, y| x % y),
+            BinaryOp::Power => a.apply_arithmetic(b, Number::pow),
+            BinaryOp::Equal => a.is_scalar_equal(b).into(),
+            BinaryOp::NotEqual => (!a.is_scalar_equal(b)).into(),
             BinaryOp::Less => a.compare(b, std::cmp::Ordering::is_lt),
             BinaryOp::LessEqual => a.compare(b, std::cmp::Ordering::is_le),
             BinaryOp::Greater => a.compare(b, std::cmp::Ordering::is_gt),
@@ -116,7 +115,7 @@ impl Value {
         })
     }
 
-    fn scalar_equal(&self, other: &Self) -> bool {
+    fn is_scalar_equal(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Null, Self::Null) => true,
             (Self::Number(x), Self::Number(y)) => x == y,
@@ -132,7 +131,7 @@ impl Value {
     ) -> Self {
         let mut buffers = [itoa::Buffer::new(), itoa::Buffer::new()];
         let [first, second] = &mut buffers;
-        let parts = [Part::of(a, first), Part::of(b, second)];
+        let parts = [Part::from_value(a, first), Part::from_value(b, second)];
 
         if let [Some((x, x_ascii)), Some((y, y_ascii))] = parts.each_ref().map(Part::text) {
             return Self::String(Text::concat(&[x, y], x_ascii && y_ascii));
@@ -184,7 +183,7 @@ enum Part<'v> {
 }
 
 impl<'v> Part<'v> {
-    fn of(value: &'v Value, buffer: &'v mut itoa::Buffer) -> Self {
+    fn from_value(value: &'v Value, buffer: &'v mut itoa::Buffer) -> Self {
         match value {
             Value::Null => Self::Null,
             Value::String(text) => Self::Text(text),

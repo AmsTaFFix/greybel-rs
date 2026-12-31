@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { EditorPage } from './support/editor-page.js';
-import { UTIL } from './support/project.js';
+import { GREET_SCRIPT } from './support/project.js';
 
 describe('a project of several files', () => {
   it('should run the entry file with the files it imports', async () => {
     const editor = await EditorPage.open(
       EditorPage.encodeProject('main.src', {
         'main.src': 'import_code("/lib/util.src")\n#include "helpers.src"\nprint(greet(who))',
-        'lib/util.src': UTIL,
+        'lib/util.src': GREET_SCRIPT,
         'helpers.src': 'who = "Ada"'
       })
     );
@@ -31,7 +31,7 @@ describe('a project of several files', () => {
     await page.locator('input.file-name').fill('util.src');
     await page.locator('input.file-name').press('Enter');
     await expect.poll(() => editor.getShownFile()).toBe('util.src');
-    await editor.typeCode(UTIL);
+    await editor.typeCode(GREET_SCRIPT);
     await editor.getFileEntry('main.src').locator('.file-path').click();
 
     await expect.poll(() => page.locator('.cm-lintRange-error').count()).toBe(0);
@@ -41,7 +41,7 @@ describe('a project of several files', () => {
     const editor = await EditorPage.open(
       EditorPage.encodeProject('main.src', {
         'main.src': 'import_code("/util.src")\nprint(greet("Ada"))',
-        'util.src': UTIL
+        'util.src': GREET_SCRIPT
       })
     );
     const { page } = editor;
@@ -89,22 +89,60 @@ describe('a project of several files', () => {
     expect(await editor.getFileEntry('lib/new.src').locator('.entry-marker').getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('should refuse file names other than scripts, greybel.json, .env files and assets', async () => {
+    const editor = await EditorPage.open(EditorPage.encodeProject('main.src', { 'main.src': 'print(1)' }));
+    const { page } = editor;
+
+    await editor.getFileEntry('main.src').locator('.file-path').dblclick();
+    await page.locator('input.file-name').fill('notes.txt');
+    await page.locator('input.file-name').press('Enter');
+
+    await expect
+      .poll(() => page.locator('.notices li').allTextContents())
+      .toContainEqual(expect.stringContaining("notes.txt isn't a script"));
+    await page.locator('input.file-name').press('Escape');
+    await expect.poll(() => editor.getFileEntry('main.src').count()).toBe(1);
+  });
+
+  it('should accept asset files and write them into the world before a run', async () => {
+    const editor = await EditorPage.open(
+      EditorPage.encodeProject('main.src', {
+        'greybel.json': JSON.stringify({
+          entries: ['main.src'],
+          build: { ingameDirectory: '/home/', assets: { files: ['maps/*.txt'] } }
+        }),
+        'main.src': 'print(get_shell.host_computer.File(#envar ASSET_FOLDER + "maps/e1m1.txt").get_content)',
+        'draft.src': '#..#'
+      })
+    );
+    const { page } = editor;
+
+    await editor.getFileEntry('draft.src').locator('.file-path').dblclick();
+    await page.locator('input.file-name').fill('maps/e1m1.txt');
+    await page.locator('input.file-name').press('Enter');
+    await expect.poll(() => editor.getShownFile()).toBe('maps/e1m1.txt');
+    await editor.getFileEntry('main.src').locator('.entry-marker').click();
+    await page.locator('button.run').click();
+
+    await expect.poll(() => editor.getTerminalText()).toContain('#..#');
+  });
+
   it('should share every file by a link', async () => {
     const editor = await EditorPage.open(
-      EditorPage.encodeProject('main.src', { 'main.src': 'print(1)', 'util.src': UTIL })
+      EditorPage.encodeProject('main.src', { 'main.src': 'print(1)', 'util.src': GREET_SCRIPT })
     );
     const { page } = editor;
 
     await page.locator('button.share').click();
 
     const link = new URL(await page.locator('.link-popup textarea').inputValue());
-    const shared = JSON.parse(decodeURIComponent(atob(link.searchParams.get('c') ?? ''))) as unknown;
+    const sharedProject = JSON.parse(decodeURIComponent(atob(link.searchParams.get('c') ?? ''))) as unknown;
 
-    expect(shared).toEqual({
+    expect(sharedProject).toEqual({
       greybel: 'project',
       version: 1,
       entry: 'main.src',
-      files: { 'main.src': 'print(1)', 'util.src': UTIL }
+      files: { 'main.src': 'print(1)', 'util.src': GREET_SCRIPT }
     });
   });
 });

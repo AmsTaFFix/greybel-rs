@@ -1,10 +1,10 @@
 use greyhack_behaviour::SubscriptionKind;
 
-use crate::support::economy_bank::bank_world;
+use crate::support::economy_bank::create_bank_world;
 
 #[tokio::test]
 async fn should_apply_only_due_subscriptions_and_record_insufficient_funds() {
-    let world = bank_world(100.0, 20.0).await;
+    let world = create_bank_world(100.0, 20.0).await;
 
     assert!(
         world
@@ -54,7 +54,7 @@ async fn should_apply_only_due_subscriptions_and_record_insufficient_funds() {
         .await
         .unwrap();
 
-    let paid = world
+    let paid_account = world
         .modules
         .economy
         .bank
@@ -62,7 +62,7 @@ async fn should_apply_only_due_subscriptions_and_record_insufficient_funds() {
         .await
         .unwrap()
         .unwrap();
-    let failed = world
+    let failed_account = world
         .modules
         .economy
         .bank
@@ -71,17 +71,16 @@ async fn should_apply_only_due_subscriptions_and_record_insufficient_funds() {
         .unwrap()
         .unwrap();
 
-    assert_eq!(paid.money, 50.0);
-    assert_eq!(paid.transactions.len(), 1);
-    assert_eq!(paid.transactions[0].amount, -50);
-    assert_eq!(paid.transactions[0].reason, "Monthly Payment");
-    assert!(paid.transactions[0].success);
-    assert_eq!(failed.money, 20.0);
-    assert_eq!(failed.transactions.len(), 1);
-    assert_eq!(failed.transactions[0].amount, -50);
-    assert!(!failed.transactions[0].success);
+    assert_eq!(paid_account.money, 50.0);
+    assert_eq!(paid_account.transactions.len(), 1);
+    assert_eq!(paid_account.transactions[0].amount, -50);
+    assert_eq!(paid_account.transactions[0].reason, "Monthly Payment");
+    assert!(paid_account.transactions[0].success);
+    assert_eq!(failed_account.money, 20.0);
+    assert_eq!(failed_account.transactions.len(), 1);
+    assert_eq!(failed_account.transactions[0].amount, -50);
+    assert!(!failed_account.transactions[0].success);
 
-    // Each due run advances one calendar month, so running again at the same time does not double-charge.
     world
         .modules
         .economy

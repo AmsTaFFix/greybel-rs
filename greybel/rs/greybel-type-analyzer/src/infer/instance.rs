@@ -4,11 +4,9 @@ use crate::types::TypeId;
 
 impl Inference<'_> {
     pub(super) fn add_instance(&mut self, instance: MapId) {
-        for class in self.model.isa_chain(&self.types, instance) {
-            if class != instance && self.classes.insert(class) {
-                self.pass.has_changes = true;
-            }
-        }
+        self.pass.has_changes |=
+            self.declarations
+                .add_instance_classes(&self.model, &self.types, instance);
     }
 
     fn instance_map(&mut self, class: MapId) -> MapId {
@@ -16,7 +14,7 @@ impl Inference<'_> {
         let parents: Vec<MapId> = self
             .types
             .object_maps(self.model.slot_type(self.model.map(class).isa))
-            .filter(|parent| self.classes.contains(parent))
+            .filter(|parent| self.declarations.is_class(*parent))
             .collect();
         let mut isa = vec![self.object_type(class)];
 
@@ -37,7 +35,7 @@ impl Inference<'_> {
         let classes: Vec<MapId> = self
             .types
             .object_maps(receiver)
-            .filter(|class| self.classes.contains(class))
+            .filter(|class| self.declarations.is_class(*class))
             .collect();
 
         if classes.is_empty() {
@@ -74,7 +72,7 @@ impl Inference<'_> {
     }
 
     pub(super) fn add_instance_entry(&mut self, base: TypeId, key: KeyRef<'_>, value: TypeId) {
-        let ScopeId::Function(function) = self.current_scope else {
+        let ScopeId::Function(function) = self.position.scope else {
             return;
         };
         let classes = self.method_classes(function);
@@ -115,7 +113,7 @@ impl Inference<'_> {
 
         self.types
             .object_maps(receiver)
-            .filter(|class| self.classes.contains(class))
+            .filter(|class| self.declarations.is_class(*class))
             .collect()
     }
 }

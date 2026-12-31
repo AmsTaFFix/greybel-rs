@@ -3,17 +3,19 @@ use std::task::{Context, Poll};
 
 pub const DEFAULT_BATCH: usize = 1024;
 pub const DEFAULT_SLICE: usize = 80_000;
+/// Approximate op cost of a native call that returns a future.
+pub(crate) const AWAIT_OPS: usize = 32;
 
 pub trait Scheduler {
     fn batch_size(&self) -> usize {
         DEFAULT_BATCH
     }
 
-    fn should_yield(&mut self, op_count: usize) -> bool;
+    fn check_yield(&mut self, op_count: usize) -> bool;
 
     fn yield_now(&mut self) -> impl Future<Output = ()>;
 
-    fn should_collect(&mut self) -> bool {
+    fn check_collection(&mut self) -> bool {
         false
     }
 
@@ -46,8 +48,8 @@ where
         self.inner.batch_size()
     }
 
-    fn should_yield(&mut self, op_count: usize) -> bool {
-        self.inner.should_yield(op_count)
+    fn check_yield(&mut self, op_count: usize) -> bool {
+        self.inner.check_yield(op_count)
     }
 
     async fn yield_now(&mut self) {
@@ -55,8 +57,8 @@ where
         (self.yield_now)().await;
     }
 
-    fn should_collect(&mut self) -> bool {
-        self.inner.should_collect()
+    fn check_collection(&mut self) -> bool {
+        self.inner.check_collection()
     }
 }
 
@@ -83,7 +85,7 @@ impl Default for InstructionBudget {
 }
 
 impl Scheduler for InstructionBudget {
-    fn should_yield(&mut self, op_count: usize) -> bool {
+    fn check_yield(&mut self, op_count: usize) -> bool {
         self.op_count += op_count;
         if self.op_count < self.per_slice {
             return false;
@@ -95,13 +97,13 @@ impl Scheduler for InstructionBudget {
     }
 
     fn yield_now(&mut self) -> impl Future<Output = ()> {
-        let mut yielded = false;
+        let mut has_yielded = false;
 
         std::future::poll_fn(move |context: &mut Context<'_>| {
-            if yielded {
+            if has_yielded {
                 Poll::Ready(())
             } else {
-                yielded = true;
+                has_yielded = true;
                 context.waker().wake_by_ref();
 
                 Poll::Pending

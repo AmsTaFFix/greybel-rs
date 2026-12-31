@@ -3,13 +3,13 @@ use greyhack_behaviour::Requirement;
 use greyhack_world::World;
 use greyhack_world_libraries::ZeroDayPlayerState;
 
-use crate::support::debug::debug_world;
+use crate::support::debug::create_debug_world;
 use crate::support::save_copy;
 use crate::support::scripts::run_on_host;
 
 #[test]
 fn should_run_unit_testing_and_lock_out_a_failed_attempt() {
-    let world = debug_world();
+    let world = create_debug_world();
 
     let code = r#"
 meta = include_lib("/lib/metaxploit.so")
@@ -19,7 +19,7 @@ print debug.unit_testing([999999])
 print debug.unit_testing([1])
 "#;
 
-    let (output, error, restored) = run_on_host(code, world, true);
+    let (output, error, restored_world) = run_on_host(code, world, true);
 
     assert_eq!(error, None);
     assert!(
@@ -31,7 +31,7 @@ print debug.unit_testing([1])
         "{output}"
     );
     assert!(
-        block_on(restored.modules.libraries.debug.rumor())
+        block_on(restored_world.modules.libraries.debug.rumor())
             .unwrap()
             .players
             .values()
@@ -41,7 +41,7 @@ print debug.unit_testing([1])
 
 #[test]
 fn should_report_a_zero_day_and_create_partial_payload_objects() {
-    let world = debug_world();
+    let world = create_debug_world();
 
     let address = block_on(
         world
@@ -52,7 +52,7 @@ fn should_report_a_zero_day_and_create_partial_payload_objects() {
     )
     .unwrap()
     .unwrap()
-    .zero_day()
+    .generate_zero_day()
     .address;
     let mut library = block_on(
         world
@@ -67,7 +67,7 @@ fn should_report_a_zero_day_and_create_partial_payload_objects() {
     library.patch_seed = Some(library.seed - 1);
     block_on(world.modules.libraries.debug.save_debug_library(&library)).unwrap();
 
-    let lines = format!("{:?}", library.challenge().error_lines);
+    let lines = format!("{:?}", library.generate_challenge().error_lines);
 
     let code = format!(
         r#"
@@ -83,7 +83,7 @@ print objects[2]["classID"]
 "#
     );
 
-    let (output, error, restored) = run_on_host(&code, world, true);
+    let (output, error, restored_world) = run_on_host(&code, world, true);
 
     assert_eq!(error, None);
     assert!(
@@ -98,21 +98,21 @@ print objects[2]["classID"]
     assert!(output.ends_with("3\npcomputer\npfile\nMetaLib"), "{output}");
     assert!(
         !block_on(
-            restored
+            restored_world
                 .modules
                 .libraries
                 .debug
-                .debug_library(restored.player(), "/lib/metaxploit.so")
+                .debug_library(restored_world.player(), "/lib/metaxploit.so")
         )
         .unwrap()
         .unwrap()
-        .is_patched(restored.time_seconds())
+        .is_patched(restored_world.time_seconds())
     );
 }
 
 #[test]
 fn should_reject_payload_for_an_unknown_memory_zone() {
-    let world = debug_world();
+    let world = create_debug_world();
     let code = r#"
 meta = include_lib("/lib/metaxploit.so")
 lib = meta.load("/lib/metaxploit.so")
@@ -131,10 +131,11 @@ print debug.payload("0xBAD")
 
 #[tokio::test]
 async fn should_preserve_the_unit_test_lockout() {
-    let mut world = debug_world();
+    let mut world = create_debug_world();
 
     let debug = &world.modules.libraries.debug;
     let mut rumor = debug.rumor().await.unwrap();
+
     rumor.players.insert(
         debug.player_id(),
         ZeroDayPlayerState {
@@ -146,10 +147,10 @@ async fn should_preserve_the_unit_test_lockout() {
 
     let database = save_copy(&mut world).await;
 
-    let restored = World::load(&database).await.unwrap();
+    let restored_world = World::load(&database).await.unwrap();
 
     assert!(
-        restored
+        restored_world
             .modules
             .libraries
             .debug
@@ -164,7 +165,7 @@ async fn should_preserve_the_unit_test_lockout() {
 
 #[test]
 fn should_generate_nonremote_zero_day_requirements_deterministically() {
-    let world = debug_world();
+    let world = create_debug_world();
     let library = block_on(
         world
             .modules
@@ -174,8 +175,8 @@ fn should_generate_nonremote_zero_day_requirements_deterministically() {
     )
     .unwrap()
     .unwrap();
-    let first = library.zero_day();
-    let second = library.zero_day();
+    let first = library.generate_zero_day();
+    let second = library.generate_zero_day();
 
     assert_eq!(first, second);
     assert_eq!(first.vulnerability.requirements.len(), 3);

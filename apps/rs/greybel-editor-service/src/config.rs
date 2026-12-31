@@ -2,23 +2,15 @@ use std::time::Duration;
 
 use crate::api::OriginPolicy;
 
-/// Settings from environment variables.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// `PORT`, 8080 by default.
     pub port: u16,
-    /// `DATABASE_URL`; without it, workspaces are stored in memory.
     pub database_url: Option<String>,
-    /// `DATABASE_MAX_CONNECTIONS`, 5 by default.
     pub max_connections: u32,
-    /// `ALLOWED_ORIGINS`: `*` or a comma-separated list; `https://editor.greyscript.org` by default.
     pub allowed_origins: OriginPolicy,
-    /// `SAVES_PER_MINUTE` per client IP, 30 by default.
     pub saves_per_minute: u32,
     pub save_window: Duration,
-    /// `CLIENT_IP_HEADER`, `do-connecting-ip` by default (set by DigitalOcean App Platform); empty for none.
     pub client_ip_header: Option<String>,
-    /// `LOG_FORMAT`: `text` (default) or `json`, one object per line.
     pub log_format: LogFormat,
 }
 
@@ -38,7 +30,7 @@ pub struct ConfigError {
 
 impl Config {
     const DEFAULT_CLIENT_IP_HEADER: &str = "do-connecting-ip";
-    const DEFAULT_ORIGIN: &str = "https://editor.greyscript.org";
+    const DEFAULT_ORIGIN: &str = crate::endpoints::EDITOR_SITE;
 
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::read(|name| std::env::var(name).ok())

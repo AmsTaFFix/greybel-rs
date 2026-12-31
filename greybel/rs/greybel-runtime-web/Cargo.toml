@@ -1,7 +1,7 @@
 [package]
 name = "greybel-runtime-web"
 description = "Browser-worker greybel-runtime and terminal renderer with optional shared world (wasm-bindgen)"
-version = "0.1.1"
+version = "0.2.2"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -12,13 +12,36 @@ crate-type = ["cdylib", "rlib"]
 doctest = false
 
 [dependencies]
+greybel-daemon-client = { workspace = true, features = ["web"] }
 duplex-core.workspace = true
-duplex-driver-web.workspace = true
-greybel-runtime.workspace = true
+duplex-client-driver-worker = { workspace = true, features = ["worker"] }
+duplex-provider-driver-worker = { workspace = true, features = ["worker"] }
+duplex-transport.workspace = true
+greybel-runtime = { workspace = true, features = ["program"] }
 greyhack-terminal-text.workspace = true
 greyscript-intrinsics.workspace = true
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
+duplex-channel.workspace = true
+duplex-client.workspace = true
+duplex-provider.workspace = true
+greybel-documents-host-provider = { workspace = true, features = ["protocol"] }
+greybel-io.workspace = true
+greybel-io-web = { workspace = true, features = ["protocol"] }
+greybel-test-support = { workspace = true, features = ["file-editor", "memory", "terminal"] }
+greyhack-world.workspace = true
+greyhack-world-operations.workspace = true
+duplex-scheduler = { workspace = true, features = ["manual", "web"] }
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typedef-core.workspace = true
+wasm-bindgen-test.workspace = true
+
+[[test]]
+name = "web"
+path = "tests/web.rs"
 
 [lints]
 workspace = true

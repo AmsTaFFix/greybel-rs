@@ -1,46 +1,42 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
-using Duplex;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
+using Typeport.Duplex;
+using Typeport.Duplex.Provider.Driver.Stream;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Connection;
 
-/// <summary>
-/// Listens for test-only protocol connections. Each connection receives a channel and dedicated request router;
-/// replies use the same connection.
-/// </summary>
 internal sealed class TestSupportProxy : IDisposable
 {
     private readonly Hub hub = new Hub();
     private readonly List<TestSupportPluginChannel> channels = new List<TestSupportPluginChannel>();
-    private TcpProvider provider;
+    private TcpServer server;
 
-    /// <summary>Creates the request router for a new connection.</summary>
     private Func<TestConnection, TestSupportPluginRouter> createRouter;
 
     public IPEndPoint Endpoint =>
-        provider?.Endpoint ?? throw new InvalidOperationException("The test proxy isn't started");
+        server?.Endpoint ?? throw new InvalidOperationException("The test proxy isn't started");
 
     public void Start(
         IPEndPoint endpoint,
         Func<TestConnection, TestSupportPluginRouter> createRouter
     )
     {
-        if (provider != null)
+        if (server != null)
         {
             throw new InvalidOperationException("The test proxy is already started");
         }
         this.createRouter = createRouter;
-        provider = new TcpProvider(hub, endpoint, Accept);
+        server = new TcpServer(hub, endpoint, Accept);
         hub.Start("greyhack test support hub");
-        provider.Start();
+        server.Start();
     }
 
-    private void Accept(StreamDriver driver)
+    private void Accept(Transport transport)
     {
         var connection = new TestConnection(hub);
-        var channel = new TestSupportPluginChannel(driver.Transport, createRouter(connection));
+        var channel = new TestSupportPluginChannel(transport, createRouter(connection));
         connection.Attach(channel);
         channels.Add(channel);
         channel.OnClose += _ => channels.Remove(channel);
@@ -48,11 +44,11 @@ internal sealed class TestSupportProxy : IDisposable
 
     public void Dispose()
     {
-        if (provider == null)
+        if (server == null)
         {
             return;
         }
-        provider.Dispose();
+        server.Dispose();
         hub.Post(() =>
         {
             foreach (TestSupportPluginChannel channel in channels.ToArray())
@@ -61,6 +57,6 @@ internal sealed class TestSupportProxy : IDisposable
             }
             hub.Stop();
         });
-        provider = null;
+        server = null;
     }
 }

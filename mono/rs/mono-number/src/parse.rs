@@ -1,7 +1,7 @@
 use bitflags::bitflags;
 
 use crate::buffer::{MAX_DIGITS, NumberBuffer};
-use crate::info::{INVARIANT, NumberFormatInfo};
+use crate::info::{INVARIANT_INFO, NumberFormatInfo};
 
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -55,19 +55,19 @@ pub fn parse_f64(text: &str, styles: NumberStyles) -> Option<f64> {
         "AllowHexSpecifier is not supported on floating point data types"
     );
 
-    let info = &INVARIANT;
+    let info = &INVARIANT_INFO;
 
     if let Some(number) = string_to_number(text, styles, info, false) {
         return number_buffer_to_f64(&number);
     }
 
-    let unpadded_text = text.trim();
+    let trimmed_text = text.trim();
 
-    if unpadded_text == info.positive_infinity_symbol {
+    if trimmed_text == info.positive_infinity_symbol {
         Some(f64::INFINITY)
-    } else if unpadded_text == info.negative_infinity_symbol {
+    } else if trimmed_text == info.negative_infinity_symbol {
         Some(f64::NEG_INFINITY)
-    } else if unpadded_text == info.nan_symbol {
+    } else if trimmed_text == info.nan_symbol {
         Some(f64::NAN)
     } else {
         None
@@ -76,7 +76,7 @@ pub fn parse_f64(text: &str, styles: NumberStyles) -> Option<f64> {
 
 #[must_use]
 pub fn parse_i32(text: &str, styles: NumberStyles) -> Option<i32> {
-    let info = &INVARIANT;
+    let info = &INVARIANT_INFO;
 
     if NumberStyles::INTEGER.contains(styles) {
         return parse_i32_integer_style(text.as_bytes(), styles);
@@ -112,43 +112,45 @@ fn string_to_number(
 ) -> Option<NumberBuffer> {
     let (number, end) = parse_number(text, styles, info, parse_decimal)?;
 
-    if end < text.len() && !trailing_zeros(&text.as_bytes()[end..]) {
+    if end < text.len() && !is_nul_padding(&text.as_bytes()[end..]) {
         return None;
     }
 
     Some(number)
 }
 
-fn trailing_zeros(remainder: &[u8]) -> bool {
+fn is_nul_padding(remainder: &[u8]) -> bool {
     remainder.iter().all(|&byte| byte == 0)
 }
 
-fn is_white(c: char) -> bool {
-    matches!(c, ' ' | '\t'..='\r')
+fn is_white(character: char) -> bool {
+    matches!(character, ' ' | '\t'..='\r')
 }
 
-fn char_at(text: &str, at: usize) -> char {
-    text.get(at..)
+fn char_at(text: &str, index: usize) -> char {
+    text.get(index..)
         .and_then(|remainder| remainder.chars().next())
         .unwrap_or('\0')
 }
 
-fn match_chars(text: &str, mut at: usize, value: &str) -> Option<usize> {
+fn match_chars(text: &str, mut index: usize, value: &str) -> Option<usize> {
     if value.is_empty() {
         return None;
     }
 
-    for target_char in value.chars() {
-        let actual = char_at(text, at);
+    for expected_character in value.chars() {
+        let actual_character = char_at(text, index);
 
-        if actual != target_char && !(target_char == '\u{a0}' && actual == ' ') {
+        if actual_character != expected_character
+            && !(expected_character == '\u{a0}' && actual_character == ' ')
+        {
             return None;
         }
 
-        at += actual.len_utf8();
+        index += actual_character.len_utf8();
     }
 
-    Some(at)
+    Some(index)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -159,8 +161,8 @@ fn parse_number(
     parse_decimal: bool,
 ) -> Option<(NumberBuffer, usize)> {
     let mut number = NumberBuffer::new();
-    let parsing_currency = styles.contains(NumberStyles::ALLOW_CURRENCY_SYMBOL);
-    let (decimal_separator, group_separator) = if parsing_currency {
+    let allows_currency_symbol = styles.contains(NumberStyles::ALLOW_CURRENCY_SYMBOL);
+    let (decimal_separator, group_separator) = if allows_currency_symbol {
         (
             info.currency_decimal_separator,
             info.currency_group_separator,
@@ -168,76 +170,76 @@ fn parse_number(
     } else {
         (info.number_decimal_separator, info.number_group_separator)
     };
-    let mut currency_symbol = parsing_currency.then_some(info.currency_symbol);
+    let mut currency_symbol = allows_currency_symbol.then_some(info.currency_symbol);
 
     let mut state = 0;
-    let mut at = 0;
-    let mut ch = char_at(text, at);
-    let sign = |number: &mut NumberBuffer, at: usize| {
-        match_chars(text, at, info.positive_sign).or_else(|| {
-            let next = match_chars(text, at, info.negative_sign);
+    let mut index = 0;
+    let mut character = char_at(text, index);
+    let match_sign = |number: &mut NumberBuffer, index: usize| {
+        match_chars(text, index, info.positive_sign).or_else(|| {
+            let next_index = match_chars(text, index, info.negative_sign);
 
-            if next.is_some() {
+            if next_index.is_some() {
                 number.sign = true;
             }
 
-            next
+            next_index
         })
     };
 
     loop {
-        let blocked_white = !is_white(ch)
+        let is_significant_character = !is_white(character)
             || !styles.contains(NumberStyles::ALLOW_LEADING_WHITE)
             || (state & STATE_SIGN != 0
                 && state & STATE_CURRENCY == 0
                 && info.number_negative_pattern != 2);
 
-        if blocked_white {
-            let next = if styles.contains(NumberStyles::ALLOW_LEADING_SIGN)
+        if is_significant_character {
+            let next_index = if styles.contains(NumberStyles::ALLOW_LEADING_SIGN)
                 && state & STATE_SIGN == 0
-                && let Some(next) = sign(&mut number, at)
+                && let Some(next_index) = match_sign(&mut number, index)
             {
                 state |= STATE_SIGN;
 
-                next
-            } else if ch == '('
+                next_index
+            } else if character == '('
                 && styles.contains(NumberStyles::ALLOW_PARENTHESES)
                 && state & STATE_SIGN == 0
             {
                 state |= STATE_SIGN | STATE_PARENS;
                 number.sign = true;
 
-                at + 1
+                index + 1
             } else if let Some(symbol) = currency_symbol
-                && let Some(next) = match_chars(text, at, symbol)
+                && let Some(next_index) = match_chars(text, index, symbol)
             {
                 state |= STATE_CURRENCY;
                 currency_symbol = None;
 
-                next
+                next_index
             } else {
                 break;
             };
 
-            at = next;
+            index = next_index;
         } else {
-            at += ch.len_utf8();
+            index += character.len_utf8();
         }
 
-        ch = char_at(text, at);
+        character = char_at(text, index);
     }
 
     let mut digit_count = 0;
     let mut digit_end = 0;
 
     loop {
-        if ch.is_ascii_digit() {
+        if character.is_ascii_digit() {
             state |= STATE_DIGITS;
-            if ch != '0' || state & STATE_NON_ZERO != 0 {
+            if character != '0' || state & STATE_NON_ZERO != 0 {
                 if digit_count < MAX_DIGITS {
-                    number.set_digit(digit_count, ch as u8);
+                    number.set_digit(digit_count, character as u8);
                     digit_count += 1;
-                    if ch != '0' || parse_decimal {
+                    if character != '0' || parse_decimal {
                         digit_end = digit_count;
                     }
                 }
@@ -251,32 +253,32 @@ fn parse_number(
                 number.scale -= 1;
             }
 
-            at += 1;
+            index += 1;
         } else if styles.contains(NumberStyles::ALLOW_DECIMAL_POINT)
             && state & STATE_DECIMAL == 0
-            && let Some(next) = match_chars(text, at, decimal_separator).or_else(|| {
-                (parsing_currency && state & STATE_CURRENCY == 0)
-                    .then(|| match_chars(text, at, info.number_decimal_separator))
+            && let Some(next_index) = match_chars(text, index, decimal_separator).or_else(|| {
+                (allows_currency_symbol && state & STATE_CURRENCY == 0)
+                    .then(|| match_chars(text, index, info.number_decimal_separator))
                     .flatten()
             })
         {
             state |= STATE_DECIMAL;
-            at = next;
+            index = next_index;
         } else if styles.contains(NumberStyles::ALLOW_THOUSANDS)
             && state & STATE_DIGITS != 0
             && state & STATE_DECIMAL == 0
-            && let Some(next) = match_chars(text, at, group_separator).or_else(|| {
-                (parsing_currency && state & STATE_CURRENCY == 0)
-                    .then(|| match_chars(text, at, info.number_group_separator))
+            && let Some(next_index) = match_chars(text, index, group_separator).or_else(|| {
+                (allows_currency_symbol && state & STATE_CURRENCY == 0)
+                    .then(|| match_chars(text, index, info.number_group_separator))
                     .flatten()
             })
         {
-            at = next;
+            index = next_index;
         } else {
             break;
         }
 
-        ch = char_at(text, at);
+        character = char_at(text, index);
     }
 
     number.precision = i32::try_from(digit_end).expect("at most 50 digits");
@@ -285,78 +287,78 @@ fn parse_number(
         return None;
     }
 
-    if matches!(ch, 'E' | 'e') && styles.contains(NumberStyles::ALLOW_EXPONENT) {
-        let before = at;
+    if matches!(character, 'E' | 'e') && styles.contains(NumberStyles::ALLOW_EXPONENT) {
+        let exponent_start = index;
 
-        at += 1;
+        index += 1;
 
-        let mut negative = false;
+        let mut is_negative = false;
 
-        if let Some(next) = match_chars(text, at, info.positive_sign) {
-            at = next;
-        } else if let Some(next) = match_chars(text, at, info.negative_sign) {
-            at = next;
-            negative = true;
+        if let Some(next_index) = match_chars(text, index, info.positive_sign) {
+            index = next_index;
+        } else if let Some(next_index) = match_chars(text, index, info.negative_sign) {
+            index = next_index;
+            is_negative = true;
         }
 
-        ch = char_at(text, at);
+        character = char_at(text, index);
 
-        if ch.is_ascii_digit() {
+        if character.is_ascii_digit() {
             let mut exponent: i32 = 0;
 
             loop {
-                exponent = exponent * 10 + (ch as i32 - '0' as i32);
-                at += 1;
-                ch = char_at(text, at);
+                exponent = exponent * 10 + (character as i32 - '0' as i32);
+                index += 1;
+                character = char_at(text, index);
                 if exponent > MAX_EXPONENT {
                     exponent = OVERFLOWED_EXPONENT;
-                    while ch.is_ascii_digit() {
-                        at += 1;
-                        ch = char_at(text, at);
+                    while character.is_ascii_digit() {
+                        index += 1;
+                        character = char_at(text, index);
                     }
                 }
 
-                if !ch.is_ascii_digit() {
+                if !character.is_ascii_digit() {
                     break;
                 }
             }
 
-            number.scale += if negative { -exponent } else { exponent };
+            number.scale += if is_negative { -exponent } else { exponent };
         } else {
-            at = before;
-            ch = char_at(text, at);
+            index = exponent_start;
+            character = char_at(text, index);
         }
     }
 
     loop {
-        if !is_white(ch) || !styles.contains(NumberStyles::ALLOW_TRAILING_WHITE) {
-            let next = if styles.contains(NumberStyles::ALLOW_TRAILING_SIGN)
+        if !is_white(character) || !styles.contains(NumberStyles::ALLOW_TRAILING_WHITE) {
+            let next_index = if styles.contains(NumberStyles::ALLOW_TRAILING_SIGN)
                 && state & STATE_SIGN == 0
-                && let Some(next) = sign(&mut number, at)
+                && let Some(next_index) = match_sign(&mut number, index)
             {
                 state |= STATE_SIGN;
 
-                next
-            } else if ch == ')' && state & STATE_PARENS != 0 {
+                next_index
+            } else if character == ')' && state & STATE_PARENS != 0 {
                 state &= !STATE_PARENS;
 
-                at + 1
+                index + 1
             } else if let Some(symbol) = currency_symbol
-                && let Some(next) = match_chars(text, at, symbol)
+                && let Some(next_index) = match_chars(text, index, symbol)
             {
                 currency_symbol = None;
 
-                next
+                next_index
             } else {
                 break;
             };
 
-            at = next;
+            index = next_index;
         } else {
-            at += ch.len_utf8();
+            index += character.len_utf8();
         }
 
-        ch = char_at(text, at);
+        character = char_at(text, index);
     }
 
     if state & STATE_PARENS != 0 {
@@ -373,21 +375,21 @@ fn parse_number(
         }
     }
 
-    Some((number, at))
+    Some((number, index))
 }
 
 fn number_to_i32(number: &NumberBuffer) -> Option<i32> {
-    let mut scale_left = number.scale;
+    let mut remaining_scale = number.scale;
 
-    if scale_left > INT32_PRECISION || scale_left < number.precision {
+    if remaining_scale > INT32_PRECISION || remaining_scale < number.precision {
         return None;
     }
 
     let mut value: i32 = 0;
     let mut cursor = 0;
 
-    while scale_left > 0 {
-        scale_left -= 1;
+    while remaining_scale > 0 {
+        remaining_scale -= 1;
         if value as u32 > i32::MAX as u32 / 10 {
             return None;
         }
@@ -420,33 +422,33 @@ enum DigitScan {
         value: u32,
         overflow: bool,
     },
-    Trailing {
+    TrailingBytes {
         value: u32,
         overflow: bool,
-        at: usize,
+        index: usize,
     },
 }
 
 fn finish_digits(text: &[u8], styles: NumberStyles, digits: DigitScan) -> Option<u32> {
     let (value, overflow) = match digits {
         DigitScan::End { value, overflow } => (value, overflow),
-        DigitScan::Trailing {
+        DigitScan::TrailingBytes {
             value,
             overflow,
-            mut at,
+            mut index,
         } => {
-            if is_white_byte(text[at]) {
+            if is_white_byte(text[index]) {
                 if !styles.contains(NumberStyles::ALLOW_TRAILING_WHITE) {
                     return None;
                 }
 
-                at += 1;
-                while at < text.len() && is_white_byte(text[at]) {
-                    at += 1;
+                index += 1;
+                while index < text.len() && is_white_byte(text[index]) {
+                    index += 1;
                 }
             }
 
-            if !trailing_zeros(&text[at..]) {
+            if !is_nul_padding(&text[index..]) {
                 return None;
             }
 
@@ -458,35 +460,35 @@ fn finish_digits(text: &[u8], styles: NumberStyles, digits: DigitScan) -> Option
 }
 
 fn parse_i32_integer_style(text: &[u8], styles: NumberStyles) -> Option<i32> {
-    let mut at = 0;
-    let mut current = *text.first()?;
-    let advance = |at: &mut usize| -> Option<u8> {
-        *at += 1;
+    let mut index = 0;
+    let mut current_byte = *text.first()?;
+    let advance = |index: &mut usize| -> Option<u8> {
+        *index += 1;
 
-        text.get(*at).copied()
+        text.get(*index).copied()
     };
 
-    if styles.contains(NumberStyles::ALLOW_LEADING_WHITE) && is_white_byte(current) {
+    if styles.contains(NumberStyles::ALLOW_LEADING_WHITE) && is_white_byte(current_byte) {
         loop {
-            current = advance(&mut at)?;
-            if !is_white_byte(current) {
+            current_byte = advance(&mut index)?;
+            if !is_white_byte(current_byte) {
                 break;
             }
         }
     }
 
-    let mut negative = false;
+    let mut is_negative = false;
 
     if styles.contains(NumberStyles::ALLOW_LEADING_SIGN) {
-        if current == b'-' {
-            negative = true;
-            current = advance(&mut at)?;
-        } else if current == b'+' {
-            current = advance(&mut at)?;
+        if current_byte == b'-' {
+            is_negative = true;
+            current_byte = advance(&mut index)?;
+        } else if current_byte == b'+' {
+            current_byte = advance(&mut index)?;
         }
     }
 
-    if !current.is_ascii_digit() {
+    if !current_byte.is_ascii_digit() {
         return None;
     }
 
@@ -494,55 +496,55 @@ fn parse_i32_integer_style(text: &[u8], styles: NumberStyles) -> Option<i32> {
         let mut value: u32 = 0;
         let mut overflow = false;
 
-        if current == b'0' {
+        if current_byte == b'0' {
             loop {
-                let Some(next) = advance(&mut at) else {
+                let Some(next_byte) = advance(&mut index) else {
                     break 'digits DigitScan::End { value, overflow };
                 };
 
-                current = next;
-                if current != b'0' {
+                current_byte = next_byte;
+                if current_byte != b'0' {
                     break;
                 }
             }
 
-            if !current.is_ascii_digit() {
-                break 'digits DigitScan::Trailing {
+            if !current_byte.is_ascii_digit() {
+                break 'digits DigitScan::TrailingBytes {
                     value,
                     overflow,
-                    at,
+                    index,
                 };
             }
         }
 
-        value = u32::from(current - b'0');
+        value = u32::from(current_byte - b'0');
         for _ in 0..8 {
-            let Some(next) = advance(&mut at) else {
+            let Some(next_byte) = advance(&mut index) else {
                 break 'digits DigitScan::End { value, overflow };
             };
 
-            current = next;
-            if !current.is_ascii_digit() {
-                break 'digits DigitScan::Trailing {
+            current_byte = next_byte;
+            if !current_byte.is_ascii_digit() {
+                break 'digits DigitScan::TrailingBytes {
                     value,
                     overflow,
-                    at,
+                    index,
                 };
             }
 
-            value = 10 * value + u32::from(current - b'0');
+            value = 10 * value + u32::from(current_byte - b'0');
         }
 
-        let Some(next) = advance(&mut at) else {
+        let Some(next_byte) = advance(&mut index) else {
             break 'digits DigitScan::End { value, overflow };
         };
 
-        current = next;
-        if !current.is_ascii_digit() {
-            break 'digits DigitScan::Trailing {
+        current_byte = next_byte;
+        if !current_byte.is_ascii_digit() {
+            break 'digits DigitScan::TrailingBytes {
                 value,
                 overflow,
-                at,
+                index,
             };
         }
 
@@ -552,22 +554,22 @@ fn parse_i32_integer_style(text: &[u8], styles: NumberStyles) -> Option<i32> {
 
         value = value
             .wrapping_mul(10)
-            .wrapping_add(u32::from(current - b'0'));
-        if value > i32::MAX as u32 + u32::from(negative) {
+            .wrapping_add(u32::from(current_byte - b'0'));
+        if value > i32::MAX as u32 + u32::from(is_negative) {
             overflow = true;
         }
 
         loop {
-            let Some(next) = advance(&mut at) else {
+            let Some(next_byte) = advance(&mut index) else {
                 break 'digits DigitScan::End { value, overflow };
             };
 
-            current = next;
-            if !current.is_ascii_digit() {
-                break 'digits DigitScan::Trailing {
+            current_byte = next_byte;
+            if !current_byte.is_ascii_digit() {
+                break 'digits DigitScan::TrailingBytes {
                     value,
                     overflow,
-                    at,
+                    index,
                 };
             }
 
@@ -576,7 +578,7 @@ fn parse_i32_integer_style(text: &[u8], styles: NumberStyles) -> Option<i32> {
     };
     let value = finish_digits(text, styles, digits)? as i32;
 
-    Some(if negative {
+    Some(if is_negative {
         value.wrapping_neg()
     } else {
         value
@@ -584,97 +586,97 @@ fn parse_i32_integer_style(text: &[u8], styles: NumberStyles) -> Option<i32> {
 }
 
 fn parse_u32_hex_style(text: &[u8], styles: NumberStyles) -> Option<u32> {
-    let hex = |byte: u8| char::from(byte).to_digit(16);
-    let mut at = 0;
-    let mut current = *text.first()?;
-    let advance = |at: &mut usize| -> Option<u8> {
-        *at += 1;
+    let parse_hex_digit = |byte: u8| char::from(byte).to_digit(16);
+    let mut index = 0;
+    let mut current_byte = *text.first()?;
+    let advance = |index: &mut usize| -> Option<u8> {
+        *index += 1;
 
-        text.get(*at).copied()
+        text.get(*index).copied()
     };
 
-    if styles.contains(NumberStyles::ALLOW_LEADING_WHITE) && is_white_byte(current) {
+    if styles.contains(NumberStyles::ALLOW_LEADING_WHITE) && is_white_byte(current_byte) {
         loop {
-            current = advance(&mut at)?;
-            if !is_white_byte(current) {
+            current_byte = advance(&mut index)?;
+            if !is_white_byte(current_byte) {
                 break;
             }
         }
     }
 
-    let mut value = hex(current)?;
+    let mut value = parse_hex_digit(current_byte)?;
     let digits = 'digits: {
         let overflow = false;
 
-        if current == b'0' {
+        if current_byte == b'0' {
             loop {
-                let Some(next) = advance(&mut at) else {
+                let Some(next_byte) = advance(&mut index) else {
                     break 'digits DigitScan::End { value: 0, overflow };
                 };
 
-                current = next;
-                if current != b'0' {
+                current_byte = next_byte;
+                if current_byte != b'0' {
                     break;
                 }
             }
 
-            match hex(current) {
+            match parse_hex_digit(current_byte) {
                 Some(digit) => value = digit,
                 None => {
-                    break 'digits DigitScan::Trailing {
+                    break 'digits DigitScan::TrailingBytes {
                         value: 0,
                         overflow,
-                        at,
+                        index,
                     };
                 }
             }
         }
 
         for _ in 0..7 {
-            let Some(next) = advance(&mut at) else {
+            let Some(next_byte) = advance(&mut index) else {
                 break 'digits DigitScan::End { value, overflow };
             };
 
-            current = next;
+            current_byte = next_byte;
 
-            let Some(digit) = hex(current) else {
-                break 'digits DigitScan::Trailing {
+            let Some(digit) = parse_hex_digit(current_byte) else {
+                break 'digits DigitScan::TrailingBytes {
                     value,
                     overflow,
-                    at,
+                    index,
                 };
             };
 
             value = 16 * value + digit;
         }
 
-        let Some(next) = advance(&mut at) else {
+        let Some(next_byte) = advance(&mut index) else {
             break 'digits DigitScan::End { value, overflow };
         };
 
-        current = next;
-        if hex(current).is_none() {
-            break 'digits DigitScan::Trailing {
+        current_byte = next_byte;
+        if parse_hex_digit(current_byte).is_none() {
+            break 'digits DigitScan::TrailingBytes {
                 value,
                 overflow,
-                at,
+                index,
             };
         }
 
         loop {
-            let Some(next) = advance(&mut at) else {
+            let Some(next_byte) = advance(&mut index) else {
                 break 'digits DigitScan::End {
                     value,
                     overflow: true,
                 };
             };
 
-            current = next;
-            if hex(current).is_none() {
-                break 'digits DigitScan::Trailing {
+            current_byte = next_byte;
+            if parse_hex_digit(current_byte).is_none() {
+                break 'digits DigitScan::TrailingBytes {
                     value,
                     overflow: true,
-                    at,
+                    index,
                 };
             }
         }

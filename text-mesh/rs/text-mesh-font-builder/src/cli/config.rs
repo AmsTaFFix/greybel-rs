@@ -5,7 +5,7 @@ use text_mesh_font::{FontStyleSettings, SdfMaterial};
 
 use super::error::CliError;
 
-/// Build described in TOML or JSON; paths are relative to the file and the command line overrides keys.
+/// Paths are relative to the file; the command line overrides keys.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -52,25 +52,25 @@ pub struct MaterialConfig {
     pub outline_softness: Option<f32>,
     pub weight_normal: Option<f32>,
     pub weight_bold: Option<f32>,
+    pub sharpness: Option<f32>,
 }
 
 impl Config {
-    /// # Errors
-    /// Returns an error if the file cannot be read or parsed.
     pub fn load(path: &Path) -> Result<Self, CliError> {
         let text = std::fs::read_to_string(path).map_err(|source| CliError::Io {
             path: path.to_owned(),
             source,
         })?;
-        let invalid = |message: String| CliError::Config {
+        let create_config_error = |message: String| CliError::Config {
             path: path.to_owned(),
             message,
         };
         let mut config: Self = match path.extension().and_then(|extension| extension.to_str()) {
-            Some("toml") => toml::from_str(&text).map_err(|error| invalid(error.to_string()))?,
-            Some("json") => {
-                serde_json::from_str(&text).map_err(|error| invalid(error.to_string()))?
+            Some("toml") => {
+                toml::from_str(&text).map_err(|error| create_config_error(error.to_string()))?
             }
+            Some("json") => serde_json::from_str(&text)
+                .map_err(|error| create_config_error(error.to_string()))?,
             _ => {
                 return Err(CliError::ConfigFormat {
                     path: path.to_owned(),
@@ -92,7 +92,7 @@ impl Config {
 
 impl StyleConfig {
     #[must_use]
-    pub fn over(self, style: FontStyleSettings) -> FontStyleSettings {
+    pub fn apply_to(self, style: FontStyleSettings) -> FontStyleSettings {
         FontStyleSettings {
             normal_style: self.normal_style.unwrap_or(style.normal_style),
             normal_spacing_offset: self
@@ -108,7 +108,7 @@ impl StyleConfig {
 
 impl MaterialConfig {
     #[must_use]
-    pub fn over(self, material: SdfMaterial) -> SdfMaterial {
+    pub fn apply_to(self, material: SdfMaterial) -> SdfMaterial {
         SdfMaterial {
             gradient_scale: self.gradient_scale.unwrap_or(material.gradient_scale),
             face_dilate: self.face_dilate.unwrap_or(material.face_dilate),
@@ -116,6 +116,7 @@ impl MaterialConfig {
             outline_softness: self.outline_softness.unwrap_or(material.outline_softness),
             weight_normal: self.weight_normal.unwrap_or(material.weight_normal),
             weight_bold: self.weight_bold.unwrap_or(material.weight_bold),
+            sharpness: self.sharpness.unwrap_or(material.sharpness),
         }
     }
 }

@@ -1,6 +1,6 @@
 {
   "name": "handle-error",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Reports an error to the host without throwing it: copied from axialcode's handle-error",
   "license": "MIT",
   "type": "module",

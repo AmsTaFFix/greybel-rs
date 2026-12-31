@@ -37,6 +37,7 @@ pub(crate) enum Outcome {
     Space(f32),
     Layout(LayoutChange),
     Invalid,
+    Literal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +59,7 @@ pub(crate) struct TextState<'a> {
     font: Option<u16>,
     material: Option<u16>,
     references: FixedValueStack<FontMaterial>,
-    no_parsing: bool,
+    noparse_active: bool,
     styles: FontStyleTable,
     counts: FontStyleCountTable,
     weight: FontWeight,
@@ -71,6 +72,7 @@ pub(crate) struct TextState<'a> {
     strikethroughs: FixedValueStack<Color>,
     highlights: FixedValueStack<Color>,
     size: f32,
+    size_over_cap: Option<f32>,
     sizes: FixedValueStack<f32>,
     character_spacing: f32,
     mono_spacing: f32,
@@ -81,24 +83,45 @@ pub(crate) struct TextState<'a> {
 
 impl<'a> TextState<'a> {
     const ALIGNMENTS: [(i32, Alignment); 5] = [
-        (ValueHash::of("left"), Alignment::Left),
-        (ValueHash::of("right"), Alignment::Right),
-        (ValueHash::of("center"), Alignment::Center),
-        (ValueHash::of("justified"), Alignment::Justified),
-        (ValueHash::of("flush"), Alignment::Flush),
+        (ValueHash::compute("left"), Alignment::Left),
+        (ValueHash::compute("right"), Alignment::Right),
+        (ValueHash::compute("center"), Alignment::Center),
+        (ValueHash::compute("justified"), Alignment::Justified),
+        (ValueHash::compute("flush"), Alignment::Flush),
     ];
-    const ANGLE: [i32; 2] = [NameHash::of("angle"), NameHash::of_upper("angle")];
-    const ANIM: [i32; 2] = [NameHash::of("anim"), NameHash::of_upper("anim")];
-    const COLOR: [i32; 2] = [NameHash::of("color"), NameHash::of_upper("color")];
-    const COLOR_LOWERCASE: i32 = NameHash::of("color");
-    const DEFAULT: [i32; 2] = [ValueHash::of("default"), ValueHash::of("Default")];
-    const INDEX: [i32; 2] = [NameHash::of("index"), NameHash::of_upper("index")];
-    const MARGIN_LEFT: i32 = NameHash::of("left");
-    const MARGIN_SIDES: [i32; 2] = [NameHash::of("left"), NameHash::of("right")];
-    const MARK: [i32; 2] = [NameHash::of("mark"), NameHash::of_upper("mark")];
-    const MATERIAL: [i32; 2] = [NameHash::of("material"), NameHash::of_upper("material")];
+    const ANGLE: [i32; 2] = [
+        NameHash::compute("angle"),
+        NameHash::compute_uppercase("angle"),
+    ];
+    const ANIM: [i32; 2] = [
+        NameHash::compute("anim"),
+        NameHash::compute_uppercase("anim"),
+    ];
+    const COLOR: [i32; 2] = [
+        NameHash::compute("color"),
+        NameHash::compute_uppercase("color"),
+    ];
+    const COLOR_LOWERCASE: i32 = NameHash::compute("color");
+    const DEFAULT: [i32; 2] = [ValueHash::compute("default"), ValueHash::compute("Default")];
+    const INDEX: [i32; 2] = [
+        NameHash::compute("index"),
+        NameHash::compute_uppercase("index"),
+    ];
+    const MARGIN_LEFT: i32 = NameHash::compute("left");
+    const MARGIN_SIDES: [i32; 2] = [NameHash::compute("left"), NameHash::compute("right")];
+    const MARK: [i32; 2] = [
+        NameHash::compute("mark"),
+        NameHash::compute_uppercase("mark"),
+    ];
+    const MATERIAL: [i32; 2] = [
+        NameHash::compute("material"),
+        NameHash::compute_uppercase("material"),
+    ];
     const MAX_SIZE: f32 = 60.0;
-    const NAME: [i32; 2] = [NameHash::of("name"), NameHash::of_upper("name")];
+    const NAME: [i32; 2] = [
+        NameHash::compute("name"),
+        NameHash::compute_uppercase("name"),
+    ];
     const ONLY_BOLD: FontStyleTable = FontStyleTable {
         bold: true,
         italic: false,
@@ -111,9 +134,23 @@ impl<'a> TextState<'a> {
         uppercase: false,
         small_caps: false,
     };
-    const PADDING: i32 = NameHash::of("padding");
-    const SPRITE: [i32; 2] = [NameHash::of("sprite"), NameHash::of_upper("sprite")];
-    const TINT: [i32; 2] = [NameHash::of("tint"), NameHash::of_upper("tint")];
+    const PADDING: i32 = NameHash::compute("padding");
+    const SPRITE: [i32; 2] = [
+        NameHash::compute("sprite"),
+        NameHash::compute_uppercase("sprite"),
+    ];
+    const TINT: [i32; 2] = [
+        NameHash::compute("tint"),
+        NameHash::compute_uppercase("tint"),
+    ];
+
+    pub(crate) fn take_size_over_cap(&mut self) -> Option<f32> {
+        self.size_over_cap.take()
+    }
+
+    pub(crate) const fn size_cap() -> f32 {
+        Self::MAX_SIZE
+    }
 
     pub(crate) fn new(component: TextComponent<'a>) -> Self {
         let color = component.color;
@@ -123,7 +160,7 @@ impl<'a> TextState<'a> {
             font: None,
             material: None,
             references: FixedValueStack::with_capacity(16, FontMaterial::default()),
-            no_parsing: false,
+            noparse_active: false,
             styles: FontStyleTable::default(),
             counts: FontStyleCountTable::default(),
             weight: FontWeight::REGULAR,
@@ -134,8 +171,9 @@ impl<'a> TextState<'a> {
             underlines: FixedValueStack::with_capacity(16, color),
             strikethrough: color,
             strikethroughs: FixedValueStack::with_capacity(16, color),
-            highlights: FixedValueStack::growable(color),
+            highlights: FixedValueStack::new_growable(color),
             size: component.size,
+            size_over_cap: None,
             sizes: FixedValueStack::with_capacity(16, component.size),
             character_spacing: 0.0,
             mono_spacing: 0.0,
@@ -200,13 +238,13 @@ impl<'a> TextState<'a> {
         let markup = Markup::from_name(tag.name());
 
         if markup == Some(Markup::Close(Tag::NoParse)) {
-            self.no_parsing = false;
+            self.noparse_active = false;
 
             return Outcome::NoOutput;
         }
 
-        if self.no_parsing {
-            return Outcome::Invalid;
+        if self.noparse_active {
+            return Outcome::Literal;
         }
 
         if tag.text[0] == u16::from(b'#') && matches!(tag.length, 4 | 5 | 7 | 9) {
@@ -215,13 +253,13 @@ impl<'a> TextState<'a> {
             return Outcome::NoOutput;
         }
 
-        let is_accepted = match markup {
+        let is_valid_markup = match markup {
             None => false,
             Some(Markup::NoEffect) => true,
-            Some(Markup::Open(Tag::Sprite)) => return self.sprite(tag),
-            Some(Markup::Open(Tag::Position)) => return self.position(tag),
-            Some(Markup::Open(Tag::Space)) => return self.space(tag),
-            Some(Markup::Open(open)) if let Some(outcome) = self.layout(open, tag) => {
+            Some(Markup::Open(Tag::Sprite)) => return self.apply_sprite(tag),
+            Some(Markup::Open(Tag::Position)) => return self.apply_position(tag),
+            Some(Markup::Open(Tag::Space)) => return self.apply_space(tag),
+            Some(Markup::Open(open)) if let Some(outcome) = self.apply_layout(open, tag) => {
                 return outcome;
             }
             Some(Markup::Close(close)) if let Some(change) = Self::layout_end(close) => {
@@ -231,7 +269,7 @@ impl<'a> TextState<'a> {
             Some(Markup::Close(close)) => self.close(close),
         };
 
-        if is_accepted {
+        if is_valid_markup {
             Outcome::NoOutput
         } else {
             Outcome::Invalid
@@ -240,7 +278,7 @@ impl<'a> TextState<'a> {
 
     fn open(&mut self, tag: Tag, scanned_tag: &ScannedTag) -> bool {
         let number = || scanned_tag.number(0);
-        let valid = |value: f32| value != TagNumber::INVALID;
+        let is_valid = |value: f32| value != TagNumber::INVALID;
 
         match tag {
             Tag::Bold => {
@@ -304,7 +342,7 @@ impl<'a> TextState<'a> {
             Tag::FontWeight => {
                 let value = number();
 
-                if !valid(value) {
+                if !is_valid(value) {
                     return false;
                 }
 
@@ -329,7 +367,7 @@ impl<'a> TextState<'a> {
             Tag::Scale => {
                 let value = number();
 
-                if !valid(value) {
+                if !is_valid(value) {
                     return false;
                 }
 
@@ -341,7 +379,7 @@ impl<'a> TextState<'a> {
             Tag::Rotate => {
                 let value = number();
 
-                if !valid(value) {
+                if !is_valid(value) {
                     return false;
                 }
 
@@ -353,7 +391,7 @@ impl<'a> TextState<'a> {
             Tag::VerticalOffset => {
                 let value = number();
 
-                if !valid(value) {
+                if !is_valid(value) {
                     return false;
                 }
 
@@ -366,9 +404,9 @@ impl<'a> TextState<'a> {
                 true
             }
             Tag::Page | Tag::Link | Tag::Action => true,
-            Tag::Size => self.size(scanned_tag),
-            Tag::Font => self.font(scanned_tag),
-            Tag::Material => self.material(scanned_tag),
+            Tag::Size => self.apply_size(scanned_tag),
+            Tag::Font => self.apply_font(scanned_tag),
+            Tag::Material => self.apply_material(scanned_tag),
             Tag::Gradient => false,
             Tag::Position | Tag::Space => false,
             Tag::Alpha => {
@@ -376,18 +414,18 @@ impl<'a> TextState<'a> {
                     return false;
                 }
 
-                self.color.a = Hex::byte(
+                self.color.a = Hex::decode_byte(
                     scanned_tag.text[ALPHA_DIGITS],
                     scanned_tag.text[ALPHA_DIGITS + 1],
                 );
 
                 true
             }
-            Tag::Color => self.color(scanned_tag),
+            Tag::Color => self.apply_color(scanned_tag),
             Tag::CharacterSpace => {
                 let value = number();
 
-                if !valid(value) {
+                if !is_valid(value) {
                     return false;
                 }
 
@@ -402,7 +440,7 @@ impl<'a> TextState<'a> {
             Tag::Monospace => {
                 let value = number();
 
-                if !valid(value) {
+                if !is_valid(value) {
                     return false;
                 }
 
@@ -432,7 +470,7 @@ impl<'a> TextState<'a> {
                 true
             }
             Tag::NoParse => {
-                self.no_parsing = true;
+                self.noparse_active = true;
 
                 true
             }
@@ -449,8 +487,8 @@ impl<'a> TextState<'a> {
         }
     }
 
-    fn layout(&self, tag: Tag, scanned_tag: &ScannedTag) -> Option<Outcome> {
-        let length = |index: usize, unit: Unit| {
+    fn apply_layout(&self, tag: Tag, scanned_tag: &ScannedTag) -> Option<Outcome> {
+        let parse_length = |index: usize, unit: Unit| {
             let value = scanned_tag.number(index);
 
             (value != TagNumber::INVALID).then_some(match unit {
@@ -460,21 +498,25 @@ impl<'a> TextState<'a> {
             })
         };
         let change = match tag {
-            Tag::Indent => length(0, scanned_tag.unit).map(LayoutChange::Indent),
-            Tag::LineIndent => length(0, scanned_tag.unit).map(LayoutChange::LineIndent),
-            Tag::MarginLeft => length(0, scanned_tag.unit).map(|left| LayoutChange::Margin {
+            Tag::Indent => parse_length(0, scanned_tag.unit).map(LayoutChange::Indent),
+            Tag::LineIndent => parse_length(0, scanned_tag.unit).map(LayoutChange::LineIndent),
+            Tag::MarginLeft => parse_length(0, scanned_tag.unit).map(|left| LayoutChange::Margin {
                 left: Some(left),
                 right: None,
             }),
-            Tag::MarginRight => length(0, scanned_tag.unit).map(|right| LayoutChange::Margin {
-                left: None,
-                right: Some(right),
-            }),
+            Tag::MarginRight => {
+                parse_length(0, scanned_tag.unit).map(|right| LayoutChange::Margin {
+                    left: None,
+                    right: Some(right),
+                })
+            }
             Tag::Margin => match scanned_tag.attributes[0].kind {
-                ValueKind::Number => length(0, scanned_tag.unit).map(|both| LayoutChange::Margin {
-                    left: Some(both),
-                    right: Some(both),
-                }),
+                ValueKind::Number => {
+                    parse_length(0, scanned_tag.unit).map(|both| LayoutChange::Margin {
+                        left: Some(both),
+                        right: Some(both),
+                    })
+                }
                 ValueKind::None => {
                     let (mut left, mut right) = (None, None);
 
@@ -485,7 +527,7 @@ impl<'a> TextState<'a> {
                             continue;
                         }
 
-                        let value = length(index, attribute.unit)?;
+                        let value = parse_length(index, attribute.unit)?;
 
                         if side == Self::MARGIN_LEFT {
                             left = Some(value);
@@ -514,7 +556,7 @@ impl<'a> TextState<'a> {
                 })
             }
             Tag::Width if scanned_tag.unit != Unit::FontUnits => {
-                length(0, scanned_tag.unit).map(LayoutChange::Width)
+                parse_length(0, scanned_tag.unit).map(LayoutChange::Width)
             }
             Tag::Width => None,
             Tag::Align => Self::ALIGNMENTS
@@ -643,7 +685,7 @@ impl<'a> TextState<'a> {
         true
     }
 
-    fn font(&mut self, tag: &ScannedTag) -> bool {
+    fn apply_font(&mut self, tag: &ScannedTag) -> bool {
         if Self::DEFAULT.contains(&tag.attributes[0].value.0) {
             self.font = None;
             self.material = None;
@@ -678,7 +720,7 @@ impl<'a> TextState<'a> {
         true
     }
 
-    fn material(&mut self, tag: &ScannedTag) -> bool {
+    fn apply_material(&mut self, tag: &ScannedTag) -> bool {
         if Self::DEFAULT.contains(&tag.attributes[0].value.0) {
             self.material = None;
             self.references.add(FontMaterial::default());
@@ -699,7 +741,7 @@ impl<'a> TextState<'a> {
         true
     }
 
-    fn position(&self, tag: &ScannedTag) -> Outcome {
+    fn apply_position(&self, tag: &ScannedTag) -> Outcome {
         let value = tag.number(0);
 
         if value == TagNumber::INVALID {
@@ -713,7 +755,7 @@ impl<'a> TextState<'a> {
         })
     }
 
-    fn space(&self, tag: &ScannedTag) -> Outcome {
+    fn apply_space(&self, tag: &ScannedTag) -> Outcome {
         let value = tag.number(0);
 
         if value == TagNumber::INVALID {
@@ -752,7 +794,7 @@ impl<'a> TextState<'a> {
         true
     }
 
-    fn size(&mut self, tag: &ScannedTag) -> bool {
+    fn apply_size(&mut self, tag: &ScannedTag) -> bool {
         let value = tag.number(0);
 
         if value == TagNumber::INVALID {
@@ -767,13 +809,17 @@ impl<'a> TextState<'a> {
             Unit::Percentage => base * value / 100.0,
         };
 
+        if size > Self::MAX_SIZE {
+            self.size_over_cap = Some(size);
+        }
+
         self.size = size.min(Self::MAX_SIZE);
         self.sizes.add(self.size);
 
         true
     }
 
-    fn color(&mut self, tag: &ScannedTag) -> bool {
+    fn apply_color(&mut self, tag: &ScannedTag) -> bool {
         if tag.text[COLOR_VALUE] == u16::from(b'#') && matches!(tag.length, 10 | 11 | 13 | 15) {
             self.push_color(Color::from_tag(&tag.text, tag.length));
 
@@ -796,10 +842,10 @@ impl<'a> TextState<'a> {
     }
 
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    fn sprite(&mut self, tag: &ScannedTag) -> Outcome {
+    fn apply_sprite(&mut self, tag: &ScannedTag) -> Outcome {
         let assets = self.component.assets;
         let count = assets.sprite_count();
-        let in_range = |value: f32| {
+        let is_in_range = |value: f32| {
             let index = value as i32;
 
             (value != TagNumber::INVALID && index >= 0 && (index as u32) < count).then_some(index)
@@ -813,7 +859,7 @@ impl<'a> TextState<'a> {
         let mut index = -1;
 
         if first.kind == ValueKind::Number {
-            match in_range(tag.number(0)) {
+            match is_in_range(tag.number(0)) {
                 Some(value) => index = value,
                 None => return Outcome::Invalid,
             }
@@ -831,7 +877,7 @@ impl<'a> TextState<'a> {
                     None => return Outcome::Invalid,
                 }
             } else if Self::INDEX.contains(&name) {
-                match in_range(tag.number(1)) {
+                match is_in_range(tag.number(1)) {
                     Some(value) => index = value,
                     None => return Outcome::Invalid,
                 }

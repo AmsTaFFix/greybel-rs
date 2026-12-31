@@ -9,26 +9,24 @@ use greyhack_world::World;
 use greyhack_world_core::ComputerId;
 use greyhack_world_libraries::{Library, MemoryZone, Weakness};
 
-use super::network::{SERVICE_SEED, ServiceTarget, first_remote_service};
+use super::network::{SERVICE_SEED, ServiceTarget, find_first_remote_service};
 use super::scripts::run_game_with_io;
-use super::{set_library, world_options};
+use super::{create_world_options, set_library};
 
-/// Address and values of the weakness [`world_with_shell_weakness`] installs.
 pub const ADDRESS: &str = "0x1234";
 pub const UNSEC_VALUE: &str = "buffer";
+pub const DELETED_FILE: &str = "/home/guest/missing.txt";
 
-/// A generated world with its one other network's first forwarded SSH or FTP service.
-pub fn world_with_service() -> (World, ServiceTarget) {
-    let world =
-        block_on(World::generate(&world_options(SERVICE_SEED, 1))).expect("a generated world");
-    let target = first_remote_service(&world);
+pub fn create_world_with_service() -> (World, ServiceTarget) {
+    let world = block_on(World::generate(&create_world_options(SERVICE_SEED, 1)))
+        .expect("a generated world");
+    let target = find_first_remote_service(&world);
 
     (world, target)
 }
 
-/// [`world_with_service`], whose service library has a weakness that gives a root shell.
-pub fn world_with_shell_weakness() -> (World, ServiceTarget) {
-    let (world, target) = world_with_service();
+pub fn create_world_with_shell_weakness() -> (World, ServiceTarget) {
+    let (world, target) = create_world_with_service();
     let kind = if target.service == "ssh" {
         LibraryKind::Ssh
     } else {
@@ -69,23 +67,24 @@ pub fn world_with_shell_weakness() -> (World, ServiceTarget) {
     (world, target)
 }
 
-/// The system log of `computer` in `world`, if it has one.
-pub fn log(world: &World, computer: ComputerId) -> Option<SystemLog> {
+pub fn read_log(world: &World, computer: ComputerId) -> Option<SystemLog> {
     block_on(
         world
             .modules
             .core
             .files
             .lookup
-            .content(computer, SYSTEM_LOG_PATH, false),
+            .read_content(computer, SYSTEM_LOG_PATH, false),
     )
     .expect("the world reads")
     .map(|content| SystemLog::parse(&content).expect("a system log"))
 }
 
-/// The `(action, ip, port, file, bounce address)` of each entry of the system log of `computer` in `world`.
-pub fn entries(world: &World, computer: ComputerId) -> Vec<(i64, String, i64, String, String)> {
-    log(world, computer)
+pub fn read_entries(
+    world: &World,
+    computer: ComputerId,
+) -> Vec<(i64, String, i64, String, String)> {
+    read_log(world, computer)
         .map(|log| {
             log.content_log
                 .into_iter()
@@ -103,22 +102,34 @@ pub fn entries(world: &World, computer: ComputerId) -> Vec<(i64, String, i64, St
         .unwrap_or_default()
 }
 
-/// The public address of `computer` in `world`.
-pub fn public_ip(world: &World, computer: ComputerId) -> String {
-    block_on(world.modules.core.networks.topology.public_ip(computer)).expect("the world reads")
+pub fn read_public_ip(world: &World, computer: ComputerId) -> String {
+    block_on(
+        world
+            .modules
+            .core
+            .networks
+            .topology
+            .read_public_ip(computer),
+    )
+    .expect("the world reads")
 }
 
-/// The router of the player's network, as a computer.
-pub fn router_computer(world: &World, computer: ComputerId) -> ComputerId {
-    let router = block_on(world.modules.core.networks.topology.router_of(computer))
-        .expect("the world reads")
-        .expect("a router");
+pub fn find_router_computer(world: &World, computer: ComputerId) -> ComputerId {
+    let router = block_on(
+        world
+            .modules
+            .core
+            .networks
+            .topology
+            .find_router_of(computer),
+    )
+    .expect("the world reads")
+    .expect("a router");
 
     ComputerId::new(router.id.number())
 }
 
-/// A script that connects to `address:port` as `user` and prints the type of what it gets.
-pub fn connect_script(
+pub fn format_connect_script(
     address: &str,
     port: u16,
     service: &str,
@@ -130,7 +141,25 @@ pub fn connect_script(
     )
 }
 
-/// A stdin that types `lines` one at each line request, then nothing.
+pub fn format_delete_script(
+    source: &ServiceTarget,
+    address: &str,
+    target: &ServiceTarget,
+) -> String {
+    let ServiceTarget {
+        port,
+        service,
+        user,
+        password,
+        ..
+    } = target;
+
+    format!(
+        "shell = get_shell.connect_service(\"{}\", {}, \"{}\", \"{}\", \"{}\")\nshell = shell.connect_service({address}, {port}, \"{user}\", \"{password}\", \"{service}\")\npc = shell.host_computer\npc.touch(\"/home/guest\", \"missing.txt\")\nprint pc.File(\"{DELETED_FILE}\").delete",
+        source.address, source.port, source.user, source.password, source.service
+    )
+}
+
 pub struct LinesStdin {
     lines: RefCell<VecDeque<String>>,
 }
@@ -159,13 +188,12 @@ impl Stdin for LinesStdin {
     }
 }
 
-/// `script` run with `lines` typed into its terminals, giving its output, error and world.
 pub fn run_typing(script: &str, world: World, lines: &[&str]) -> (String, Option<String>, World) {
     run_game_with_io(
         script,
         world,
         true,
         std::rc::Rc::new(LinesStdin::new(lines)),
-        greybel_test_support::interpreter::constant_clock(),
+        greybel_test_support::interpreter::create_constant_clock(),
     )
 }

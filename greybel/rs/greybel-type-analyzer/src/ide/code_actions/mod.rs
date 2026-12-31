@@ -25,11 +25,11 @@ pub struct CodeAction {
     pub title: String,
     pub diagnostic: Diagnostic,
     pub edit: WorkspaceEdit,
-    pub is_preferred: bool,
+    pub is_preferred_action: bool,
 }
 
 trait QuickFix {
-    fn applies(&self, kind: DiagnosticKind) -> bool;
+    fn is_applicable(&self, kind: DiagnosticKind) -> bool;
 
     fn actions(&self, context: &FixContext<'_>, diagnostic: &Diagnostic) -> Vec<CodeAction>;
 }
@@ -54,8 +54,8 @@ impl FixContext<'_> {
         CodeAction {
             title,
             diagnostic: diagnostic.clone(),
-            edit: WorkspaceEdit::of_file(self.uri, edits),
-            is_preferred: false,
+            edit: WorkspaceEdit::from_file(self.uri, edits),
+            is_preferred_action: false,
         }
     }
 
@@ -107,7 +107,7 @@ impl FixContext<'_> {
             },
             NodeKind::Parenthesis(parenthesis) => self.has_side_effects(parenthesis.expression),
             NodeKind::List(list) => ast
-                .list(list.fields)
+                .list(list.items)
                 .iter()
                 .any(|&item| self.has_side_effects(item)),
             NodeKind::ListItem(item) => self.has_side_effects(item.value),
@@ -130,10 +130,10 @@ impl FixContext<'_> {
         let line_end = source[end..]
             .find('\n')
             .map_or(source.len(), |newline| end + newline + 1);
-        let fills_lines =
+        let is_line_aligned =
             source[line_start..start].trim().is_empty() && source[end..line_end].trim().is_empty();
 
-        fills_lines.then(|| {
+        is_line_aligned.then(|| {
             Span::new(
                 u32::try_from(line_start).expect("offset fits u32"),
                 u32::try_from(line_end).expect("offset fits u32"),
@@ -168,14 +168,14 @@ impl Analyzer<'_> {
 
         for diagnostic in &diagnostics {
             for fix in DIAGNOSTIC_FIXES {
-                if fix.applies(diagnostic.kind) {
+                if fix.is_applicable(diagnostic.kind) {
                     actions.extend(fix.actions(&context, diagnostic));
                 }
             }
         }
 
         for diagnostic in &diagnostics {
-            if IgnoreComment.applies(diagnostic.kind) {
+            if IgnoreComment.is_applicable(diagnostic.kind) {
                 actions.extend(IgnoreComment.actions(&context, diagnostic));
             }
         }

@@ -1,5 +1,3 @@
-//! Service-restart routine owned by the services domain.
-
 use std::rc::Rc;
 
 use greyhack_behaviour::{FIRST_VERSION, ServiceId};
@@ -13,21 +11,16 @@ use turso::{Connection, params};
 
 use crate::storage::schema;
 
-/// A nonfatal failure produced by a service restart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceRestartFailure {
-    /// The service's computer no longer exists.
-    ComputerMissing,
+    MissingComputer,
 }
 
-/// Service-restart failures produced during one scheduler call.
 #[derive(Default)]
 pub struct ServiceRestartReport {
-    /// Failures to append to the world's tick report.
     pub errors: Vec<ServiceRestartFailure>,
 }
 
-/// A service restarts on a computer.
 pub struct ServiceRestart {
     world: WorldRef,
     computers: greyhack_world_modules::Dep<ComputerService>,
@@ -47,16 +40,19 @@ impl ServiceRestart {
         }
     }
 
-    /// Schedules a service restart.
     pub async fn schedule(
         &self,
-        at: u64,
+        due_time: u64,
         computer: ComputerId,
         service: ServiceId,
     ) -> greyhack_world_core::Result<RoutineId> {
         Ok(self
             .scheduler
-            .schedule::<Self>(&self.world.db().connection(), at, &(computer, service))
+            .schedule::<Self>(
+                &self.world.db().connection(),
+                due_time,
+                &(computer, service),
+            )
             .await?)
     }
 
@@ -70,14 +66,14 @@ impl ServiceRestart {
                 .world_mut()
                 .state_mut::<ServiceRestartReport>()
                 .errors
-                .push(ServiceRestartFailure::ComputerMissing);
+                .push(ServiceRestartFailure::MissingComputer);
 
             return Ok(());
         }
 
         let version = self
             .computers
-            .service_port(computer, service)
+            .find_service_port(computer, service)
             .await?
             .map_or_else(|| FIRST_VERSION.to_owned(), |port| port.version);
 
@@ -115,7 +111,7 @@ impl Routine for ServiceRestart {
         execute(
             conn,
             "INSERT INTO routine_service_restarts (routine_id, computer_id, service) VALUES (?1, ?2, ?3)",
-            params![id.get().cast_signed(), computer.0, service.code()],
+            params![id.value().cast_signed(), computer.0, service.code()],
         )
         .await?;
 
@@ -126,7 +122,7 @@ impl Routine for ServiceRestart {
         let row = fetch_opt::<(u32, Code<ServiceId>)>(
             conn,
             "SELECT computer_id, service FROM routine_service_restarts WHERE routine_id = ?1",
-            params![id.get().cast_signed()],
+            params![id.value().cast_signed()],
         )
         .await?;
 

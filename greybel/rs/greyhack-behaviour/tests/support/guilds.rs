@@ -1,6 +1,6 @@
 use greyhack_behaviour::RankedCompany;
 
-pub fn company(points: i32, percent: f32) -> RankedCompany {
+pub fn create_company(points: i32, percent: f32) -> RankedCompany {
     RankedCompany {
         points,
         owner_percent: percent,

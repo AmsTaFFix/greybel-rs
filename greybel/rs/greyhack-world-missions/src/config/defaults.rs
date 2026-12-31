@@ -1,4 +1,4 @@
-pub(super) fn yes() -> bool {
+pub(super) fn default_true() -> bool {
     true
 }
 

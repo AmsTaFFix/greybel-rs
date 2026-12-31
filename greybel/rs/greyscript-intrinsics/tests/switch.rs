@@ -63,9 +63,12 @@ fn should_persist_the_switch_marker() {
             .unwrap()
             .unwrap();
         let database = support::save_copy(&mut world).await;
-        let loaded = World::load(&database).await.expect("the world loads");
+        let loaded_world = World::load(&database).await.expect("the world loads");
 
-        assert_eq!(read_computer(&loaded, switch).kind, DeviceKind::Switch);
+        assert_eq!(
+            read_computer(&loaded_world, switch).kind,
+            DeviceKind::Switch
+        );
     });
 }
 

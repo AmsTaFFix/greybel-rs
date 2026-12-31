@@ -1,18 +1,15 @@
-//! Overflow attacks against computer libraries: requirements, rewards, and logs.
-
 use greyhack_behaviour::{
     CredentialError, DeviceKind, GUEST_USER, LIBRARY_FOLDER, NetworkKind, Requirement, Reward,
-    compare_versions, is_device, is_valid_ip, library_path, validate_credential,
+    compare_versions, is_device, is_valid_ip, to_library_path, validate_credential,
 };
 use greyhack_world_core::{ComputerId, Result, RouterId};
 
 use super::report::{
     AttackResult, AttackReward, ExploitLog, ExploitOutcome, ExploitReport, UnmetRequirement,
-    attack, report, reward_report,
+    create_attack_report, create_report, create_reward_report,
 };
 use crate::Weakness;
 
-/// Methods of [`World`] for exploits overflow computer.
 impl OverflowService {
     pub async fn overflow_file(
         &self,
@@ -22,14 +19,18 @@ impl OverflowService {
         unsec_value: &str,
         args: &str,
     ) -> Result<ExploitReport> {
-        if self.networks.settings.is_disabled(computer).await? {
-            return Ok(report(ExploitLog::Nothing, ExploitOutcome::DisabledNetwork));
+        if self.networks.settings.is_inactive(computer).await? {
+            return Ok(create_report(
+                ExploitLog::Nothing,
+                ExploitOutcome::DisabledNetwork,
+            ));
         }
 
-        // Grey Hack validates the containing folder before vulnerability lookup
-        // (`MetaLibIntrinsics.overflow`).
         if library_path.rsplit_once('/').map(|(parent, _)| parent) != Some(LIBRARY_FOLDER) {
-            return Ok(report(ExploitLog::OutsideLib, ExploitOutcome::Nothing));
+            return Ok(create_report(
+                ExploitLog::OutsideLib,
+                ExploitOutcome::NoEffect,
+            ));
         }
 
         let weakness = self
@@ -38,27 +39,35 @@ impl OverflowService {
             .await?
             .and_then(|library| library.weakness(address, unsec_value).cloned());
         let Some(weakness) = weakness else {
-            return Ok(report(ExploitLog::MissingWeakness, ExploitOutcome::Nothing));
+            return Ok(create_report(
+                ExploitLog::MissingWeakness,
+                ExploitOutcome::NoEffect,
+            ));
         };
 
         if self.guilds.is_crown_shield_network(computer).await? {
-            return Ok(report(ExploitLog::CrownShield, ExploitOutcome::Nothing));
+            return Ok(create_report(
+                ExploitLog::CrownShield,
+                ExploitOutcome::NoEffect,
+            ));
         }
 
         let mut library = None;
 
         if let Some(unmet) = self
-            .unmet_requirement(computer, &weakness, &mut library)
+            .find_unmet_requirement(computer, &weakness, &mut library)
             .await?
         {
-            return Ok(attack(
+            return Ok(create_attack_report(
                 library,
                 AttackResult::Unmet(unmet),
-                ExploitOutcome::Nothing,
+                ExploitOutcome::NoEffect,
             ));
         }
 
-        let report = self.perform(computer, &weakness, args, library).await?;
+        let report = self
+            .perform_overflow(computer, &weakness, args, library)
+            .await?;
 
         self.versions
             .count_attack_use(
@@ -71,30 +80,28 @@ impl OverflowService {
         Ok(report)
     }
 
-    pub async fn perform(
+    pub async fn perform_overflow(
         &self,
         computer: ComputerId,
         weakness: &Weakness,
         args: &str,
         library: Option<String>,
     ) -> Result<ExploitReport> {
-        // `NpcInfo.IsSuperAdmin`, `NetworkLan.IsSuperAdminRental`: target-network super
-        // administrators force guest on every computer except the player's.
-        let super_admin = match self.computers.computer(computer).await? {
+        let super_admin = match self.computers.find_computer(computer).await? {
             Some(row) => self.jobs.has_super_admin(row.network).await?,
             None => false,
         };
         let player = self.world.is_player(computer);
-        let mut intercepted = false;
+        let mut has_interception = false;
         let (reward, outcome) = if weakness.reward == Reward::Computer {
-            intercepted = super_admin && !player;
+            has_interception = super_admin && !player;
 
-            self.computer_reward(computer, weakness, args, super_admin)
+            self.resolve_computer_reward(computer, weakness, args, super_admin)
                 .await?
-        } else if let Some(user) = self.shell_user(computer, weakness).await? {
-            intercepted = super_admin && !player;
+        } else if let Some(user) = self.resolve_shell_user(computer, weakness).await? {
+            has_interception = super_admin && !player;
 
-            let user = if intercepted {
+            let user = if has_interception {
                 GUEST_USER.to_owned()
             } else {
                 user
@@ -103,7 +110,7 @@ impl OverflowService {
             match weakness.reward {
                 Reward::FirewallDisable => self.disable_firewall(computer).await?,
                 Reward::OverrideSettings => self.override_settings(computer).await?,
-                Reward::TrafficLightControl => self.traffic_light_control(computer).await?,
+                Reward::TrafficLightControl => self.override_traffic_lights(computer).await?,
                 Reward::Shell => (
                     AttackReward::Privileges(user.clone()),
                     ExploitOutcome::Shell { computer, user },
@@ -111,10 +118,15 @@ impl OverflowService {
                 Reward::RandomFolder => {
                     let folder = weakness.random_path.clone();
 
-                    match self.files.lookup.folder(computer, &folder, true).await? {
+                    match self
+                        .files
+                        .lookup
+                        .find_folder(computer, &folder, true)
+                        .await?
+                    {
                         None => (
                             AttackReward::MissingResource(folder),
-                            ExploitOutcome::Nothing,
+                            ExploitOutcome::NoEffect,
                         ),
                         Some(folder_node) => (
                             AttackReward::Privileges(user.clone()),
@@ -131,11 +143,15 @@ impl OverflowService {
                 Reward::Computer => unreachable!("handled above"),
             }
         } else {
-            // All rewards except computer resolve the user first and fail if absent.
-            (AttackReward::NoUser, ExploitOutcome::Nothing)
+            (AttackReward::NoUser, ExploitOutcome::NoEffect)
         };
 
-        Ok(reward_report(library, intercepted, reward, outcome))
+        Ok(create_reward_report(
+            library,
+            has_interception,
+            reward,
+            outcome,
+        ))
     }
 
     pub async fn log_overflow_shell(
@@ -148,7 +164,7 @@ impl OverflowService {
         let port = self
             .computers
             .processes
-            .library_service_port(computer, library_name)
+            .find_library_service_port(computer, library_name)
             .await?;
 
         self.computers
@@ -156,18 +172,18 @@ impl OverflowService {
             .write_bounce_logs(prev_ip, port, origin, computer)
             .await?;
 
-        self.networks.topology.public_ip(origin).await
+        self.networks.topology.read_public_ip(origin).await
     }
 }
 
 impl OverflowService {
-    pub async fn unmet_requirement(
+    pub async fn find_unmet_requirement(
         &self,
         computer: ComputerId,
         weakness: &Weakness,
         library: &mut Option<String>,
     ) -> Result<Option<UnmetRequirement>> {
-        let Some(target) = self.networks.topology.computer(computer).await? else {
+        let Some(target) = self.networks.topology.find_computer(computer).await? else {
             return Ok(Some(UnmetRequirement::TargetMissing));
         };
         let id = target.id;
@@ -181,7 +197,7 @@ impl OverflowService {
                         .unwrap_or_default();
                     let library_version = self
                         .generator
-                        .full_file_library(id, &library_path(&name), true)
+                        .full_file_library(id, &to_library_path(&name), true)
                         .await?
                         .map(|library| library.version);
 
@@ -201,7 +217,7 @@ impl OverflowService {
                     }
                 }
                 Requirement::NumberUsersRegister => {
-                    if u32::try_from(self.computers.users.users(id).await?.len())
+                    if u32::try_from(self.computers.users.list_users(id).await?.len())
                         .expect("value fits the target integer type")
                         < weakness.num_register_users
                     {
@@ -209,14 +225,14 @@ impl OverflowService {
                     }
                 }
                 Requirement::PortForward => {
-                    if self.networks.routers.port_forwards_to(id).await?
+                    if self.networks.routers.count_port_forwards_to(id).await?
                         < weakness.num_port_forward as usize
                     {
                         return Ok(Some(UnmetRequirement::TooFewPortForwards));
                     }
                 }
                 Requirement::ConnGateway => {
-                    if self.networks.routers.gateway_connections(id).await?
+                    if self.networks.routers.count_gateway_connections(id).await?
                         < weakness.num_conn_gateway as usize
                     {
                         return Ok(Some(UnmetRequirement::TooFewGatewayConnections));
@@ -224,12 +240,12 @@ impl OverflowService {
                 }
                 Requirement::LocalNetwork => return Ok(Some(UnmetRequirement::RouterOnly)),
                 Requirement::AnyActiveUser => {
-                    if !self.computers.users.is_any_active_user(id).await? {
+                    if !self.computers.users.has_active_users(id).await? {
                         return Ok(Some(UnmetRequirement::NoActiveUser));
                     }
                 }
                 Requirement::RootActiveUser => {
-                    if !self.computers.users.is_root_active_user(id).await? {
+                    if !self.computers.users.has_active_root_user(id).await? {
                         return Ok(Some(UnmetRequirement::NoActiveRoot));
                     }
                 }
@@ -242,7 +258,7 @@ impl OverflowService {
                     if self
                         .files
                         .lookup
-                        .entry(id, &weakness.path_exist, true)
+                        .find_entry(id, &weakness.path_exist, true)
                         .await?
                         .is_none()
                     {
@@ -257,7 +273,7 @@ impl OverflowService {
         Ok(None)
     }
 
-    pub async fn computer_reward(
+    pub async fn resolve_computer_reward(
         &self,
         computer: ComputerId,
         weakness: &Weakness,
@@ -266,7 +282,12 @@ impl OverflowService {
     ) -> Result<(AttackReward, ExploitOutcome)> {
         let mut target = computer;
 
-        if let Some(router) = self.networks.routers.router(RouterId::of(computer)).await? {
+        if let Some(router) = self
+            .networks
+            .routers
+            .find_router(RouterId::from_computer(computer))
+            .await?
+        {
             if args.is_empty() || !is_valid_ip(args) {
                 return Ok((AttackReward::InvalidLanAddress, ExploitOutcome::Failure));
             }
@@ -274,7 +295,7 @@ impl OverflowService {
             let lookup = self
                 .networks
                 .lan
-                .lan(router.network)
+                .build_lan(router.network)
                 .await?
                 .and_then(|lan| {
                     lan.find(args).map(|id| {
@@ -296,7 +317,7 @@ impl OverflowService {
             }
         }
 
-        let Some(user) = self.shell_user(target, weakness).await? else {
+        let Some(user) = self.resolve_shell_user(target, weakness).await? else {
             return Ok((AttackReward::NoUser, ExploitOutcome::Failure));
         };
         let user = if guest { GUEST_USER.to_owned() } else { user };
@@ -316,11 +337,11 @@ impl OverflowService {
     ) -> Result<(AttackReward, ExploitOutcome)> {
         let appliance = self
             .computers
-            .computer(computer)
+            .find_computer(computer)
             .await?
             .is_some_and(|row| matches!(row.kind, DeviceKind::Fridge | DeviceKind::Microwave));
         let smart = if appliance {
-            self.appliances.smart(computer).await?
+            self.appliances.smart_settings(computer).await?
         } else {
             None
         };
@@ -333,31 +354,31 @@ impl OverflowService {
         }
 
         smart.override_enabled = true;
-        self.appliances.save_smart(computer, Some(&smart)).await?;
+        self.appliances
+            .save_smart_settings(computer, Some(&smart))
+            .await?;
 
         Ok((AttackReward::OverrideOn, ExploitOutcome::Success))
     }
 
-    pub async fn traffic_light_control(
+    pub async fn override_traffic_lights(
         &self,
         computer: ComputerId,
     ) -> Result<(AttackReward, ExploitOutcome)> {
-        // Use the computer's original network kind, not its current network
-        // (`Computer.GetTipoRed`).
+        // The computer's original network kind, not its current network.
         let Some(row) = self
             .computers
-            .computer(computer)
+            .find_computer(computer)
             .await?
             .filter(|row| row.network_kind == NetworkKind::Police)
         else {
             return Ok((AttackReward::NotPolice, ExploitOutcome::Failure));
         };
 
-        // Use the main router of the current network (`Computer.GetMainRouter`).
         let mut traffic = self.traffic.traffic(row.network).await?;
 
-        if !traffic.override_enabled {
-            traffic.override_enabled = true;
+        if !traffic.override_enabled_flag {
+            traffic.override_enabled_flag = true;
             self.traffic.save_traffic(row.network, &traffic).await?;
         }
 
@@ -368,11 +389,11 @@ impl OverflowService {
         &self,
         computer: ComputerId,
     ) -> Result<(AttackReward, ExploitOutcome)> {
-        let router = RouterId::of(computer);
-        let Some(_) = self.networks.routers.router(router).await? else {
+        let router = RouterId::from_computer(computer);
+        let Some(_) = self.networks.routers.find_router(router).await? else {
             return Ok((AttackReward::NotRouter, ExploitOutcome::Failure));
         };
-        let mut rules = self.networks.firewall_rules(router).await?;
+        let mut rules = self.networks.list_firewall_rules(router).await?;
 
         self.networks.clear_firewall(router).await?;
         for rule in &mut rules {
@@ -411,7 +432,7 @@ impl OverflowService {
         Ok((AttackReward::PasswordChange(user), ExploitOutcome::Success))
     }
 
-    pub async fn shell_user(
+    pub async fn resolve_shell_user(
         &self,
         computer: ComputerId,
         weakness: &Weakness,
@@ -420,11 +441,10 @@ impl OverflowService {
             return Ok(Some(weakness.user.clone()));
         }
 
-        self.computers.users.normal_user(computer).await
+        self.computers.users.find_normal_user(computer).await
     }
 }
 
-/// A world service with only its declared dependencies.
 pub struct OverflowService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
@@ -435,7 +455,7 @@ pub struct OverflowService {
     pub(crate) appliances:
         greyhack_world_modules::Dep<greyhack_world_smart_devices::ApplianceService>,
     pub(crate) traffic: greyhack_world_modules::Dep<greyhack_world_smart_devices::Traffic>,
-    pub(crate) generator: greyhack_world_modules::Dep<crate::Generator>,
+    pub(crate) generator: greyhack_world_modules::Dep<crate::LibraryFileService>,
     pub(crate) versions: greyhack_world_modules::Dep<crate::VersionService>,
 }
 
@@ -443,15 +463,15 @@ impl OverflowService {
     pub(crate) fn new(registry: &std::rc::Rc<greyhack_world_modules::Registry>) -> Self {
         Self {
             world: registry.world::<greyhack_world_core::WorldRef>().clone(),
-            computers: registry.get(),
-            files: registry.get(),
-            networks: registry.get(),
-            guilds: registry.get(),
-            jobs: registry.get(),
-            appliances: registry.get(),
-            traffic: registry.get(),
-            generator: registry.get(),
-            versions: registry.get(),
+            computers: registry.request(),
+            files: registry.request(),
+            networks: registry.request(),
+            guilds: registry.request(),
+            jobs: registry.request(),
+            appliances: registry.request(),
+            traffic: registry.request(),
+            generator: registry.request(),
+            versions: registry.request(),
         }
     }
 }

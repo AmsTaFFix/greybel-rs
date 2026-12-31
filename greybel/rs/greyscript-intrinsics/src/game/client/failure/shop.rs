@@ -1,11 +1,7 @@
-//! Grey Hack text for exploit shop failures.
-
-use super::file::file_text;
+use super::file::format_file_failure;
 use crate::protocol::ShopFailure;
 
-/// Formats `failure` as the hack shop's window shows it (`NetworkHelperServer.GetExploitListServerRpc`,
-/// `BankHelperServer.BuyItemServerRpc`, `BankHelperServer.DownloadExploit`, `BankHelperServer.PagarCompra`).
-pub(super) fn shop_text(intrinsic: &str, failure: &ShopFailure) -> String {
+pub(super) fn format_shop_failure(intrinsic: &str, failure: &ShopFailure) -> String {
     match failure {
         ShopFailure::InvalidVersion => "Invalid version format".to_owned(),
         ShopFailure::NoResults => "No results found".to_owned(),
@@ -22,6 +18,6 @@ pub(super) fn shop_text(intrinsic: &str, failure: &ShopFailure) -> String {
         ShopFailure::InsufficientFunds => {
             "The purchase could not be completed. Insufficient funds".to_owned()
         }
-        ShopFailure::File(failure) => file_text(intrinsic, failure),
+        ShopFailure::File(failure) => format_file_failure(intrinsic, failure),
     }
 }

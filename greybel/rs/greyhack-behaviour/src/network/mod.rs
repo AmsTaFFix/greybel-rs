@@ -1,5 +1,3 @@
-//! Networks: addresses, LANs, network kinds and generation, domains, Wi-Fi, services, and traffic.
-
 pub(crate) mod address;
 pub(crate) mod connections;
 pub(crate) mod domains;

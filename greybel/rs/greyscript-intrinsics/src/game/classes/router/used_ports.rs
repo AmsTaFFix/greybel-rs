@@ -1,15 +1,14 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::router_id;
+use super::find_router_id;
 use crate::error::IntrinsicError;
 use crate::game::classes::port;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::RouterUsedPorts;
 
-/// Returns externally visible ports forwarded by the router.
 #[native(method)]
 pub fn used_ports(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let Some(router) = router_id(vm, this) else {
+    let Some(router) = find_router_id(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = RouterUsedPorts {

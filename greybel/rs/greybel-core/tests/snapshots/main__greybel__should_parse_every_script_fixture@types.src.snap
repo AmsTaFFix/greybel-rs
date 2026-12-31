@@ -25,11 +25,17 @@ Chunk[1:1-23:1][
 	]]
 	ClassStatement[13:1-19:10][
 		AssignmentStatement[13:1-13:10][Identifier[13:7-13:10][Box] = MapConstructor[13:1-13:1][]]
+		AssignmentStatement[13:1-13:1][MemberExpression[13:1-13:1][Identifier[13:7-13:10][Box].Identifier[13:1-13:1][__classID]] = Literal[13:7-13:10][Box]]
 		AssignmentStatement[15:2-18:14][MemberExpression[15:2-15:6][Identifier[13:7-13:10][Box].Identifier[15:2-15:6][grow]] = Function[15:6-18:14][Identifier[15:7-15:9][by] =>
 			AssignmentStatement[16:3-16:29][MemberExpression[16:3-16:12][Identifier[16:3-16:7][self].Identifier[16:8-16:12][size]] = BinaryExpression[16:15-16:29][MemberExpression[16:15-16:24][Identifier[16:15-16:19][self].Identifier[16:20-16:24][size]] + Identifier[16:27-16:29][by]]]
 			ReturnStatement[17:3-17:14][Identifier[17:10-17:14][self]]
 		]]
 		AssignmentStatement[19:1-19:1][MemberExpression[19:1-19:1][Identifier[13:7-13:10][Box].Identifier[13:7-13:7][constructor]] = Function[19:1-19:1][ =>
+			IfStatement[19:1-19:1][
+				IfShorthandClause[19:1-19:1][MemberExpression[19:1-19:1][Identifier[19:1-19:1][self].Identifier[19:1-19:1][__classID]]
+					AssignmentStatement[19:1-19:1][MemberExpression[19:1-19:1][Identifier[19:1-19:1][self].Identifier[19:1-19:1][classID]] = MemberExpression[19:1-19:1][Identifier[19:1-19:1][self].Identifier[19:1-19:1][__classID]]]
+				]
+			]
 			AssignmentStatement[14:2-14:10][MemberExpression[14:2-14:6][Identifier[19:1-19:1][self].Identifier[14:2-14:6][size]] = Literal[14:9-14:10][1]]
 			ReturnStatement[19:1-19:1][Identifier[19:1-19:1][self]]
 		]]

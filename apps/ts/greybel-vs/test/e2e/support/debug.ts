@@ -1,5 +1,7 @@
 import * as vscode from 'vscode';
 
+import { findDirtyNewDocuments, waitFor } from './workspace';
+
 const TYPE = 'greyscript';
 
 export const PROGRAM = 'debug/main.src';
@@ -17,9 +19,10 @@ export class DebugRecorder {
   readonly logs: string[] = [];
   readonly #unread: Stop[] = [];
   #session: vscode.DebugSession | undefined;
-  #waitingForStop: ((stop: Stop) => void) | undefined;
-  #waitingForEnd: (() => void) | undefined;
+  #stopResolve: ((stop: Stop) => void) | undefined;
+  #endResolve: (() => void) | undefined;
   #ended = false;
+  #isClosed = false;
   readonly #disposables: vscode.Disposable[] = [];
 
   constructor() {
@@ -27,6 +30,7 @@ export class DebugRecorder {
       vscode.debug.registerDebugAdapterTrackerFactory(TYPE, {
         createDebugAdapterTracker: (session) => {
           this.#session = session;
+          this.#isClosed = false;
 
           return {
             onDidSendMessage: (message: {
@@ -42,36 +46,50 @@ export class DebugRecorder {
               if (message.event === 'stopped' && message.body) {
                 this.stops.push(message.body);
 
-                const waiting = this.#waitingForStop;
+                const resolve = this.#stopResolve;
 
-                this.#waitingForStop = undefined;
-                if (waiting) waiting(message.body);
+                this.#stopResolve = undefined;
+                if (resolve) resolve(message.body);
                 else this.#unread.push(message.body);
               }
 
               if (message.event !== 'terminated') return;
               this.#ended = true;
-              this.#waitingForEnd?.();
+              this.#endResolve?.();
             }
           };
         }
+      }),
+      vscode.debug.onDidTerminateDebugSession((session) => {
+        this.#isClosed ||= session.id === this.#session?.id;
       })
     );
   }
 
-  async start(program: vscode.Uri, debug: boolean): Promise<void> {
-    const started = await vscode.debug.startDebugging(
+  async start(program: vscode.Uri, debug: boolean, profile = false, manifestProfile?: string): Promise<void> {
+    const newDocuments = findDirtyNewDocuments();
+
+    if (newDocuments.length > 0) {
+      throw new Error(
+        `debug.saveBeforeStart would prompt to save ${newDocuments.map((document) => document.uri.toString()).join(', ')}; a test did not close it`
+      );
+    }
+
+    const isStarted = await vscode.debug.startDebugging(
       vscode.workspace.getWorkspaceFolder(program),
       {
         type: TYPE,
         name: 'test',
         request: 'launch',
-        program: program.scheme === 'file' ? program.fsPath : program.toString()
+        program: program.scheme === 'file' ? program.fsPath : program.toString(),
+        noDebug: !debug,
+        profile,
+        manifestProfile
       },
       { noDebug: !debug }
     );
 
-    if (!started) throw new Error("the debug session didn't start");
+    if (!isStarted) throw new Error("the debug session didn't start");
   }
 
   session(): vscode.DebugSession {
@@ -80,21 +98,30 @@ export class DebugRecorder {
     return this.#session;
   }
 
-  stopped(): Promise<Stop> {
+  awaitStop(): Promise<Stop> {
     const unread = this.#unread.shift();
 
     if (unread) return Promise.resolve(unread);
 
     return new Promise((resolve) => {
-      this.#waitingForStop = resolve;
+      this.#stopResolve = resolve;
     });
   }
 
-  terminated(): Promise<void> {
+  /** VS Code closes the session some time after its program has ended. */
+  async awaitEnd(): Promise<void> {
+    await this.awaitProgramEnd();
+    await waitFor(
+      'the debug session to close',
+      () => this.#isClosed && vscode.debug.activeDebugSession?.id !== this.#session?.id
+    );
+  }
+
+  awaitProgramEnd(): Promise<void> {
     if (this.#ended) return Promise.resolve();
 
     return new Promise((resolve) => {
-      this.#waitingForEnd = resolve;
+      this.#endResolve = resolve;
     });
   }
 

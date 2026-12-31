@@ -1,11 +1,9 @@
-//! Tests that a program's output reaches its terminal in the game's batches.
-
-use duplex_test_support::local::run_local;
 use greybel_test_support::future::block_on;
 use greybel_test_support::greyhack;
 use greybel_test_support::interpreter::{
-    constant_clock, constant_clock_options, with_captured_stdout,
+    capture_stdout, create_constant_clock, create_constant_clock_options,
 };
+use greybel_test_support::local::run_local;
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_core::WorldError;
 use greyhack_world_operations::WorldServer;
@@ -49,7 +47,7 @@ fn should_drop_what_is_not_sent_when_the_screen_is_cleared() {
 fn should_apply_route_prints_before_the_intrinsics_continuation() {
     let code = r#"
         crypto = include_lib("/lib/crypto.so")
-        admin = get_greybel_util()
+        admin = __get_internal_greybel()
         r = admin.create_network({"public_ip": "9.9.9.9", "essid": "target_net", "computers": 0})
         crypto.airmon("start", "wlan0")
         crypto.aireplay(r.bssid_name, r.essid_name)
@@ -94,14 +92,14 @@ fn should_apply_more_than_one_cycle_of_route_prints_before_the_intrinsics_contin
         },
     );
 
-    let (lines, options) = with_captured_stdout(constant_clock_options());
+    let (lines, options) = capture_stdout(create_constant_clock_options());
     let user = PlayerOptions::default().user;
     let error = run_local(async {
-        let server = WorldServer::new(world, constant_clock())
+        let server = WorldServer::new(world, create_constant_clock())
             .await
             .expect("a world server");
 
-        greyhack::run_in(
+        greyhack::run_in_server(
             &server,
             "user_mail_address\nprint \"continuation\"",
             &user,

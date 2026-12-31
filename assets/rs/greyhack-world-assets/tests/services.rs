@@ -46,22 +46,22 @@ fn should_read_a_network_kinds_public_services() {
             PublicService {
                 service: 2,
                 chance: 30,
-                closed: false
+                is_closed: false
             },
             PublicService {
                 service: 3,
                 chance: 20,
-                closed: false
+                is_closed: false
             },
             PublicService {
                 service: 5,
                 chance: 100,
-                closed: true
+                is_closed: true
             },
             PublicService {
                 service: 0,
                 chance: 100,
-                closed: false
+                is_closed: false
             },
         ]
     );

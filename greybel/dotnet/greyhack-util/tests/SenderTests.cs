@@ -9,31 +9,31 @@ public class SenderTests
     [InlineData("GetPID", "pid")]
     [InlineData("GetIPAddress", "ipAddress")]
     [InlineData("GetRuta", "ruta")]
-    public void ShouldNameAValueAfterTheGetterItCameFrom(string getter, string expected)
+    public void ShouldNameAValueAfterTheGetterItCameFrom(string getter, string expectedName)
     {
         string name = SenderReader.GetGetterName(getter);
 
-        Assert.Equal(expected, name);
+        Assert.Equal(expectedName, name);
     }
 
     [Theory]
     [InlineData("GetPID", true)]
     [InlineData("Getaway", false)]
     [InlineData("Get", false)]
-    public void ShouldTakeOnlyGettersForGetters(string method, bool expected)
+    public void ShouldTakeOnlyGettersForGetters(string method, bool expectedGetter)
     {
         bool getter = SenderReader.IsGetter(method);
 
-        Assert.Equal(expected, getter);
+        Assert.Equal(expectedGetter, getter);
     }
 
     [Theory]
     [InlineData("System.Int32", "int")]
     [InlineData("System.Byte[]", "bytes")]
-    public void ShouldNameAValueWithoutANameAfterItsFieldType(string fieldType, string expected)
+    public void ShouldNameAValueWithoutANameAfterItsFieldType(string fieldType, string expectedName)
     {
         string name = SenderReader.GetStem(fieldType);
 
-        Assert.Equal(expected, name);
+        Assert.Equal(expectedName, name);
     }
 }

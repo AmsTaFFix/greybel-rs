@@ -1,14 +1,14 @@
-//! The language and core functions: expressions, semantics and runtime errors.
+use greybel_test_support::game::headless::Game;
 
-use greybel_test_support::game::Game;
-
-use crate::support::game::{setup_player, test_client};
-use crate::support::parity::{compare_in_real_time, game_outcomes, intrinsics_outcomes};
+use crate::support::game::{connect_test_client, setup_player};
+use crate::support::parity::{
+    collect_game_outcomes, collect_intrinsics_outcomes, compare_in_real_time,
+};
 
 #[tokio::test]
 async fn should_match_intrinsics_for_basic_game_scripts() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let scripts = [
         "print(\"hello \" + (1 + 1))",
@@ -18,21 +18,18 @@ async fn should_match_intrinsics_for_basic_game_scripts() {
         "print(command_info(\"LS_USAGE\"))",
         "print(undefined_name)",
     ];
-    let expected = intrinsics_outcomes(&scripts, &user);
+    let expected_outcomes = collect_intrinsics_outcomes(&scripts, &user);
 
-    let actual = game_outcomes(&client, &scripts).await;
+    let actual_outcomes = collect_game_outcomes(&client, &scripts).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
     client.shutdown();
 }
 
-/// Language behaviour the guide describes, where the game's MiniScript differs from the MiniScript manual or Greybel
-/// once differed from the game.
-/// The language's core intrinsics: math, string and list functions, `hash`, `shuffle`, `funcRef` and `yield`.
 #[tokio::test]
 async fn should_match_intrinsics_for_core_functions() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let scripts = [
         "print abs(-3.5); print abs(0); print abs(\"-2\"); print abs(null); print abs([1])",
@@ -65,23 +62,22 @@ async fn should_match_intrinsics_for_core_functions() {
         "print 1; yield; print 2; for i in range(1, 3); yield; end for; print 3",
         "print typeof(number); print typeof(string); print typeof(list); print typeof(map); print \"a\" isa string; print 1 isa number; print [] isa list; print {} isa map",
     ];
-    let expected = intrinsics_outcomes(&scripts, &user);
-    let actual = game_outcomes(&client, &scripts).await;
-    let differences: Vec<_> = actual
+    let expected_outcomes = collect_intrinsics_outcomes(&scripts, &user);
+    let actual_outcomes = collect_game_outcomes(&client, &scripts).await;
+    let differences: Vec<_> = actual_outcomes
         .iter()
-        .zip(&expected)
-        .filter(|(actual, expected)| actual != expected)
+        .zip(&expected_outcomes)
+        .filter(|(actual_outcome, expected_outcome)| actual_outcome != expected_outcome)
         .collect();
 
     assert!(differences.is_empty(), "{differences:#?}");
     client.shutdown();
 }
 
-/// Edge cases of the MiniScript intrinsics which Grey Hack replaces or extends.
 #[tokio::test]
 async fn should_match_intrinsics_for_language_edges() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let scripts = [
         "print bitwise(1, 1, 0); print bitwise(\"&\", \"x\", 0); print bitwise(\"?\", 1, 0)",
@@ -155,12 +151,12 @@ async fn should_match_intrinsics_for_language_edges() {
         "print values(\"ab\"); print values(1); x = [1, 2]; print values(x) == x",
         "wait(301)",
     ];
-    let expected = intrinsics_outcomes(&scripts, &user);
-    let actual = game_outcomes(&client, &scripts).await;
-    let differences: Vec<_> = actual
+    let expected_outcomes = collect_intrinsics_outcomes(&scripts, &user);
+    let actual_outcomes = collect_game_outcomes(&client, &scripts).await;
+    let differences: Vec<_> = actual_outcomes
         .iter()
-        .zip(&expected)
-        .filter(|(actual, expected)| actual != expected)
+        .zip(&expected_outcomes)
+        .filter(|(actual_outcome, expected_outcome)| actual_outcome != expected_outcome)
         .collect();
 
     assert!(differences.is_empty(), "{differences:#?}");
@@ -177,28 +173,26 @@ async fn should_match_intrinsics_for_language_edges() {
     client.shutdown();
 }
 
-/// `push` can grow a list beyond `ValList.maxSize`, which `join` rejects before allocating its result.
 #[tokio::test]
 async fn should_match_intrinsics_for_the_join_list_limit() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let scripts = [
         // List multiplication builds the same over-limit list natively, without a speed-dependent interpreter loop.
         "x = [0] * 16777216; print x.len; x.join",
     ];
-    let expected = intrinsics_outcomes(&scripts, &user);
-    let actual = game_outcomes(&client, &scripts).await;
+    let expected_outcomes = collect_intrinsics_outcomes(&scripts, &user);
+    let actual_outcomes = collect_game_outcomes(&client, &scripts).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
     client.shutdown();
 }
 
-/// String and regular-expression intrinsics from `BasicIntrinsics`.
 #[tokio::test]
 async fn should_match_intrinsics_for_basic_regex_and_strings() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let scripts = [
         "x = [1, 2, 3]; print x.reverse; print x; print reverse(1); s = \"ab\"; print s.reverse; print s",
@@ -230,12 +224,12 @@ async fn should_match_intrinsics_for_basic_regex_and_strings() {
         "print lastIndexOf(1, \"a\"); print \"a\".lastIndexOf(1); print \"a\".lastIndexOf(null)",
         "print to_int(2.5); print to_int(null); print to_int([1]); print to_int({})",
     ];
-    let expected = intrinsics_outcomes(&scripts, &user);
-    let actual = game_outcomes(&client, &scripts).await;
-    let differences: Vec<_> = actual
+    let expected_outcomes = collect_intrinsics_outcomes(&scripts, &user);
+    let actual_outcomes = collect_game_outcomes(&client, &scripts).await;
+    let differences: Vec<_> = actual_outcomes
         .iter()
-        .zip(&expected)
-        .filter(|(actual, expected)| actual != expected)
+        .zip(&expected_outcomes)
+        .filter(|(actual_outcome, expected_outcome)| actual_outcome != expected_outcome)
         .collect();
 
     assert!(differences.is_empty(), "{differences:#?}");
@@ -245,7 +239,7 @@ async fn should_match_intrinsics_for_basic_regex_and_strings() {
 #[tokio::test]
 async fn should_match_intrinsics_for_language_semantics() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let scripts = [
         "print not 0.25; print not -2; print not 0; print not \"\"; print not \"a\"; print not [1]; print not null",
@@ -278,19 +272,18 @@ async fn should_match_intrinsics_for_language_semantics() {
         "wait(0)",
         "print \"abc\".len; s = \"abc\"; s[0] = \"x\"",
     ];
-    let expected = intrinsics_outcomes(&scripts, &user);
+    let expected_outcomes = collect_intrinsics_outcomes(&scripts, &user);
 
-    let actual = game_outcomes(&client, &scripts).await;
+    let actual_outcomes = collect_game_outcomes(&client, &scripts).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
     client.shutdown();
 }
 
-/// Runtime errors and the reads Grey Hack's MiniScript answers with null instead of an error.
 #[tokio::test]
 async fn should_match_intrinsics_for_runtime_errors() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let scripts = [
         "x = [1][5]",
@@ -355,10 +348,10 @@ async fn should_match_intrinsics_for_runtime_errors() {
         "print get_shell.launch(1)",
         "print get_shell.launch(\"\")",
     ];
-    let expected = intrinsics_outcomes(&scripts, &user);
+    let expected_outcomes = collect_intrinsics_outcomes(&scripts, &user);
 
-    let actual = game_outcomes(&client, &scripts).await;
+    let actual_outcomes = collect_game_outcomes(&client, &scripts).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
     client.shutdown();
 }

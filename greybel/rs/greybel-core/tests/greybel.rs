@@ -1,5 +1,3 @@
-//! Snapshot tests for `tests/fixtures/greybel/`; run `INSTA_UPDATE=always cargo test` to update them.
-
 use std::collections::HashMap;
 
 use greybel_core::{Dialect, ParserOptions};
@@ -30,7 +28,6 @@ fn should_report_every_error_fixture() {
     });
 }
 
-/// Tests `#if` resolution with `ENABLED=true`, `DISABLED=false`, and `ZERO=0`.
 #[test]
 fn should_resolve_if_directives_from_the_environment() {
     insta::glob!("fixtures/greybel/env/*.src", |path| {
@@ -50,4 +47,36 @@ fn should_resolve_if_directives_from_the_environment() {
 
         insta::assert_snapshot!(rendered);
     });
+}
+
+#[test]
+fn should_record_each_if_directive_with_the_branch_it_drops() {
+    let source = "#if ENABLED\nx = 1\n#else\nx = 2\n#endif\n#if DISABLED\ny = 1\n#endif\n";
+    let environment: HashMap<String, String> = [("ENABLED".to_owned(), "1".to_owned())].into();
+    let options = ParserOptions {
+        environment,
+        ..ParserOptions::new(Dialect::Greybel)
+    };
+
+    let ast = greybel_core::ParseOutput::parse_unsafe(source, options).ast;
+    let sites: Vec<(&str, bool, Option<&str>)> = ast
+        .env_conditions
+        .iter()
+        .map(|site| {
+            (
+                site.name.as_str(),
+                site.is_truthy,
+                site.inactive_span
+                    .map(|span| &source[span.start as usize..span.end as usize]),
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        sites,
+        [
+            ("ENABLED", true, Some("\nx = 2\n")),
+            ("DISABLED", false, Some("\ny = 1\n")),
+        ]
+    );
 }

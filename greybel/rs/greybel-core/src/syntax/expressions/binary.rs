@@ -38,6 +38,32 @@ impl BinaryOp {
             BinaryOp::GreaterEqual => Punct::GreaterEqual.as_str(),
         }
     }
+
+    #[must_use]
+    pub fn from_shorthand_assign(punct: Punct) -> Option<Self> {
+        Some(match punct {
+            Punct::PlusAssign => Self::Add,
+            Punct::MinusAssign => Self::Subtract,
+            Punct::AsteriskAssign => Self::Multiply,
+            Punct::SlashAssign => Self::Divide,
+            Punct::CaretAssign => Self::Power,
+            Punct::PercentAssign => Self::Modulo,
+            _ => return None,
+        })
+    }
+
+    #[must_use]
+    pub fn from_comparison(punct: Punct) -> Option<Self> {
+        match punct {
+            Punct::Equal => Some(Self::Equal),
+            Punct::NotEqual => Some(Self::NotEqual),
+            Punct::Greater => Some(Self::Greater),
+            Punct::GreaterEqual => Some(Self::GreaterEqual),
+            Punct::Less => Some(Self::Less),
+            Punct::LessEqual => Some(Self::LessEqual),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, NodeFieldContainer)]

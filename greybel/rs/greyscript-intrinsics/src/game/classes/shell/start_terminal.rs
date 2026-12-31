@@ -1,18 +1,15 @@
-//! `start_terminal` launches a shell terminal as a program child, like `launch`.
-//! Runs the host computer's `/bin/bash` or Grey Hack's built-in bash as the shell user from their home folder (`ShellIntrinsics.start_terminal`).
-
 use greybel_interpreter::{ArgContainer, Native, NativeFuture, NativeOutput, Value, Vm};
 
+use super::find_shell;
 use super::launch::{ChildLocation, ChildStart};
-use super::shell;
-use crate::game::client::failure::failure_text;
+use crate::game::client::failure::format_failure;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::protocol::{LaunchOutcome, ShellStartTerminal};
 
 pub static START_TERMINAL: Native = Native::from_async_fn(None, &[], true, start_terminal);
 
 fn start_terminal(vm: &mut Vm, args: &ArgContainer) -> NativeFuture {
-    let Some(access) = shell(vm, args.self_value(), "start_terminal") else {
+    let Some(access) = find_shell(vm, args.self_value(), "start_terminal") else {
         return NativeOutput::ready(Value::Null);
     };
 
@@ -40,14 +37,13 @@ fn start_terminal(vm: &mut Vm, args: &ArgContainer) -> NativeFuture {
                 source,
                 source_map,
             }) => {
-                // The terminal replaces the program (`HelperScript.AddPendingVM`): it inherits both program paths, starts in the user's home folder, and receives a new custom object.
                 let paths = ChildLocation {
-                    current: session.home.clone(),
-                    launch: child.game.session.program_path.clone(),
-                    program: child.game.session.program_path.clone(),
+                    current_folder: session.home.clone(),
+                    launch_path: child.game.session.program_path.clone(),
+                    program_path: child.game.session.program_path.clone(),
                 };
                 let child = ChildStart {
-                    resets_custom_object: true,
+                    custom_object_reset: true,
                     terminal: true,
                     ..child
                 };
@@ -56,7 +52,8 @@ fn start_terminal(vm: &mut Vm, args: &ArgContainer) -> NativeFuture {
                     .enter(session, paths, source, source_map, Vec::new())
                     .await
             }
-            Ok(LaunchOutcome::Failure(failure)) => match failure_text("start_terminal", &failure) {
+            Ok(LaunchOutcome::Failure(failure)) => match format_failure("start_terminal", &failure)
+            {
                 Ok(text) => NativeOutput::new(text),
                 Err(error) => NativeOutput::new(Err::<Value, _>(error)),
             },

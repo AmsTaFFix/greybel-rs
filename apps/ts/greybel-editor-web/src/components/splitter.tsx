@@ -5,12 +5,9 @@ import { useServices } from './services.js';
 const STEP = 16;
 
 export interface SplitterConfiguration {
-  /** Sets the CSS variable `--<name>-size`. */
   readonly name: string;
   readonly axis: 'x' | 'y';
-  /** The neighbour the size applies to. */
   readonly side: 'before' | 'after';
-  /** Minimum size of each neighbour in pixels. */
   readonly min: number;
 }
 
@@ -20,12 +17,14 @@ export function Splitter({ name, axis, side, min }: SplitterConfiguration) {
 
   const getNeighbours = () => {
     const element = ref.current;
-    const before = element?.previousElementSibling;
-    const after = element?.nextElementSibling;
+    const previousElement = element?.previousElementSibling;
+    const nextElement = element?.nextElementSibling;
 
-    if (!(before instanceof HTMLElement) || !(after instanceof HTMLElement)) return undefined;
+    if (!(previousElement instanceof HTMLElement) || !(nextElement instanceof HTMLElement)) return undefined;
 
-    return side === 'before' ? { target: before, other: after } : { target: after, other: before };
+    return side === 'before'
+      ? { target: previousElement, otherNeighbour: nextElement }
+      : { target: nextElement, otherNeighbour: previousElement };
   };
 
   const measure = (element: HTMLElement) => {
@@ -43,51 +42,51 @@ export function Splitter({ name, axis, side, min }: SplitterConfiguration) {
   };
 
   const onPointerDown = (event: PointerEvent) => {
-    const parts = getNeighbours();
+    const neighbours = getNeighbours();
 
-    if (parts === undefined || event.button !== 0) return;
+    if (neighbours === undefined || event.button !== 0) return;
     event.preventDefault();
 
     const element = event.currentTarget as HTMLElement;
-    const start = axis === 'x' ? event.clientX : event.clientY;
-    const startSize = measure(parts.target);
-    const total = startSize + measure(parts.other);
+    const startPosition = axis === 'x' ? event.clientX : event.clientY;
+    const startSize = measure(neighbours.target);
+    const total = startSize + measure(neighbours.otherNeighbour);
     const direction = side === 'before' ? 1 : -1;
     let size = startSize;
 
-    const onMove = (move: PointerEvent) => {
+    const onPointerMove = (move: PointerEvent) => {
       const position = axis === 'x' ? move.clientX : move.clientY;
 
-      size = resize(startSize + (position - start) * direction, total);
+      size = resize(startSize + (position - startPosition) * direction, total);
     };
 
-    const onUp = () => {
-      element.removeEventListener('pointermove', onMove);
-      element.removeEventListener('pointerup', onUp);
-      element.removeEventListener('pointercancel', onUp);
+    const onPointerUp = () => {
+      element.removeEventListener('pointermove', onPointerMove);
+      element.removeEventListener('pointerup', onPointerUp);
+      element.removeEventListener('pointercancel', onPointerUp);
       element.classList.remove('dragging');
       layout.store(name, size);
     };
 
     element.setPointerCapture(event.pointerId);
     element.classList.add('dragging');
-    element.addEventListener('pointermove', onMove);
-    element.addEventListener('pointerup', onUp);
-    element.addEventListener('pointercancel', onUp);
+    element.addEventListener('pointermove', onPointerMove);
+    element.addEventListener('pointerup', onPointerUp);
+    element.addEventListener('pointercancel', onPointerUp);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
     const keys = axis === 'x' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
     const index = keys.indexOf(event.key);
-    const parts = getNeighbours();
+    const neighbours = getNeighbours();
 
-    if (index < 0 || parts === undefined) return;
+    if (index < 0 || neighbours === undefined) return;
     event.preventDefault();
 
     const direction = (index === 0 ? -1 : 1) * (side === 'before' ? 1 : -1);
-    const size = measure(parts.target);
+    const size = measure(neighbours.target);
 
-    layout.store(name, resize(size + STEP * direction, size + measure(parts.other)));
+    layout.store(name, resize(size + STEP * direction, size + measure(neighbours.otherNeighbour)));
   };
 
   return (

@@ -1,7 +1,3 @@
-# Deploys the sites CI built and the editor service, after CI's tests pass (ci.yml). Pushes to main deploy to
-# production once approved (environments `netlify` and `digitalocean`); pull requests get Netlify previews without
-# approval (`netlify-preview`), linked in a comment. The .wasm files go to DigitalOcean Spaces. Run by hand, it builds
-# the sites itself and deploys without CI's tests.
 name: Deploy
 
 on:
@@ -11,6 +7,9 @@ on:
         type: boolean
         default: false
       reference:
+        type: boolean
+        default: false
+      home:
         type: boolean
         default: false
       service:
@@ -29,6 +28,10 @@ on:
         description: Deploy the API reference site
         type: boolean
         default: true
+      home:
+        description: Deploy the home page (main.greyscript.org)
+        type: boolean
+        default: true
       service:
         description: Deploy greybel-editor-service
         type: boolean
@@ -41,6 +44,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  actions: read
 
 env:
   SPACES_BUCKET: greybel-assets
@@ -49,47 +53,59 @@ env:
   NETLIFY_CLI: netlify-cli
 
 jobs:
-  # The production builds of the sites, with their .wasm URLs on Spaces, as ci.yml's typescript job makes them.
+  wasm:
+    if: inputs.build && (inputs.editor || inputs.reference || inputs.home)
+    uses: ./.github/workflows/wasm.yml
+
   build:
-    if: inputs.build && (inputs.editor || inputs.reference)
+    needs: wasm
+    if: inputs.build && (inputs.editor || inputs.reference || inputs.home)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
       WASM_BASE_URL: https://greybel-assets.fra1.digitaloceanspaces.com/wasm
+      WASM_PREBUILT: ${{ github.workspace }}/target/wasm/bindgen
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
-          wasm: 'true'
+          rust-cache: 'false'
           node: 'true'
+      - name: Download wasm-*
+        timeout-minutes: 17
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/download-artifacts.sh "${{ env.WASM_PREBUILT }}" 'wasm-*'
       - name: Build every workspace's packages
-        run: cargo reman run build --language typescript
+        run: reman run build --language typescript
       - uses: actions/upload-artifact@v4
         with:
           name: sites
           path: |
             apps/ts/greybel-editor-web/dist
             apps/ts/greybel-api-reference-site/dist
+            apps/ts/greybel-home-site/dist
           retention-days: 7
 
   sites:
     needs: build
-    if: (inputs.editor || inputs.reference) && !cancelled() && needs.build.result != 'failure'
+    if: (inputs.editor || inputs.reference || inputs.home) && !cancelled() && needs.build.result != 'failure'
     runs-on: ubuntu-24.04
     environment: ${{ github.event_name == 'pull_request' && 'netlify-preview' || 'netlify' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: sites
-          path: apps/ts
+      - name: Download sites
+        timeout-minutes: 17
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/download-artifacts.sh "apps/ts" 'sites'
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - name: brotli
         run: sudo apt-get install --yes --no-install-recommends brotli
       - name: Upload the .wasm files to Spaces
+        if: inputs.editor || inputs.reference
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.SPACES_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET }}
@@ -103,11 +119,15 @@ jobs:
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         run: |
-          # The sites are built: --no-build keeps netlify-cli from running a build (and the site's build plugins) here.
-          # pipefail and the URL check fail the step when a deploy fails.
+          # The sites are prebuilt: --no-build stops netlify-cli from building them and running their plugins.
           set -o pipefail
           deploy() {
             local name=$1 dist=$2 site=$3
+            # Without a site ID, netlify-cli deploys to a new site instead of failing.
+            if [ -z "$site" ]; then
+              echo "::error::$name: the Netlify site ID secret is missing"
+              return 1
+            fi
             if [ "${{ github.event_name }}" = pull_request ]; then
               url=$(npx --yes "$NETLIFY_CLI" deploy --no-build --dir "$dist" --site "$site" \
                 --alias "pr-${{ github.event.pull_request.number }}" --message "PR #${{ github.event.pull_request.number }}" --json | jq -r .deploy_url)
@@ -128,6 +148,9 @@ jobs:
           fi
           if [ "${{ inputs.reference }}" = true ]; then
             deploy "API reference" apps/ts/greybel-api-reference-site/dist "${{ secrets.NETLIFY_REFERENCE_SITE_ID }}"
+          fi
+          if [ "${{ inputs.home }}" = true ]; then
+            deploy "Home page" apps/ts/greybel-home-site/dist "${{ secrets.NETLIFY_MAIN_SITE_ID }}"
           fi
       - name: Link the previews in the pull request
         if: github.event_name == 'pull_request'

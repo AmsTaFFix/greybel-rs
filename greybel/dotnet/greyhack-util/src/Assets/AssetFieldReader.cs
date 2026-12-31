@@ -3,7 +3,6 @@ using AssetsTools.NET;
 
 namespace GreyHackUtil.Assets;
 
-/// <summary>Reads fields from serialized game assets.</summary>
 internal static class AssetFieldReader
 {
     public static JsonObject ExtractNumbers(AssetTypeValueField structure)
@@ -48,6 +47,6 @@ internal static class AssetFieldReader
         return field.IsDummy ? [] : field["Array"].Children;
     }
 
-    public static GameAsset Require(GameAsset? asset, string what) =>
-        asset ?? throw new InvalidDataException($"{what} is missing");
+    public static GameAsset Require(GameAsset? asset, string assetDescription) =>
+        asset ?? throw new InvalidDataException($"{assetDescription} is missing");
 }

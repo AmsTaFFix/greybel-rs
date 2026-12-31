@@ -73,9 +73,9 @@ impl NumberBuffer {
             return number;
         }
 
-        let shortest = (value != 0.0).then(|| Shortest::new(value));
+        let shortest = (value != 0.0).then(|| ShortestDigits::new(value));
 
-        if let Some((shortest, round_up)) =
+        if let Some((shortest, rounds_up)) =
             shortest.and_then(|shortest| Some((shortest, shortest.rounds_up(value, precision)?)))
         {
             number.scale = shortest.exponent + 1;
@@ -85,7 +85,7 @@ impl NumberBuffer {
             number.digits[..digit_count].copy_from_slice(&shortest.digits[..digit_count]);
             number.digits[digit_count..precision].fill(b'0');
             number.digits[precision] = 0;
-            if round_up {
+            if rounds_up {
                 number.round_up(precision);
             }
 
@@ -93,21 +93,21 @@ impl NumberBuffer {
         }
 
         let guard_digits = DecimalDigitContainer::new(value, precision + 1);
-        let guard = (guard_digits.digits[precision] - b'0') * 10
+        let guard_value = (guard_digits.digits[precision] - b'0') * 10
             + (guard_digits.digits[precision + 1] - b'0');
-        let (final_digits, round_up) = if matches!(guard, 49 | 50) {
-            let exact = DecimalDigitContainer::new(value, PRINTED_DECIMALS);
-            let round_up = exact.digits[precision] >= b'5';
+        let (final_digits, rounds_up) = if matches!(guard_value, 49 | 50) {
+            let exact_digits = DecimalDigitContainer::new(value, PRINTED_DECIMALS);
+            let rounds_up = exact_digits.digits[precision] >= b'5';
 
-            (exact, round_up)
+            (exact_digits, rounds_up)
         } else {
-            (guard_digits, guard > 50)
+            (guard_digits, guard_value > 50)
         };
 
         number.scale = final_digits.exponent + 1;
         number.digits[..precision].copy_from_slice(&final_digits.digits[..precision]);
         number.digits[precision] = 0;
-        if round_up {
+        if rounds_up {
             number.round_up(precision);
         }
 
@@ -131,14 +131,14 @@ impl NumberBuffer {
     }
 
     pub(crate) fn to_f64(&self) -> f64 {
-        let total = self.len();
+        let digit_count = self.len();
         let mut start = 0;
 
         while self.digit(start) == b'0' {
             start += 1;
         }
 
-        let mut remaining_digits = total - start;
+        let mut remaining_digits = digit_count - start;
 
         if remaining_digits == 0 {
             return 0.0;
@@ -155,13 +155,13 @@ impl NumberBuffer {
 
             remaining_digits -= count;
 
-            let mult = (POWERS_OF_10[count - 1] >> (64 - EXPONENTS_OF_10[count - 1])) as u32;
+            let multiplier = (POWERS_OF_10[count - 1] >> (64 - EXPONENTS_OF_10[count - 1])) as u32;
 
-            value = u64::from(value as u32) * u64::from(mult)
+            value = u64::from(value as u32) * u64::from(multiplier)
                 + u64::from(self.digits_to_int(start + 9, count));
         }
 
-        let digit_span = i32::try_from(total - remaining_digits).expect("at most 50 digits");
+        let digit_span = i32::try_from(digit_count - remaining_digits).expect("at most 50 digits");
         let scale = self.scale - digit_span;
         let magnitude = scale.unsigned_abs() as usize;
 
@@ -182,9 +182,9 @@ impl NumberBuffer {
         let mut exponent: i32 = 64;
 
         for shift in [32, 16, 8, 4, 2, 1] {
-            let top = !(u64::MAX >> shift);
+            let top_mask = !(u64::MAX >> shift);
 
-            if value & top == 0 {
+            if value & top_mask == 0 {
                 value <<= shift;
                 exponent -= shift;
             }
@@ -373,7 +373,7 @@ const EXPONENTS_OF_10_BY_16: [i16; 21] = [
 ];
 
 #[derive(Clone, Copy)]
-struct Shortest {
+struct ShortestDigits {
     digits: [u8; SHORTEST_DIGITS],
     len: usize,
     exponent: i32,
@@ -383,7 +383,7 @@ const SHORTEST_DIGITS: usize = 17;
 const MARGIN_SLACK: f64 = 1.0 + 1e-6;
 const EXACT_DECIMALS: usize = f64::DIGITS as usize;
 
-impl Shortest {
+impl ShortestDigits {
     fn new(value: f64) -> Self {
         let mut buffer = ryu::Buffer::new();
         let text = buffer.format_finite(value.abs()).as_bytes();
@@ -403,18 +403,18 @@ impl Shortest {
             .unwrap_or(mantissa.len());
         let mut digits = [b'0'; SHORTEST_DIGITS];
         let mut len = 0;
-        let mut first = None;
+        let mut first_digit_index = None;
 
         for (index, &byte) in mantissa
             .iter()
             .filter(|byte| byte.is_ascii_digit())
             .enumerate()
         {
-            if first.is_none() && byte == b'0' {
+            if first_digit_index.is_none() && byte == b'0' {
                 continue;
             }
 
-            first.get_or_insert(index);
+            first_digit_index.get_or_insert(index);
             digits[len] = byte;
             len += 1;
         }
@@ -423,13 +423,14 @@ impl Shortest {
             len -= 1;
         }
 
-        let first = i32::try_from(first.expect("a non-zero value")).expect("few digits");
+        let first_digit_index =
+            i32::try_from(first_digit_index.expect("a non-zero value")).expect("few digits");
         let integer_digits = i32::try_from(integer_digits).expect("few digits");
 
         Self {
             digits,
             len,
-            exponent: integer_digits - 1 - first + exponent,
+            exponent: integer_digits - 1 - first_digit_index + exponent,
         }
     }
 

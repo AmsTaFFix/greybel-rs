@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { provider, reporter } from "../../src/host/node.js";
+import { createReporter, reporter } from "../../src/host/node.js";
 import { has, invoke } from "../../src/utils/methods.js";
-import { captureTasks, thrownBy } from "../support/capture-tasks.js";
-import { fakeProcess } from "../support/fake-process.js";
-import { withGlobal } from "../support/globals.js";
+import { captureTasks, getThrownError } from "../support/capture-tasks.js";
+import { createFakeProcess } from "../support/fake-process.js";
+import { runWithGlobal } from "../support/globals.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -14,24 +14,24 @@ describe("node host", () => {
     it("should carry a registered handler", () => {
       const target = reporter;
 
-      const registered = has(target);
+      const hasHandler = has(target);
 
-      expect(registered).toBe(true);
+      expect(hasHandler).toBe(true);
     });
   });
 
   describe("with process.emit", () => {
     it("should emit uncaughtExceptionMonitor and then uncaughtException with the error and its origin", () => {
-      const fake = fakeProcess();
-      const host = provider();
+      const fake = createFakeProcess();
+      const host = createReporter();
       const failure = new Error("boom");
 
-      const reported = withGlobal("process", fake.process, () =>
+      const acceptanceResult = runWithGlobal("process", fake.process, () =>
         invoke(host, failure),
       );
 
-      expect(reported).toBe(true);
-      expect(fake.emitted).toEqual([
+      expect(acceptanceResult).toBe(true);
+      expect(fake.emittedEvents).toEqual([
         ["uncaughtExceptionMonitor", failure, "uncaughtException"],
         ["uncaughtException", failure, "uncaughtException"],
       ]);
@@ -39,10 +39,10 @@ describe("node host", () => {
 
     it("should dispatch to the listeners before the caller continues", () => {
       const order: Array<string | symbol> = [];
-      const fake = fakeProcess((event) => order.push(event));
-      const host = provider();
+      const fake = createFakeProcess((event) => order.push(event));
+      const host = createReporter();
 
-      withGlobal("process", fake.process, () => {
+      runWithGlobal("process", fake.process, () => {
         invoke(host, new Error("boom"));
         order.push("caller");
       });
@@ -55,12 +55,12 @@ describe("node host", () => {
     });
 
     it("should not schedule a rethrow when the listeners took the error", () => {
-      const fake = fakeProcess();
-      const { tasks, scheduler } = captureTasks();
-      vi.stubGlobal("queueMicrotask", scheduler);
-      const host = provider();
+      const fake = createFakeProcess();
+      const { tasks, scheduleTask } = captureTasks();
+      vi.stubGlobal("queueMicrotask", scheduleTask);
+      const host = createReporter();
 
-      withGlobal("process", fake.process, () =>
+      runWithGlobal("process", fake.process, () =>
         invoke(host, new Error("boom")),
       );
 
@@ -68,50 +68,50 @@ describe("node host", () => {
     });
 
     it("should not throw when an uncaughtException listener throws", () => {
-      const fake = fakeProcess((event) => {
+      const fake = createFakeProcess((event) => {
         if (event === "uncaughtException") throw new Error("listener broke");
       });
-      const { scheduler } = captureTasks();
-      vi.stubGlobal("queueMicrotask", scheduler);
-      const host = provider();
+      const { scheduleTask } = captureTasks();
+      vi.stubGlobal("queueMicrotask", scheduleTask);
+      const host = createReporter();
 
-      const act = (): boolean =>
-        withGlobal("process", fake.process, () =>
+      const invokeReporter = (): boolean =>
+        runWithGlobal("process", fake.process, () =>
           invoke(host, new Error("boom")),
         );
 
-      expect(act).not.toThrow();
+      expect(invokeReporter).not.toThrow();
     });
 
     it("should rethrow the error from a microtask when a listener throws", () => {
-      const fake = fakeProcess((event) => {
+      const fake = createFakeProcess((event) => {
         if (event === "uncaughtException") throw new Error("listener broke");
       });
-      const { tasks, scheduler } = captureTasks();
-      vi.stubGlobal("queueMicrotask", scheduler);
-      const host = provider();
+      const { tasks, scheduleTask } = captureTasks();
+      vi.stubGlobal("queueMicrotask", scheduleTask);
+      const host = createReporter();
       const failure = new Error("boom");
 
-      withGlobal("process", fake.process, () => invoke(host, failure));
+      runWithGlobal("process", fake.process, () => invoke(host, failure));
 
-      expect(tasks.map(thrownBy)).toEqual([failure]);
+      expect(tasks.map(getThrownError)).toEqual([failure]);
     });
 
     it("should still emit uncaughtException when a monitor listener throws", () => {
-      const fake = fakeProcess((event) => {
+      const fake = createFakeProcess((event) => {
         if (event === "uncaughtExceptionMonitor") {
           throw new Error("monitor broke");
         }
       });
-      const { scheduler } = captureTasks();
-      vi.stubGlobal("queueMicrotask", scheduler);
-      const host = provider();
+      const { scheduleTask } = captureTasks();
+      vi.stubGlobal("queueMicrotask", scheduleTask);
+      const host = createReporter();
 
-      withGlobal("process", fake.process, () =>
+      runWithGlobal("process", fake.process, () =>
         invoke(host, new Error("boom")),
       );
 
-      expect(fake.emitted.map(([event]) => event)).toEqual([
+      expect(fake.emittedEvents.map(([event]) => event)).toEqual([
         "uncaughtExceptionMonitor",
         "uncaughtException",
       ]);
@@ -120,19 +120,19 @@ describe("node host", () => {
 
   describe("without a process", () => {
     it("should decline the error", () => {
-      const host = provider();
+      const host = createReporter();
 
-      const reported = withGlobal("process", undefined, () =>
+      const acceptanceResult = runWithGlobal("process", undefined, () =>
         invoke(host, new Error("boom")),
       );
 
-      expect(reported).toBe(false);
+      expect(acceptanceResult).toBe(false);
     });
 
     it("should unregister its handler once it declined", () => {
-      const host = provider();
+      const host = createReporter();
 
-      withGlobal("process", undefined, () => invoke(host, new Error("boom")));
+      runWithGlobal("process", undefined, () => invoke(host, new Error("boom")));
 
       expect(has(host)).toBe(false);
     });
@@ -140,26 +140,26 @@ describe("node host", () => {
 
   describe("with a process shim that has no emit", () => {
     it("should decline the error", () => {
-      const host = provider();
+      const host = createReporter();
 
-      const reported = withGlobal("process", {}, () =>
+      const acceptanceResult = runWithGlobal("process", {}, () =>
         invoke(host, new Error("boom")),
       );
 
-      expect(reported).toBe(false);
+      expect(acceptanceResult).toBe(false);
     });
 
     it("should keep declining after process.emit appears", () => {
-      const host = provider();
-      withGlobal("process", {}, () => invoke(host, new Error("first")));
-      const fake = fakeProcess();
+      const host = createReporter();
+      runWithGlobal("process", {}, () => invoke(host, new Error("first")));
+      const fake = createFakeProcess();
 
-      const reported = withGlobal("process", fake.process, () =>
+      const acceptanceResult = runWithGlobal("process", fake.process, () =>
         invoke(host, new Error("second")),
       );
 
-      expect(reported).toBe(false);
-      expect(fake.emitted).toEqual([]);
+      expect(acceptanceResult).toBe(false);
+      expect(fake.emittedEvents).toEqual([]);
     });
   });
 });

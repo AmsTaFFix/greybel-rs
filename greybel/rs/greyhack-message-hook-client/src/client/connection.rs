@@ -1,10 +1,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::thread;
+use std::time::Duration;
+use std::{io, thread};
 
-use duplex_core::{Channel, ChannelOptions, ErrorCode};
-use duplex_driver_stdio::StreamDriver;
+use duplex_channel::ChannelOptions;
+use duplex_client::{Client, ClientChannel};
+use duplex_client_driver_stream::{ClientStream, StreamDriver, StreamOptions};
+use duplex_core::ErrorCode;
+use duplex_transport::Transport;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::LocalSet;
@@ -14,32 +18,37 @@ use super::{ClientError, ClientOptions};
 use crate::protocol::GreybelNotification;
 use crate::protocol::greyhack::Greybel;
 
-/// Send operation run on the connection thread with the client's protocol channel.
-pub(crate) type Outbound =
-    Box<dyn FnOnce(&Channel<Greybel, StreamDriver>) -> Result<(), duplex_core::Error> + Send>;
+type HookDriver = StreamDriver<ClientStream>;
 
-type Delivery = (Outbound, oneshot::Sender<Result<(), ClientError>>);
+pub(crate) type SendOperation = Box<
+    dyn FnOnce(&ClientChannel<Greybel, HookDriver>) -> Result<(), duplex_transport::Error> + Send,
+>;
 
-/// Owns the plugin duplex channel's dedicated thread and Tokio `LocalSet`. Runs outbound closures on that thread
-/// and routes incoming notifications to the client hub.
+/// A hook that stops reading must not block shutdown.
+const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
+
+type Delivery = (SendOperation, oneshot::Sender<Result<(), ClientError>>);
+
 #[derive(Debug)]
 pub(crate) struct Connection {
     requests: mpsc::UnboundedSender<Delivery>,
+    completion: oneshot::Receiver<()>,
 }
 
 impl Connection {
-    /// Spawns the channel thread, retries TCP as configured by `options`, and awaits protocol `Ack`.
     pub(crate) async fn connect(
         options: &ClientOptions,
         hub: Arc<Hub>,
     ) -> Result<Self, ClientError> {
         let (ready, acknowledgement) = oneshot::channel();
         let (requests, deliveries) = mpsc::unbounded_channel();
+        let (completion_sender, completion) = oneshot::channel();
         let options = options.clone();
 
         thread::Builder::new()
             .name("greyhack message hook".to_owned())
             .spawn(move || {
+                let _completion_sender = completion_sender;
                 let runtime = match tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
@@ -48,25 +57,34 @@ impl Connection {
                     Err(error) => {
                         let _ = ready.send(Err(ClientError::Io(error)));
 
-                        hub.close();
+                        hub.close(None);
 
                         return;
                     }
                 };
 
-                LocalSet::new()
+                let reason = LocalSet::new()
                     .block_on(&runtime, run(options, Arc::clone(&hub), deliveries, ready));
-                hub.close();
+
+                hub.close(reason);
             })?;
         acknowledgement
             .await
             .map_err(|_| ClientError::Disconnect)??;
 
-        Ok(Self { requests })
+        Ok(Self {
+            requests,
+            completion,
+        })
     }
 
-    /// Enqueues an outbound closure on the channel thread and awaits the send result.
-    pub(crate) async fn send(&self, outbound: Outbound) -> Result<(), ClientError> {
+    pub(crate) async fn close(self) {
+        drop(self.requests);
+
+        let _ = self.completion.await;
+    }
+
+    pub(crate) async fn send(&self, outbound: SendOperation) -> Result<(), ClientError> {
         let (reply, outcome) = oneshot::channel();
 
         self.requests
@@ -75,6 +93,11 @@ impl Connection {
 
         outcome.await.map_err(|_| ClientError::Disconnect)?
     }
+}
+
+/// Dropping the transport discards what its driver has not written yet.
+async fn flush(transport: &Transport<HookDriver>) {
+    let _ = tokio::time::timeout(FLUSH_TIMEOUT, transport.drain()).await;
 }
 
 async fn connect(options: &ClientOptions) -> Result<TcpStream, ClientError> {
@@ -105,25 +128,25 @@ async fn run(
     hub: Arc<Hub>,
     mut deliveries: mpsc::UnboundedReceiver<Delivery>,
     ready: oneshot::Sender<Result<(), ClientError>>,
-) {
-    let transport = match connect(&options)
+) -> Option<ErrorCode> {
+    let owner = match connect(&options)
         .await
-        .and_then(|stream| Ok(StreamDriver::tcp(stream)?))
+        .and_then(|stream| Ok(ClientStream::prepare_tcp(stream, StreamOptions::default())?))
     {
-        Ok(transport) => transport,
+        Ok(owner) => owner,
         Err(error) => {
             let _ = ready.send(Err(error));
 
-            return;
+            return None;
         }
     };
-    let channel = Channel::<Greybel, StreamDriver>::new(&transport, ChannelOptions::default());
+    let mut client = Client::<Greybel, _>::new(owner.transport(), ChannelOptions::default());
 
-    GreybelNotification::attach(&channel, move |notification| hub.dispatch(&notification));
+    GreybelNotification::attach(&mut client, move |notification| hub.dispatch(&notification));
 
     let ready = Rc::new(RefCell::new(Some(ready)));
 
-    channel.on_ack({
+    client.subscribe_ack({
         let ready = Rc::clone(&ready);
 
         move |_| {
@@ -132,7 +155,7 @@ async fn run(
             }
         }
     });
-    channel.on_failure({
+    client.subscribe_failure({
         let ready = Rc::clone(&ready);
 
         move |failure| {
@@ -141,6 +164,22 @@ async fn run(
             }
         }
     });
+
+    let connection = client
+        .connect()
+        .map_err(io::Error::other)
+        .and_then(|channel| Ok((channel, owner.start().map_err(io::Error::other)?)));
+    let (channel, transport) = match connection {
+        Ok(connection) => connection,
+        Err(error) => {
+            if let Some(ready) = ready.borrow_mut().take() {
+                let _ = ready.send(Err(ClientError::Io(error)));
+            }
+
+            return None;
+        }
+    };
+
     loop {
         tokio::select! {
             item = deliveries.recv() => match item {
@@ -148,7 +187,10 @@ async fn run(
                     let _ = reply.send(outbound(&channel).map_err(ClientError::from));
                 }
                 None => {
+                    // The .NET message hook discards notifications received in the same batch as the close.
+                    flush(&transport).await;
                     channel.close(ErrorCode::ClosedChannel);
+                    flush(&transport).await;
                     break;
                 }
             },
@@ -159,4 +201,6 @@ async fn run(
     if let Some(ready) = ready.borrow_mut().take() {
         let _ = ready.send(Err(ClientError::Disconnect));
     }
+
+    channel.close_reason()
 }

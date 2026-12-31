@@ -1,7 +1,7 @@
 [package]
 name = "greybel-cli"
 description = "GreyScript command-line tools for builds, Grey Hack imports, execution and debugging, REPL, web editor, and MCP"
-version = "0.2.0"
+version = "1.0.3"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -13,38 +13,58 @@ name = "greybel"
 path = "src/main.rs"
 
 [dependencies]
-scheduler = { workspace = true, features = ["tokio"] }
-greybel-builder = { workspace = true, features = ["game"] }
-greybel-core.workspace = true
-greybel-documents.workspace = true
-greybel-documents-fs-provider.workspace = true
-greybel-io.workspace = true
-greybel-io-terminal.workspace = true
-greybel-mcp.workspace = true
-greybel-project = { workspace = true, features = ["builder", "runtime"] }
-greybel-runtime = { workspace = true, features = ["game"] }
-greyhack-message-hook-client.workspace = true
-greyhack-setup = { workspace = true, features = ["cli"] }
-greyhack-terminal-text.workspace = true
-greybel-runtime-world.workspace = true
-greyhack-world-host.workspace = true
-greyscript-intrinsics.workspace = true
+base64.workspace = true
 clap.workspace = true
 crossterm.workspace = true
-flate2.workspace = true
-self-replace.workspace = true
-serde.workspace = true
+getrandom.workspace = true
+greybel-builder = { workspace = true, features = ["protocol"] }
+greybel-builder-client.workspace = true
+greybel-core.workspace = true
+greybel-daemon-client.workspace = true
+greybel-daemon-server = { workspace = true, features = ["protocol", "launch"] }
+greybel-doctor.workspace = true
+greybel-documents-fs-provider.workspace = true
+greybel-documents.workspace = true
+greybel-endpoints.workspace = true
+greybel-io-terminal.workspace = true
+greybel-io.workspace = true
+greybel-io-web = { workspace = true, features = ["protocol"] }
+greybel-mcp.workspace = true
+greybel-project = { workspace = true, features = ["builder", "runtime"] }
+greybel-runtime = { workspace = true, features = ["protocol"] }
+greybel-runtime-client.workspace = true
+greybel-scene-render.workspace = true
+greybel-terminal-extension.workspace = true
+greybel-toolchain.workspace = true
+greyhack-message-hook-client.workspace = true
+greyhack-script-window.workspace = true
+greyhack-setup = { workspace = true, features = ["cli"] }
+greyhack-terminal-text = { workspace = true, features = ["image"] }
+greyhack-terminal-video.workspace = true
+rmcp.workspace = true
+duplex-scheduler = { workspace = true, features = ["tokio"] }
 serde_json.workspace = true
-tar.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt", "macros", "sync"] }
-zip.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "sync", "net", "time", "io-util"] }
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typecast-json.workspace = true
+typedef-core.workspace = true
+
+[build-dependencies]
+flate2.workspace = true
 
 [dev-dependencies]
+flate2.workspace = true
+tar.workspace = true
+zip.workspace = true
 sha2.workspace = true
-duplex-driver-stdio.workspace = true
+duplex-client-driver-stream.workspace = true
+duplex-provider-driver-stream.workspace = true
+greybel-test-support = { workspace = true, features = ["message-hook"] }
 greyhack-world.workspace = true
 greyhack-world-operations.workspace = true
+serde_json.workspace = true
 tokio = { workspace = true, features = ["net"] }
 
 [[test]]

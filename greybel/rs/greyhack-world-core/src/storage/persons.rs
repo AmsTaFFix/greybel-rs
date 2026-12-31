@@ -1,5 +1,3 @@
-//! Base person identities. Mail and bank links are stored by their domains.
-
 use greyhack_world_storage::sql::{FromRow, RowView, execute, fetch_opt, insert};
 use turso::params;
 
@@ -17,7 +15,6 @@ impl FromRow for Person {
     }
 }
 
-/// Queries of the tables owned by this area.
 pub(crate) struct PersonRepository {
     db: Database,
 }
@@ -27,8 +24,7 @@ impl PersonRepository {
         Self { db }
     }
 
-    /// Returns person `id`.
-    pub async fn person(&self, id: PersonId) -> Result<Option<Person>> {
+    pub async fn find_person(&self, id: PersonId) -> Result<Option<Person>> {
         Ok(fetch_opt(
             &self.db.connection(),
             "SELECT id, name, surname, gender FROM persons WHERE id = ?1",
@@ -37,7 +33,6 @@ impl PersonRepository {
         .await?)
     }
 
-    /// Creates `person` and returns its ID.
     pub async fn insert_person(&self, person: &Person) -> Result<PersonId> {
         let id = insert(
             &self.db.connection(),
@@ -53,7 +48,6 @@ impl PersonRepository {
         Ok(PersonId(u32::try_from(id).expect("person ids fit u32")))
     }
 
-    /// Updates `person`'s base identity.
     pub async fn save_person(&self, person: &Person) -> Result<()> {
         execute(
             &self.db.connection(),

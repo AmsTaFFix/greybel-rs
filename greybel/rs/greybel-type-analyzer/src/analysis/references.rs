@@ -1,4 +1,4 @@
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::model::{Site, SlotId, SlotList};
 
@@ -8,6 +8,7 @@ pub struct ReferenceTable {
     site_slots: Vec<(Site, SlotList)>,
     definition_sites: Vec<Vec<Site>>,
     defined_slots: Vec<SlotId>,
+    builtin_sites: FxHashMap<Site, Vec<&'static str>>,
 }
 
 impl ReferenceTable {
@@ -20,6 +21,7 @@ impl ReferenceTable {
             site_slots: Vec::new(),
             definition_sites: Vec::new(),
             defined_slots: Vec::new(),
+            builtin_sites: FxHashMap::default(),
         }
     }
 
@@ -31,6 +33,8 @@ impl ReferenceTable {
         for slot in self.defined_slots.drain(..) {
             self.definition_sites[slot.index()].clear();
         }
+
+        self.builtin_sites.clear();
     }
 
     pub(crate) fn add_reference(&mut self, site: Site, slots: &[SlotId]) {
@@ -59,6 +63,14 @@ impl ReferenceTable {
         self.site_slots[entry].1.extend(slots);
     }
 
+    pub(crate) fn add_builtin(&mut self, site: Site, type_name: &'static str) {
+        let type_names = self.builtin_sites.entry(site).or_default();
+
+        if !type_names.contains(&type_name) {
+            type_names.push(type_name);
+        }
+    }
+
     pub(crate) fn add_definition(&mut self, site: Site, slots: &[SlotId]) {
         self.add_reference(site, slots);
         for &slot in slots {
@@ -79,6 +91,28 @@ impl ReferenceTable {
         }
     }
 
+    pub(crate) fn append(&mut self, other: &Self) {
+        for (site, slots) in other.entries() {
+            self.add_reference(site, slots);
+        }
+
+        for &slot in &other.defined_slots {
+            for &site in other.definition_sites(slot) {
+                self.add_definition(site, &[slot]);
+            }
+        }
+
+        for (&site, type_names) in &other.builtin_sites {
+            for &type_name in type_names {
+                self.add_builtin(site, type_name);
+            }
+        }
+    }
+
+    pub fn builtin_types(&self, site: Site) -> impl Iterator<Item = &'static str> + '_ {
+        self.builtin_sites.get(&site).into_iter().flatten().copied()
+    }
+
     #[must_use]
     pub fn slots(&self, site: Site) -> &[SlotId] {
         self.node_entries
@@ -95,7 +129,7 @@ impl ReferenceTable {
             .map_or(&[], Vec::as_slice)
     }
 
-    pub fn find_referring_sites<'s>(
+    pub fn find_reference_sites<'s>(
         &'s self,
         slots: &'s [SlotId],
     ) -> impl Iterator<Item = Site> + 's {
@@ -105,17 +139,17 @@ impl ReferenceTable {
     }
 
     pub(crate) fn read_slots(&self) -> FxHashSet<SlotId> {
-        let mut read = FxHashSet::default();
+        let mut read_slots = FxHashSet::default();
 
         for (site, slots) in self.entries() {
             for &slot in slots {
                 if !self.definition_sites(slot).contains(&site) {
-                    read.insert(slot);
+                    read_slots.insert(slot);
                 }
             }
         }
 
-        read
+        read_slots
     }
 
     pub(crate) fn entries(&self) -> impl Iterator<Item = (Site, &[SlotId])> {

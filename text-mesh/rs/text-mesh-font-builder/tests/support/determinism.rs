@@ -6,10 +6,10 @@ pub struct Output {
 }
 
 impl Output {
-    pub fn of(built: &BuiltFont) -> Self {
+    pub fn from_font(font: &BuiltFont) -> Self {
         Self {
-            source: RustSource::new(&built.asset).to_string(),
-            pngs: built
+            source: RustSource::new(&font.asset).to_string(),
+            pngs: font
                 .atlases
                 .iter()
                 .map(|atlas| atlas.encode_png().expect("the atlas encodes"))

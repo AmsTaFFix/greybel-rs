@@ -8,7 +8,7 @@ pub(super) fn replace(pattern: &str, input: &str, replacement: &str) -> String {
         .expect("replaces")
 }
 
-pub(super) fn template(pattern: &str, replacement: &str) -> Option<String> {
+pub(super) fn to_template(pattern: &str, replacement: &str) -> Option<String> {
     let pattern = translate(pattern, RegexOptions::empty()).expect("pattern");
 
     Replacement::new(replacement, &pattern.groups, "in$put")

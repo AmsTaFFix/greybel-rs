@@ -2,7 +2,7 @@ use greyhack_behaviour::{NetworkKind, Rng, WorldSeed};
 
 use super::super::{LanPlan, plan};
 
-pub(super) fn plans() -> impl Iterator<Item = LanPlan> {
+pub(super) fn generate_plans() -> impl Iterator<Item = LanPlan> {
     (0..200).map(|seed| {
         plan(
             &mut Rng::new(seed),

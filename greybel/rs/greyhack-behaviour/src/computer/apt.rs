@@ -1,40 +1,24 @@
-//! Defaults and helpers for package repositories, source lists, and installation paths.
-
 use serde::Deserialize;
 
-/// Repository written to each new computer's `sources.txt`.
 pub const DEFAULT_REPOSITORY: &str = "hackshop.org";
-/// Port used by the default repository service.
 pub const DEFAULT_REPOSITORY_PORT: u16 = 1542;
-/// Path of the repository list.
 pub const APT_SOURCES_PATH: &str = "/etc/apt/sources.txt";
-/// Folder of the `aptclient` configuration.
 pub const APT_FOLDER: &str = "/etc/apt";
-/// Name of the repository cache file.
 pub const APT_CACHE_NAME: &str = "aptcache.bin";
-/// Name of the repository that serves the official packages, whatever the cache says
-/// (`AptClientIntrinsics.show`).
 pub const OFFICIAL_SERVER: &str = "official_server";
-/// Libraries the official server does not offer (`AptClientIntrinsics.search`).
 pub const OFFICIAL_OMISSIONS: &[&str] = &["metaxploit.so", "crypto.so", "librshell.so"];
-/// Path of the repository cache.
 pub const APT_CACHE_PATH: &str = "/etc/apt/aptcache.bin";
-/// File size used for a plain binary installed by `aptclient`.
 pub const APT_PACKAGE_SIZE: u64 = 360_448;
-/// Default installation directory for library packages.
 pub const APT_LIBRARY_FOLDER: &str = crate::LIBRARY_FOLDER;
-/// Default installation directory for binary packages.
 pub const APT_BINARY_FOLDER: &str = "/usr/bin";
 
-/// Repository address and port used by `update` (`Service_repod.ClientConfigInfo.sourceList`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AptSource {
     pub address: String,
     pub port: u16,
 }
 
-/// Parses repositories from `sources.txt` in JSON dictionary order. Plain lines from older sandbox
-/// worlds use the default port.
+/// Plain lines are the format of older sandbox worlds.
 #[must_use]
 pub fn parse_apt_sources(content: &str) -> Vec<AptSource> {
     if content.trim_start().starts_with('{') {
@@ -51,7 +35,6 @@ pub fn parse_apt_sources(content: &str) -> Vec<AptSource> {
         .collect()
 }
 
-/// Formats `repositories` in order as `sources.txt` content (`Service_repod.ClientConfigInfo`).
 #[must_use]
 pub fn format_apt_sources(repositories: &[AptSource], official: bool) -> String {
     let entries = repositories
@@ -66,9 +49,7 @@ pub fn format_apt_sources(repositories: &[AptSource], official: bool) -> String 
         .collect::<Vec<_>>()
         .join(",\n");
 
-    // `Service_repod.ClientConfigInfo` written with `JsonConvert.SerializeObject(config, Formatting.Indented)`: its fields
-    // in declaration order, and an empty dictionary as `{}`. A new computer's file (`configGeneration["sources"]`) is
-    // the same text as the default object written this way.
+    // Must match `JsonConvert.SerializeObject` with `Formatting.Indented`: declaration-order fields, `{}` when empty.
     let sources = if entries.is_empty() {
         String::from("{}")
     } else {
@@ -78,7 +59,6 @@ pub fn format_apt_sources(repositories: &[AptSource], official: bool) -> String 
     format!("{{\n  \"official_server\": {official},\n  \"sourceList\": {sources}\n}}")
 }
 
-/// Checks whether `sources.txt` selects the game's official package server.
 #[must_use]
 pub fn parse_apt_official(content: &str) -> bool {
     #[derive(Deserialize)]
@@ -89,7 +69,7 @@ pub fn parse_apt_official(content: &str) -> bool {
     serde_json::from_str::<Config>(content).is_ok_and(|config| config.official_server)
 }
 
-/// Parses the repository dictionary in file order instead of sorting keys like `serde_json`'s default map.
+/// Preserves file order; `serde_json`'s default map sorts keys.
 fn parse_source_list(content: &str) -> Vec<AptSource> {
     let mut sources = Vec::new();
     let Some(open) = content
@@ -107,7 +87,7 @@ fn parse_source_list(content: &str) -> Vec<AptSource> {
             break;
         }
 
-        let Some((address, length)) = json_string_prefix(remainder) else {
+        let Some((address, length)) = parse_json_string_prefix(remainder) else {
             break;
         };
 
@@ -136,8 +116,7 @@ fn parse_source_list(content: &str) -> Vec<AptSource> {
     sources
 }
 
-/// Parses the JSON string prefix of `input` and returns it with its byte length.
-fn json_string_prefix(input: &str) -> Option<(String, usize)> {
+fn parse_json_string_prefix(input: &str) -> Option<(String, usize)> {
     if !input.starts_with('"') {
         return None;
     }
@@ -166,7 +145,6 @@ fn json_string_prefix(input: &str) -> Option<(String, usize)> {
     None
 }
 
-/// Returns `/lib` for libraries and `/usr/bin` for other binaries.
 #[must_use]
 pub const fn default_apt_install_folder(is_library: bool) -> &'static str {
     if is_library {

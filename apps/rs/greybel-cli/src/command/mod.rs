@@ -1,25 +1,30 @@
-//! greybel-js-compatible CLI subcommands.
-
 mod build;
+mod daemon;
+mod doctor;
 mod execute;
 mod import;
+mod init;
 mod mcp;
 mod options;
+mod pack;
 mod repl;
+mod runtime;
+mod skill;
+mod toolchain;
 mod ui;
-mod update;
 mod world;
 
-use std::future::Future;
 use std::process::ExitCode;
 
 use clap::{CommandFactory as _, Parser, Subcommand};
-use tokio::task::LocalSet;
+use greybel_toolchain::ToolchainName;
+pub use runtime::CommandRuntime;
+pub use ui::UiCommand;
 
 use crate::update::UpdateReminder;
 
 #[derive(Debug, Parser)]
-#[command(name = "greybel", version, about = "Tools for GreyScript")]
+#[command(name = "greybel", version = ToolchainName::current(), about = "Tools for GreyScript")]
 pub struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -27,10 +32,14 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Creates a project's greybel.json with its entries and default seed.
+    Init(init::InitCommand),
     /// Transpiles GreyScript files with their imports, then writes installers and in-game builds.
     Build(build::BuildCommand),
     /// Copies files into Grey Hack without transformation.
     Import(import::ImportCommand),
+    /// Packs greybel.json's build.pack images into upload files for greybel.upload and rewrites their modules.
+    Pack(pack::PackCommand),
     /// Runs a GreyScript program in a simulated world or Grey Hack.
     Execute(execute::ExecuteCommand),
     /// Evaluates entered GreyScript code in a simulated Grey Hack world.
@@ -39,17 +48,20 @@ enum Command {
     Ui(ui::UiCommand),
     /// Exposes greybel tools to models over the Model Context Protocol on stdin/stdout.
     Mcp(mcp::McpCommand),
-    /// Serves or resets the simulated world shared by commands and editors on this machine.
+    /// Installs Agent Skills that show agents how to use the MCP tools.
+    Skill(skill::SkillCommand),
+    /// Lists, deletes, locates or resets the simulated worlds of this machine's daemon, shared by commands and editors.
     World(world::WorldCommand),
-    /// Sets up Grey Hack for the message hook: BepInEx, the hook plugin and its port.
-    Setup(greyhack_setup::cli::SetupCli),
-    /// Updates greybel to its newest release.
-    Update(update::UpdateCommand),
+    /// Checks greybel, its daemon and Grey Hack's setup, and applies the fixes, such as updates and the message hook.
+    Doctor(doctor::DoctorCommand),
+    /// Installs or removes BepInEx and the message hook in Grey Hack, and sets the hook's port and features.
+    Game(greyhack_setup::cli::SetupCli),
+    /// Lists and ends the tasks of this machine's daemon, manages its toolchains, and stops or updates it.
+    Daemon(daemon::DaemonCommand),
 }
 
 impl Cli {
-    /// Runs the selected command and reports failures; without a command, prints help.
-    pub fn run(self) -> ExitCode {
+    pub fn run(self, runtime: &CommandRuntime) -> ExitCode {
         let Some(command) = self.command else {
             return match Self::command().print_help() {
                 Ok(()) => ExitCode::SUCCESS,
@@ -66,7 +78,7 @@ impl Cli {
             reminder.refresh();
         }
 
-        let code = command.run();
+        let code = command.run(runtime);
 
         if let Some(notice) = reminder.as_ref().and_then(UpdateReminder::notice) {
             eprintln!("{notice}");
@@ -77,24 +89,28 @@ impl Cli {
 }
 
 impl Command {
-    /// Whether the command reminds of a newer greybel: not `mcp`, whose output a model reads, nor `update` and the
-    /// `world` server.
     fn reminds_of_updates(&self) -> bool {
-        !matches!(self, Self::Mcp(_) | Self::Update(_) | Self::World(_))
+        !matches!(
+            self,
+            Self::Mcp(_) | Self::Doctor(_) | Self::World(_) | Self::Daemon(_)
+        )
     }
 
-    /// Runs the command; a failure is reported on stderr, except by `setup`, which reports its own.
-    fn run(self) -> ExitCode {
+    fn run(self, runtime: &CommandRuntime) -> ExitCode {
         let result = match self {
-            Self::Build(command) => command.run(),
-            Self::Import(command) => command.run(),
-            Self::Execute(command) => command.run(),
-            Self::Repl(command) => command.run(),
+            Self::Init(command) => command.run(),
+            Self::Build(command) => command.run(runtime),
+            Self::Import(command) => command.run(runtime),
+            Self::Pack(command) => command.run(runtime),
+            Self::Execute(command) => command.run(runtime),
+            Self::Repl(command) => command.run(runtime),
             Self::Ui(command) => command.run(),
-            Self::Mcp(command) => command.run(),
-            Self::World(command) => command.run(),
-            Self::Setup(arguments) => return arguments.run(),
-            Self::Update(command) => command.run(),
+            Self::Mcp(command) => command.run(runtime),
+            Self::Skill(command) => command.run(),
+            Self::World(command) => command.run(runtime),
+            Self::Doctor(command) => return command.run(),
+            Self::Game(arguments) => return arguments.run(),
+            Self::Daemon(command) => command.run(runtime),
         };
 
         match result {
@@ -106,14 +122,4 @@ impl Command {
             }
         }
     }
-}
-
-/// Executes `future` on a current-thread Tokio runtime with reactor and timer support for Grey Hack's message hook.
-fn block_on<F: Future>(future: F) -> F::Output {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("Tokio's runtime builds");
-
-    LocalSet::new().block_on(&runtime, future)
 }

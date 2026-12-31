@@ -1,19 +1,16 @@
-//! Helpers the mesh tests share.
-
 use std::borrow::Cow;
 
 use text_mesh_core::Color;
 use text_mesh_font::{FaceInfo, FontAsset, FontAtlas, SdfMaterial};
-use text_mesh_test_support::styles::plain;
+use text_mesh_test_support::styles::create_plain_style;
 
 use crate::mesh::character::Character;
 use crate::mesh::point::Point;
 
-/// The character `code` in plain white 20 pt text, at the origin with no extent.
-pub fn character(code: char) -> Character {
+pub fn create_character(code: char) -> Character {
     Character {
         code: u32::from(code),
-        style: plain(Color::WHITE, 20.0),
+        style: create_plain_style(Color::WHITE, 20.0),
         line: 0,
         scale: 1.0,
         point_size: 20.0,
@@ -26,8 +23,7 @@ pub fn character(code: char) -> Character {
     }
 }
 
-/// A 40 pt SDF font `name` at scale 1 with a gradient scale of 6 over a 100 × 100 atlas, without glyphs.
-pub fn sdf_font(name: &'static str) -> FontAsset {
+pub fn create_sdf_font(name: &'static str) -> FontAsset {
     FontAsset {
         name: Cow::Borrowed(name),
         face: FaceInfo {

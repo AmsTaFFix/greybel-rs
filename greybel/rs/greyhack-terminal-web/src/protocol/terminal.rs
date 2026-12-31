@@ -1,9 +1,6 @@
-//! Provider-side terminal-view bindings for page drawing.
-
-duplex_core::include_protocol!("$PROTOCOLS/terminal", major = 1, role = provider);
+pub use crate::bindings::terminal_provider::*;
 
 impl LineLimits {
-    /// The split_rule these limits describe.
     #[must_use]
     pub fn split_rule(&self) -> text_mesh_core::LineSplitRule {
         text_mesh_core::LineSplitRule::Limits(text_mesh_core::LineLimits::new(

@@ -1,15 +1,12 @@
-//! Computer and device creation in existing networks.
-
 use greyhack_behaviour::{
     CLOCK_PROGRAM_NAME, CLOCK_PROGRAM_PATH, DeviceKind, FileData, NetworkKind, Rng,
 };
 use greyhack_world_core::{ComputerId, LanPlace, Result, RouterId};
 
-use crate::NetworkGeneration;
+use crate::NetworkGenerationService;
 use crate::generation::{ComputerOptions, computer};
 
-/// Computer and device creation.
-impl NetworkGeneration {
+impl NetworkGenerationService {
     pub async fn add_computer_to(
         &self,
         router: RouterId,
@@ -25,24 +22,21 @@ impl NetworkGeneration {
         options: &ComputerOptions,
         device_kind: DeviceKind,
     ) -> Result<Option<ComputerId>> {
-        // A device's content comes from generators of its stable addresses, so administrator
-        // restoration reproduces original users, passwords, libraries, and services
-        // (`RedGlobal.AdminRevertComputer`). The world generator still draws once per added device,
-        // so that what it generates afterwards does not depend on where content comes from.
+        // One world draw per device makes later generation independent of the content source.
         self.world.world_mut().rng.skip(1);
 
-        let Some(network) = self.networks.router(router).await? else {
+        let Some(network) = self.networks.find_router(router).await? else {
             return Ok(None);
         };
         let used_addresses: Vec<String> = self
             .computers
-            .computers_in(network.network)
+            .list_computers_in(network.network)
             .await?
             .into_iter()
             .map(|computer| computer.local_ip)
             .collect();
-        let mut lan_rng = Rng::stable(self.world.seed(), &[&network.public_ip, "lan"]);
-        let Some(lan_ip) = computer::lan_address(
+        let mut lan_rng = Rng::from_parts(self.world.seed(), &[&network.public_ip, "lan"]);
+        let Some(lan_ip) = computer::resolve_lan_address(
             &mut lan_rng,
             &network.local_ip,
             &used_addresses,
@@ -53,7 +47,7 @@ impl NetworkGeneration {
         let kind = self
             .networks
             .settings
-            .network(network.network)
+            .find_network(network.network)
             .await?
             .map(|network| network.kind);
         let (mut draft, mut port_forwards) = self.generate_computer(
@@ -83,16 +77,17 @@ impl NetworkGeneration {
             .insert_full_computer(
                 &draft,
                 network.network,
-                &LanPlace::computer_under(router.computer(), network.main, &network.local_ip),
+                &LanPlace::new_computer(router.computer(), network.main, &network.local_ip),
             )
             .await?;
 
         if let Some(smart) = &draft.smart {
-            self.appliances.save_smart(computer, Some(smart)).await?;
+            self.appliances
+                .save_smart_settings(computer, Some(smart))
+                .await?;
         }
 
         for port in &port_forwards {
-            // All initial network forwards belong to the main router (`NetworkLan.PreAddServicio`).
             self.networks
                 .insert_port_forward(network.main, port.number, computer, port.number)
                 .await?;
@@ -118,7 +113,10 @@ impl NetworkGeneration {
             .write_file(
                 phone,
                 CLOCK_PROGRAM_PATH,
-                FileData::binary(FileData::binary_size(CLOCK_PROGRAM_NAME, false)),
+                FileData::from_binary_size(FileData::calculate_binary_size(
+                    CLOCK_PROGRAM_NAME,
+                    false,
+                )),
             )
             .await?;
 

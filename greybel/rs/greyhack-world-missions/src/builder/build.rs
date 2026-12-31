@@ -1,5 +1,3 @@
-//! Building a mission: the attempts at a candidate that fits the networks.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -11,31 +9,31 @@ use super::attachments::{apply_pending_services, apply_pending_system_logs};
 use super::beat::Beat;
 use super::build_error::BuildError;
 use super::items::{
-    build_item_from_option, closure_item, collect_cross_info_items, support_chat_log_item,
+    build_closure_item, build_item_from_option, build_support_chat_log_item,
+    collect_cross_info_items,
 };
 use super::npcs::resolve_historical_passwords;
 use super::runtime_tags::resolve_runtime_tags;
 use super::selection::{
     assign_local_indexes, pick_closure, pick_starter, select_archetype, select_heart_beats,
 };
-use super::state::State;
+use super::state::BuildState;
 use crate::config::{
     Archetype, EvidenceType, Modality, ProcMissionsConfig, Source, TemplateOption,
 };
 use crate::model::{ComputerMission, Mission, MissionItem, TagMap};
 
-/// Highest network index of a mission (`ProcMissionBuilder.MaxNetworkIndex`).
+/// Grey Hack `ProcMissionBuilder.MaxNetworkIndex`.
 pub(super) const MAX_NETWORK_INDEX: i32 = 9;
 
-/// Candidates tried for a mission that fits the networks (`ProcMissionBuilder.MaxGenerationAttempts`).
+/// Grey Hack `ProcMissionBuilder.MaxGenerationAttempts`.
 pub(super) const MAX_ATTEMPTS: usize = 32;
 
 pub(super) static EMPTY_OPTION: LazyLock<TemplateOption> = LazyLock::new(TemplateOption::default);
 
 pub(super) type TagStore = Rc<RefCell<HashMap<EvidenceType, TagMap>>>;
 
-/// `ProcMissionBuilder.BuildMission`: a mission of `source` that fits `available_networks` public networks, and its
-/// archetype.
+/// Grey Hack `ProcMissionBuilder.BuildMission`.
 pub fn build_mission(
     config: &ProcMissionsConfig,
     random: &mut Random,
@@ -45,7 +43,7 @@ pub fn build_mission(
     for _ in 0..MAX_ATTEMPTS {
         let (mission, archetype) = build_candidate(config, random, source)?;
 
-        if required_networks(&mission) <= available_networks {
+        if required_network_count(&mission) <= available_networks {
             return Ok((mission, archetype));
         }
     }
@@ -54,14 +52,14 @@ pub fn build_mission(
 }
 
 /// `ProcMissionBuilder.GetRequiredNetworkCount`.
-pub(super) fn required_networks(mission: &Mission) -> usize {
-    let highest = mission
+pub(super) fn required_network_count(mission: &Mission) -> usize {
+    let highest_network_index = mission
         .computers
         .iter()
         .map(|computer| computer.computer_index_net)
         .fold(mission.closure_network_index, i32::max);
 
-    usize::try_from((highest + 1).max(0)).expect("the clamped index is nonnegative")
+    usize::try_from((highest_network_index + 1).max(0)).expect("the clamped index is nonnegative")
 }
 
 pub(super) fn build_candidate(
@@ -71,9 +69,9 @@ pub(super) fn build_candidate(
 ) -> Result<(Mission, Archetype), BuildError> {
     let level = config.procedural_level(random);
     let archetype_config = select_archetype(config, random, source)?;
-    let hearts = config.hearts_count(level);
+    let heart_count = config.heart_count(level);
     let starter = pick_starter(archetype_config, random)?;
-    let mut beats = select_heart_beats(archetype_config, hearts, random);
+    let mut beats = select_heart_beats(archetype_config, heart_count, random);
     let next_local = assign_local_indexes(&mut beats);
     let last = beats.last().ok_or(BuildError::MissingTemplate)?;
     let mut closure_network = last.network;
@@ -89,22 +87,22 @@ pub(super) fn build_candidate(
         modality: Modality::File,
         option: &EMPTY_OPTION,
     };
-    let mut state = State {
+    let mut state = BuildState {
         mission: Mission {
             procedural_level: level,
             starter_text_id: starter.text_id.clone(),
             ..Mission::default()
         },
         npc_by_beat: HashMap::new(),
-        global_npc: -1,
-        global_string: None,
-        services: Vec::new(),
-        logs: Vec::new(),
+        global_npc_index: -1,
+        global_random_string: None,
+        pending_services: Vec::new(),
+        pending_system_logs: Vec::new(),
         random,
     };
     let mut beat_tags: Vec<TagMap> = Vec::new();
-    let mut common: Vec<Option<TagStore>> = vec![None; beats.len() + 1];
-    let mut extras: HashMap<i32, Vec<MissionItem>> = HashMap::new();
+    let mut shared_tag_stores: Vec<Option<TagStore>> = vec![None; beats.len() + 1];
+    let mut additional_items: HashMap<i32, Vec<MissionItem>> = HashMap::new();
 
     for (index, beat) in beats.iter().enumerate() {
         let next = beats.get(index + 1).unwrap_or(&closure);
@@ -114,19 +112,19 @@ pub(super) fn build_candidate(
             beat,
             Some(next),
             beat.option,
-            &mut common[index],
+            &mut shared_tag_stores[index],
         )?);
         collect_cross_info_items(
             &mut state,
             &beats,
             index,
             &closure,
-            &mut common,
-            &mut extras,
+            &mut shared_tag_stores,
+            &mut additional_items,
         )?;
     }
 
-    let mut by_beat: HashMap<i32, usize> = HashMap::new();
+    let mut computer_by_beat: HashMap<i32, usize> = HashMap::new();
 
     for (index, beat) in beats.iter().enumerate() {
         let mut computer = ComputerMission::new(beat.network);
@@ -140,15 +138,15 @@ pub(super) fn build_candidate(
             computer.items.push(item);
         }
 
-        if let Some(item) = support_chat_log_item(beat, &beat_tags[index]) {
+        if let Some(item) = build_support_chat_log_item(beat, &beat_tags[index]) {
             computer.items.push(item);
         }
 
-        if let Some(items) = extras.remove(&beat.index) {
+        if let Some(items) = additional_items.remove(&beat.index) {
             computer.items.extend(items);
         }
 
-        by_beat.insert(beat.index, state.mission.computers.len());
+        computer_by_beat.insert(beat.index, state.mission.computers.len());
         state.mission.computers.push(computer);
     }
 
@@ -159,16 +157,15 @@ pub(super) fn build_candidate(
         &closure,
         None,
         &closure_entry.option,
-        &mut common[closure_index],
+        &mut shared_tag_stores[closure_index],
     )?;
+    let closure_item = build_closure_item(closure_entry, closure_tags, state.random);
     let mut computer = ComputerMission::new(closure_network);
 
     computer.procedural_archetype = Some(archetype_config.archetype);
-    computer
-        .items
-        .push(closure_item(closure_entry, closure_tags, state.random));
+    computer.items.push(closure_item);
 
-    if let Some(items) = extras.remove(&closure.index) {
+    if let Some(items) = additional_items.remove(&closure.index) {
         computer.items.extend(items);
     }
 
@@ -176,13 +173,13 @@ pub(super) fn build_candidate(
         computer.clone_npc_pc_idx = *npc;
     }
 
-    by_beat.insert(closure.index, state.mission.computers.len());
+    computer_by_beat.insert(closure.index, state.mission.computers.len());
     state.mission.computers.push(computer);
     state.mission.closure_network_index = closure.network;
     state.mission.closure_local_index = closure.local;
-    state.mission.procedural_global_npc_index = state.global_npc;
-    apply_pending_services(&mut state, &by_beat);
-    apply_pending_system_logs(&mut state, &by_beat);
+    state.mission.procedural_global_npc_index = state.global_npc_index;
+    apply_pending_services(&mut state, &computer_by_beat);
+    apply_pending_system_logs(&mut state, &computer_by_beat);
     resolve_historical_passwords(&mut state);
 
     Ok((state.mission, archetype_config.archetype))

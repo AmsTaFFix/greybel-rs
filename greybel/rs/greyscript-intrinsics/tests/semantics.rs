@@ -1,15 +1,20 @@
 use std::rc::Rc;
 
+use duplex_scheduler::ManualClock;
+use greybel_interpreter::{Key, Side};
 use greybel_test_support::future::block_on;
 use greyhack_behaviour::{DeviceKind, FirewallRule, LanFailure};
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_core::{ConnectionFailure, LoginFailure};
-use scheduler::ManualClock;
 
-use crate::support::network::{SERVICE_SEED, first_remote_service, literal};
+use crate::support::network::{SERVICE_SEED, find_first_remote_service, format_literal};
 use crate::support::scripts::{run_code, run_code_in, run_game_with_io, run_on_host};
-use crate::support::semantics::{PollStdin, world_with_player_router_at_origin};
-use crate::support::{change_computer, read_computer, read_router, read_routers, world_options};
+use crate::support::semantics::{
+    KeySequenceStdin, PollStdin, create_world_with_player_router_at_origin,
+};
+use crate::support::{
+    change_computer, create_world_options, read_computer, read_router, read_routers,
+};
 
 #[test]
 fn should_resolve_the_router_of_a_lan_device() {
@@ -29,9 +34,16 @@ fn should_generate_a_router_for_an_unknown_public_address_once() {
     assert_eq!(error, None);
     assert_eq!(output, "1\n1");
     assert!(
-        block_on(world.modules.core.networks.routers.router_at("7.7.7.7"))
-            .unwrap()
-            .is_some()
+        block_on(
+            world
+                .modules
+                .core
+                .networks
+                .routers
+                .find_router_at("7.7.7.7")
+        )
+        .unwrap()
+        .is_some()
     );
 }
 
@@ -50,7 +62,7 @@ print include_lib(home_dir + "/crypto.so") == null
 
 #[test]
 fn should_resolve_a_registered_domain_with_or_without_www() {
-    let code = r#"get_greybel_util().create_network({"public_ip": "5.5.5.5", "domain": "acme.com", "computers": 1})
+    let code = r#"__get_internal_greybel().create_network({"public_ip": "5.5.5.5", "domain": "acme.com", "computers": 1})
 print nslookup("acme.com")
 print nslookup("www.acme.com")
 print whois("5.5.5.5").split(char(10))[0]
@@ -66,9 +78,9 @@ print nslookup("nowhere.org")"#;
 
 #[test]
 fn should_refuse_a_service_connection_matching_a_firewall_deny_rule() {
-    let world =
-        block_on(World::generate(&world_options(SERVICE_SEED, 1))).expect("a generated world");
-    let target = first_remote_service(&world);
+    let world = block_on(World::generate(&create_world_options(SERVICE_SEED, 1)))
+        .expect("a generated world");
+    let target = find_first_remote_service(&world);
 
     block_on(
         world
@@ -112,9 +124,9 @@ fn should_refuse_a_service_connection_matching_a_firewall_deny_rule() {
 
 #[test]
 fn should_allow_a_service_connection_when_an_allow_rule_overrides_the_deny() {
-    let world =
-        block_on(World::generate(&world_options(SERVICE_SEED, 1))).expect("a generated world");
-    let target = first_remote_service(&world);
+    let world = block_on(World::generate(&create_world_options(SERVICE_SEED, 1)))
+        .expect("a generated world");
+    let target = find_first_remote_service(&world);
 
     block_on(
         world
@@ -181,19 +193,18 @@ fn should_reset_processes_on_reboot() {
     assert_eq!(error, None);
     assert_eq!(output, "1");
 
-    // The game keeps the player's protected system processes (`kernel_task`, `Xorg`) across a reboot.
     let processes = block_on(
         world
             .modules
             .core
             .computers
             .processes
-            .processes(world.handle.player()),
+            .list_processes(world.handle.player()),
     )
     .unwrap();
 
     assert!(!processes.is_empty());
-    assert!(processes.iter().all(|process| process.protected));
+    assert!(processes.iter().all(|process| process.system));
 }
 
 #[test]
@@ -208,7 +219,6 @@ fn should_deny_reboot_to_a_user_outside_the_root_group() {
     );
 }
 
-/// Argument and detached-map failures of `ComputerIntrinsics.connect_ethernet`.
 #[test]
 fn should_validate_ethernet_arguments_before_the_computer_helper() {
     let world = block_on(World::new(&PlayerOptions::default())).expect("a world");
@@ -225,7 +235,6 @@ fn should_validate_ethernet_arguments_before_the_computer_helper() {
     );
 }
 
-/// `ComputerIntrinsics.connect_ethernet` returns its offline text instead of failing the operation.
 #[test]
 fn should_return_ethernet_offline_text() {
     let world = block_on(World::new(&PlayerOptions::default())).expect("a world");
@@ -239,7 +248,6 @@ fn should_return_ethernet_offline_text() {
     assert_eq!(output, "connect_ethernet: No internet connection");
 }
 
-/// A smartphone refuses Wi-Fi configuration before looking up its router (`ComputerIntrinsics.connect_wifi`).
 #[test]
 fn should_reject_wifi_configuration_on_a_smartphone() {
     let mut world = block_on(World::new(&PlayerOptions::default())).expect("a world");
@@ -262,7 +270,6 @@ fn should_reject_wifi_configuration_on_a_smartphone() {
     );
 }
 
-/// A missing or non-Wi-Fi card returns text, not a one-element list (`ComputerIntrinsics.wifi_networks`).
 #[test]
 fn should_return_wifi_card_errors_as_strings() {
     let (output, error) = run_code_in(
@@ -287,7 +294,7 @@ fn should_list_wifi_networks_with_their_names() {
 fn should_reject_airmon_and_aireplay_when_wifi_is_disabled() {
     let world = block_on(World::new(&PlayerOptions::default())).expect("a world");
     let player = world.handle.player();
-    let cards = block_on(world.modules.core.networks.net_cards.net_cards(player))
+    let cards = block_on(world.modules.core.networks.net_cards.list_net_cards(player))
         .expect("the network cards are read");
 
     for (index, card) in cards.into_iter().enumerate() {
@@ -317,7 +324,7 @@ fn should_reject_airmon_and_aireplay_when_wifi_is_disabled() {
 
 #[test]
 fn should_reject_aireplay_when_the_router_is_out_of_range() {
-    let world = block_on(World::generate(&world_options(7, 1))).expect("a generated world");
+    let world = block_on(World::generate(&create_world_options(7, 1))).expect("a generated world");
     let mut router = read_routers(&world).swap_remove(1);
 
     router.map[0] += 1000.0;
@@ -337,13 +344,13 @@ fn should_reject_aireplay_when_the_router_is_out_of_range() {
 
 #[test]
 fn should_connect_a_wifi_card_to_a_router() {
-    let world = block_on(World::generate(&world_options(7, 1))).expect("a generated world");
+    let world = block_on(World::generate(&create_world_options(7, 1))).expect("a generated world");
     let router = read_routers(&world).swap_remove(1);
     let code = format!(
         "print get_shell.host_computer.connect_wifi(\"wlan0\", {}, {}, {})",
-        literal(router.bssid.as_deref().unwrap_or_default()),
-        literal(router.essid.as_deref().unwrap_or_default()),
-        literal(&router.wifi_password)
+        format_literal(router.bssid.as_deref().unwrap_or_default()),
+        format_literal(router.essid.as_deref().unwrap_or_default()),
+        format_literal(&router.wifi_password)
     );
     let router_id = router.id;
     let (output, error, world) = run_on_host(&code, world, true);
@@ -361,7 +368,7 @@ fn should_connect_a_wifi_card_to_a_router() {
                 .core
                 .networks
                 .net_cards
-                .active_net_card(player.id)
+                .find_active_net_card(player.id)
         )
         .unwrap()
         .unwrap()
@@ -371,7 +378,7 @@ fn should_connect_a_wifi_card_to_a_router() {
 
 #[test]
 fn should_only_list_routers_within_wifi_range() {
-    let world = world_with_player_router_at_origin();
+    let world = create_world_with_player_router_at_origin();
     let player = world.handle.player();
     let near = block_on(world.modules.creation.network_generation.add_network(
         &greyhack_world_creation::NetworkOptions {
@@ -390,7 +397,15 @@ fn should_only_list_routers_within_wifi_range() {
     ))
     .unwrap();
 
-    let networks = block_on(world.modules.core.networks.net_cards.wifi_networks(player)).unwrap();
+    let networks = block_on(
+        world
+            .modules
+            .core
+            .networks
+            .net_cards
+            .scan_wifi_networks(player),
+    )
+    .unwrap();
 
     assert_eq!(networks.len(), 2);
     assert_eq!(networks[1].1, 20);
@@ -408,7 +423,7 @@ fn should_only_list_routers_within_wifi_range() {
 
 #[test]
 fn should_reject_a_wifi_router_out_of_range() {
-    let world = world_with_player_router_at_origin();
+    let world = create_world_with_player_router_at_origin();
     let router = block_on(world.modules.creation.network_generation.add_network(
         &greyhack_world_creation::NetworkOptions {
             public_ip: Some("9.9.9.9".to_owned()),
@@ -422,8 +437,8 @@ fn should_reject_a_wifi_router_out_of_range() {
     let router = read_router(&world, router);
     let code = format!(
         "print get_shell.host_computer.connect_wifi(\"wlan0\", {}, {}, \"pw\")",
-        literal(router.bssid.as_deref().unwrap_or_default()),
-        literal(router.essid.as_deref().unwrap_or_default())
+        format_literal(router.bssid.as_deref().unwrap_or_default()),
+        format_literal(router.essid.as_deref().unwrap_or_default())
     );
 
     let (output, error, _) = run_on_host(&code, world, true);
@@ -434,7 +449,7 @@ fn should_reject_a_wifi_router_out_of_range() {
 
 #[test]
 fn should_throttle_wifi_reconnection() {
-    let world = world_with_player_router_at_origin();
+    let world = create_world_with_player_router_at_origin();
     let router = block_on(world.modules.creation.network_generation.add_network(
         &greyhack_world_creation::NetworkOptions {
             public_ip: Some("8.8.8.8".to_owned()),
@@ -447,12 +462,12 @@ fn should_throttle_wifi_reconnection() {
     let router = read_router(&world, router);
     let code = format!(
         "c = get_shell.host_computer\nprint c.connect_wifi(\"wlan0\", {}, {}, \"pw\")\nprint c.connect_wifi(\"wlan0\", {}, {}, \"pw\")\nwait(1.1)\nprint c.connect_wifi(\"wlan0\", {}, {}, \"pw\")",
-        literal(router.bssid.as_deref().unwrap_or_default()),
-        literal(router.essid.as_deref().unwrap_or_default()),
-        literal(router.bssid.as_deref().unwrap_or_default()),
-        literal(router.essid.as_deref().unwrap_or_default()),
-        literal(router.bssid.as_deref().unwrap_or_default()),
-        literal(router.essid.as_deref().unwrap_or_default())
+        format_literal(router.bssid.as_deref().unwrap_or_default()),
+        format_literal(router.essid.as_deref().unwrap_or_default()),
+        format_literal(router.bssid.as_deref().unwrap_or_default()),
+        format_literal(router.essid.as_deref().unwrap_or_default()),
+        format_literal(router.bssid.as_deref().unwrap_or_default()),
+        format_literal(router.essid.as_deref().unwrap_or_default())
     );
     let clock = Rc::new(ManualClock::advance_on_sleep());
 
@@ -478,6 +493,35 @@ fn should_throttle_poll_input_to_one_key_per_interval() {
 }
 
 #[test]
+fn should_not_restart_poll_input_interval_for_empty_polls() {
+    let world = block_on(World::new(&PlayerOptions::default())).expect("a world");
+    let clock = Rc::new(ManualClock::advance_on_sleep());
+    let code = "print poll_input\nfor i in range(1, 10)\n  print \"[\" + poll_input + \"]\"\n  wait(0.01)\nend for\nwait(0.2)\nprint poll_input";
+
+    let (output, error, _) = run_game_with_io(code, world, true, Rc::new(PollStdin), clock);
+
+    assert_eq!(error, None);
+    assert_eq!(output, "a\n[]\n[]\n[]\n[]\n[]\n[]\n[]\n[]\n[]\n[]\na");
+}
+
+#[test]
+fn should_name_enter_and_skip_modifier_keys_in_poll_input() {
+    let world = block_on(World::new(&PlayerOptions::default())).expect("a world");
+    let clock = Rc::new(ManualClock::advance_on_sleep());
+    let code = "for i in range(1, 4)\n  print \"[\" + poll_input + \"]\"\n  wait(0.3)\nend for";
+    let stdin = KeySequenceStdin {
+        keys: std::cell::RefCell::new(
+            [Key::Enter, Key::Shift(Side::Left), Key::Up, Key::Char(' ')].into(),
+        ),
+    };
+
+    let (output, error, _) = run_game_with_io(code, world, true, Rc::new(stdin), clock);
+
+    assert_eq!(error, None);
+    assert_eq!(output, "[Enter]\n[]\n[UpArrow]\n[ ]");
+}
+
+#[test]
 fn should_return_an_empty_string_when_poll_input_has_no_key() {
     let code = "print poll_input == \"\"";
 
@@ -499,19 +543,26 @@ fn should_return_the_same_custom_object_for_each_call() {
 
 #[test]
 fn should_connect_an_ethernet_card_with_a_valid_address() {
-    let world = block_on(World::generate(&world_options(7, 1))).expect("a generated world");
+    let world = block_on(World::generate(&create_world_options(7, 1))).expect("a generated world");
     let router = read_routers(&world).swap_remove(1);
     let gateway = router.local_ip.clone();
     let address = format!("{}.20", gateway.rsplit_once('.').unwrap().0);
     let router_id = router.id;
-    let computer = block_on(world.modules.core.networks.topology.devices(router_id))
+    let computer = block_on(world.modules.core.networks.topology.list_devices(router_id))
         .unwrap()
         .into_iter()
         .find(|computer| {
-            block_on(world.modules.core.networks.net_cards.net_cards(*computer))
-                .unwrap()
-                .iter()
-                .any(|card| !card.wifi)
+            block_on(
+                world
+                    .modules
+                    .core
+                    .networks
+                    .net_cards
+                    .list_net_cards(*computer),
+            )
+            .unwrap()
+            .iter()
+            .any(|card| !card.wifi)
         })
         .expect("a computer with an Ethernet card");
 
@@ -538,7 +589,7 @@ fn should_connect_an_ethernet_card_with_a_valid_address() {
                 .core
                 .networks
                 .net_cards
-                .active_net_card(computer)
+                .find_active_net_card(computer)
         )
         .unwrap()
         .unwrap()
@@ -601,6 +652,31 @@ print get_shell.build(home_dir + "/code.src", home_dir + "/missing")
 }
 
 #[test]
+fn should_reject_multiline_strings_for_world_builds() {
+    let code = r#"
+sh = get_shell
+pc = sh.host_computer
+pc.touch(home_dir, "main.src")
+content = "print 1" + char(10) + "s = ""one" + char(10) + "two"""
+pc.File(home_dir + "/main.src").set_content(content)
+print sh.build(home_dir + "/main.src", home_dir)
+pc.touch(home_dir, "lib.src")
+pc.File(home_dir + "/lib.src").set_content(content)
+pc.File(home_dir + "/main.src").set_content("import_code(""/home/test/lib.src"")")
+print sh.build(home_dir + "/main.src", home_dir)
+"#;
+    let world = block_on(World::new(&PlayerOptions::default())).expect("a world");
+    let (output, error, _) = run_on_host(code, world, true);
+
+    assert_eq!(error, None);
+    assert_eq!(
+        output,
+        "<color=red>Lexer Error: missing closing quote (\") [line 2]</color>\n\n\
+         <color=red>Lexer Error: missing closing quote (\") [line 2]</color>\n"
+    );
+}
+
+#[test]
 fn should_name_the_import_a_crashed_program_failed_in() {
     let code = r#"
 sh = get_shell
@@ -626,8 +702,11 @@ end for
     assert_eq!(
         output,
         "build=\n1\n<color=red>Runtime Error: Index Error: list index (5) out of range (-1 to 0) [lib.src line 2]</color>\n\
+         <color=red>  lib.src:2</color>\n\
          build=\n1\n<color=red>Runtime Error: Index Error: list index (5) out of range (-1 to 0) [line 3]</color>\n\
-         build=\n1\n<color=red>Runtime Error: Index Error: list index (5) out of range (-1 to 0) [/home/test/plain line 2]</color>"
+         <color=red>  :3</color>\n\
+         build=\n1\n<color=red>Runtime Error: Index Error: list index (5) out of range (-1 to 0) [/home/test/plain line 2]</color>\n\
+         <color=red>  /home/test/plain:2</color>"
     );
 }
 
@@ -651,7 +730,7 @@ sh.launch(home_dir + "/main")
     assert_eq!(error, None);
     assert_eq!(
         output,
-        "build=\n<color=red>Runtime Error: Undefined Identifier: 'import_code' is unknown in this context [lib.src line 1]</color>"
+        "build=\n<color=red>Runtime Error: Undefined Identifier: 'import_code' is unknown in this context [lib.src line 1]</color>\n<color=red>  lib.src:1</color>"
     );
 }
 
@@ -674,7 +753,6 @@ print "build=" + sh.build(home_dir + "/main.src", home_dir)
     );
 }
 
-/// The game's `Math.Sign` throws for NaN, which crashes the script.
 #[test]
 fn should_crash_the_script_on_the_sign_of_nan() {
     let world = block_on(World::new(&PlayerOptions::default())).expect("a world");
@@ -687,7 +765,6 @@ fn should_crash_the_script_on_the_sign_of_nan() {
     );
 }
 
-/// The game's string insertion dereferences a null value instead of displaying it (`Intrinsics.insert`).
 #[test]
 fn should_crash_the_script_when_inserting_null_into_a_string() {
     let (output, error) = run_code("print \"ab\".insert(1, null)");
@@ -710,7 +787,6 @@ fn should_crash_the_script_when_inserting_null_into_a_string() {
     );
 }
 
-/// An overflowing range count becomes a negative allocation capacity in the game (`Intrinsics.range`).
 #[test]
 fn should_report_a_range_error_when_the_computed_count_overflows() {
     let (output, error) = run_code("range(0, 2147483647)");
@@ -719,7 +795,6 @@ fn should_report_a_range_error_when_the_computed_count_overflows() {
     assert_eq!(error.as_deref(), Some("range() error"));
 }
 
-/// Each output as Grey Hack prints it for the same script.
 #[test]
 fn should_launch_a_program_from_itself() {
     let code = r#"
@@ -757,6 +832,7 @@ print "top=" + sh.launch(home_dir + "/shared")
         output,
         "in 0 /home/test/nested\nin 1 /home/test/nested\nin 2 /home/test/nested\n\
          <color=red>Runtime Error: Index Error: list index (5) out of range (-1 to 0) [/home/test/nested line 3]</color>\n\
+         <color=red>  /home/test/nested:3</color>\n\
          r1=1\nout 1\nr0=1\nout 0\ntop=1\n\
          Program interrupted. Too many stack calls.\nrefused at 32\ntop=1\n\
          n=4\nn=4\nn=4\nn=4\ntop=1"

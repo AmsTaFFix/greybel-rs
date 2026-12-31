@@ -7,7 +7,6 @@ pub struct GlyphRect {
     pub atlas: u8,
 }
 
-/// TMP glyph render modes with their rasterization behavior.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum RenderMode {
     Raster,

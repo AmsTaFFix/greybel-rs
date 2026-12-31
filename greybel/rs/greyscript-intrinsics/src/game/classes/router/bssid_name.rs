@@ -1,13 +1,13 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::router_id;
+use super::find_router_id;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::RouterBssidName;
 
 #[native(method)]
 pub fn bssid_name(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let Some(router) = router_id(vm, this) else {
+    let Some(router) = find_router_id(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = RouterBssidName {

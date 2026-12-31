@@ -1,38 +1,37 @@
-//! The hack shop's downloads and catalogs on generated computers (`Router.PostGenComputer`).
-
 use greyhack_behaviour::{
     DOWNLOADS_PATH, FIRST_VERSION, FileData, FileKind, HACK_SHOP_LIBRARIES, NetworkKind,
-    PermissionSet, ROOT_USER, ServiceId, detail_key, path, shop_programs,
+    PermissionSet, ROOT_USER, ServiceId, create_detail_key, path, shop_programs,
 };
 use greyhack_world_assets::{GameTextTable, Script};
 use greyhack_world_core::{ComputerId, NodeDraft, Result};
 use indexmap::IndexMap;
 
-use crate::model::service_config::config_text;
+use crate::model::service_config::serialize_config;
 use crate::services::InstallService;
 use crate::{HttpConfig, RepositoryConfig, SoftwareInfo};
 
-/// Returns the English detail text of the program or library file `name`, or its translation key
-/// when the game has no text (`TranslationManager.GetText`).
-fn program_detail(name: &str) -> String {
-    let key = detail_key(name);
+fn resolve_program_detail(name: &str) -> String {
+    let key = create_detail_key(name);
 
     GameTextTable::english()
         .get(&key)
         .map_or(key, str::to_owned)
 }
 
-/// Methods of [`World`] for services install shop.
 impl InstallService {
-    pub async fn update_hackshop_libs(&self, computer: ComputerId, folder: &str) -> Result<bool> {
-        let Some(row) = self.networks.topology.computer(computer).await? else {
+    pub async fn update_hackshop_libraries(
+        &self,
+        computer: ComputerId,
+        folder: &str,
+    ) -> Result<bool> {
+        let Some(row) = self.networks.topology.find_computer(computer).await? else {
             return Ok(false);
         };
 
         if self
             .networks
             .settings
-            .network(row.network)
+            .find_network(row.network)
             .await?
             .map(|network| network.kind)
             != Some(NetworkKind::HackShop)
@@ -40,45 +39,50 @@ impl InstallService {
             return Ok(false);
         }
 
-        let Some(folder) = self.files.lookup.folder(computer, folder, true).await? else {
+        let Some(folder) = self
+            .files
+            .lookup
+            .find_folder(computer, folder, true)
+            .await?
+        else {
             return Ok(false);
         };
-        let mut changed = false;
+        let mut changed_flag = false;
 
         for kind in HACK_SHOP_LIBRARIES {
-            let id = match self.files.latest_library(kind).await? {
+            let id = match self.files.find_latest_library(kind).await? {
                 Some(id) => id,
-                None => self.files.library_row(kind, FIRST_VERSION).await?,
+                None => self.files.resolve_library_row(kind, FIRST_VERSION).await?,
             };
-            let Some(latest) = self.files.libraries.library_identity(id).await? else {
+            let Some(latest_library) = self.files.libraries.find_library_identity(id).await? else {
                 continue;
             };
             let name = kind.file_name();
-            let current = self.files.lookup.child(&folder, &name).await?;
+            let current_node = self.files.lookup.find_child(&folder, &name).await?;
 
-            if let Some(node) = &current
+            if let Some(node) = &current_node
                 && node
                     .data()
                     .is_some_and(|data| data.kind == FileKind::Library)
                 && self
                     .files
                     .libraries
-                    .library_of(node)
+                    .find_library_of(node)
                     .await?
-                    .is_some_and(|library| library.version == latest.version)
+                    .is_some_and(|library| library.version == latest_library.version)
             {
                 continue;
             }
 
-            if let Some(node) = current {
+            if let Some(node) = current_node {
                 self.files.changes.remove_node(&node).await?;
             }
 
-            let mut library = NodeDraft::file(
+            let mut library = NodeDraft::new_file(
                 &name,
                 ROOT_USER,
-                PermissionSet::default_for(false),
-                FileData::library(FileData::binary_size(&name, true)),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_library_size(FileData::calculate_binary_size(&name, true)),
             );
 
             library.library = Some(Box::new(id));
@@ -87,10 +91,10 @@ impl InstallService {
                 .add_node_with(&folder, &library, async |id| Ok(*id))
                 .await?;
 
-            changed = true;
+            changed_flag = true;
         }
 
-        Ok(changed)
+        Ok(changed_flag)
     }
 
     pub async fn configure_shop(&self, computer: ComputerId, kind: NetworkKind) -> Result<()> {
@@ -110,15 +114,15 @@ impl InstallService {
         let mut config: HttpConfig = self
             .files
             .lookup
-            .content(computer, ServiceId::Http.config_path(), false)
+            .read_content(computer, ServiceId::Http.config_path(), false)
             .await?
             .and_then(|content| serde_json::from_str(&content).ok())
             .unwrap_or_default();
 
         for (name, price) in downloads {
             let data = Script::find(name).map_or_else(
-                || FileData::binary(FileData::binary_size(name, false)),
-                |script| FileData::binary_from_source(script.source),
+                || FileData::from_binary_size(FileData::calculate_binary_size(name, false)),
+                |script| FileData::from_binary_source(script.source),
             );
 
             self.files
@@ -129,7 +133,7 @@ impl InstallService {
             config.software.insert(
                 (*name).to_owned(),
                 SoftwareInfo {
-                    description: program_detail(name),
+                    description: resolve_program_detail(name),
                     price: *price,
                 },
             );
@@ -140,7 +144,7 @@ impl InstallService {
             .write_file(
                 computer,
                 ServiceId::Http.config_path(),
-                FileData::text(&config_text(&config)),
+                FileData::from_text(&serialize_config(&config)),
             )
             .await?;
 
@@ -151,7 +155,8 @@ impl InstallService {
                 .has_service(computer, ServiceId::Repository)
                 .await?
         {
-            self.update_hackshop_libs(computer, DOWNLOADS_PATH).await?;
+            self.update_hackshop_libraries(computer, DOWNLOADS_PATH)
+                .await?;
 
             let mut repository = RepositoryConfig {
                 path_repo: DOWNLOADS_PATH.to_owned(),
@@ -161,13 +166,13 @@ impl InstallService {
             if let Some(folder) = self
                 .files
                 .lookup
-                .folder(computer, DOWNLOADS_PATH, true)
+                .find_folder(computer, DOWNLOADS_PATH, true)
                 .await?
             {
-                for file in self.files.lookup.files(&folder).await? {
+                for file in self.files.lookup.list_files(&folder).await? {
                     repository
                         .repo_sources
-                        .insert(file.name().to_owned(), program_detail(file.name()));
+                        .insert(file.name().to_owned(), resolve_program_detail(file.name()));
                 }
             }
 
@@ -176,7 +181,7 @@ impl InstallService {
                 .write_file(
                     computer,
                     ServiceId::Repository.config_path(),
-                    FileData::text(&config_text(&repository)),
+                    FileData::from_text(&serialize_config(&repository)),
                 )
                 .await?;
         }

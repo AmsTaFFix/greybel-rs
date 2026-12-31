@@ -11,11 +11,10 @@ type WatchResult = { readonly evaluation: Evaluation | null } | { readonly probl
 export interface WatchViewConfiguration {
   readonly session: RuntimeSession;
   readonly debug: DebugState;
-  readonly isStopped: boolean;
+  readonly isPaused: boolean;
 }
 
-/** Watch expressions, evaluated again at each stop. */
-export function WatchView({ session, debug, isStopped }: WatchViewConfiguration) {
+export function WatchView({ session, debug, isPaused }: WatchViewConfiguration) {
   const { watches } = useServices();
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const [results, setResults] = useState<ReadonlyMap<string, WatchResult>>(new Map());
@@ -25,7 +24,7 @@ export function WatchView({ session, debug, isStopped }: WatchViewConfiguration)
   useEffect(() => watches.subscribe(() => refresh(undefined)), [watches]);
 
   useEffect(() => {
-    if (!isStopped) return;
+    if (!isPaused) return;
 
     let isLatest = true;
 
@@ -45,7 +44,7 @@ export function WatchView({ session, debug, isStopped }: WatchViewConfiguration)
     return () => {
       isLatest = false;
     };
-  }, [session, isStopped, debug.stop, expressions]);
+  }, [session, isPaused, debug.stopNumber, expressions]);
 
   return (
     <div class="watch-view">
@@ -82,7 +81,7 @@ export function WatchView({ session, debug, isStopped }: WatchViewConfiguration)
                       reference: result.evaluation?.reference ?? 0
                     }}
                     path={`watch/${expression}`}
-                    isCurrent={isStopped}
+                    isCurrent={isPaused}
                   />
                 </ul>
               )}

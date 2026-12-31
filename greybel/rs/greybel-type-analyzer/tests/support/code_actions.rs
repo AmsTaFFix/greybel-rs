@@ -3,7 +3,6 @@ use greybel_type_analyzer::{Analyzer, Dialect, TextEdit};
 
 use super::{PATH, uri, with_document};
 
-/// Each code action on `line` of a Greybel document as its title and the source after applying its edits.
 pub fn fixes(source: &str, line: u32) -> Vec<(String, String)> {
     let workspace = with_document(Dialect::Greybel, source);
     let range = Range::new(Position::new(line, 1), Position::new(line, 200));
@@ -19,12 +18,11 @@ pub fn fixes(source: &str, line: u32) -> Vec<(String, String)> {
                 .cloned()
                 .unwrap_or_default();
 
-            (action.title, applied(source, &edits))
+            (action.title, apply_edits(source, &edits))
         })
         .collect()
 }
 
-/// The titles of [`fixes`].
 pub fn titles(source: &str, line: u32) -> Vec<String> {
     fixes(source, line)
         .into_iter()
@@ -32,14 +30,13 @@ pub fn titles(source: &str, line: u32) -> Vec<String> {
         .collect()
 }
 
-/// The source after the fix titled `title`.
-pub fn fixed(source: &str, line: u32, title: &str) -> Option<String> {
+pub fn fixed_source(source: &str, line: u32, title: &str) -> Option<String> {
     fixes(source, line)
         .into_iter()
         .find_map(|(fix_title, result)| (fix_title == title).then_some(result))
 }
 
-fn applied(source: &str, edits: &[TextEdit]) -> String {
+fn apply_edits(source: &str, edits: &[TextEdit]) -> String {
     let lines = LineIndex::new(source);
     let mut spans: Vec<(usize, usize, &str)> = edits
         .iter()

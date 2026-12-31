@@ -11,7 +11,7 @@ use crate::position::Span;
 #[derive(Debug, Clone, Default)]
 pub struct TypeSyntax {
     parameters: FxHashMap<NodeId, Span>,
-    returns: FxHashMap<NodeId, Span>,
+    return_types: FxHashMap<NodeId, Span>,
     templates: FxHashMap<NodeId, Vec<Span>>,
     variables: FxHashMap<NodeId, Span>,
     declarations: Vec<NodeId>,
@@ -24,8 +24,8 @@ impl TypeSyntax {
     }
 
     #[must_use]
-    pub fn returns(&self, function: NodeId) -> Option<Span> {
-        self.returns.get(&function).copied()
+    pub fn return_type(&self, function: NodeId) -> Option<Span> {
+        self.return_types.get(&function).copied()
     }
 
     #[must_use]
@@ -46,7 +46,7 @@ impl TypeSyntax {
     pub fn spans(&self) -> impl Iterator<Item = Span> + '_ {
         self.parameters
             .values()
-            .chain(self.returns.values())
+            .chain(self.return_types.values())
             .chain(self.variables.values())
             .copied()
             .chain(self.templates.values().flatten().copied())
@@ -55,7 +55,7 @@ impl TypeSyntax {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.parameters.is_empty()
-            && self.returns.is_empty()
+            && self.return_types.is_empty()
             && self.templates.is_empty()
             && self.variables.is_empty()
             && self.declarations.is_empty()
@@ -69,8 +69,8 @@ impl TypeSyntax {
         self.parameters.insert(parameter, ty);
     }
 
-    pub(crate) fn set_returns(&mut self, function: NodeId, ty: Span) {
-        self.returns.insert(function, ty);
+    pub(crate) fn set_return_type(&mut self, function: NodeId, ty: Span) {
+        self.return_types.insert(function, ty);
     }
 
     pub(crate) fn set_templates(&mut self, function: NodeId, names: Vec<Span>) {
@@ -167,24 +167,24 @@ impl<'s> TypeScan<'s> {
                     self.list(b'>')?;
                 }
 
-                let save = self.at;
+                let checkpoint = self.at;
 
                 if self.word(b"is") {
                     return self.union();
                 }
 
-                self.at = save;
+                self.at = checkpoint;
 
                 Some(())
             }
         }
     }
 
-    fn list(&mut self, close: u8) -> Option<()> {
+    fn list(&mut self, close_byte: u8) -> Option<()> {
         loop {
             self.union()?;
 
-            if self.consume(&[close]) {
+            if self.consume(&[close_byte]) {
                 return Some(());
             }
 
@@ -204,10 +204,10 @@ impl<'s> TypeScan<'s> {
         }
 
         loop {
-            let save = self.at;
+            let checkpoint = self.at;
 
-            if self.name().is_none() || !self.consume(b":") {
-                self.at = save;
+            if self.name().is_none() || !(self.consume(b"?:") || self.consume(b":")) {
+                self.at = checkpoint;
             }
 
             self.union()?;
@@ -274,40 +274,40 @@ impl<'s> TypeScan<'s> {
     }
 
     fn word(&mut self, word: &[u8]) -> bool {
-        let save = self.at;
+        let checkpoint = self.at;
 
         self.skip_spaces();
 
-        let ends = self
+        let is_word_boundary = self
             .source
             .get(self.at + word.len())
             .is_none_or(|&byte| !(byte.is_ascii_alphanumeric() || byte == b'_'));
 
-        if self.at > save && self.source[self.at..].starts_with(word) && ends {
+        if self.at > checkpoint && self.source[self.at..].starts_with(word) && is_word_boundary {
             self.at += word.len();
 
             return true;
         }
 
-        self.at = save;
+        self.at = checkpoint;
 
         false
     }
 
     fn peek(&mut self, byte: u8) -> bool {
-        let save = self.at;
+        let checkpoint = self.at;
 
         self.skip_spaces();
 
-        let found = self.source.get(self.at) == Some(&byte);
+        let is_match = self.source.get(self.at) == Some(&byte);
 
-        self.at = save;
+        self.at = checkpoint;
 
-        found
+        is_match
     }
 
     fn consume(&mut self, text: &[u8]) -> bool {
-        let save = self.at;
+        let checkpoint = self.at;
 
         self.skip_spaces();
 
@@ -317,7 +317,7 @@ impl<'s> TypeScan<'s> {
             return true;
         }
 
-        self.at = save;
+        self.at = checkpoint;
 
         false
     }
@@ -363,13 +363,17 @@ impl Ast {
 
                     match &statement.body {
                         TypeBody::Alias(ty) => spans.push(*ty),
-                        TypeBody::Members { extends, members } => {
-                            spans.extend(extends.iter().copied());
+                        TypeBody::Members { base, members } => {
+                            spans.extend(base.iter().copied());
 
                             for member in members {
                                 spans.extend(member.ty.iter().copied());
                                 spans.extend(
-                                    member.parameters.iter().flatten().filter_map(|&(_, ty)| ty),
+                                    member
+                                        .parameters
+                                        .iter()
+                                        .flatten()
+                                        .filter_map(|parameter| parameter.ty),
                                 );
                             }
                         }

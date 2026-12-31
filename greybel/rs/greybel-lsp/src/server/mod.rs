@@ -1,24 +1,26 @@
 mod dispatch;
 mod documents;
 mod features;
-mod project;
 mod session;
 mod state;
+
+use std::collections::VecDeque;
 
 use gen_lsp_types as lsp;
 use greybel_core::Dialect;
 use greybel_documents::{Uri, Workspace};
 #[cfg(not(target_family = "wasm"))]
 use greybel_documents_fs_provider::FsProvider;
-use greybel_type_analyzer::{Analyzer, Database};
+use greybel_type_analyzer::{Analyzer, Database, WorkspaceIndex};
 use rustc_hash::FxHashMap;
 
-use self::documents::{ClientFileTable, DocumentTable};
-use self::project::ProjectTable;
+use self::documents::{ClientFileTable, DocumentTable, FileWatcher, FolderSearchQueue};
 use self::session::ClientSupport;
-use self::state::{FetchHandle, FileAccess, Outbound};
-use crate::message::Message;
-use crate::settings::Settings;
+use self::state::{FetchHandle, FileAccess, Outbound, ProjectTable, RecentRootCache};
+use crate::error::{ResponseError, Result};
+use crate::input_monitor::InputMonitor;
+use crate::message::{Message, RequestId, Response};
+use crate::settings::LanguageServerSettings;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -30,18 +32,25 @@ enum State {
 
 pub struct Server {
     state: State,
-    settings: Settings,
+    settings: LanguageServerSettings,
     client: ClientSupport,
     folders: Vec<Uri>,
+    projects: ProjectTable,
     access: FileAccess,
     dialect: Dialect,
     workspace: Workspace<Database>,
+    sidx: WorkspaceIndex,
+    recent_roots: RecentRootCache,
     documents: DocumentTable,
     files: ClientFileTable,
+    file_watcher: FileWatcher,
+    folder_search: FolderSearchQueue,
     fetch_handle: FetchHandle,
-    projects: ProjectTable,
     outbound: Outbound,
     published_diagnostics: FxHashMap<Uri, Vec<lsp::Diagnostic>>,
+    inbox: VecDeque<Message>,
+    input: InputMonitor,
+    current_request: Option<RequestId>,
 }
 
 impl Default for Server {
@@ -55,26 +64,38 @@ impl Server {
 
     #[must_use]
     pub fn new() -> Self {
-        let settings = Settings::default();
+        Self::with_database(Database::default())
+    }
+
+    #[must_use]
+    pub fn with_database(database: Database) -> Self {
+        let settings = LanguageServerSettings::default();
         let dialect = Dialect::GreyScript;
 
         Self {
             state: State::Initial,
-            access: FileAccess::Client(settings.resolution(&[])),
+            access: FileAccess::Client(settings.create_resolution(&[])),
             workspace: Workspace::with_database(
-                Database::default(),
-                settings.document_options(dialect),
+                database,
+                settings.create_document_options(dialect),
             ),
+            sidx: WorkspaceIndex::default(),
+            recent_roots: RecentRootCache::default(),
             dialect,
             settings,
             client: ClientSupport::default(),
             folders: Vec::new(),
+            projects: ProjectTable::default(),
             documents: DocumentTable::default(),
             files: ClientFileTable::default(),
+            file_watcher: FileWatcher::default(),
+            folder_search: FolderSearchQueue::default(),
             fetch_handle: FetchHandle::default(),
-            projects: ProjectTable::default(),
             outbound: Outbound::default(),
             published_diagnostics: FxHashMap::default(),
+            inbox: VecDeque::new(),
+            input: InputMonitor::default(),
+            current_request: None,
         }
     }
 
@@ -89,7 +110,7 @@ impl Server {
     }
 
     #[must_use]
-    pub fn settings(&self) -> &Settings {
+    pub fn settings(&self) -> &LanguageServerSettings {
         &self.settings
     }
 
@@ -102,24 +123,107 @@ impl Server {
     }
 
     fn analyzer(&self) -> Analyzer<'_> {
-        Analyzer::new(&self.workspace)
+        Analyzer::with_sidx(&self.workspace, &self.sidx)
     }
 
     pub fn receive(&mut self, message: Message) -> Vec<Message> {
-        match message {
-            Message::Request(request) => {
-                if let Some(response) = self.request(request) {
+        self.push(message);
+
+        let mut output = Vec::new();
+
+        while self.has_queued_messages() {
+            output.extend(self.process());
+        }
+
+        output
+    }
+
+    #[must_use]
+    pub fn input_monitor(&self) -> InputMonitor {
+        self.input.clone()
+    }
+
+    /// Queues `message`; pre-processing cancellations produce `RequestCancelled`.
+    pub fn push(&mut self, message: Message) {
+        self.input.accept(&message);
+        self.inbox.push_back(message);
+    }
+
+    #[must_use]
+    pub fn has_queued_messages(&self) -> bool {
+        !self.inbox.is_empty()
+    }
+
+    #[must_use]
+    pub fn front_request_id(&self) -> Option<&RequestId> {
+        match self.inbox.front() {
+            Some(Message::Request(request)) => Some(&request.id),
+            _ => None,
+        }
+    }
+
+    /// Defers diagnostics until input queues are empty, avoiding analysis of superseded versions.
+    pub fn process(&mut self) -> Vec<Message> {
+        self.current_request = None;
+
+        match self.inbox.pop_front() {
+            Some(Message::Request(request)) => {
+                let response = if self.input.has_cancellation(&request.id) {
+                    Some(Response::from_error(
+                        Some(request.id),
+                        ResponseError::create_cancellation(),
+                    ))
+                } else {
+                    self.current_request = Some(request.id.clone());
+
+                    self.dispatch_request(request)
+                };
+
+                self.current_request = None;
+
+                if let Some(response) = response {
                     self.outbound.push(Message::Response(response));
                 }
             }
-            Message::Notification(notification) => self.notification(&notification),
-            Message::Response(response) => self.response(&response),
+            Some(Message::Notification(notification)) => {
+                match InputMonitor::cancellation_id(&notification) {
+                    Some(id) => {
+                        self.input.forget(&id);
+
+                        if let Some(request) = self.fetch_handle.remove_request(&id) {
+                            self.outbound.push(Message::Response(Response::from_error(
+                                Some(request.id),
+                                ResponseError::create_cancellation(),
+                            )));
+                        }
+                    }
+                    None => self.dispatch_notification(&notification),
+                }
+            }
+            Some(Message::Response(response)) => self.dispatch_response(&response),
+            None => {}
         }
 
-        if self.state == State::Active {
+        self.run_request_queue();
+
+        if self.state == State::Active && !self.has_queued_input() {
             self.publish_diagnostics();
+            self.release_memory();
         }
 
         self.outbound.take()
+    }
+
+    fn has_queued_input(&self) -> bool {
+        self.has_queued_messages() || self.input.has_read_ahead_input()
+    }
+
+    fn check_cancellation(&self) -> Result<()> {
+        match &self.current_request {
+            Some(id) if self.input.has_cancellation(id) => {
+                Err(ResponseError::create_cancellation())
+            }
+            _ => Ok(()),
+        }
     }
 }

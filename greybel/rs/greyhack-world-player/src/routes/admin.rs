@@ -1,5 +1,3 @@
-//! Player operations of the global `get_greybel_util()` program: missions and CTF events.
-
 use greyhack_behaviour::hash_password;
 use greyhack_world_core::routes::conversions::IntoProtocol as _;
 use greyhack_world_core::{ComputerId, ObjectTableExt as _};
@@ -110,11 +108,6 @@ pub(crate) fn register<
     );
 }
 
-/// Creates a CTF event whose creator and initial player belong to `computer`.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 async fn create_ctf_event(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     computer: ComputerId,
@@ -122,7 +115,6 @@ async fn create_ctf_event(
 ) -> Result<()> {
     let name = event.name;
 
-    // Resolve or create the computer's person with `add_ctf_player` before validating the event.
     world
         .module::<crate::PlayerModule>()
         .ctf
@@ -140,7 +132,7 @@ async fn create_ctf_event(
     let creator_bank_user = world
         .module::<greyhack_world_economy::EconomyModule>()
         .bank
-        .bank_number_of(creator)
+        .bank_number(creator)
         .await?
         .unwrap_or_default();
 
@@ -160,7 +152,7 @@ async fn create_ctf_event(
             quality_rank: 3,
             difficulty_rank: 3,
             num_votes: 1,
-            is_rated: false,
+            rated_flag: false,
         })
         .await?;
     world
@@ -172,7 +164,6 @@ async fn create_ctf_event(
     Ok(())
 }
 
-/// Submits quality and difficulty ratings for `name` from `computer`'s player.
 async fn rate_ctf_event(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     computer: ComputerId,

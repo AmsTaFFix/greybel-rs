@@ -1,5 +1,3 @@
-//! Library zones, weaknesses, requirements, and per-network update reports.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -57,8 +55,6 @@ impl FromRow for WeaknessRow {
     }
 }
 
-/// Queries of [`Database`] for library exploit content and update reports.
-/// Queries of the tables owned by this area.
 pub(crate) struct LibraryRepository {
     db: Database,
     cache: RefCell<Option<HashMap<LibraryId, Library>>>,
@@ -67,8 +63,6 @@ pub(crate) struct LibraryRepository {
     networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,
 }
 
-/// Enables the full-library cache only for one initial-history operation. Dropping it disables and empties the cache,
-/// including when generation returns an error or panics.
 pub(crate) struct LibraryCacheScope<'a> {
     repository: &'a LibraryRepository,
 }
@@ -95,7 +89,7 @@ impl LibraryRepository {
         }
     }
 
-    pub(crate) fn cache_scope(&self) -> LibraryCacheScope<'_> {
+    pub(crate) fn open_cache_scope(&self) -> LibraryCacheScope<'_> {
         assert!(
             self.cache.borrow().is_none(),
             "initial library history is not reentrant"
@@ -171,6 +165,7 @@ impl LibraryRepository {
             version,
             zones,
         };
+
         if let Some(cache) = self.cache.borrow_mut().as_mut() {
             cache.insert(id, library.clone());
         }
@@ -178,12 +173,10 @@ impl LibraryRepository {
         Ok(Some(library))
     }
 
-    /// Returns the stored library matching `library` kind and version, or inserts `library` with
-    /// its zones if absent.
-    pub(crate) async fn library_id(&self, library: &Library) -> Result<LibraryId> {
+    pub(crate) async fn find_or_create_library_id(&self, library: &Library) -> Result<LibraryId> {
         if let Some(id) = self
             .files
-            .library_of(library.kind, &library.version)
+            .find_library_of(library.kind, &library.version)
             .await?
         {
             return Ok(id);
@@ -196,7 +189,7 @@ impl LibraryRepository {
         let id = self
             .files
             .library_rows
-            .library_identity_id(&identity)
+            .resolve_library_identity_id(&identity)
             .await?;
 
         self.insert_library_zones(id, library).await?;
@@ -205,7 +198,7 @@ impl LibraryRepository {
         Ok(id)
     }
 
-    /// Caches exactly what the uniqueness constraints leave in the database.
+    /// Caches only what the uniqueness constraints store.
     fn cache_stored_library(&self, id: LibraryId, library: &Library) {
         let canonical = library
             .zones
@@ -231,7 +224,6 @@ impl LibraryRepository {
         }
     }
 
-    /// Inserts library content in deterministic row order.
     async fn insert_library_zones(&self, id: LibraryId, library: &Library) -> Result<()> {
         for zone in &library.zones {
             let zone_id = insert(
@@ -281,7 +273,6 @@ impl LibraryRepository {
         Ok(())
     }
 
-    /// Replaces the zones of an existing library identity, as unlocking a zero-day does for its selected file.
     pub(crate) async fn replace_library_zones(
         &self,
         id: LibraryId,
@@ -300,8 +291,6 @@ impl LibraryRepository {
         Ok(())
     }
 
-    /// Returns the libraries reported as the newest of their kind for `network`
-    /// (`NetworkLan.reportedLibUpdates`).
     pub(crate) async fn network_library_updates(
         &self,
         network: NetworkId,
@@ -317,8 +306,6 @@ impl LibraryRepository {
         .collect())
     }
 
-    /// Reports `library` as the newest of its `kind` for `network`, replacing an earlier report
-    /// (`NetworkLan.RegisterReportedLibUpdate`).
     pub(crate) async fn set_network_library_update(
         &self,
         network: NetworkId,
@@ -336,7 +323,6 @@ impl LibraryRepository {
         Ok(())
     }
 
-    /// Returns the saved library selected by each kind's router node (`HelperLibVersions.libVersions`).
     pub(crate) async fn network_library_choices(
         &self,
         network: NetworkId,
@@ -376,7 +362,7 @@ impl LibraryRepository {
     ) -> Result<()> {
         self.files
             .insert_filesystem_with(computer, draft, async |library| {
-                self.library_id(library).await
+                self.find_or_create_library_id(library).await
             })
             .await
     }
@@ -389,7 +375,7 @@ impl LibraryRepository {
     ) -> Result<ComputerId> {
         self.computers
             .insert_computer_at_with(draft, network, Some(place), async |library| {
-                self.library_id(library).await
+                self.find_or_create_library_id(library).await
             })
             .await
     }
@@ -402,7 +388,7 @@ impl LibraryRepository {
     ) -> Result<RouterId> {
         self.networks
             .insert_router_with(draft, network, place, async |library| {
-                self.library_id(library).await
+                self.find_or_create_library_id(library).await
             })
             .await
     }

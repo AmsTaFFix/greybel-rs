@@ -1,7 +1,8 @@
-mod build;
 mod connection;
 mod context;
+mod deployment;
 mod error;
+mod hook_connection;
 mod hub;
 mod id;
 mod options;
@@ -10,10 +11,13 @@ mod subscription;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub use build::{Build, BuildOutcome};
 use connection::Connection;
-pub use context::{Context, ContextOptions, Evaluation, RuntimeState};
+pub use context::{
+    CaptureOptions, Context, ContextOptions, Evaluation, RuntimeState, TerminalKeyState,
+};
+pub use deployment::{DeployEnd, DeployEvent, Deployment};
 pub use error::ClientError;
+pub use hook_connection::{HookConnection, HookUnreachable};
 use hub::Hub;
 use id::IdGenerator;
 pub use options::ClientOptions;
@@ -21,24 +25,27 @@ pub use subscription::{Filter, Subscription};
 use tokio::sync::Mutex;
 
 use crate::protocol::GreybelNotification;
-use crate::protocol::greyhack::{Greybel, HealthCheckRpc, StatusRpc};
+use crate::protocol::greyhack::{
+    Greybel, HealthCheckRpc, ProfileCapabilityRpc, ProfileSupportRpc, StatusRpc,
+    TerminalImageCapabilityRpc, TerminalImageSupportRpc, TerminalSizeReportRpc, TerminalSizeRpc,
+};
 
-struct Inner {
+struct ClientState {
     hub: Arc<Hub>,
     connection: Mutex<Option<Connection>>,
     request_timeout: Duration,
     ids: IdGenerator,
 }
 
-impl Drop for Inner {
+impl Drop for ClientState {
     fn drop(&mut self) {
-        self.hub.close();
+        self.hub.close(None);
     }
 }
 
 #[derive(Clone)]
 pub struct Client {
-    inner: Arc<Inner>,
+    inner: Arc<ClientState>,
 }
 
 impl std::fmt::Debug for Client {
@@ -50,12 +57,15 @@ impl std::fmt::Debug for Client {
 }
 
 impl Client {
+    /// Hooks without a capability do not respond to its request.
+    const CAPABILITY_TIMEOUT: Duration = Duration::from_secs(2);
+
     pub async fn connect(options: ClientOptions) -> Result<Self, ClientError> {
         let hub = Arc::new(Hub::default());
         let connection = Connection::connect(&options, Arc::clone(&hub)).await?;
 
         Ok(Self {
-            inner: Arc::new(Inner {
+            inner: Arc::new(ClientState {
                 hub,
                 connection: Mutex::new(Some(connection)),
                 request_timeout: options.request_timeout,
@@ -81,10 +91,13 @@ impl Client {
         self.inner.hub.subscribe(Box::new(filter))
     }
 
-    /// Sends a message for plugin handling through the client connection.
     pub async fn send<M>(&self, message: &M) -> Result<(), ClientError>
     where
-        M: duplex_core::Message<Sender = Greybel> + Clone + Send + 'static,
+        M: duplex_core::Message<Sender = Greybel>
+            + duplex_channel::OutboundMessage<typecast_binary::Binary>
+            + Clone
+            + Send
+            + 'static,
     {
         if !self.is_connected() {
             return Err(ClientError::Disconnect);
@@ -99,8 +112,6 @@ impl Client {
             .await
     }
 
-    /// Subscribes before sending `message`, then awaits the first matching notification until `timeout` or the
-    /// client's default request timeout.
     pub async fn request<M>(
         &self,
         message: &M,
@@ -108,15 +119,29 @@ impl Client {
         timeout: Option<Duration>,
     ) -> Result<GreybelNotification, ClientError>
     where
-        M: duplex_core::Message<Sender = Greybel> + Clone + Send + 'static,
+        M: duplex_core::Message<Sender = Greybel>
+            + duplex_channel::OutboundMessage<typecast_binary::Binary>
+            + Clone
+            + Send
+            + 'static,
     {
-        let mut subscription = self.subscribe(matches);
+        let request_id = i32::try_from(M::ID).unwrap_or(i32::MAX);
+        let mut subscription = self.subscribe(move |notification| {
+            matches(notification)
+                || matches!(notification, GreybelNotification::RequestRefusalRpc(refusal) if refusal.request == request_id)
+        });
 
         self.send(message).await?;
 
-        subscription
-            .next_message(Some(timeout.unwrap_or(self.inner.request_timeout)))
-            .await
+        match subscription
+            .receive_message(Some(timeout.unwrap_or(self.inner.request_timeout)))
+            .await?
+        {
+            GreybelNotification::RequestRefusalRpc(refusal) => {
+                Err(ClientError::RequestRefusal(refusal.reason.into_owned()))
+            }
+            notification => Ok(notification),
+        }
     }
 
     pub async fn health_check(&self) -> Result<StatusRpc<'static>, ClientError> {
@@ -134,19 +159,58 @@ impl Client {
         }
     }
 
-    pub async fn create_build(
+    pub async fn terminal_size(&self) -> Result<TerminalSizeReportRpc, ClientError> {
+        let notification = self
+            .request(
+                &TerminalSizeRpc {},
+                |n| matches!(n, GreybelNotification::TerminalSizeReportRpc(_)),
+                Some(Self::CAPABILITY_TIMEOUT),
+            )
+            .await?;
+
+        match notification {
+            GreybelNotification::TerminalSizeReportRpc(report) => Ok(report),
+            other => Err(ClientError::UnexpectedResponse(other.name())),
+        }
+    }
+
+    pub async fn terminal_image_capability(&self) -> Result<TerminalImageSupportRpc, ClientError> {
+        let notification = self
+            .request(
+                &TerminalImageCapabilityRpc {},
+                |n| matches!(n, GreybelNotification::TerminalImageSupportRpc(_)),
+                Some(Self::CAPABILITY_TIMEOUT),
+            )
+            .await?;
+
+        match notification {
+            GreybelNotification::TerminalImageSupportRpc(capability) => Ok(capability),
+            other => Err(ClientError::UnexpectedResponse(other.name())),
+        }
+    }
+
+    pub async fn profile_capability(&self) -> Result<ProfileSupportRpc, ClientError> {
+        let notification = self
+            .request(
+                &ProfileCapabilityRpc {},
+                |n| matches!(n, GreybelNotification::ProfileSupportRpc(_)),
+                Some(Self::CAPABILITY_TIMEOUT),
+            )
+            .await?;
+
+        match notification {
+            GreybelNotification::ProfileSupportRpc(capability) => Ok(capability),
+            other => Err(ClientError::UnexpectedResponse(other.name())),
+        }
+    }
+
+    pub async fn start_deployment(
         &self,
-        destination: &str,
-        resource_destination: &str,
-        auto_compile: bool,
-    ) -> Result<Build, ClientError> {
-        Build::create(
-            self.clone(),
-            destination,
-            resource_destination,
-            auto_compile,
-        )
-        .await
+        script: &str,
+        arguments: &[String],
+        title: Option<&str>,
+    ) -> Result<Deployment, ClientError> {
+        Deployment::start(self.clone(), script, arguments, title).await
     }
 
     pub async fn create_context(&self, options: ContextOptions) -> Result<Context, ClientError> {
@@ -154,11 +218,16 @@ impl Client {
     }
 
     pub async fn shutdown(&self) {
-        self.inner.connection.lock().await.take();
-        self.inner.hub.close();
+        let connection = self.inner.connection.lock().await.take();
+
+        self.inner.hub.close(None);
+
+        if let Some(connection) = connection {
+            connection.close().await;
+        }
     }
 
-    fn new_id(&self) -> String {
+    fn generate_id(&self) -> String {
         self.inner.ids.generate()
     }
 }

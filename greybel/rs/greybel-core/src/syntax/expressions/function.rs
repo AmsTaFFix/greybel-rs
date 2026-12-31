@@ -5,9 +5,9 @@ use crate::diagnostics::{FunctionDiagnostic, GreybelDiagnostic};
 use crate::dialect::SyntaxFeatures;
 use crate::error::ParseResult;
 use crate::lexer::{Keyword, Punct, TokenKind};
-use crate::parser::{Expect, KeywordStatement, Parser, PendingBlock, groups};
+use crate::parser::{Expectation, KeywordStatement, Parser, PendingBlock, groups};
 use crate::position::Span;
-use crate::syntax::{Assignment, Identifier, IdentifierKind, Return, Unknown};
+use crate::syntax::{Assignment, Identifier, IdentifierKind, Return, UnknownExpression};
 
 #[derive(Debug, Clone, Default, PartialEq, NodeFieldContainer)]
 pub struct Function {
@@ -91,13 +91,13 @@ impl KeywordStatement for EndFunctionRule {
 
     fn parse(&self, parser: &mut Parser<'_>, _keyword: Keyword) -> ParseResult<()> {
         parser.parse_block_end(|parser| {
-            if parser.grammar().checks_open_blocks_per_function
-                && !parser.stream.blocks.top_is::<PendingFunction>()
+            if parser.grammar().per_function_open_block_check
+                && !parser.stream.blocks.is_top::<PendingFunction>()
                 && parser.stream.blocks.contains::<PendingFunction>()
             {
                 let line = parser.line(parser.prev().span().start);
 
-                while !parser.stream.blocks.top_is::<PendingFunction>() {
+                while !parser.stream.blocks.is_top::<PendingFunction>() {
                     let block = parser
                         .stream
                         .blocks
@@ -108,8 +108,8 @@ impl KeywordStatement for EndFunctionRule {
                 }
             }
 
-            if !parser.stream.blocks.top_is::<PendingFunction>() {
-                return parser.raise_without_starter(Keyword::EndFunction.as_str());
+            if !parser.stream.blocks.is_top::<PendingFunction>() {
+                return parser.raise_missing_starter(Keyword::EndFunction.as_str());
             }
 
             parser.exit_scope();
@@ -191,20 +191,20 @@ impl Function {
 
         parser.enter_scope(function);
 
-        let mut parameters = parser.stream.nodes.list_buffer();
+        let mut parameters = parser.stream.nodes.take_list_buffer();
 
-        parser.require(Expect::Punct(Punct::LParen), Some(start.start))?;
+        parser.require(Expectation::Punct(Punct::LParen), Some(start.start))?;
         while !parser.is_at_any(groups::PARAMETERS_END) {
             parameters.push(Self::parse_parameter(parser)?);
             if parser.token().is_punct(Punct::RParen) {
                 break;
             }
 
-            parser.require(Expect::Punct(Punct::Comma), Some(start.start))?;
+            parser.require(Expectation::Punct(Punct::Comma), Some(start.start))?;
         }
 
-        parser.require(Expect::Punct(Punct::RParen), Some(start.start))?;
-        parser.require(Expect::Punct(Punct::Arrow), Some(start.start))?;
+        parser.require(Expectation::Punct(Punct::RParen), Some(start.start))?;
+        parser.require(Expectation::Punct(Punct::Arrow), Some(start.start))?;
 
         let parameters = parser.stream.nodes.finish_list(parameters);
         let block = parser.is_at_any(groups::BLOCK_END_OF_LINE);
@@ -219,7 +219,7 @@ impl Function {
         }
 
         if block {
-            let body = parser.stream.nodes.list_buffer();
+            let body = parser.stream.nodes.take_list_buffer();
 
             parser.stream.blocks.push(PendingFunction {
                 node: function,
@@ -246,7 +246,7 @@ impl Function {
         let end = parser.prev().span();
         let node = parser.stream.nodes.get_mut(function);
 
-        node.span = start.to(&end);
+        node.span = start.extend_to(&end);
 
         if let NodeKind::Function(function) = &mut node.kind {
             function.body = body;
@@ -270,20 +270,20 @@ impl Function {
         parser.enter_scope(function);
         Self::parse_templates(parser, function)?;
 
-        let mut parameters = parser.stream.nodes.list_buffer();
+        let mut parameters = parser.stream.nodes.take_list_buffer();
 
         if !parser.is_at_any(groups::STATEMENT_END) {
-            parser.require(Expect::Punct(Punct::LParen), Some(start.start))?;
+            parser.require(Expectation::Punct(Punct::LParen), Some(start.start))?;
             while !parser.is_at_any(groups::PARAMETERS_END) {
                 parameters.push(Self::parse_parameter(parser)?);
                 if parser.token().is_punct(Punct::RParen) {
                     break;
                 }
 
-                parser.require(Expect::Punct(Punct::Comma), Some(start.start))?;
+                parser.require(Expectation::Punct(Punct::Comma), Some(start.start))?;
             }
 
-            parser.require(Expect::Punct(Punct::RParen), Some(start.start))?;
+            parser.require(Expectation::Punct(Punct::RParen), Some(start.start))?;
             Self::parse_return_type(parser, function)?;
         }
 
@@ -293,7 +293,7 @@ impl Function {
             node.parameters = parameters;
         }
 
-        let body = parser.stream.nodes.list_buffer();
+        let body = parser.stream.nodes.take_list_buffer();
 
         parser.stream.blocks.push(PendingFunction {
             node: function,
@@ -316,19 +316,19 @@ impl Function {
 
         parser.enter_scope(function);
 
-        let mut parameters = parser.stream.nodes.list_buffer();
+        let mut parameters = parser.stream.nodes.take_list_buffer();
 
-        parser.require(Expect::Punct(Punct::LParen), Some(start.start))?;
+        parser.require(Expectation::Punct(Punct::LParen), Some(start.start))?;
         while !parser.is_at_any(groups::PARAMETERS_END) {
             parameters.push(Self::parse_parameter(parser)?);
             if parser.token().is_punct(Punct::RParen) {
                 break;
             }
 
-            parser.require(Expect::Punct(Punct::Comma), Some(start.start))?;
+            parser.require(Expectation::Punct(Punct::Comma), Some(start.start))?;
         }
 
-        parser.require(Expect::Punct(Punct::RParen), Some(start.start))?;
+        parser.require(Expectation::Punct(Punct::RParen), Some(start.start))?;
         Self::parse_return_type(parser, function)?;
 
         let parameters = parser.stream.nodes.finish_list(parameters);
@@ -337,7 +337,7 @@ impl Function {
             node.parameters = parameters;
         }
 
-        let body = parser.stream.nodes.list_buffer();
+        let body = parser.stream.nodes.take_list_buffer();
 
         parser.stream.blocks.push(PendingFunction {
             node: function,
@@ -368,12 +368,12 @@ impl Function {
             names.push(parser.token().span());
             parser.advance()?;
 
-            if !parser.consume(Expect::Punct(Punct::Comma))? {
+            if !parser.consume(Expectation::Punct(Punct::Comma))? {
                 break;
             }
         }
 
-        parser.require(Expect::Punct(Punct::Greater), None)?;
+        parser.require(Expectation::Punct(Punct::Greater), None)?;
         parser.stream.type_syntax.set_templates(function, names);
 
         Ok(())
@@ -387,7 +387,7 @@ impl Function {
         let start = parser.token().span().end;
 
         if let Some(ty) = parser.parse_type_text(start)? {
-            parser.stream.type_syntax.set_returns(function, ty);
+            parser.stream.type_syntax.set_return_type(function, ty);
         }
 
         Ok(())
@@ -410,13 +410,13 @@ impl Function {
             }
         }
 
-        if !parser.consume(Expect::Punct(Punct::Assign))? {
+        if !parser.consume(Expectation::Punct(Punct::Assign))? {
             let span = parser.span_from(&parameter_span);
-            let unknown = parser.alloc(Unknown, span);
+            let unknown_expression = parser.alloc(UnknownExpression, span);
             let assignment = parser.alloc(
                 Assignment {
                     variable: parameter,
-                    init: unknown,
+                    init: unknown_expression,
                     shorthand: false,
                     declaration: None,
                 },
@@ -434,9 +434,9 @@ impl Function {
             .grammar()
             .accepts_default(&parser.stream.nodes, default)
         {
-            let span = parameter_span.to(&parser.token().span());
+            let span = parameter_span.extend_to(&parser.token().span());
 
-            parser.report_at(FunctionDiagnostic::DefaultNotLiteral, span)?;
+            parser.report_at(FunctionDiagnostic::NonLiteralDefault, span)?;
         }
 
         let assignment = parser.alloc(

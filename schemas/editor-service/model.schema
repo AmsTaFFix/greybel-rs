@@ -1,0 +1,37 @@
+// The service also checks that the files total at most 1,200,000 characters and that `entry` is one of them.
+
+struct Workspace {
+    entry: string,
+    files: record<
+        string(1..=255, match "(([^./\\\\]|\\.[^./\\\\]|\\.\\.[^/\\\\])[^/\\\\]*)(/([^./\\\\]|\\.[^./\\\\]|\\.\\.[^/\\\\])[^/\\\\]*)*"),
+        string
+    >(1..=500),
+}
+
+struct SavedWorkspace extends Workspace {
+    id: string,
+    /// RFC 3339.
+    created_at: string,
+}
+
+struct ErrorResponse {
+    message: string,
+}
+
+struct CodeRequest {
+    /// Plain code for a single `main.src`, otherwise a `ProjectDocument`.
+    content: string,
+}
+
+struct CodeResponse {
+    id: string,
+    /// Plain code for a single `main.src`, otherwise a `ProjectDocument`.
+    content: string,
+    /// RFC 3339.
+    created_at: string,
+}
+
+struct ProjectDocument extends Workspace {
+    greybel: string(match "project"),
+    version: u32(1..=1),
+}

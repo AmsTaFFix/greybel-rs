@@ -1,0 +1,4 @@
+#include_once "a.src"
+//include_once "b.src"
+//include_onces
+#include_once type "c.src"

@@ -1,12 +1,11 @@
-/// A mail put into a mailbox (`UserMail.RecibirMail`).
+/// Grey Hack `UserMail.RecibirMail`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Delivery {
-    /// Mailbox address.
     pub to: String,
-    /// Other party (`Mail.otherMail`).
-    pub other: String,
+    /// Grey Hack `Mail.otherMail`.
+    pub counterparty_address: String,
     pub subject: String,
     pub text: String,
-    /// Whether the mail was sent by the mailbox owner (`isSending`): its text starts with `> `.
-    pub sending: bool,
+    /// Grey Hack `isSending`; sent text starts with `> `.
+    pub is_outbound: bool,
 }

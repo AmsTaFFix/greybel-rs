@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import type { Guide } from '../guide.js';
-import { Render, type Block } from '../protocol.generated.js';
-import type { ReaderChannel } from '../reader.generated.js';
+import { Render, type Block } from '../api-reference.client.generated.js';
+import type { ReaderChannel } from '../api-reference.client.generated.js';
 
 export interface ChapterContent {
   readonly anchor: string;
@@ -16,10 +16,6 @@ export interface GuideContent {
 
 const NOTHING: GuideContent = { introduction: [], chapters: [] };
 
-/**
- * Renders `guide` introduction and chapter Markdown through the reader and resolves when all rendering
- * completes.
- */
 export function useGuide(reader: ReaderChannel, guide: Guide, onFailure?: (error: unknown) => void): GuideContent {
   const [content, setContent] = useState(NOTHING);
 

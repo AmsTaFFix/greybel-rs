@@ -3,7 +3,7 @@ use greybel_core::{Lexer, TokenStream};
 
 pub const RESTORE_SOURCE: &str = "a = .5. b c d";
 
-pub fn values(lexer: &Lexer<'_>, stream: &mut TokenStream, count: usize) -> Vec<String> {
+pub fn read_values(lexer: &Lexer<'_>, stream: &mut TokenStream, count: usize) -> Vec<String> {
     (0..count)
         .map(|_| {
             lexer.advance(stream).unwrap();
@@ -13,14 +13,16 @@ pub fn values(lexer: &Lexer<'_>, stream: &mut TokenStream, count: usize) -> Vec<
         .collect()
 }
 
-pub fn past_snapshot(lexer: &Lexer<'_>) -> (TokenStream, TokenSnapshot, usize, Vec<String>) {
+pub fn create_mid_stream_snapshot(
+    lexer: &Lexer<'_>,
+) -> (TokenStream, TokenSnapshot, usize, Vec<String>) {
     let mut stream = TokenStream::new_unsafe();
 
-    values(lexer, &mut stream, 2);
+    read_values(lexer, &mut stream, 2);
 
     let snapshot = stream.snapshot();
-    let errors = stream.errors().len();
-    let ahead = values(lexer, &mut stream, 4);
+    let error_count = stream.errors().len();
+    let upcoming_values = read_values(lexer, &mut stream, 4);
 
-    (stream, snapshot, errors, ahead)
+    (stream, snapshot, error_count, upcoming_values)
 }

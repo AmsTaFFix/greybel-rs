@@ -1,19 +1,17 @@
-//! Serves the terminal renderer over stdin/stdout, for the TypeScript `greyhack-terminal-text` package's tests: the
-//! renderer `greybel-runtime-stdio` serves beside its runtime.
+use std::process::ExitCode;
 
-use duplex_driver_stdio::StreamDriver;
+use duplex_provider::ListenError;
+use duplex_provider_driver_worker::process::{ProviderProcess, Worker};
 use greyhack_terminal_text::Renderer;
-use tokio::task::LocalSet;
 
-fn main() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("Tokio's runtime builds");
+fn main() -> ExitCode {
+    Worker::new().serve(ProviderProcess, |transport| {
+        let renderer = Renderer::new(transport)?;
 
-    LocalSet::new().block_on(&runtime, async {
-        let transport = StreamDriver::stdio();
+        Ok::<_, ListenError>(async move {
+            renderer.serve().await;
 
-        Renderer::new(&transport).serve().await;
-    });
+            Ok(())
+        })
+    })
 }

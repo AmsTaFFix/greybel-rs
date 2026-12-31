@@ -1,0 +1,22 @@
+{
+  "name": "greybel-home-site",
+  "version": "0.1.2",
+  "private": true,
+  "description": "The entry page of main.greyscript.org: links to the web editor, the API reference, the VS Code extension and the downloads, with the latest GitHub release of each, built to dist/ for Netlify",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vite build --mode test && vitest run"
+  },
+  "dependencies": {
+    "greybel-endpoints": "^0.1.0",
+    "preact": "^11.1.1"
+  },
+  "devDependencies": {
+    "playwright": "1.64.1"
+  }
+}

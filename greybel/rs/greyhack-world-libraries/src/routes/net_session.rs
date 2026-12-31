@@ -1,5 +1,3 @@
-//! `netSession` operations (`NetSessionIntrinsics`) on service libraries and routers.
-
 use greyhack_behaviour::FileKind;
 use greyhack_world_core::{ComputerId, RouterId};
 use greyhack_world_router::RouteTable;
@@ -122,12 +120,6 @@ pub(crate) fn register<
     );
 }
 
-/// Uses `router` for router sessions and `computer` for service sessions. Returns `None` after the
-/// session computer is removed.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 async fn count(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     session: &NetSessionRef,
@@ -150,11 +142,6 @@ async fn count(
     Ok(count.map(|count| u32::try_from(count).unwrap_or(u32::MAX)))
 }
 
-/// Checks that the service library or router `kernel_router.so` still exists.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn dump_lib(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     session: &NetSessionRef,
@@ -164,7 +151,7 @@ pub async fn dump_lib(
             .module::<greyhack_world_core::CoreModule>()
             .files
             .lookup
-            .file(file.access.computer, &file.path, false)
+            .find_file(file.access.computer, &file.path, false)
             .await?
             .is_some_and(|node| {
                 node.data()
@@ -174,7 +161,7 @@ pub async fn dump_lib(
             .module::<greyhack_world_core::CoreModule>()
             .networks
             .routers
-            .kernel_library(kernel.router)
+            .find_kernel_library(kernel.router)
             .await?
             .is_some(),
     };
@@ -182,11 +169,6 @@ pub async fn dump_lib(
     Ok(exists)
 }
 
-/// Counts user accounts on the service computer.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn get_num_users(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     session: &NetSessionRef,
@@ -203,18 +185,13 @@ pub async fn get_num_users(
         .module::<greyhack_world_core::CoreModule>()
         .computers
         .users
-        .users(computer)
+        .list_users(computer)
         .await?
         .len();
 
     Ok(Some(u32::try_from(count).unwrap_or(u32::MAX)))
 }
 
-/// Counts router forwards or forwards targeting the service computer.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn get_num_portforward(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     session: &NetSessionRef,
@@ -227,7 +204,7 @@ pub async fn get_num_portforward(
                 .module::<greyhack_world_core::CoreModule>()
                 .networks
                 .routers
-                .router_port_forwards(router)
+                .count_router_port_forwards(router)
                 .await?)
         },
         async |computer| {
@@ -235,18 +212,13 @@ pub async fn get_num_portforward(
                 .module::<greyhack_world_core::CoreModule>()
                 .networks
                 .routers
-                .port_forwards_to(computer)
+                .count_port_forwards_to(computer)
                 .await?)
         },
     )
     .await
 }
 
-/// Counts devices using the session router or service computer as gateway.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn get_num_conn_gateway(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     session: &NetSessionRef,
@@ -259,7 +231,7 @@ pub async fn get_num_conn_gateway(
                 .module::<greyhack_world_core::CoreModule>()
                 .networks
                 .routers
-                .router_gateway_connections(router)
+                .count_router_gateway_connections(router)
                 .await?)
         },
         async |computer| {
@@ -267,18 +239,13 @@ pub async fn get_num_conn_gateway(
                 .module::<greyhack_world_core::CoreModule>()
                 .networks
                 .routers
-                .gateway_connections(computer)
+                .count_gateway_connections(computer)
                 .await?)
         },
     )
     .await
 }
 
-/// Checks for any active user on the service computer.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn is_any_active_user(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     session: &NetSessionRef,
@@ -297,16 +264,11 @@ pub async fn is_any_active_user(
             .module::<greyhack_world_core::CoreModule>()
             .computers
             .users
-            .is_any_active_user(computer)
+            .has_active_users(computer)
             .await?,
     ))
 }
 
-/// Checks for an active root user on the service computer.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn is_root_active_user(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     session: &NetSessionRef,
@@ -325,7 +287,7 @@ pub async fn is_root_active_user(
             .module::<greyhack_world_core::CoreModule>()
             .computers
             .users
-            .is_root_active_user(computer)
+            .has_active_root_user(computer)
             .await?,
     ))
 }

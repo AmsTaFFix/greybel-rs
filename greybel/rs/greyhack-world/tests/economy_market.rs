@@ -1,15 +1,13 @@
 use greyhack_behaviour::Side;
 use greyhack_world_economy::Trade;
 
-use crate::support::economy_market::{balance, market, money, offers};
+use crate::support::economy_market::{balance, bank_balance, create_market_world, offers};
 
 #[tokio::test]
 async fn should_wait_for_buyers_when_selling_into_an_empty_market() {
-    // Arrange
-    let (world, seller, _) = market().await;
+    let (world, seller, _) = create_market_world().await;
 
-    // Act
-    let message = world
+    let trade_result = world
         .modules
         .economy
         .market
@@ -17,14 +15,12 @@ async fn should_wait_for_buyers_when_selling_into_an_empty_market() {
         .await
         .unwrap();
 
-    // Assert
-    assert_eq!(message, Some(Ok(Trade::Pending)));
+    assert_eq!(trade_result, Some(Ok(Trade::Open)));
 }
 
 #[tokio::test]
 async fn should_trade_what_is_offered_and_wait_for_the_rest_of_a_larger_buy() {
-    // Arrange
-    let (world, seller, buyer) = market().await;
+    let (world, seller, buyer) = create_market_world().await;
     let _ = world
         .modules
         .economy
@@ -33,8 +29,7 @@ async fn should_trade_what_is_offered_and_wait_for_the_rest_of_a_larger_buy() {
         .await
         .unwrap();
 
-    // Act
-    let message = world
+    let trade_result = world
         .modules
         .economy
         .market
@@ -42,11 +37,10 @@ async fn should_trade_what_is_offered_and_wait_for_the_rest_of_a_larger_buy() {
         .await
         .unwrap();
 
-    // Assert
-    assert_eq!(message, Some(Ok(Trade::Partial)));
+    assert_eq!(trade_result, Some(Ok(Trade::Partial)));
     assert_eq!(balance(&world, buyer, "Bitcoin").await, Some(40.0));
     assert_eq!(balance(&world, seller, "Bitcoin").await, Some(0.0));
-    assert_eq!(money(&world, "seller-bank").await, 400.0);
+    assert_eq!(bank_balance(&world, "seller-bank").await, 400.0);
     assert!(offers(&world, "Bitcoin", Side::Sell).await.is_empty());
 
     let buy_offers = offers(&world, "Bitcoin", Side::Buy).await;
@@ -57,11 +51,9 @@ async fn should_trade_what_is_offered_and_wait_for_the_rest_of_a_larger_buy() {
 
 #[tokio::test]
 async fn should_wait_for_sellers_when_buying_from_an_empty_market() {
-    // Arrange
-    let (world, _, buyer) = market().await;
+    let (world, _, buyer) = create_market_world().await;
 
-    // Act
-    let message = world
+    let trade_result = world
         .modules
         .economy
         .market
@@ -69,14 +61,12 @@ async fn should_wait_for_sellers_when_buying_from_an_empty_market() {
         .await
         .unwrap();
 
-    // Assert
-    assert_eq!(message, Some(Ok(Trade::Pending)));
+    assert_eq!(trade_result, Some(Ok(Trade::Open)));
 }
 
 #[tokio::test]
 async fn should_complete_a_waiting_buy_with_a_sell() {
-    // Arrange
-    let (world, seller, buyer) = market().await;
+    let (world, seller, buyer) = create_market_world().await;
     let _ = world
         .modules
         .economy
@@ -85,8 +75,7 @@ async fn should_complete_a_waiting_buy_with_a_sell() {
         .await
         .unwrap();
 
-    // Act
-    let message = world
+    let trade_result = world
         .modules
         .economy
         .market
@@ -94,18 +83,16 @@ async fn should_complete_a_waiting_buy_with_a_sell() {
         .await
         .unwrap();
 
-    // Assert
-    assert_eq!(message, Some(Ok(Trade::Complete)));
+    assert_eq!(trade_result, Some(Ok(Trade::Complete)));
     assert_eq!(balance(&world, buyer, "Bitcoin").await, Some(40.0));
-    assert_eq!(money(&world, "buyer-bank").await, 99_600.0);
+    assert_eq!(bank_balance(&world, "buyer-bank").await, 99_600.0);
     assert!(offers(&world, "Bitcoin", Side::Buy).await.is_empty());
     assert!(offers(&world, "Bitcoin", Side::Sell).await.is_empty());
 }
 
 #[tokio::test]
 async fn should_skip_a_buy_offer_its_buyer_can_no_longer_pay() {
-    // Arrange
-    let (world, seller, buyer) = market().await;
+    let (world, seller, buyer) = create_market_world().await;
     let _ = world
         .modules
         .economy
@@ -122,8 +109,7 @@ async fn should_skip_a_buy_offer_its_buyer_can_no_longer_pay() {
         .await
         .unwrap();
 
-    // Act
-    let message = world
+    let trade_result = world
         .modules
         .economy
         .market
@@ -131,16 +117,14 @@ async fn should_skip_a_buy_offer_its_buyer_can_no_longer_pay() {
         .await
         .unwrap();
 
-    // Assert
-    assert_eq!(message, Some(Ok(Trade::Pending)));
-    assert_eq!(money(&world, "buyer-bank").await, 0.0);
+    assert_eq!(trade_result, Some(Ok(Trade::Open)));
+    assert_eq!(bank_balance(&world, "buyer-bank").await, 0.0);
     assert_eq!(balance(&world, seller, "Bitcoin").await, Some(40.0));
 }
 
 #[tokio::test]
 async fn should_feed_a_matched_trade_into_the_daily_price_update() {
-    // Arrange
-    let (world, seller, buyer) = market().await;
+    let (world, seller, buyer) = create_market_world().await;
     let coin = world
         .modules
         .economy
@@ -157,7 +141,6 @@ async fn should_feed_a_matched_trade_into_the_daily_price_update() {
         .await
         .unwrap();
 
-    // Act
     world
         .modules
         .economy
@@ -167,7 +150,6 @@ async fn should_feed_a_matched_trade_into_the_daily_price_update() {
         .unwrap();
     world.modules.economy.market.update_prices().await.unwrap();
 
-    // Assert: the price is the matched trades' average.
     assert_eq!(
         world
             .modules
@@ -197,11 +179,9 @@ async fn should_feed_a_matched_trade_into_the_daily_price_update() {
 
 #[tokio::test]
 async fn should_give_nothing_for_a_wallet_that_is_missing() {
-    // Arrange
-    let (world, _, _) = market().await;
+    let (world, _, _) = create_market_world().await;
 
-    // Act
-    let message = world
+    let trade_result = world
         .modules
         .economy
         .market
@@ -215,14 +195,12 @@ async fn should_give_nothing_for_a_wallet_that_is_missing() {
         .await
         .unwrap();
 
-    // Assert
-    assert_eq!(message, None);
+    assert_eq!(trade_result, None);
 }
 
 #[tokio::test]
 async fn should_move_the_coins_of_a_waiting_offer_through_its_sub_wallet() {
-    // Arrange
-    let (world, seller, buyer) = market().await;
+    let (world, seller, buyer) = create_market_world().await;
     let coin = world
         .modules
         .economy
@@ -240,7 +218,6 @@ async fn should_move_the_coins_of_a_waiting_offer_through_its_sub_wallet() {
         .await
         .unwrap();
 
-    // Act: the sell matches the waiting buy, whose sub-wallet takes the coins.
     world
         .modules
         .economy
@@ -249,8 +226,7 @@ async fn should_move_the_coins_of_a_waiting_offer_through_its_sub_wallet() {
         .await
         .unwrap();
 
-    // Assert
-    let subwallet = |user: &'static str| {
+    let fetch_subwallet_balance = |user: &'static str| {
         let world = &world;
 
         async move {
@@ -266,14 +242,13 @@ async fn should_move_the_coins_of_a_waiting_offer_through_its_sub_wallet() {
         }
     };
 
-    assert_eq!(subwallet("buyer-sub").await, 10.0);
-    assert_eq!(subwallet("seller-sub").await, 30.0);
+    assert_eq!(fetch_subwallet_balance("buyer-sub").await, 10.0);
+    assert_eq!(fetch_subwallet_balance("seller-sub").await, 30.0);
 }
 
 #[tokio::test]
 async fn should_keep_coins_a_pending_sale_offers_from_a_transfer() {
-    // Arrange
-    let (world, seller, _) = market().await;
+    let (world, seller, _) = create_market_world().await;
     let coin = world
         .modules
         .economy
@@ -291,26 +266,24 @@ async fn should_keep_coins_a_pending_sale_offers_from_a_transfer() {
         .await
         .unwrap();
 
-    // Act
-    let too_much = world
+    let oversized_transfer = world
         .modules
         .economy
         .wallets
-        .transaction(coin, "seller-sub", "buyer-sub", 20, "01/Jan/2000 - 00:00")
+        .transfer(coin, "seller-sub", "buyer-sub", 20, "01/Jan/2000 - 00:00")
         .await
         .unwrap();
-    let spare = world
+    let remaining_transfer = world
         .modules
         .economy
         .wallets
-        .transaction(coin, "seller-sub", "buyer-sub", 10, "01/Jan/2000 - 00:00")
+        .transfer(coin, "seller-sub", "buyer-sub", 10, "01/Jan/2000 - 00:00")
         .await
         .unwrap();
 
-    // Assert
     assert_eq!(
-        too_much,
+        oversized_transfer,
         Err(greyhack_world_economy::TransferFailure::SaleOfferShortfall)
     );
-    assert_eq!(spare, Ok(()));
+    assert_eq!(remaining_transfer, Ok(()));
 }

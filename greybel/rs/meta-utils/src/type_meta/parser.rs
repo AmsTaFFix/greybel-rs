@@ -5,7 +5,7 @@ pub const MAX_TYPE_DEPTH: usize = 64;
 
 pub(super) fn parse(text: &str) -> Result<TypeMeta, TypeParseError> {
     let mut parser = Parser { text, position: 0 };
-    let meta = parser.type_meta(0)?;
+    let meta = parser.parse_type_meta(0)?;
 
     parser.skip_whitespace();
     if parser.position < text.len() {
@@ -44,13 +44,13 @@ impl<'a> Parser<'a> {
     fn consume(&mut self, character: char) -> bool {
         self.skip_whitespace();
 
-        let found = self.remainder().starts_with(character);
+        let is_match = self.remainder().starts_with(character);
 
-        if found {
+        if is_match {
             self.position += character.len_utf8();
         }
 
-        found
+        is_match
     }
 
     fn expect(&mut self, character: char) -> Result<(), TypeParseError> {
@@ -64,7 +64,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn name(&mut self) -> Result<&'a str, TypeParseError> {
+    fn parse_name(&mut self) -> Result<&'a str, TypeParseError> {
         self.skip_whitespace();
 
         let remainder = self.remainder();
@@ -84,8 +84,21 @@ impl<'a> Parser<'a> {
         Ok(&remainder[..length])
     }
 
-    fn type_meta(&mut self, depth: usize) -> Result<TypeMeta, TypeParseError> {
-        let name = self.name()?;
+    fn parse_type_meta(&mut self, depth: usize) -> Result<TypeMeta, TypeParseError> {
+        let mut variants = vec![self.parse_alternative(depth)?];
+
+        while self.consume('|') {
+            variants.push(self.parse_alternative(depth)?);
+        }
+
+        Ok(match variants.len() {
+            1 => variants.pop().expect("one variant"),
+            _ => TypeMeta::Union(variants),
+        })
+    }
+
+    fn parse_alternative(&mut self, depth: usize) -> Result<TypeMeta, TypeParseError> {
+        let name = self.parse_name()?;
         let base = BaseType::from_name(name);
         let takes_type_arguments =
             matches!(base, Some(BaseType::List | BaseType::Map)) && self.consume('<');
@@ -100,13 +113,13 @@ impl<'a> Parser<'a> {
             });
         }
 
-        let first = Box::new(self.type_meta(depth + 1)?);
+        let first = Box::new(self.parse_type_meta(depth + 1)?);
         let meta = if base == Some(BaseType::Map) {
             self.expect(',')?;
 
             TypeMeta::Map {
                 key: first,
-                value: Box::new(self.type_meta(depth + 1)?),
+                value: Box::new(self.parse_type_meta(depth + 1)?),
             }
         } else {
             TypeMeta::List(first)

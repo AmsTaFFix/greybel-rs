@@ -31,6 +31,7 @@ pub enum TypeLiteral {
 pub struct FunctionTypeParameter {
     pub name: Option<String>,
     pub ty: TypeExpr,
+    pub optional: bool,
 }
 
 const MAX_DEPTH: usize = 32;
@@ -60,6 +61,44 @@ impl TypeExpr {
         };
 
         (Self::parse(ty).map(Some).ok_or(()), remainder.trim())
+    }
+
+    pub(crate) fn names(&self) -> Vec<&str> {
+        let mut names = Vec::new();
+
+        self.collect_names(&mut names);
+
+        names
+    }
+
+    fn collect_names<'a>(&'a self, names: &mut Vec<&'a str>) {
+        match self {
+            Self::Name { name, arguments } => {
+                names.push(name);
+                for argument in arguments {
+                    argument.collect_names(names);
+                }
+            }
+            Self::Union(items) | Self::Tuple(items) => {
+                for item in items {
+                    item.collect_names(names);
+                }
+            }
+            Self::Literal(_) => {}
+            Self::Guard { ty, .. } => ty.collect_names(names),
+            Self::Function {
+                parameters,
+                returns,
+            } => {
+                for parameter in parameters {
+                    parameter.ty.collect_names(names);
+                }
+
+                if let Some(returns) = returns {
+                    returns.collect_names(names);
+                }
+            }
+        }
     }
 }
 
@@ -93,9 +132,10 @@ impl fmt::Display for TypeExpr {
             } => {
                 let parameters: Vec<String> = parameters
                     .iter()
-                    .map(|parameter| match &parameter.name {
-                        Some(name) => format!("{name}: {}", parameter.ty),
-                        None => parameter.ty.to_string(),
+                    .map(|parameter| match (&parameter.name, parameter.optional) {
+                        (Some(name), true) => format!("{name}?: {}", parameter.ty),
+                        (Some(name), false) => format!("{name}: {}", parameter.ty),
+                        (None, _) => parameter.ty.to_string(),
                     })
                     .collect();
 
@@ -248,10 +288,10 @@ impl Parser<'_> {
         }
 
         loop {
-            let name = self.parameter_name();
+            let (name, optional) = self.parameter_name();
             let ty = self.parse_union(depth + 1)?;
 
-            parameters.push(FunctionTypeParameter { name, ty });
+            parameters.push(FunctionTypeParameter { name, ty, optional });
 
             if self.consume(b')') {
                 return Some(parameters);
@@ -263,7 +303,8 @@ impl Parser<'_> {
         }
     }
 
-    fn parameter_name(&mut self) -> Option<String> {
+    /// The `name:` or `name?:` before a parameter type, with whether it is optional.
+    fn parameter_name(&mut self) -> (Option<String>, bool) {
         self.skip_whitespace();
 
         let start = self.at;
@@ -277,14 +318,18 @@ impl Parser<'_> {
         }
 
         let end = self.at;
+        let optional = end > start && self.consume(b'?');
 
         if end > start && self.consume(b':') {
-            return String::from_utf8(self.text[start..end].to_vec()).ok();
+            return (
+                String::from_utf8(self.text[start..end].to_vec()).ok(),
+                optional,
+            );
         }
 
         self.at = start;
 
-        None
+        (None, false)
     }
 
     fn parse_string(&mut self) -> Option<String> {
@@ -338,12 +383,12 @@ impl Parser<'_> {
 
         self.skip_whitespace();
 
-        let ends = self
+        let is_word_end = self
             .text
             .get(self.at + word.len())
             .is_none_or(|&byte| !Self::is_name_byte(byte));
 
-        if self.at > save && self.text[self.at..].starts_with(word) && ends {
+        if self.at > save && self.text[self.at..].starts_with(word) && is_word_end {
             self.at += word.len();
 
             return true;

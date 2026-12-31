@@ -7,7 +7,7 @@ pub(crate) use path::{ImportTarget, RelativePath};
 use summary::FileSummary;
 
 use crate::analyzer::Analyzer;
-use crate::database::Annotate;
+use crate::database::CommentSource;
 use crate::ide::{Hover, HoverKind, Location};
 use crate::model::Documentation;
 
@@ -30,9 +30,11 @@ impl<'w> Analyzer<'w> {
         };
         let mut description = FileSummary::new(self, target).text();
 
-        if let Some(header) = self.file_header(target) {
+        let header = self.file_header(target).unwrap_or_default();
+
+        if let Some(header_description) = &header.description {
             description.push_str("\n\n");
-            description.push_str(&header);
+            description.push_str(header_description);
         }
 
         Some(Hover {
@@ -44,7 +46,7 @@ impl<'w> Analyzer<'w> {
             kind: HoverKind::Sentence,
             documentation: Some(Documentation {
                 description: Some(description),
-                examples: Vec::new(),
+                examples: header.examples,
             }),
         })
     }
@@ -81,6 +83,35 @@ impl<'w> Analyzer<'w> {
             })
     }
 
+    #[must_use]
+    pub fn module_bindings(&self, uri: &Uri) -> Vec<(String, Uri)> {
+        let db = self.workspace().db();
+        let Some(file) = self.workspace().file(uri) else {
+            return Vec::new();
+        };
+        let Some(ast) = file.parse(db).ast() else {
+            return Vec::new();
+        };
+
+        file.imports(db)
+            .dependencies()
+            .filter_map(|import| {
+                let NodeKind::Import(node) = ast.kind(import.node) else {
+                    return None;
+                };
+
+                if ast.span(node.name).is_empty() {
+                    return None;
+                }
+
+                let name = ast.text(node.name)?;
+                let target = self.import_target(file, import)?;
+
+                Some((name.to_owned(), target.uri(db).clone()))
+            })
+            .collect()
+    }
+
     fn import_target(self, file: SourceFile, import: &Import) -> Option<SourceFile> {
         let db = self.workspace().db();
 
@@ -101,23 +132,31 @@ impl<'w> Analyzer<'w> {
         Some(path.span())
     }
 
-    fn file_header(self, target: SourceFile) -> Option<String> {
+    #[must_use]
+    pub fn file_documentation(&self, uri: &Uri) -> Option<Documentation> {
+        self.file_header(self.workspace().file(uri)?)
+    }
+
+    fn file_header(self, target: SourceFile) -> Option<Documentation> {
         let db = self.workspace().db();
         let ast = target.parse(db).ast()?;
         let block = target.comments(db).blocks.first()?;
-        let starts_file = ast.lines().line(block.spans.first()?.start) == 1;
+        let is_file_start = ast.lines().line(block.spans.first()?.start) == 1;
 
-        starts_file.then(|| block.doc.description.clone()).flatten()
+        is_file_start.then(|| Documentation {
+            description: block.doc.description.clone(),
+            examples: block.doc.examples.clone(),
+        })
     }
 
     fn relative_label(file: &Uri, target: &Uri) -> String {
-        let path = target.path();
-        let folder = file
-            .path()
-            .rsplit_once('/')
-            .map_or("", |(folder, _)| folder);
+        let file_path = file.comparable_path();
+        let folder = file_path.rsplit_once('/').map_or("", |(folder, _)| folder);
 
-        path.strip_prefix(folder)
+        target
+            .comparable_path()
+            .starts_with(folder)
+            .then(|| &target.path()[folder.len()..])
             .and_then(|remainder| remainder.strip_prefix('/'))
             .filter(|_| !folder.is_empty())
             .map_or_else(|| target.label(), str::to_owned)

@@ -1,6 +1,3 @@
-//! Unity's bakes of the test setup's fonts (text-mesh-test-support): its export for the fonts the setup bakes, the
-//! recordings in `tests/fixtures/unity` for the others.
-
 #![allow(dead_code)]
 
 pub mod comparison;
@@ -29,12 +26,10 @@ pub struct Recording {
     pub face: RecordedFace,
     pub glyphs: Vec<RecordedGlyph>,
     pub atlases: Vec<String>,
-    /// The folder of the `atlases`.
     #[serde(skip)]
     pub atlas_folder: PathBuf,
 }
 
-/// A font of the test setup's export (`text-mesh.json`), baked by the setup with the settings of a recording.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ExportedFont {
@@ -88,7 +83,6 @@ pub struct RecordedGlyph {
     pub atlas: u8,
 }
 
-/// An 8-bit image decoded from a recorded PNG, rows from the top.
 #[derive(Debug, Clone)]
 pub struct RecordedImage {
     pub width: usize,
@@ -106,10 +100,6 @@ impl RecordedImage {
     }
 }
 
-/// The font `data` built with `settings`.
-///
-/// # Panics
-/// When the font doesn't parse or build.
 pub fn build_font(data: &[u8], settings: FontBuildSettings) -> BuiltFont {
     FontBuilder::new(data, settings)
         .expect("the font parses")
@@ -123,19 +113,16 @@ pub fn fixtures_dir() -> PathBuf {
         .join("fixtures/unity")
 }
 
-/// What Unity's FontEngine bakes from each font of the test setup, by name: the fonts the setup bakes from its export
-/// (`baked_fonts`), the others from their recordings (`recorded_fonts`, refreshed first with `REFRESH_REFERENCE` set).
-pub fn recordings() -> Vec<Recording> {
-    let mut recordings = baked_fonts();
+pub fn read_recordings() -> Vec<Recording> {
+    let mut recordings = read_baked_fonts();
 
-    recordings.extend(recorded_fonts());
+    recordings.extend(read_recorded_fonts());
     recordings.sort_by(|first, second| first.name.cmp(&second.name));
 
     recordings
 }
 
-/// The fonts the test setup bakes (no `atlases` of their own in `setup.json`), as its export has them.
-pub fn baked_fonts() -> Vec<Recording> {
+pub fn read_baked_fonts() -> Vec<Recording> {
     let folder = text_mesh_test_support::folder();
     let setup = read_json(&text_mesh_test_support::setup_file());
     let baked: Vec<&str> = setup["fonts"]
@@ -160,7 +147,7 @@ pub fn baked_fonts() -> Vec<Recording> {
             atlas_width: font.atlas_width,
             atlas_height: font.atlas_height,
             render_mode: font.render_mode,
-            face: serde_json::from_value(camel_case_keys(font.face)).expect("the export's face"),
+            face: serde_json::from_value(to_camel_case_keys(font.face)).expect("the export's face"),
             glyphs: font.characters,
             atlases: font.atlases,
             atlas_folder: folder.join("atlases"),
@@ -168,8 +155,7 @@ pub fn baked_fonts() -> Vec<Recording> {
         .collect()
 }
 
-/// Unity's recordings of the test setup's other fonts: the given and bundled ones, baked again from their sources.
-pub fn recorded_fonts() -> Vec<Recording> {
+pub fn read_recorded_fonts() -> Vec<Recording> {
     text_mesh_test_support::refresh_reference("fonts", |reference, setup| {
         reference.record_fonts(setup, &fixtures_dir())
     });
@@ -205,8 +191,7 @@ fn read_json(path: &Path) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-/// `value` with the first letter of each key in lower case: the export's `face` names its fields as TMP's `FaceInfo`.
-fn camel_case_keys(value: Value) -> Value {
+fn to_camel_case_keys(value: Value) -> Value {
     let Value::Object(fields) = value else {
         return value;
     };
@@ -250,7 +235,6 @@ impl Recording {
         RenderMode::from_unity(self.render_mode).expect("a known render mode")
     }
 
-    /// The recording's settings, with its characters in the order the setup lists for them (ascending).
     pub fn settings(&self) -> FontBuildSettings {
         let characters = self
             .glyphs

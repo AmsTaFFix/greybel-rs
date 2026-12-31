@@ -1,7 +1,7 @@
 [package]
 name = "greybel-lsp"
 description = "MiniScript, Greybel, and GreyScript language server with LSP messaging and client-hosted or native filesystem providers"
-version = "0.1.1"
+version = "1.0.2"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,7 @@ doctest = false
 [dependencies]
 greybel-core.workspace = true
 greybel-documents.workspace = true
+greybel-library.workspace = true
 greybel-project.workspace = true
 greybel-type-analyzer.workspace = true
 greyscript-meta.workspace = true
@@ -21,6 +22,9 @@ greybel-transpiler.workspace = true
 gen-lsp-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+typecast-core.workspace = true
+typecast-json.workspace = true
+typedef-core.workspace = true
 rustc-hash.workspace = true
 thiserror.workspace = true
 
@@ -29,6 +33,7 @@ greybel-documents-fs-provider.workspace = true
 
 [dev-dependencies]
 greybel-test-support = { workspace = true, features = ["lsp"] }
+salsa.workspace = true
 
 [lints]
 workspace = true
@@ -36,3 +41,7 @@ workspace = true
 [[test]]
 name = "main"
 path = "tests/main.rs"
+
+[[test]]
+name = "memory"
+path = "tests/memory.rs"

@@ -1,30 +1,30 @@
 use std::rc::Rc;
 
-use duplex_test_support::local::run_local;
+use duplex_scheduler::ManualClock;
 use greybel_test_support::future::block_on;
 use greybel_test_support::greyhack;
-use greybel_test_support::interpreter::snapshot_options;
+use greybel_test_support::interpreter::create_snapshot_options;
+use greybel_test_support::local::run_local;
 use greyhack_behaviour::ServiceId;
-use greyhack_world::{DatabaseOpen, PlayerOptions, World};
+use greyhack_world::{PlayerOptions, World, WorldDatabase};
 use greyhack_world_core::Database;
 use greyhack_world_economy::TransferFailure;
 use greyhack_world_operations::WorldServer;
-use scheduler::ManualClock;
 
 use crate::support::economy::{
-    add_subwallet, ether, minutes, subwallet, world_with_ether_created_by_test,
+    add_subwallet, create_subwallet, create_test_owned_ether_world, find_ether, parse_minutes,
 };
 use crate::support::scripts::{run_code_in, run_on_host};
 
 #[test]
 fn should_transfer_balance_and_record_both_transaction_sides() {
     let mut world = block_on(World::new(&PlayerOptions::default())).expect("a world");
-    let coin = ether(&world);
+    let coin = find_ether(&world);
 
-    add_subwallet(&mut world, &subwallet(coin, "alice", 10.0));
-    add_subwallet(&mut world, &subwallet(coin, "bob", 0.0));
+    add_subwallet(&mut world, &create_subwallet(coin, "alice", 10.0));
+    add_subwallet(&mut world, &create_subwallet(coin, "bob", 0.0));
 
-    let result = block_on(world.modules.economy.wallets.transaction(
+    let result = block_on(world.modules.economy.wallets.transfer(
         coin,
         "alice",
         "bob",
@@ -73,17 +73,17 @@ fn should_transfer_balance_and_record_both_transaction_sides() {
 #[test]
 fn should_reject_a_transaction_with_insufficient_funds() {
     let mut world = block_on(World::new(&PlayerOptions::default())).expect("a world");
-    let coin = ether(&world);
+    let coin = find_ether(&world);
 
-    add_subwallet(&mut world, &subwallet(coin, "alice", 1.0));
-    add_subwallet(&mut world, &subwallet(coin, "bob", 0.0));
+    add_subwallet(&mut world, &create_subwallet(coin, "alice", 1.0));
+    add_subwallet(&mut world, &create_subwallet(coin, "bob", 0.0));
 
     let result = block_on(
         world
             .modules
             .economy
             .wallets
-            .transaction(coin, "alice", "bob", 2, "date"),
+            .transfer(coin, "alice", "bob", 2, "date"),
     )
     .unwrap();
 
@@ -93,12 +93,12 @@ fn should_reject_a_transaction_with_insufficient_funds() {
 #[test]
 fn should_mine_into_the_subwallet_and_stop_at_the_supply_limit() {
     let mut world = block_on(World::new(&PlayerOptions::default())).expect("a world");
-    let coin = ether(&world);
+    let coin = find_ether(&world);
     let mut target = block_on(world.modules.economy.coins.coin(coin))
         .unwrap()
         .unwrap();
 
-    add_subwallet(&mut world, &subwallet(coin, "alice", 0.0));
+    add_subwallet(&mut world, &create_subwallet(coin, "alice", 0.0));
     target.max_supply = target.mined_coins + target.reward;
     block_on(world.modules.economy.coins.save_coin(&target)).unwrap();
 
@@ -119,15 +119,15 @@ fn should_mine_into_the_subwallet_and_stop_at_the_supply_limit() {
 #[test]
 fn should_delete_a_subwallet_and_reduce_the_mined_total() {
     let mut world = block_on(World::new(&PlayerOptions::default())).expect("a world");
-    let coin = ether(&world);
+    let coin = find_ether(&world);
     let before = block_on(world.modules.economy.coins.coin(coin))
         .unwrap()
         .unwrap()
         .mined_coins;
 
-    add_subwallet(&mut world, &subwallet(coin, "alice", 4.0));
+    add_subwallet(&mut world, &create_subwallet(coin, "alice", 4.0));
 
-    let deleted = block_on(
+    let delete_succeeded = block_on(
         world
             .modules
             .economy
@@ -136,7 +136,7 @@ fn should_delete_a_subwallet_and_reduce_the_mined_total() {
     )
     .unwrap();
 
-    assert!(deleted);
+    assert!(delete_succeeded);
     assert!(
         block_on(world.modules.economy.wallets.subwallet(coin, "alice"))
             .unwrap()
@@ -154,14 +154,14 @@ fn should_delete_a_subwallet_and_reduce_the_mined_total() {
 #[test]
 fn should_keep_other_coin_handles_stable_after_deleting_a_coin() {
     let world = block_on(World::new(&PlayerOptions::default())).expect("a world");
-    let ether = ether(&world);
+    let ether = find_ether(&world);
     let bitcoin = block_on(world.modules.economy.coins.coin_by_name("Bitcoin"))
         .unwrap()
         .unwrap()
         .id;
-    let deleted = block_on(world.modules.economy.mine_jobs.delete_coin("Ether")).unwrap();
+    let delete_succeeded = block_on(world.modules.economy.mine_jobs.delete_coin("Ether")).unwrap();
 
-    assert!(deleted);
+    assert!(delete_succeeded);
     assert!(
         block_on(world.modules.economy.coins.coin(ether))
             .unwrap()
@@ -196,15 +196,14 @@ fn should_reset_a_wallet_password_and_log_in_with_the_new_one() {
     let code = r#"
 chain = include_lib("/lib/blockchain.so")
 wallet = chain.create_wallet("test", "test")
-get_greybel_util().tick(86401)
+__get_internal_greybel().tick(86401)
 print wallet.reset_password("newpass")
 print chain.login_wallet("test", "newpass") != null
 "#;
     let world = block_on(World::new(&PlayerOptions::default())).expect("a world");
 
     block_on(world.tick(86_401)).unwrap();
-    // Keep the unrelated empty-queue next_due_at conversion failure out of this native API test.
-    block_on(world.modules.services.restart.schedule(
+    block_on(world.modules.services.restart_routine.schedule(
         world.handle.time_seconds() + 86_402,
         world.handle.player(),
         ServiceId::Ssh,
@@ -219,7 +218,7 @@ print chain.login_wallet("test", "newpass") != null
 
 #[test]
 fn should_mine_and_delete_a_subwallet_through_the_native_api() {
-    let world = world_with_ether_created_by_test();
+    let world = create_test_owned_ether_world();
     let code = r#"
 chain = include_lib("/lib/blockchain.so")
 wallet = chain.create_wallet("test", "test")
@@ -243,7 +242,7 @@ print coin.get_subwallet("alice")
 
 #[test]
 fn should_return_the_players_coin_name() {
-    let world = world_with_ether_created_by_test();
+    let world = create_test_owned_ether_world();
 
     let (output, error, _) = run_on_host(
         "print include_lib(\"/lib/blockchain.so\").get_coin_name(\"test\", \"test\")",
@@ -257,7 +256,7 @@ fn should_return_the_players_coin_name() {
 
 #[test]
 fn should_delete_a_coin_through_the_native_api() {
-    let world = world_with_ether_created_by_test();
+    let world = create_test_owned_ether_world();
     let code =
         "print include_lib(\"/lib/blockchain.so\").delete_coin(\"Ether\", \"test\", \"test\")";
 
@@ -272,12 +271,10 @@ fn should_delete_a_coin_through_the_native_api() {
     );
 }
 
-/// `mining` responds once its job wins one of the coin's rounds: with the round due in an hour of world time, the
-/// program waits while the world ticks there.
 #[test]
 fn should_respond_to_mining_once_its_job_wins_a_round() {
-    let world = world_with_ether_created_by_test();
-    let coin = ether(&world);
+    let world = create_test_owned_ether_world();
+    let coin = find_ether(&world);
     let start = world.date();
     let now = world.handle.time_seconds();
     let mut target = block_on(world.modules.economy.coins.coin(coin))
@@ -298,36 +295,38 @@ print sub.mining
 print sub.get_balance
 print current_date
 "#;
-    let printed = run_local(async {
+    let printed_output = run_local(async {
         let server = WorldServer::with_database(
             world,
-            Database::in_memory().await.expect("an in-memory database"),
+            Database::open_in_memory()
+                .await
+                .expect("an in-memory database"),
             Rc::new(ManualClock::advance_on_sleep()),
         )
         .await
         .expect("the world is written to the database");
-        let (stdout, options) = snapshot_options();
+        let (stdout, options) = create_snapshot_options();
         let error =
-            greyhack::run_in(&server, code, &PlayerOptions::default().user, true, options).await;
+            greyhack::run_in_server(&server, code, &PlayerOptions::default().user, true, options)
+                .await;
 
         assert_eq!(error, None);
 
         stdout.text()
     });
-    let lines: Vec<&str> = printed.lines().collect();
+    let lines: Vec<&str> = printed_output.lines().collect();
 
     assert_eq!(lines[..2], ["1", "1"]);
     assert!(
-        minutes(lines[2]) >= minutes(&start) + 60,
+        parse_minutes(lines[2]) >= parse_minutes(&start) + 60,
         "{} is an hour after {start}",
         lines[2]
     );
 }
 
-/// `set_address` answers the game's text for an address with no network, which the native returns.
 #[test]
 fn should_answer_the_games_text_for_a_coin_address_without_a_network() {
-    let world = world_with_ether_created_by_test();
+    let world = create_test_owned_ether_world();
     let code = r#"
 chain = include_lib("/lib/blockchain.so")
 wallet = chain.create_wallet("test", "test")
@@ -346,11 +345,9 @@ print coin.get_address
     );
 }
 
-/// A coin's reward is 1 to 100,000,000 whole coins and its mining cycle 1 to 2160 whole hours
-/// (`CoinIntrinsics.set_reward`, `set_cycle_mining`).
 #[test]
 fn should_keep_a_coins_reward_and_cycle_within_the_games_limits() {
-    let world = world_with_ether_created_by_test();
+    let world = create_test_owned_ether_world();
     let code = r#"
 chain = include_lib("/lib/blockchain.so")
 wallet = chain.create_wallet("test", "test")

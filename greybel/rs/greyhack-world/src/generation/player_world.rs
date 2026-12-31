@@ -1,20 +1,19 @@
 use greyhack_behaviour::{
-    DeviceKind, Gender, NetworkKind, Rng, Word, main_router_address, position_for_ip,
+    DeviceKind, Gender, NetworkKind, Rng, Word, calculate_position_for_ip,
+    create_main_router_address,
 };
 use greyhack_world_core::{
     ComputerId, Database, LanPlace, LayoutFailure, NetworkDraft, Person, PersonId, Result,
     WorldError,
 };
 use greyhack_world_creation::{
-    DeviceLayout, RepositoryDraft, assign_player_libraries, kernel_router,
+    DeviceLayout, RepositoryDraft, assign_player_libraries, generate_kernel_router,
 };
 use greyhack_world_libraries::RouterDraft;
 
 use super::{PlayerOptions, WorldOptions, preset};
 use crate::World;
 
-/// Creates the player world in `db` in one transaction: default repository and coins, player router
-/// and computer, bank account, and mail.
 async fn insert_custom_player_network(
     world: &World,
     player: &PlayerOptions,
@@ -66,7 +65,7 @@ async fn generate_player_network(
             public_ip: player.public_ip.clone(),
             domain: String::new(),
             contact: None,
-            position: position_for_ip(&player.public_ip),
+            position: calculate_position_for_ip(&player.public_ip),
         })
         .await?;
 
@@ -78,19 +77,25 @@ async fn generate_player_network(
         .await?;
 
     let essid = Some(format!("{}_net", player.computer_name));
-    let router_ip = main_router_address(0);
-    let bssid = Some(player_rng.mac());
+    let router_ip = create_main_router_address(0);
+    let bssid = Some(player_rng.draw_mac());
     let wifi_password = Word::Password.generate(player_rng);
-    let kernel = kernel_router(player_rng);
-    let root_password =
-        Word::Password.generate(&mut Rng::root_password(options.seed, &player.public_ip));
-    let computer = world.modules.creation.network_generation.router_computer(
+    let kernel = generate_kernel_router(player_rng);
+    let root_password = Word::Password.generate(&mut Rng::derive_root_password_rng(
+        options.seed,
         &player.public_ip,
-        DeviceKind::Router,
-        &router_ip,
-        &root_password,
-        *kernel,
-    );
+    ));
+    let computer = world
+        .modules
+        .creation
+        .network_generation
+        .generate_router_computer(
+            &player.public_ip,
+            DeviceKind::Router,
+            &router_ip,
+            &root_password,
+            *kernel,
+        );
     let router = world
         .modules
         .creation
@@ -111,7 +116,7 @@ async fn generate_player_network(
 
     world.handle.world_mut().player_person = insert_player_person(world, player).await?;
 
-    let mut computer = preset::player_computer(player);
+    let mut computer = preset::create_player_computer(player);
 
     assign_player_libraries(&mut computer, player_rng);
     world
@@ -134,24 +139,24 @@ async fn generate_player_network(
         .insert_full_computer(
             &computer,
             network,
-            &LanPlace::computer_under(router.computer(), router, &router_ip),
+            &LanPlace::new_computer(router.computer(), router, &router_ip),
         )
         .await?;
     world.modules.libraries.check.ensure().await?;
-    world.modules.economy.daily_upkeep.ensure().await?;
+    world.modules.economy.daily_upkeep.ensure_schedule().await?;
     world.commit().await?;
 
     Ok(())
 }
 
-pub(crate) async fn player_world(options: &WorldOptions, db: Database) -> Result<World> {
+pub(crate) async fn generate_player_world(options: &WorldOptions, db: Database) -> Result<World> {
     let mut rng = Rng::new(options.seed);
     let mut player_rng = rng.fork("player");
     let mut repo_rng = rng.fork("apt");
     let mut chain_rng = rng.fork("blockchain");
     let player = &options.player;
     let time = greyhack_behaviour::parse_date(&player.date);
-    let world = World::on(db, options.seed, ComputerId(0), time);
+    let world = World::from_database(db, options.seed, ComputerId(0), time);
 
     world.handle.world_mut().rng = rng;
     world.begin().await?;
@@ -165,7 +170,7 @@ pub(crate) async fn player_world(options: &WorldOptions, db: Database) -> Result
             .await?;
     }
 
-    let repository = RepositoryDraft::default_repository(&mut repo_rng)
+    let repository = RepositoryDraft::generate_default(&mut repo_rng)
         .store(&world.modules.libraries.generator)
         .await?;
 
@@ -176,9 +181,9 @@ pub(crate) async fn player_world(options: &WorldOptions, db: Database) -> Result
         .insert_repository(&repository)
         .await?;
 
-    // New-game players have no currencies. Sandbox defaults apply only outside mirrored worlds.
+    // New-game players have no currencies; sandbox defaults apply only outside mirrored worlds.
     if player.network.is_none() {
-        for draft in greyhack_world_economy::default_coins(&mut chain_rng, &player.date) {
+        for draft in greyhack_world_economy::generate_default_coins(&mut chain_rng, &player.date) {
             let coin = world
                 .modules
                 .economy
@@ -202,7 +207,7 @@ pub(crate) async fn player_world(options: &WorldOptions, db: Database) -> Result
             .modules
             .economy
             .bank
-            .add_bank(bank_number, &player.password, player.bank_money)
+            .add_bank(bank_number, &player.password, player.bank_balance)
             .await?;
     }
 
@@ -229,7 +234,6 @@ pub(crate) async fn player_world(options: &WorldOptions, db: Database) -> Result
     Ok(world)
 }
 
-/// Inserts the player person and accounts from `player`.
 async fn insert_player_person(world: &World, player: &PlayerOptions) -> Result<PersonId> {
     let person = world
         .modules

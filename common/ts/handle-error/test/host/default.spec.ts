@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { provider, reporter } from "../../src/host/default.js";
+import { createReporter, reporter } from "../../src/host/default.js";
 import { has, invoke } from "../../src/utils/methods.js";
-import { captureTasks, thrownBy } from "../support/capture-tasks.js";
-import { withGlobal } from "../support/globals.js";
+import { captureTasks, getThrownError } from "../support/capture-tasks.js";
+import { runWithGlobal } from "../support/globals.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -13,17 +13,17 @@ describe("default host", () => {
     it("should carry a registered handler", () => {
       const target = reporter;
 
-      const registered = has(target);
+      const hasHandler = has(target);
 
-      expect(registered).toBe(true);
+      expect(hasHandler).toBe(true);
     });
   });
 
-  describe("provider", () => {
+  describe("createReporter", () => {
     it("should build a new reporter on every call", () => {
-      const first = provider();
+      const first = createReporter();
 
-      const second = provider();
+      const second = createReporter();
 
       expect(second).not.toBe(first);
       expect(has(second)).toBe(true);
@@ -32,97 +32,97 @@ describe("default host", () => {
 
   describe("with queueMicrotask", () => {
     it("should accept the error", () => {
-      const { scheduler } = captureTasks();
-      vi.stubGlobal("queueMicrotask", scheduler);
-      const host = provider();
+      const { scheduleTask } = captureTasks();
+      vi.stubGlobal("queueMicrotask", scheduleTask);
+      const host = createReporter();
 
-      const reported = invoke(host, new Error("boom"));
+      const acceptanceResult = invoke(host, new Error("boom"));
 
-      expect(reported).toBe(true);
+      expect(acceptanceResult).toBe(true);
     });
 
     it("should rethrow the error from a microtask", () => {
-      const { tasks, scheduler } = captureTasks();
-      vi.stubGlobal("queueMicrotask", scheduler);
-      const host = provider();
+      const { tasks, scheduleTask } = captureTasks();
+      vi.stubGlobal("queueMicrotask", scheduleTask);
+      const host = createReporter();
       const failure = new Error("boom");
 
       invoke(host, failure);
 
-      expect(tasks.map(thrownBy)).toEqual([failure]);
+      expect(tasks.map(getThrownError)).toEqual([failure]);
     });
 
     it("should not throw before the microtask runs", () => {
-      const { scheduler } = captureTasks();
-      vi.stubGlobal("queueMicrotask", scheduler);
-      const host = provider();
+      const { scheduleTask } = captureTasks();
+      vi.stubGlobal("queueMicrotask", scheduleTask);
+      const host = createReporter();
 
-      const act = (): boolean => invoke(host, new Error("boom"));
+      const invokeReporter = (): boolean => invoke(host, new Error("boom"));
 
-      expect(act).not.toThrow();
+      expect(invokeReporter).not.toThrow();
     });
 
     it("should rethrow the same non-error value", () => {
-      const { tasks, scheduler } = captureTasks();
-      vi.stubGlobal("queueMicrotask", scheduler);
-      const host = provider();
+      const { tasks, scheduleTask } = captureTasks();
+      vi.stubGlobal("queueMicrotask", scheduleTask);
+      const host = createReporter();
       const failure = "plain string";
 
       invoke(host, failure);
 
-      expect(thrownBy(tasks[0])).toBe(failure);
+      expect(getThrownError(tasks[0])).toBe(failure);
     });
   });
 
   describe("without queueMicrotask", () => {
     it("should rethrow the error from process.nextTick", () => {
       vi.stubGlobal("queueMicrotask", undefined);
-      const { tasks, scheduler } = captureTasks();
-      const host = provider();
+      const { tasks, scheduleTask } = captureTasks();
+      const host = createReporter();
       const failure = new Error("boom");
 
-      const reported = withGlobal("process", { nextTick: scheduler }, () =>
+      const acceptanceResult = runWithGlobal("process", { nextTick: scheduleTask }, () =>
         invoke(host, failure),
       );
 
-      expect(reported).toBe(true);
-      expect(tasks.map(thrownBy)).toEqual([failure]);
+      expect(acceptanceResult).toBe(true);
+      expect(tasks.map(getThrownError)).toEqual([failure]);
     });
 
     it("should keep the mechanism it chose on its first report", () => {
       vi.stubGlobal("queueMicrotask", undefined);
       const nextTick = captureTasks();
       const microtasks = captureTasks();
-      const host = provider();
-      withGlobal("process", { nextTick: nextTick.scheduler }, () =>
+      const host = createReporter();
+      runWithGlobal("process", { nextTick: nextTick.scheduleTask }, () =>
         invoke(host, new Error("first")),
       );
-      vi.stubGlobal("queueMicrotask", microtasks.scheduler);
+      vi.stubGlobal("queueMicrotask", microtasks.scheduleTask);
       const failure = new Error("second");
 
-      withGlobal("process", { nextTick: nextTick.scheduler }, () =>
+      runWithGlobal("process", { nextTick: nextTick.scheduleTask }, () =>
         invoke(host, failure),
       );
 
       expect(microtasks.tasks).toEqual([]);
-      expect(thrownBy(nextTick.tasks[1])).toBe(failure);
+      expect(getThrownError(nextTick.tasks[1])).toBe(failure);
     });
   });
 
   describe("without queueMicrotask and process.nextTick", () => {
     it("should rethrow the error from a timer", () => {
       vi.stubGlobal("queueMicrotask", undefined);
-      const { tasks, scheduler } = captureTasks();
-      vi.stubGlobal("setTimeout", scheduler);
-      const host = provider();
+      const { tasks, scheduleTask } = captureTasks();
+      vi.stubGlobal("setTimeout", scheduleTask);
+      const host = createReporter();
       const failure = new Error("boom");
 
-      const reported = withGlobal("process", undefined, () =>
+      const acceptanceResult = runWithGlobal("process", undefined, () =>
         invoke(host, failure),
       );
 
-      expect(reported).toBe(true);
-      expect(tasks.map(thrownBy)).toEqual([failure]);
+      expect(acceptanceResult).toBe(true);
+      expect(tasks.map(getThrownError)).toEqual([failure]);
     });
   });
 });

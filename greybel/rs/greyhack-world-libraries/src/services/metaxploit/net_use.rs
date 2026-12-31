@@ -1,14 +1,13 @@
-//! Opening a `metaxploit.net_use` session (`MetaExploitIntrinsics.net_use`).
-
-use greyhack_behaviour::{FileKind, LanFailure, is_device, is_lan_ip, is_valid_ip, library_path};
+use greyhack_behaviour::{
+    FileKind, KERNEL_ROUTER, LanFailure, is_device, is_lan_ip, is_valid_ip, to_library_path,
+};
 use greyhack_world_core::systems::network::reach::is_closed;
 use greyhack_world_core::{ComputerId, Result, RouterId, WorldError};
 
 use crate::{Metaxploit, NetUseFailure, NetUseSession};
 
-/// Methods of [`World`] for exploits metaxploit net use.
 impl Metaxploit {
-    async fn router_session(
+    async fn create_router_session(
         &self,
         lan: bool,
         address: &str,
@@ -18,12 +17,12 @@ impl Metaxploit {
             let device = self
                 .networks
                 .lan
-                .lan(router.network)
+                .build_lan(router.network)
                 .await?
                 .and_then(|lan| {
                     lan.find(address)
                         .filter(|node| is_device(lan.node(*node).kind))
-                        .map(|node| RouterId::of(lan.node(node).key))
+                        .map(|node| RouterId::from_computer(lan.node(node).key))
                 });
             let Some(device) = device else {
                 return Ok(None);
@@ -34,15 +33,23 @@ impl Metaxploit {
             router.id
         };
 
-        return Ok(self
-            .networks
-            .routers
-            .kernel_library(kernel)
+        let Some(file) = self.networks.routers.find_kernel_file(kernel).await? else {
+            return Ok(None);
+        };
+
+        if !self
+            .computers
+            .startup
+            .is_valid_library(&file, KERNEL_ROUTER)
             .await?
-            .map(|_| NetUseSession::Router {
-                router: kernel,
-                address: address.to_owned(),
-            }));
+        {
+            return Ok(None);
+        }
+
+        Ok(Some(NetUseSession::Router {
+            router: kernel,
+            address: address.to_owned(),
+        }))
     }
 
     pub async fn net_use(
@@ -55,7 +62,7 @@ impl Metaxploit {
             return Ok(Err(NetUseFailure::InvalidAddress));
         }
 
-        let Some(computer) = self.computers.computer(from).await? else {
+        let Some(computer) = self.computers.find_computer(from).await? else {
             return Ok(Ok(None));
         };
         let lan = is_lan_ip(address);
@@ -63,11 +70,11 @@ impl Metaxploit {
             computer.router
         } else {
             self.network_generation
-                .router_or_generate(&self.world, address)
+                .find_or_generate_router(&self.world, address)
                 .await?
         };
         let Some(router) = (match router {
-            Some(router) => self.networks.router(router).await?,
+            Some(router) => self.networks.find_router(router).await?,
             None => None,
         }) else {
             return Ok(Err(NetUseFailure::UnknownAddress));
@@ -82,18 +89,17 @@ impl Metaxploit {
             return Ok(Err(NetUseFailure::MainRouterDown));
         }
 
-        // `ScriptsUtil.IsFirewallBlocking`: computers can reach their own addresses.
         let source = if lan {
             computer.local_ip.clone()
         } else {
-            self.networks.topology.public_ip(from).await?
+            self.networks.topology.read_public_ip(from).await?
         };
         let firewall = if source == address {
             None
         } else {
             self.networks
                 .reach
-                .firewall_ping_status(router.network, &source, address, port)
+                .check_firewall_ping_status(router.network, &source, address, port)
                 .await?
         };
 
@@ -102,17 +108,18 @@ impl Metaxploit {
         }
 
         if port == 0 {
-            return Ok(Ok(self.router_session(lan, address, &router).await?));
+            return Ok(Ok(self
+                .create_router_session(lan, address, &router)
+                .await?));
         }
 
         if let Some(failure) = firewall {
             return Ok(Err(NetUseFailure::Lan(failure)));
         }
 
-        let Some(lan_tree) = self.networks.lan.lan(router.network).await? else {
+        let Some(lan_tree) = self.networks.lan.build_lan(router.network).await? else {
             return Ok(Err(NetUseFailure::UnknownComputer));
         };
-        // Resolve the computer and its listening service port.
         let (target, internal) = if lan {
             let Some(node) = lan_tree.find(address) else {
                 return Ok(Err(NetUseFailure::UnknownComputer));
@@ -120,7 +127,11 @@ impl Metaxploit {
             let node = lan_tree.node(node);
 
             if is_device(node.kind) {
-                let table = self.networks.lan.port_table(RouterId::of(node.key)).await?;
+                let table = self
+                    .networks
+                    .lan
+                    .build_port_table(RouterId::from_computer(node.key))
+                    .await?;
                 let Some(entry) = table.iter().find(|entry| entry.number == port) else {
                     return Ok(Err(NetUseFailure::MissingPort));
                 };
@@ -132,7 +143,7 @@ impl Metaxploit {
                 return Ok(Err(NetUseFailure::MissingPort));
             }
         } else {
-            let table = self.networks.lan.port_table(router.id).await?;
+            let table = self.networks.lan.build_port_table(router.id).await?;
             let Some(entry) = table.iter().find(|entry| entry.number == port) else {
                 return Ok(Err(NetUseFailure::MissingPort));
             };
@@ -148,10 +159,11 @@ impl Metaxploit {
             (lan_tree.node(node).key, entry.port.number)
         };
 
-        self.service_session(from, target, internal, port).await
+        self.create_service_session(from, target, internal, port)
+            .await
     }
 
-    async fn service_session(
+    async fn create_service_session(
         &self,
         from: ComputerId,
         target: ComputerId,
@@ -160,7 +172,7 @@ impl Metaxploit {
     ) -> Result<Result<Option<NetUseSession>, NetUseFailure>> {
         let Some(service) = self
             .computers
-            .port(target, internal)
+            .find_port(target, internal)
             .await?
             .map(|open| open.service)
         else {
@@ -169,7 +181,7 @@ impl Metaxploit {
         let file = self
             .files
             .lookup
-            .file(target, &library_path(service.library()), true)
+            .find_file(target, &to_library_path(service.library()), true)
             .await?
             .filter(|file| !file.is_symlink());
         let Some(file) = file else {
@@ -186,19 +198,23 @@ impl Metaxploit {
         if let Some(data) = file.data()
             && !data.content.is_empty()
         {
-            // `MetaExploitIntrinsics.net_use` deserializes outside a catch, unlike `connect_service`.
+            // The game deserializes outside a catch, unlike `connect_service`.
             serde_json::from_str::<serde_json::Value>(&data.content)
                 .map_err(|error| WorldError::MalformedLibrary(error.to_string()))?;
         }
 
-        if !self.computers.startup.is_valid_library(&file).await? {
-            return Ok(Err(NetUseFailure::UnexpectedLibrary(
-                file.name().to_owned(),
-            )));
+        let library = service.library();
+
+        if !self
+            .computers
+            .startup
+            .is_valid_library(&file, &library)
+            .await?
+        {
+            return Ok(Err(NetUseFailure::UnexpectedLibrary(library)));
         }
 
-        // `MetaExploitIntrinsics.net_use` logs the session on the computer it reaches.
-        let origin = self.networks.topology.public_ip(from).await?;
+        let origin = self.networks.topology.read_public_ip(from).await?;
 
         self.computers
             .logs

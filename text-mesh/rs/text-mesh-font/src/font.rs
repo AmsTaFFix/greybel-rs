@@ -5,7 +5,7 @@ use crate::face::{FaceInfo, FontStyleSettings};
 use crate::glyph::{Glyph, GlyphMetrics, Kerning, KerningPair};
 use crate::material::SdfMaterial;
 
-/// Character-sorted `glyphs` and pair-sorted `kerning` support binary-search lookups without hash tables.
+/// `glyphs` must be sorted by character and `kerning` by pair, for binary search.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct FontAsset {
     pub name: Cow<'static, str>,

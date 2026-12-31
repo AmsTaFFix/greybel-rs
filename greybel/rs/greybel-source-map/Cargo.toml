@@ -12,15 +12,15 @@ autotests = false
 doctest = false
 
 [features]
-# Enables source map serialization (see src/storage.rs).
-serde = ["dep:serde"]
+json = ["dep:typecast-core", "dep:typecast-json", "dep:typedef-core"]
 
 [dependencies]
-serde = { workspace = true, optional = true }
+typecast-core = { workspace = true, optional = true }
+typecast-json = { workspace = true, optional = true }
+typedef-core = { workspace = true, optional = true }
 
 [dev-dependencies]
-greybel-source-map = { path = ".", features = ["serde"] }
-serde_json.workspace = true
+greybel-source-map = { path = ".", features = ["json"] }
 
 [lints]
 workspace = true

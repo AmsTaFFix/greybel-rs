@@ -11,7 +11,7 @@ use crate::types::Type;
 pub(super) struct NameSuggestion;
 
 impl QuickFix for NameSuggestion {
-    fn applies(&self, kind: DiagnosticKind) -> bool {
+    fn is_applicable(&self, kind: DiagnosticKind) -> bool {
         matches!(
             kind,
             DiagnosticKind::UnresolvedReference | DiagnosticKind::UnknownMember
@@ -22,29 +22,28 @@ impl QuickFix for NameSuggestion {
         let Some(name) = Analyzer::text_in(context.ast, diagnostic.range) else {
             return Vec::new();
         };
-        let Some(ide_context) = context
+        let contexts = context
             .analyzer
-            .ide_context(context.uri, diagnostic.range.end)
-        else {
-            return Vec::new();
-        };
+            .ide_contexts(context.uri, diagnostic.range.end);
         let mut replacements: Vec<String> = Vec::new();
 
         if diagnostic.kind == DiagnosticKind::UnresolvedReference {
-            replacements.extend(
-                ide_context
-                    .receiver_members(name)
-                    .into_iter()
-                    .map(|member| format!("self.{member}")),
-            );
+            for (_, ide_context) in &contexts {
+                replacements.extend(
+                    ide_context
+                        .receiver_members(name)
+                        .into_iter()
+                        .map(|member| format!("self.{member}")),
+                );
+            }
         }
 
         let source = context.ast.source();
         let start = context.offset(diagnostic.range.start).unwrap_or_default() as usize;
         let line_start = source[..start].rfind('\n').map_or(0, |newline| newline + 1);
-        let starts_statement = diagnostic.kind == DiagnosticKind::UnresolvedReference
+        let is_statement_start = diagnostic.kind == DiagnosticKind::UnresolvedReference
             && source[line_start..start].trim().is_empty();
-        let keywords: &[&str] = if starts_statement {
+        let keywords: &[&str] = if is_statement_start {
             &[
                 Keyword::Return.as_str(),
                 Keyword::Break.as_str(),
@@ -54,9 +53,19 @@ impl QuickFix for NameSuggestion {
             &[]
         };
 
-        replacements.extend(ide_context.closest_completions(name, keywords));
+        for (_, ide_context) in &contexts {
+            replacements.extend(ide_context.closest_completions(name, keywords));
+        }
 
-        replacements
+        let mut unique: Vec<String> = Vec::new();
+
+        for replacement in replacements {
+            if !unique.contains(&replacement) {
+                unique.push(replacement);
+            }
+        }
+
+        unique
             .into_iter()
             .map(|replacement| {
                 let edit = TextEdit {

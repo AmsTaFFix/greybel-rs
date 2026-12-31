@@ -6,7 +6,6 @@ use tracing::Span;
 
 use super::ClientAddress;
 
-/// A span per request with its method, path and client IP; every log of the request carries them.
 #[derive(Debug, Clone)]
 pub struct RequestSpan {
     client: ClientAddress,
@@ -29,7 +28,6 @@ impl<B> MakeSpan<B> for RequestSpan {
     }
 }
 
-/// Logs each response's status and latency in milliseconds; server errors at error level.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ResponseLog;
 

@@ -1,5 +1,5 @@
 use greybel_core::{ColumnSettings, Position, Span};
-use greybel_documents::Uri;
+use greybel_documents::{PathResolution, Uri};
 
 use super::{CompletionItem, CompletionItemKind};
 use crate::analyzer::Analyzer;
@@ -12,7 +12,7 @@ impl Analyzer<'_> {
         position: Position,
     ) -> Option<Vec<CompletionItem>> {
         let (file, ast, offset) = self.locate(uri, position)?;
-        let target = ImportTarget::at(ast.source(), offset as usize, self.dialect())?;
+        let target = ImportTarget::parse(ast.source(), offset as usize, self.dialect())?;
         let db = self.workspace().db();
         let range = ast.lines().range(
             Span::new(
@@ -21,15 +21,22 @@ impl Analyzer<'_> {
             ),
             ColumnSettings::default(),
         );
-        let mut items: Vec<CompletionItem> = self
+        let resident = self
             .workspace()
             .files()
             .filter(|&other| other != file && other.text(db).is_some())
+            .map(|other| other.uri(db));
+        let sidx_uris = self.sidx().map(|(other, _)| other);
+        let mut items: Vec<CompletionItem> = resident
+            .chain(sidx_uris)
             .filter_map(|other| {
-                let other = other.uri(db);
-                let relative = RelativePath::between(uri, other)?;
+                let relative = RelativePath::resolve(uri, other)?;
                 let label = if target.prefix.starts_with('/') {
-                    other.path().to_owned()
+                    let resolution = &file.project(db).options(db).resolution;
+                    let folder = resolution.find_folder(uri)?;
+                    let path = PathResolution::strip_folder(folder, other)?;
+
+                    format!("/{path}")
                 } else {
                     relative
                 };
@@ -44,7 +51,7 @@ impl Analyzer<'_> {
                     detail: other.label(),
                     documentation: None,
                     snippet: None,
-                    deprecated: false,
+                    has_deprecation: false,
                 })
             })
             .collect();

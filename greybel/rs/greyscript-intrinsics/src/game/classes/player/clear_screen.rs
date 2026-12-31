@@ -9,7 +9,7 @@ pub fn clear_screen(vm: &mut Vm) -> Result<(), IntrinsicError> {
     LoginEncryption::deny_in(vm, "clear_screen")?;
 
     if stopwatch::elapsed_ms::<ClearScreenWatch>(vm).is_some_and(|ms| ms < 100) {
-        return Err(IntrinsicError::ClearScreenTooSoon);
+        return Err(IntrinsicError::ClearScreenCooldown);
     }
 
     stopwatch::restart::<ClearScreenWatch>(vm);
@@ -18,5 +18,4 @@ pub fn clear_screen(vm: &mut Vm) -> Result<(), IntrinsicError> {
     Ok(())
 }
 
-/// Stopwatch tracking the program's previous screen clear (`HelperScript.GetClearScreenWatch`).
 struct ClearScreenWatch;

@@ -3,10 +3,10 @@
   const data = JSON.parse(document.getElementById('meshes').textContent);
   const { WebGlRenderer, Scene, Frame, Mesh, Material, DistanceField, Vector2, Vector4, Color } = greyhackTerminalWeb;
   const results = [];
-  const bytes = (base64) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
-  const vector2 = ([x, y]) => new Vector2({ x, y });
-  const vector4 = ([x, y, z, w]) => new Vector4({ x, y, z, w });
-  const pixels = (image) => {
+  const decodeBytes = (base64) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+  const createVector2 = ([x, y]) => new Vector2({ x, y });
+  const createVector4 = ([x, y, z, w]) => new Vector4({ x, y, z, w });
+  const readPixels = (image) => {
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     context.canvas.width = image.width;
     context.canvas.height = image.height;
@@ -24,13 +24,13 @@
     });
     const renderer = new WebGlRenderer(gl);
     for (const { font, index, width, height, alpha } of data.atlases[target] ?? []) {
-      renderer.setAtlas(font, index, { width, height, data: bytes(alpha) });
+      renderer.setAtlas(font, index, { width, height, data: decodeBytes(alpha) });
     }
     const sheet = data.spriteSheet;
-    renderer.setSpriteSheet({ width: sheet.width, height: sheet.height, data: bytes(sheet.pixels) });
+    renderer.setSpriteSheet({ width: sheet.width, height: sheet.height, data: decodeBytes(sheet.pixels) });
     return { canvas, renderer };
   };
-  const material = (font) => {
+  const createMaterial = (font) => {
     if (font === null) return new Material.Sprites();
     const uniforms = font.uniforms;
     return new Material.Font({
@@ -41,21 +41,21 @@
           ? null
           : new DistanceField({
               ...uniforms,
-              faceColor: vector4(uniforms.faceColor),
-              outlineColor: vector4(uniforms.outlineColor),
-              scale: vector2(uniforms.scale),
-              vertexOffset: vector2(uniforms.vertexOffset),
+              faceColor: createVector4(uniforms.faceColor),
+              outlineColor: createVector4(uniforms.outlineColor),
+              scale: createVector2(uniforms.scale),
+              vertexOffset: createVector2(uniforms.vertexOffset),
             }),
     });
   };
-  const scene = ({ frame, meshes }) =>
+  const createScene = ({ frame, meshes }) =>
     new Scene({
       frame: new Frame({
         ...frame,
-        samples: frame.samples.map(vector2),
+        samples: frame.samples.map(createVector2),
         background: new Color(Object.fromEntries(['r', 'g', 'b', 'a'].map((key, index) => [key, frame.background[index]]))),
       }),
-      meshes: meshes.map(({ font, vertices }) => new Mesh({ material: material(font), vertices: bytes(vertices) })),
+      meshes: meshes.map(({ font, vertices }) => new Mesh({ material: createMaterial(font), vertices: decodeBytes(vertices) })),
     });
   const run = () => {
     const renderers = {};
@@ -63,11 +63,11 @@
       const { canvas, renderer } = (renderers[entry.target] ??= makeRenderer(entry.target));
       canvas.width = entry.frame.width;
       canvas.height = entry.frame.height;
-      renderer.draw(scene(entry));
-      const rendering = canvas.toDataURL('image/png');
+      renderer.draw(createScene(entry));
+      const imageUrl = canvas.toDataURL('image/png');
       const section = document.getElementById(`case-${entry.section}`);
-      section.querySelector(`img.${entry.target}`).src = rendering;
-      results.push({ name: entry.name, target: entry.target, section: entry.section, rendering });
+      section.querySelector(`img.${entry.target}`).src = imageUrl;
+      results.push({ name: entry.name, target: entry.target, section: entry.section, rendering: imageUrl });
     }
     document.getElementById('renderings').textContent = JSON.stringify(results);
   };
@@ -77,8 +77,8 @@
       const unity = section.querySelector('.unity');
       const webgl = section.querySelector(`img.${entry.target}`);
       if (!unity || !unity.naturalWidth) continue;
-      const a = pixels(unity);
-      const b = pixels(webgl);
+      const a = readPixels(unity);
+      const b = readPixels(webgl);
       const width = Math.min(a.width, b.width);
       const height = Math.min(a.height, b.height);
       const diff = new ImageData(width, height);

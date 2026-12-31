@@ -1,0 +1,141 @@
+{
+  "content": [
+    24,
+    59,
+    368,
+    293
+  ],
+  "dialog": [
+    8,
+    8,
+    400,
+    360
+  ],
+  "fixture": "colors",
+  "focus": "",
+  "screen": [
+    635,
+    463,
+    416,
+    376
+  ],
+  "size": [
+    400,
+    360
+  ],
+  "title": "colors",
+  "widgets": [
+    {
+      "area": [
+        24,
+        59,
+        368,
+        30
+      ],
+      "id": "button",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Button",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        97,
+        368,
+        14
+      ],
+      "id": "progress",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Progress",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        119,
+        368,
+        42
+      ],
+      "id": "row",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Row",
+      "parent": ""
+    },
+    {
+      "area": [
+        32,
+        130,
+        59,
+        19
+      ],
+      "id": "row_label",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Label",
+      "parent": "row"
+    },
+    {
+      "area": [
+        99,
+        125,
+        285,
+        30
+      ],
+      "id": "row_button",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Button",
+      "parent": "row"
+    },
+    {
+      "area": [
+        24,
+        169,
+        368,
+        31
+      ],
+      "id": "column",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Column",
+      "parent": ""
+    },
+    {
+      "area": [
+        32,
+        175,
+        352,
+        19
+      ],
+      "id": "column_label",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Label",
+      "parent": "column"
+    },
+    {
+      "area": [
+        24,
+        208,
+        368,
+        30
+      ],
+      "id": "plain",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Button",
+      "parent": ""
+    }
+  ]
+}

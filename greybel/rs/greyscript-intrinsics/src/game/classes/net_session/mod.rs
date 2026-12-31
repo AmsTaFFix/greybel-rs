@@ -1,9 +1,7 @@
-//! `netSession` objects from `net_use`, covering computer service libraries and routers, one file per method.
-
 use greybel_interpreter::{Native, Value, Vm};
 
 use crate::game::client::receiver;
-use crate::game::client::receiver::receiver;
+use crate::game::client::receiver::find_receiver;
 use crate::runtime::Handle;
 
 mod dump_lib;
@@ -39,7 +37,6 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ),
 ];
 
-/// Returns session object `this`.
-fn session<'v>(vm: &'v Vm, this: &Value) -> Option<&'v Handle> {
-    receiver::<receiver::NetSession>(vm, this)
+fn find_session<'v>(vm: &'v Vm, this: &Value) -> Option<&'v Handle> {
+    find_receiver::<receiver::NetSession>(vm, this)
 }

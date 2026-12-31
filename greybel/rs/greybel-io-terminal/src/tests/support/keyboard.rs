@@ -2,7 +2,7 @@ use crossterm::event::KeyEventState;
 
 use super::super::*;
 
-pub fn event(code: KeyCode, modifiers: KeyModifiers, kind: KeyEventKind) -> KeyEvent {
+pub fn create_event(code: KeyCode, modifiers: KeyModifiers, kind: KeyEventKind) -> KeyEvent {
     KeyEvent {
         code,
         modifiers,
@@ -11,8 +11,8 @@ pub fn event(code: KeyCode, modifiers: KeyModifiers, kind: KeyEventKind) -> KeyE
     }
 }
 
-pub fn key(code: KeyCode) -> Option<Key> {
-    match press(event(code, KeyModifiers::NONE, KeyEventKind::Press)) {
+pub fn map_key(code: KeyCode) -> Option<Key> {
+    match Press::from_event(create_event(code, KeyModifiers::NONE, KeyEventKind::Press)) {
         Some(Press::Key(key)) => Some(key),
         _ => None,
     }

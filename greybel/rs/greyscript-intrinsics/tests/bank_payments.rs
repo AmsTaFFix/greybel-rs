@@ -4,9 +4,6 @@ use greyhack_world::{PlayerOptions, World};
 use crate::support::bank_payments::SCRIPT;
 use crate::support::scripts::run_on_host;
 
-/// Hiring an administrator is paid from the player's bank account: the first month leaves 500 of 3000, so the second
-/// hire after the first one is removed cannot be paid (`BankHelperServer.HireAdminRentalServerRpc`,
-/// `BankHelperServer.PagarCompra`).
 #[test]
 fn should_refuse_to_hire_an_admin_the_bank_account_cannot_pay() {
     let world = block_on(World::new(&PlayerOptions::default())).expect("a world");
@@ -26,7 +23,6 @@ fn should_refuse_to_hire_an_admin_the_bank_account_cannot_pay() {
     );
 }
 
-/// A player with no bank account cannot hire.
 #[test]
 fn should_refuse_to_hire_an_admin_without_a_bank_account() {
     let world = block_on(World::new(&PlayerOptions {

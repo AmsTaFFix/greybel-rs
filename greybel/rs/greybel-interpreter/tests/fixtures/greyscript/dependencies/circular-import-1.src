@@ -1,3 +1,0 @@
-import_code("./circular-import-2")
-
-print("circular 1")

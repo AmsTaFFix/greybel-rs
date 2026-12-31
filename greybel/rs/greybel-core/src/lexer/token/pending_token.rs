@@ -1,16 +1,19 @@
 use super::AnyToken;
-use crate::lexer::{Lexer, TokenStream, offset};
+use crate::lexer::{Lexer, TokenStream};
 use crate::position::Span;
 
 #[derive(Debug)]
 pub struct PendingToken {
     pub(super) start: usize,
-    pub(super) after_space: bool,
+    pub(super) has_whitespace_before: bool,
 }
 
 impl PendingToken {
-    pub(crate) fn new(start: usize, after_space: bool) -> Self {
-        Self { start, after_space }
+    pub(crate) fn new(start: usize, has_whitespace_before: bool) -> Self {
+        Self {
+            start,
+            has_whitespace_before,
+        }
     }
 
     #[must_use]
@@ -19,13 +22,16 @@ impl PendingToken {
     }
 
     #[must_use]
-    pub fn after_space(&self) -> bool {
-        self.after_space
+    pub fn has_whitespace_before(&self) -> bool {
+        self.has_whitespace_before
     }
 
     #[must_use]
     pub fn span(&self, stream: &TokenStream) -> Span {
-        Span::new(offset(self.start), offset(stream.cursor.index()))
+        Span::new(
+            Span::to_offset(self.start),
+            Span::to_offset(stream.cursor.index()),
+        )
     }
 
     #[must_use]
@@ -37,6 +43,6 @@ impl PendingToken {
     where
         T: Into<AnyToken>,
     {
-        build(self.span(stream), self.after_space).into()
+        build(self.span(stream), self.has_whitespace_before).into()
     }
 }

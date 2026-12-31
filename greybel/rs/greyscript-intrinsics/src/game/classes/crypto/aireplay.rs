@@ -1,14 +1,13 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::access_or_crash;
+use super::resolve_access;
 use crate::error::IntrinsicError;
-use crate::game::client::failure::failure_value;
+use crate::game::client::failure::create_failure_value;
 use crate::game::client::object;
 use crate::game::client::server::{program, respond, server};
 use crate::game::{game, send_output};
 use crate::protocol::{Capture, CryptoAireplay};
 
-/// Captures Wi-Fi ACKs into `file.cap` for `aircrack` (`aireplay`).
 #[native(method)]
 pub fn aireplay(
     vm: &mut Vm,
@@ -19,7 +18,7 @@ pub fn aireplay(
     #[name = "maxAcks"]
     max_acks: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(Value::Null));
     }
 
@@ -33,7 +32,7 @@ pub fn aireplay(
         return Err(IntrinsicError::InvalidArguments("aireplay"));
     }
 
-    let Some(access) = access_or_crash(vm, this)? else {
+    let Some(access) = resolve_access(vm, this)? else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -51,13 +50,12 @@ pub fn aireplay(
         server(vm)?.send_crypto_aireplay(&message),
         |vm, capture| {
             Ok::<_, IntrinsicError>(match capture {
-                // Grey Hack flushes output when capture starts; capture returns null.
                 Capture::Null => {
                     send_output(vm);
 
                     Value::Null
                 }
-                Capture::Failure(failure) => failure_value("aireplay", &failure)?,
+                Capture::Failure(failure) => create_failure_value("aireplay", &failure)?,
             })
         },
     ))

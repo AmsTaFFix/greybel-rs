@@ -1,13 +1,13 @@
 use gen_lsp_types as lsp;
 use greybel_documents::Uri;
 
-use crate::client_requests::{FileSearch, ReadFile};
+use crate::client_requests::{FileRead, FileSearch, FolderSearch};
 use crate::message::Response;
 use crate::server::Server;
-use crate::server::state::Expectation;
+use crate::server::state::AwaitedResponse;
 
 impl Server {
-    pub(in crate::server) fn response(&mut self, response: &Response) {
+    pub(in crate::server) fn dispatch_response(&mut self, response: &Response) {
         let Some(expectation) = response
             .id
             .as_ref()
@@ -17,32 +17,38 @@ impl Server {
         };
 
         match expectation {
-            Expectation::Configuration => {
+            AwaitedResponse::Configuration => {
                 let section = response
                     .result::<lsp::ConfigurationRequest>()
                     .and_then(|values| values.into_iter().next())
                     .filter(|value| !value.is_null());
 
-                self.apply_settings(section);
+                self.apply_settings(section.as_ref());
                 self.find_files();
             }
-            Expectation::FileSearch => {
+            AwaitedResponse::FileSearch => {
                 let uris = response.result::<FileSearch>().unwrap_or_default();
 
                 self.handle_find_files(
                     uris.iter().filter_map(|uri| Uri::parse(uri).ok()).collect(),
                 );
             }
-            Expectation::Read(uri) => {
-                let content = response.result::<ReadFile>().flatten();
+            AwaitedResponse::FolderSearch(folders) => {
+                self.handle_folder_search(folders, response.result::<FolderSearch>());
+            }
+            AwaitedResponse::ProjectSearch => {
+                let uris = response.result::<FileSearch>().unwrap_or_default();
+
+                self.handle_project_files(
+                    uris.iter().filter_map(|uri| Uri::parse(uri).ok()).collect(),
+                );
+            }
+            AwaitedResponse::Read(uri) => {
+                let content = response.result::<FileRead>().flatten();
 
                 self.handle_file_read(&uri, content);
             }
-            Expectation::ProjectFile(uri) => {
-                let content = response.result::<ReadFile>().flatten();
-
-                self.handle_project_file(&uri, content.as_ref());
-            }
+            AwaitedResponse::Registration => {}
         }
     }
 }

@@ -1,0 +1,33 @@
+// The game loop: read the keys, run Doom's tics for the time that passed and
+// draw a frame, until the player quits, reaches the exit, or asks to
+// restart after dying.
+
+#include_once "lib/math.src"
+#include type "interfaces.src"
+#include type "view.src"
+#include type "input.src"
+
+const TICS_PER_SECOND = 35
+
+// Returns "quit", "finished" or "restart". `max_tics` limits the tics of one
+// frame; when frames take longer, the game slows down instead of jumping.
+export play = function(game: World, view: View, controls: Controls, max_tics: number): string
+	start = time
+	tics = 0
+	while true
+		command = controls.read
+		if command.quit then return "quit"
+		if game.player.health <= 0 and command.use then return "restart"
+		due = floor((time - start) * TICS_PER_SECOND) - tics
+		count = clamp(due, 1, max_tics)
+		if due > count then start += (due - count) / TICS_PER_SECOND
+		for i in range(1, count)
+			game.tic(command)
+			command = controls.after_first_tic(command)
+		end for
+		tics += count
+		if game.is_finished then return "finished"
+		view.draw(game, command.show_map)
+		wait(max(0.01, (tics + 1) / TICS_PER_SECOND - (time - start)))
+	end while
+end function

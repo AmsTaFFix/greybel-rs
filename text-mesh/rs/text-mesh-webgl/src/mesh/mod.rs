@@ -12,7 +12,6 @@ pub use builder::MeshBuilder;
 pub use sprite_sheet::SpriteSheet;
 use text_mesh_core::Color;
 
-/// Vertex data: y-down pixel `position`, Unity-compatible `uv`, TMP `uv2.y` as `scale`, and `color`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Vertex {
     pub position: [f32; 2],
@@ -25,12 +24,10 @@ impl Vertex {
     pub const COLOR_OFFSET: usize = 20;
     pub const POSITION_OFFSET: usize = 0;
     pub const SCALE_OFFSET: usize = 16;
-    /// Returns [`Mesh::vertex_data`] vertex size and byte offsets for position, uv, scale, and colour.
     pub const STRIDE: usize = 24;
     pub const UV_OFFSET: usize = 8;
 }
 
-/// Material a mesh is drawn with: a font's own (`atlas` > 0 for further atlases), its fallback material, or the sprite asset's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MeshMaterial {
     Font {
@@ -46,7 +43,6 @@ pub enum MeshMaterial {
 }
 
 impl MeshMaterial {
-    /// Font whose atlas the mesh samples, `None` for sprites.
     #[must_use]
     pub const fn font(&self) -> Option<(usize, u8)> {
         match *self {
@@ -56,7 +52,6 @@ impl MeshMaterial {
     }
 }
 
-/// TMP mesh's glyph quads and appended decoration quads.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mesh {
     pub material: MeshMaterial,
@@ -73,7 +68,6 @@ impl Mesh {
         }
     }
 
-    /// Vertices in drawing order.
     pub fn vertices(&self) -> impl Iterator<Item = &Vertex> {
         self.glyphs.iter().chain(&self.decorations)
     }
@@ -83,7 +77,6 @@ impl Mesh {
         self.glyphs.len() + self.decorations.len()
     }
 
-    /// Vertices interleaved for a vertex buffer, `Vertex::STRIDE` bytes each.
     #[must_use]
     pub fn vertex_data(&self) -> Vec<u8> {
         let mut data = Vec::with_capacity(self.vertex_count() * Vertex::STRIDE);
@@ -107,9 +100,8 @@ impl Mesh {
         data
     }
 
-    /// Generates triangle indices for `quads` quads using (0, 1, 2) and (2, 3, 0) per quad.
     #[must_use]
-    pub fn indices(quads: usize) -> Vec<u32> {
+    pub fn create_indices(quads: usize) -> Vec<u32> {
         (0..quads as u32)
             .flat_map(|quad| {
                 let first = quad * 4;

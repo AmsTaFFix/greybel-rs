@@ -9,7 +9,7 @@ mod table;
 
 use std::cmp::Ordering;
 
-use collator::len;
+use collator::count_units;
 use table::TABLES;
 
 #[must_use]
@@ -25,7 +25,7 @@ pub fn compare_units(text: &[u16], other: &[u16]) -> Ordering {
     let tables = &*TABLES;
 
     tables
-        .compare(text, 0, len(text), other, 0, len(other))
+        .compare(text, 0, count_units(text), other, 0, count_units(other))
         .cmp(&0)
 }
 

@@ -1,5 +1,3 @@
-//! Storage for bank subscriptions.
-
 use greyhack_behaviour::SubscriptionKind;
 use greyhack_world_core::{Database, Result};
 use greyhack_world_storage::sql::{FromRow, RowView, execute, fetch_all, fetch_column, fetch_opt};
@@ -19,8 +17,6 @@ impl FromRow for BankSubscription {
     }
 }
 
-/// Queries of [`Database`] for economy subscriptions.
-/// Queries of the tables owned by this area.
 pub(crate) struct SubscriptionRepository {
     db: Database,
 }
@@ -51,7 +47,7 @@ impl SubscriptionRepository {
         Ok(Some(subscription))
     }
 
-    pub(crate) async fn subscription_bank_of(
+    pub(crate) async fn subscription_bank(
         &self,
         kind: SubscriptionKind,
         public_ip: &str,

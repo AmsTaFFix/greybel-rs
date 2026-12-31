@@ -1,19 +1,18 @@
 use std::time::Duration;
 
-use axum::Json;
-use axum::extract::rejection::JsonRejection;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use serde::Serialize;
 
+use super::JsonResponse;
 use crate::store::StoreError;
-use crate::workspace::WorkspaceError;
+use crate::workspace::{ErrorResponse, WorkspaceError};
 
-/// An error response: its status and `{"message": ...}`.
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
     #[error("{0}")]
     Invalid(#[from] WorkspaceError),
+    #[error("{0}")]
+    Decode(#[from] typecast_json::Error),
     #[error("{message}")]
     Body { status: StatusCode, message: String },
     #[error("There is no workspace with this id.")]
@@ -24,24 +23,10 @@ pub enum ApiError {
     Store(#[from] StoreError),
 }
 
-#[derive(Serialize)]
-struct ErrorBody {
-    message: String,
-}
-
-impl From<JsonRejection> for ApiError {
-    fn from(rejection: JsonRejection) -> Self {
-        Self::Body {
-            status: rejection.status(),
-            message: rejection.body_text(),
-        }
-    }
-}
-
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = match &self {
-            Self::Invalid(_) => {
+            Self::Invalid(_) | Self::Decode(_) => {
                 tracing::info!(reason = %self, "workspace rejected");
 
                 StatusCode::BAD_REQUEST
@@ -63,13 +48,13 @@ impl IntoResponse for ApiError {
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };
-        let mut response = (
+        let mut response = JsonResponse(
             status,
-            Json(ErrorBody {
+            ErrorResponse {
                 message: self.to_string(),
-            }),
+            },
         )
-            .into_response();
+        .into_response();
 
         if let Self::SaveLimit(wait) = self
             && let Ok(value) = HeaderValue::from_str(&wait.as_secs().max(1).to_string())

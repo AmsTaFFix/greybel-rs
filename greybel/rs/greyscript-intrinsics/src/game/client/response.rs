@@ -1,30 +1,27 @@
-//! Converts game-server responses into script values, formatting failures for the receiving intrinsic.
-
 use std::fmt::Write as _;
 
 use greybel_interpreter::{Value, Vm};
 
-use super::failure::failure_value;
+use super::failure::create_failure_value;
 use crate::error::IntrinsicError;
 use crate::protocol::{
     ApplianceModel, CoinName, CredentialsInfo, FileChange, FileContent, MailRead, MailReads,
     MissionAcceptance, PackageList, PatchState, TradeOutcome, UserGroups, Whois,
 };
 
-/// Implements `response` for server responses that are null, a text value, or a failure.
 macro_rules! text_response {
     ($($response:ident::$variant:ident, $doc:literal;)*) => {
         $(
             impl $response {
                 #[doc = $doc]
-                pub(in crate::game) fn response(
+                pub(in crate::game) fn into_value(
                     self,
                     intrinsic: &'static str,
                 ) -> Result<Value, IntrinsicError> {
                     match self {
                         Self::Null => Ok(Value::Null),
                         Self::$variant(text) => Ok(Value::from(text)),
-                        Self::Failure(failure) => failure_value(intrinsic, &failure),
+                        Self::Failure(failure) => create_failure_value(intrinsic, &failure),
                     }
                 }
             }
@@ -40,43 +37,39 @@ text_response! {
 }
 
 impl CredentialsInfo {
-    /// Formats the workstation credentials as the NPC's role and full name, or returns the failure
-    /// reason (`TrafficNetIntrinsics.get_credentials_info`).
-    pub(in crate::game) fn response(
+    pub(in crate::game) fn into_value(
         self,
         intrinsic: &'static str,
     ) -> Result<Value, IntrinsicError> {
         match self {
             Self::Null => Ok(Value::Null),
             Self::Info { role, name } => Ok(Value::from(format!("{role} {name}"))),
-            Self::Failure(failure) => failure_value(intrinsic, &failure),
+            Self::Failure(failure) => create_failure_value(intrinsic, &failure),
         }
     }
 }
 
 impl FileChange {
-    /// Returns `""` on success or the failure reason.
-    pub(in crate::game) fn response(
+    pub(in crate::game) fn into_value(
         self,
         intrinsic: &'static str,
     ) -> Result<Value, IntrinsicError> {
         match self {
             Self::Null => Ok(Value::Null),
             Self::Done => Ok(Value::from("")),
-            Self::Failure(failure) => failure_value(intrinsic, &failure),
+            Self::Failure(failure) => create_failure_value(intrinsic, &failure),
         }
     }
 }
 
 impl PackageList {
-    /// Formats packages as listed by `search` or `show` (`AptClientIntrinsics`).
-    pub(in crate::game) fn response(
+    pub(in crate::game) fn into_value(
         self,
         intrinsic: &'static str,
     ) -> Result<Value, IntrinsicError> {
         let packages = match self {
             Self::Packages(packages) => packages,
-            Self::Failure(failure) => return failure_value(intrinsic, &failure),
+            Self::Failure(failure) => return create_failure_value(intrinsic, &failure),
         };
 
         Ok(Value::from(
@@ -97,8 +90,7 @@ impl PackageList {
 }
 
 impl UserGroups {
-    /// Formats one group per line.
-    pub(in crate::game) fn response(
+    pub(in crate::game) fn into_value(
         self,
         intrinsic: &'static str,
     ) -> Result<Value, IntrinsicError> {
@@ -112,14 +104,13 @@ impl UserGroups {
                     text
                 },
             ))),
-            Self::Failure(failure) => failure_value(intrinsic, &failure),
+            Self::Failure(failure) => create_failure_value(intrinsic, &failure),
         }
     }
 }
 
 impl MailReads {
-    /// Formats `read` results as message text or `Mail not found` per requested mail (`MetaMailIntrinsics.read`).
-    pub(in crate::game) fn response(
+    pub(in crate::game) fn into_value(
         self,
         vm: &mut Vm,
         intrinsic: &'static str,
@@ -149,14 +140,13 @@ impl MailReads {
 
                 Ok(Value::List(vm.heap_mut().add_list(texts)))
             }
-            Self::Failure(failure) => failure_value(intrinsic, &failure),
+            Self::Failure(failure) => create_failure_value(intrinsic, &failure),
         }
     }
 }
 
 impl Whois {
-    /// Formats the network owner as displayed by `whois`.
-    pub(in crate::game) fn response(self) -> Value {
+    pub(in crate::game) fn into_value(self) -> Value {
         Value::from(match self {
             Self::UnknownAddress => "Address not found".to_owned(),
             Self::NoInfo => "No Info available".to_owned(),
@@ -173,8 +163,7 @@ impl Whois {
 }
 
 impl TradeOutcome {
-    /// Formats a `buy_coin` or `sell_coin` order result (`BlockchainSystem.BuyCoin`, `SellCoin`).
-    pub(in crate::game) fn response(
+    pub(in crate::game) fn into_value(
         self,
         intrinsic: &'static str,
     ) -> Result<Value, IntrinsicError> {
@@ -190,14 +179,13 @@ impl TradeOutcome {
             Self::Partial => Value::from(
                 "A partial transaction has occurred. The data of your offer has been updated",
             ),
-            Self::Failure(failure) => return failure_value(intrinsic, &failure),
+            Self::Failure(failure) => return create_failure_value(intrinsic, &failure),
         })
     }
 }
 
 impl PatchState {
-    /// Returns library patch status or its self-patch date.
-    pub(in crate::game) fn response(self) -> Value {
+    pub(in crate::game) fn into_value(self) -> Value {
         match self {
             Self::Null => Value::Null,
             Self::Unpatched => Value::FALSE,

@@ -1,5 +1,3 @@
-//! Network cards: stored cards and Wi-Fi connections, and what scripts do to them.
-
 use std::rc::Rc;
 
 use greyhack_world_modules::Dep;
@@ -11,7 +9,6 @@ use crate::systems::{NetworkLan, NetworkSettings, NetworkTopology, RouterService
 pub mod cards;
 pub mod script;
 
-/// Network cards, Ethernet, Wi-Fi, and saved networks.
 pub struct NetCardService {
     pub(crate) world: WorldRef,
     pub(crate) computer_rows: Rc<ComputerRepository>,
@@ -36,11 +33,11 @@ impl NetCardService {
             computer_rows,
             hardware_rows,
             router_rows,
-            users: registry.get(),
-            lan: registry.get(),
-            routers: registry.get(),
-            settings: registry.get(),
-            topology: registry.get(),
+            users: registry.request(),
+            lan: registry.request(),
+            routers: registry.request(),
+            settings: registry.request(),
+            topology: registry.request(),
         }
     }
 }

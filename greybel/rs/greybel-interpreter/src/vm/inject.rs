@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use super::frame::Frame;
 use super::scheduler::Scheduler;
-use super::{State, Vm};
+use super::{ProfileCodeKind, State, Vm};
 use crate::bytecode::Program;
 use crate::error::{RuntimeError, RuntimeErrorKind};
 use crate::value::Map;
@@ -88,12 +88,14 @@ impl Vm {
         frame.super_value.clone_from(&current_frame.super_value);
 
         let depth = self.calls.frames.len();
+        let profile_depth = self.profile_depth();
         let stack = self.stack.len();
         let slots = self.calls.slots.len();
         let breakpoints = std::mem::replace(&mut self.breakpoints, false);
         let debug = self.take_debug_control();
 
         self.calls.frames.push(frame);
+        self.push_profile_frame(entry, ProfileCodeKind::Evaluation);
 
         let result = loop {
             if let Err(error) = self.await_pending_native().await {
@@ -110,7 +112,7 @@ impl Vm {
                     if self.state == State::Yield {
                         self.state = State::Active;
                         self.yield_to(scheduler).await;
-                    } else if scheduler.should_yield(op_count) {
+                    } else if scheduler.check_yield(op_count) {
                         self.yield_to(scheduler).await;
                     }
                 }
@@ -122,6 +124,7 @@ impl Vm {
         self.breakpoints = breakpoints;
         self.restore_debug_control(debug);
         if result.is_err() {
+            self.truncate_profile(profile_depth);
             self.calls.slots.truncate(slots);
             self.calls.frames.truncate(depth);
             self.stack.truncate(stack);

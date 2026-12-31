@@ -1,5 +1,3 @@
-//! Buy and sell orders (`WalletIntrinsics`).
-
 use greyhack_behaviour::Side;
 
 use crate::routes::Result;
@@ -9,11 +7,6 @@ use crate::routes::protocol::{
 };
 use crate::{Trade, WalletId};
 
-/// Places a buy order for `amount` of `coin` at `price` and returns its trade state or failure.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub(super) async fn buy_coin(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     wallet: WalletId,
@@ -22,7 +15,7 @@ pub(super) async fn buy_coin(
     price: f64,
     subwallet: &str,
 ) -> Result<TradeOutcome> {
-    Ok(trade_outcome(
+    Ok(create_trade_outcome(
         world
             .module::<crate::EconomyModule>()
             .market
@@ -31,11 +24,6 @@ pub(super) async fn buy_coin(
     ))
 }
 
-/// Places a sell order for `amount` of `coin` at `price` and returns its trade state or failure.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub(super) async fn sell_coin(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     wallet: WalletId,
@@ -44,7 +32,7 @@ pub(super) async fn sell_coin(
     price: f64,
     subwallet: &str,
 ) -> Result<TradeOutcome> {
-    Ok(trade_outcome(
+    Ok(create_trade_outcome(
         world
             .module::<crate::EconomyModule>()
             .market
@@ -53,25 +41,19 @@ pub(super) async fn sell_coin(
     ))
 }
 
-/// Converts an order result to a trade response, using `null` for a missing wallet.
-pub(super) fn trade_outcome(
+pub(super) fn create_trade_outcome(
     result: Option<std::result::Result<Trade, crate::MarketFailure>>,
 ) -> TradeOutcome {
     match result {
         None => TradeOutcome::Null,
         Some(Ok(Trade::Complete)) => TradeOutcome::Complete,
-        Some(Ok(Trade::Pending)) => TradeOutcome::Pending,
+        Some(Ok(Trade::Open)) => TradeOutcome::Pending,
         Some(Ok(Trade::Partial)) => TradeOutcome::Partial,
         Some(Err(failure)) => TradeOutcome::Failure(Failure::Market(failure.into_protocol())),
     }
 }
 
-/// Looks up the wallet's pending order for `coin`.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
-pub(super) async fn pending_trade(
+pub(super) async fn read_pending_trade(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     wallet: WalletId,
     coin: &str,
@@ -90,20 +72,20 @@ pub(super) async fn pending_trade(
         .coin_id(coin)
         .await?
     else {
-        return Ok(economy_failure(EconomyFailure::UnknownCoin(
+        return Ok(create_pending_trade_failure(EconomyFailure::UnknownCoin(
             coin.to_owned(),
         )));
     };
     let offer = world
         .module::<crate::EconomyModule>()
         .market
-        .offers_of_wallet(wallet.id)
+        .wallet_offers(wallet.id)
         .await?
         .into_iter()
         .find(|offer| offer.coin == coin);
 
     Ok(offer.map_or_else(
-        || economy_failure(EconomyFailure::NoPendingTrades),
+        || create_pending_trade_failure(EconomyFailure::NoPendingTrades),
         |offer| PendingTrade::Order {
             side: offer.side.into_protocol(),
             amount: offer.amount,
@@ -112,11 +94,6 @@ pub(super) async fn pending_trade(
     ))
 }
 
-/// Cancels the wallet's pending order for `coin`.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub(super) async fn cancel_pending_trade(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     wallet: WalletId,
@@ -158,12 +135,7 @@ pub(super) async fn cancel_pending_trade(
     )
 }
 
-/// Lists open orders for `coin`, with buys before sells.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
-pub(super) async fn global_offers(
+pub(super) async fn list_global_offers(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     coin: &str,
 ) -> Result<GlobalOffers> {
@@ -207,7 +179,6 @@ pub(super) async fn global_offers(
     Ok(GlobalOffers::Offers(offers))
 }
 
-/// Converts an economy failure into the text-based lookup response.
-pub(super) fn economy_failure(failure: EconomyFailure) -> PendingTrade {
+pub(super) fn create_pending_trade_failure(failure: EconomyFailure) -> PendingTrade {
     PendingTrade::Failure(Failure::Economy(failure))
 }

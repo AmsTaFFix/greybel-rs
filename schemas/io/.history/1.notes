@@ -1,0 +1,16 @@
+# 1.0
+
++ union GuiOp
++ enum GuiWidget
++ enum GuiEventKind
++ enum GuiEventDrop
++ enum CensorMode
++ enum Echo
++ enum ReadFailure
++ union Output
++ struct TerminalUpdate
++ struct GameFrame
++ struct KeyPollResult
++ struct PrintOptions
++ union Key
++ enum Side

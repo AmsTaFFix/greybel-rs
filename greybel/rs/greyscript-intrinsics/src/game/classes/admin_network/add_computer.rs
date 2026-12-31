@@ -1,18 +1,17 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::COMPUTER_SERVICES;
 
-use super::public_ip;
+use super::find_public_ip;
 use crate::error::IntrinsicError;
-use crate::game::client::failure::failure_value;
+use crate::game::client::failure::create_failure_value;
 use crate::game::client::object;
 use crate::game::client::object::Access;
-use crate::game::client::options::{option, options, string_option};
+use crate::game::client::options::{find_option, parse_options, parse_string_option};
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{
     AdminAddComputer, ComputerCreation, ComputerOptions, ComputerUser, MiningHardware,
 };
 
-/// Creates a computer in this network and returns root access.
 #[native(method)]
 #[expect(
     clippy::cast_possible_truncation,
@@ -26,35 +25,35 @@ pub fn add_computer(
 ) -> Result<NativeFuture, IntrinsicError> {
     const NAME: &str = "add_computer";
 
-    let Some(public_ip) = public_ip(vm, this, NAME) else {
+    let Some(public_ip) = find_public_ip(vm, this, NAME) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
-    let map = options(options_value, NAME)?;
+    let map = parse_options(options_value, NAME)?;
     let heap = vm.heap();
     let mut computer = ComputerOptions {
-        name: string_option(heap, map, "name", NAME)?,
-        lan_ip: string_option(heap, map, "lan_ip", NAME)?,
-        root_password: string_option(heap, map, "root_password", NAME)?,
+        name: parse_string_option(heap, map, "name", NAME)?,
+        lan_ip: parse_string_option(heap, map, "lan_ip", NAME)?,
+        root_password: parse_string_option(heap, map, "root_password", NAME)?,
         users: None,
         services: None,
-        is_switch: option(heap, map, "switch").is_some_and(|value| heap.is_truthy(value)),
+        is_switch: find_option(heap, map, "switch").is_some_and(|value| heap.is_truthy(value)),
         mining_hardware: MiningHardware {
-            cpu_speed: option(heap, map, "cpuSpeed")
+            cpu_speed: find_option(heap, map, "cpuSpeed")
                 .and_then(Value::as_number)
                 .unwrap_or(1.0) as f32,
-            cpu_cores: option(heap, map, "cpuCores")
+            cpu_cores: find_option(heap, map, "cpuCores")
                 .and_then(Value::as_int)
                 .unwrap_or(1) as u32,
-            ram_model: option(heap, map, "ramModel")
+            ram_model: find_option(heap, map, "ramModel")
                 .and_then(Value::as_int)
                 .unwrap_or(1) as u32,
-            gpu_hashrate: option(heap, map, "gpuHashrate")
+            gpu_hashrate: find_option(heap, map, "gpuHashrate")
                 .and_then(Value::as_number)
                 .unwrap_or(0.0) as f32,
         },
     };
 
-    if let Some(users) = option(heap, map, "users") {
+    if let Some(users) = find_option(heap, map, "users") {
         let Value::Map(users) = users else {
             return Err(IntrinsicError::InvalidArguments(NAME));
         };
@@ -75,7 +74,7 @@ pub fn add_computer(
         computer.users = Some(users);
     }
 
-    if let Some(services) = option(heap, map, "services") {
+    if let Some(services) = find_option(heap, map, "services") {
         let Value::List(services) = services else {
             return Err(IntrinsicError::InvalidArguments(NAME));
         };
@@ -117,7 +116,7 @@ pub fn add_computer(
 
                 Ok::<_, IntrinsicError>(object::create_computer(vm, computer))
             }
-            ComputerCreation::Failure(failure) => failure_value("add_computer", &failure),
+            ComputerCreation::Failure(failure) => create_failure_value("add_computer", &failure),
         },
     ))
 }

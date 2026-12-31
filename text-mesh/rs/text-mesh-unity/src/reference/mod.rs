@@ -12,14 +12,13 @@ pub(crate) use error::PathContext;
 pub use error::ReferenceError;
 use files::{copy_folder, run_tool};
 
-/// TextMesh Pro release the project embeds: the last 3.0.x for Unity 2022.3, whose rendering code is the same as
-/// 3.0.6's that Grey Hack ships.
+/// The last 3.0.x for Unity 2022.3; its rendering code matches 3.0.6, which Grey Hack ships.
 const TMP_VERSION: &str = "3.0.9";
 const TMP_PACKAGE: &str = "Packages/com.unity.textmeshpro";
 const TMP_ESSENTIALS: &str = "Package Resources/TMP Essential Resources.unitypackage";
-/// Limits `<size>` values to 60 like Grey Hack's `TMP_Text.ValidateHtmlTag`; text-mesh-core applies the same cap.
+/// Matches Grey Hack's `TMP_Text.ValidateHtmlTag` cap.
 const SIZE_CAP: u32 = 60;
-/// `m_currentFontSize` assignments in the `<size>` case of `TMP_Text.ValidateHtmlTag`, with occurrence counts.
+/// From the `<size>` case of `TMP_Text.ValidateHtmlTag`.
 const SIZE_ASSIGNMENTS: [(&str, usize); 4] = [
     ("m_currentFontSize = m_fontSize + value;", 2),
     ("m_currentFontSize = value;", 1),
@@ -34,11 +33,6 @@ pub struct Reference {
 }
 
 impl Reference {
-    /// Project `TEXT_MESH_REFERENCE` names, with the editor `UNITY` names, else the one Unity Hub has installed of
-    /// the version the project was saved with (Grey Hack's).
-    ///
-    /// # Errors
-    /// [`ReferenceError::Unset`] outside the repository; [`ReferenceError::MissingEditor`] when no editor is found.
     pub fn locate() -> Result<Self, ReferenceError> {
         let project = PathBuf::from(
             option_env!("TEXT_MESH_REFERENCE")
@@ -51,13 +45,9 @@ impl Reference {
         })
     }
 
-    /// Bakes missing FontEngine data for fonts not covered by `export`.
-    ///
-    /// # Errors
-    /// Returns an error if TMP embedding or Unity execution fails, or if `output` cannot be written.
     pub fn record_fonts(&self, setup: &Path, output: &Path) -> Result<(), ReferenceError> {
         if output.exists() {
-            fs::remove_dir_all(output).at(output)?;
+            fs::remove_dir_all(output).with_path(output)?;
         }
 
         self.run(
@@ -66,10 +56,6 @@ impl Reference {
         )
     }
 
-    /// Writes `setup` to `folder` as `text-mesh.json` with `atlases/`.
-    ///
-    /// # Errors
-    /// Returns an error if TMP embedding or Unity execution fails.
     pub fn export(&self, setup: &Path, folder: &Path) -> Result<(), ReferenceError> {
         self.run(
             "SetupExport",
@@ -77,10 +63,6 @@ impl Reference {
         )
     }
 
-    /// Generates `setup` and records each `cases` line through its terminal at `width` pixels.
-    ///
-    /// # Errors
-    /// Returns an error if TMP embedding or Unity execution fails, or if captures cannot be read.
     pub fn capture(
         &self,
         setup: &Path,
@@ -91,14 +73,14 @@ impl Reference {
             std::env::temp_dir().join(format!("text-mesh-reference-{}", std::process::id()));
 
         if folder.exists() {
-            fs::remove_dir_all(&folder).at(&folder)?;
+            fs::remove_dir_all(&folder).with_path(&folder)?;
         }
 
-        fs::create_dir_all(&folder).at(&folder)?;
+        fs::create_dir_all(&folder).with_path(&folder)?;
 
         let input = folder.join("cases.txt");
 
-        fs::write(&input, cases).at(&input)?;
+        fs::write(&input, cases).with_path(&input)?;
 
         let output = folder.join("captures");
         let width = width.to_string();
@@ -114,7 +96,7 @@ impl Reference {
         )?;
 
         let index_path = output.join("captures.json");
-        let index = serde_json::from_str(&fs::read_to_string(&index_path).at(&index_path)?)?;
+        let index = serde_json::from_str(&fs::read_to_string(&index_path).with_path(&index_path)?)?;
 
         Ok(Capture {
             folder: output,
@@ -133,7 +115,7 @@ impl Reference {
 
         let logs = self.project.join("Logs");
 
-        fs::create_dir_all(&logs).at(&logs)?;
+        fs::create_dir_all(&logs).with_path(&logs)?;
 
         let log = logs.join(format!("{command}.log"));
         let mut process = Command::new(&self.editor);
@@ -151,7 +133,7 @@ impl Reference {
             process.arg(name).arg(value);
         }
 
-        let status = process.status().at(&self.editor)?;
+        let status = process.status().with_path(&self.editor)?;
 
         if status.success() {
             return Ok(());
@@ -170,16 +152,16 @@ impl Reference {
         })
     }
 
-    /// Installs TextMesh Pro in the reference project and refreshes its Essential Resources.
     fn embed_text_mesh_pro(&self) -> Result<(), ReferenceError> {
-        let work = std::env::temp_dir().join(format!("text-mesh-pro-{}", std::process::id()));
+        let temp_directory =
+            std::env::temp_dir().join(format!("text-mesh-pro-{}", std::process::id()));
 
-        fs::create_dir_all(&work).at(&work)?;
+        fs::create_dir_all(&temp_directory).with_path(&temp_directory)?;
 
         let package = self.project.join(TMP_PACKAGE);
 
         if !package.exists() {
-            let archive = work.join("package.tgz");
+            let archive = temp_directory.join("package.tgz");
 
             run_tool(
                 Command::new("curl")
@@ -194,15 +176,17 @@ impl Reference {
                     .arg("-xzf")
                     .arg(&archive)
                     .arg("-C")
-                    .arg(&work),
+                    .arg(&temp_directory),
             )?;
-            copy_folder(&work.join("package"), &package, &|name| name != "Tests")?;
+            copy_folder(&temp_directory.join("package"), &package, &|name| {
+                name != "Tests"
+            })?;
             Self::cap_sizes(&package.join("Scripts/Runtime/TMP_Text.cs"))?;
         }
 
-        let essentials = work.join("essentials");
+        let essentials = temp_directory.join("essentials");
 
-        fs::create_dir_all(&essentials).at(&essentials)?;
+        fs::create_dir_all(&essentials).with_path(&essentials)?;
         run_tool(
             Command::new("tar")
                 .arg("-xzf")
@@ -212,11 +196,11 @@ impl Reference {
         )?;
         self.unpack_assets(&essentials)?;
 
-        fs::remove_dir_all(&work).at(&work)
+        fs::remove_dir_all(&temp_directory).with_path(&temp_directory)
     }
 
     fn cap_sizes(path: &Path) -> Result<(), ReferenceError> {
-        let bytes = fs::read(path).at(path)?;
+        let bytes = fs::read(path).with_path(path)?;
         let mut source =
             String::from_utf8_lossy(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes))
                 .into_owned();
@@ -239,13 +223,12 @@ impl Reference {
             );
         }
 
-        fs::write(path, source).at(path)
+        fs::write(path, source).with_path(path)
     }
 
-    /// Imports an unpacked `.unitypackage` into the project, writing each asset folder's `pathname`, `asset`, and `asset.meta`.
     fn unpack_assets(&self, package: &Path) -> Result<(), ReferenceError> {
-        for entry in fs::read_dir(package).at(package)? {
-            let folder = entry.at(package)?.path();
+        for entry in fs::read_dir(package).with_path(package)? {
+            let folder = entry.with_path(package)?.path();
             let Ok(pathname) = fs::read_to_string(folder.join("pathname")) else {
                 continue;
             };
@@ -255,12 +238,12 @@ impl Reference {
 
             if asset.exists() {
                 if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent).at(parent)?;
+                    fs::create_dir_all(parent).with_path(parent)?;
                 }
 
-                fs::copy(&asset, &target).at(&asset)?;
+                fs::copy(&asset, &target).with_path(&asset)?;
             } else {
-                fs::create_dir_all(&target).at(&target)?;
+                fs::create_dir_all(&target).with_path(&target)?;
             }
 
             let meta = folder.join("asset.meta");
@@ -268,7 +251,7 @@ impl Reference {
             if meta.exists() {
                 let target_meta = PathBuf::from(format!("{}.meta", target.display()));
 
-                fs::copy(&meta, &target_meta).at(&meta)?;
+                fs::copy(&meta, &target_meta).with_path(&meta)?;
             }
         }
 

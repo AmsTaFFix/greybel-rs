@@ -1,7 +1,5 @@
 #![deny(clippy::await_holding_refcell_ref)]
 
-//! Generic world-module assembly, lazy dependencies, and module capabilities.
-
 mod capability;
 mod dep;
 mod module;

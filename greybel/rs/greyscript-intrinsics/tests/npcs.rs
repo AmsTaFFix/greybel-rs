@@ -17,7 +17,6 @@ fn should_log_an_npc_in_and_out_on_due_ticks() {
     .unwrap()
     .unwrap();
 
-    // Presence follows the NPC's work schedule: at every point the session exists exactly when the NPC is online.
     let mut online_seen = false;
     let mut offline_seen = false;
 
@@ -28,7 +27,7 @@ fn should_log_an_npc_in_and_out_on_due_ticks() {
             .unwrap()
             .unwrap()
             .online;
-        let sessions = block_on(world.modules.core.computers.users.sessions(player)).unwrap();
+        let sessions = block_on(world.modules.core.computers.users.list_sessions(player)).unwrap();
 
         assert_eq!(sessions.contains(&"test".to_owned()), online);
         online_seen |= online;
@@ -56,13 +55,11 @@ async fn should_preserve_npcs_and_their_next_action_across_a_reload() {
 
     let database = save_copy(&mut world).await;
 
-    let restored = World::load(&database).await.unwrap();
+    let restored_world = World::load(&database).await.unwrap();
 
-    // After a reload the NPC keeps following its schedule: the next switch leaves its session matching its online
-    // state.
-    restored.tick(3_600).await.unwrap();
+    restored_world.tick(3_600).await.unwrap();
 
-    let online = restored
+    let online = restored_world
         .modules
         .npcs
         .npcs
@@ -73,12 +70,12 @@ async fn should_preserve_npcs_and_their_next_action_across_a_reload() {
         .online;
 
     assert_eq!(
-        restored
+        restored_world
             .modules
             .core
             .computers
             .users
-            .sessions(player)
+            .list_sessions(player)
             .await
             .unwrap()
             .contains(&"test".to_owned()),
@@ -89,7 +86,7 @@ async fn should_preserve_npcs_and_their_next_action_across_a_reload() {
 #[test]
 fn should_control_an_npc_through_admin() {
     let code = r#"
-admin = get_greybel_util()
+admin = __get_internal_greybel()
 admin.set_date("01/Jan/1970 - 00:00")
 admin.network(get_router.public_ip).computer(get_shell.host_computer.local_ip).add_npc("test", 60)
 print admin.tick(60)
@@ -105,7 +102,7 @@ print admin.tick(60)
 #[test]
 fn should_fire_and_hire_npcs_and_a_rented_servers_admin_through_admin() {
     let code = r#"
-admin = get_greybel_util()
+admin = __get_internal_greybel()
 network = admin.network(get_router.public_ip)
 network.computer(get_shell.host_computer.local_ip).add_npc("test", 60)
 print network.fire_npc("nobody")

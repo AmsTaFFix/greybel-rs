@@ -1,9 +1,9 @@
 use super::MonochromeRaster;
-use crate::test_support::rectangles;
+use crate::test_support::create_rectangle_path;
 
 #[test]
 fn should_set_the_pixels_whose_centers_are_inside() {
-    let path = rectangles(&[(1.2, 0.4, 3.7, 2.6)]);
+    let path = create_rectangle_path(&[(1.2, 0.4, 3.7, 2.6)]);
 
     let raster = MonochromeRaster::new(&path, 0.0, 4.0, 5, 4);
 
@@ -30,7 +30,7 @@ fn should_set_the_pixels_whose_centers_are_inside() {
 
 #[test]
 fn should_fill_overlapping_contours_once() {
-    let path = rectangles(&[(0.0, 0.0, 2.0, 2.0), (1.0, 1.0, 3.0, 3.0)]);
+    let path = create_rectangle_path(&[(0.0, 0.0, 2.0, 2.0), (1.0, 1.0, 3.0, 3.0)]);
 
     let raster = MonochromeRaster::new(&path, 0.0, 3.0, 3, 3);
 
@@ -47,7 +47,7 @@ fn should_fill_overlapping_contours_once() {
 
 #[test]
 fn should_find_the_nearest_row_of_a_state_inside_the_window() {
-    let path = rectangles(&[(0.0, 0.0, 1.0, 2.0)]);
+    let path = create_rectangle_path(&[(0.0, 0.0, 1.0, 2.0)]);
     let raster = MonochromeRaster::new(&path, 0.0, 10.0, 1, 10);
 
     let nearest = [

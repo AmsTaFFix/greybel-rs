@@ -11,19 +11,62 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-clap = { workspace = true, features = ["env"] }
 duplex-core.workspace = true
-duplex-driver-stdio.workspace = true
-greyhack-world.workspace = true
-greyhack-world-core.workspace = true
-greyhack-world-operations.workspace = true
-greyhack-world-programs.workspace = true
-scheduler = { workspace = true, features = ["tokio"] }
-serde.workspace = true
-serde_json.workspace = true
-sha2 = { workspace = true, features = ["std"] }
-thiserror.workspace = true
-tokio = { workspace = true, features = ["rt", "macros", "net", "io-std", "io-util", "sync", "time"] }
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+clap = { workspace = true, optional = true, features = ["env"] }
+duplex-client-driver-worker = { workspace = true, optional = true, features = ["child"] }
+duplex-provider-driver-worker = { workspace = true, optional = true, features = ["child"] }
+duplex-client-driver-stream = { workspace = true, optional = true, features = ["stdio"] }
+duplex-provider-driver-stream = { workspace = true, optional = true, features = ["stdio"] }
+greybel-daemon-client = { workspace = true, optional = true }
+greybel-data-manager = { workspace = true, optional = true }
+greyhack-world = { workspace = true, optional = true }
+greyhack-world-core = { workspace = true, optional = true }
+greyhack-world-operations = { workspace = true, optional = true }
+greyhack-world-programs = { workspace = true, optional = true }
+duplex-scheduler = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true, features = ["std"] }
+thiserror = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["rt", "macros", "net", "io-std", "io-util", "sync", "time"] }
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typecast-json = { workspace = true, optional = true }
+typedef-core.workspace = true
+
+[features]
+default = ["program"]
+host = ["dep:greyhack-world-operations", "dep:duplex-scheduler"]
+options = ["dep:clap"]
+program = [
+    "host",
+    "options",
+    "duplex-channel/handler",
+    "duplex-scheduler/tokio",
+    "dep:duplex-client-driver-worker", "dep:duplex-provider-driver-worker",
+    "dep:duplex-client-driver-stream", "dep:duplex-provider-driver-stream",
+    "dep:greybel-daemon-client",
+    "dep:greybel-data-manager",
+    "dep:greyhack-world",
+    "dep:greyhack-world-core",
+    "dep:greyhack-world-operations",
+    "dep:greyhack-world-programs",
+    "dep:duplex-scheduler",
+    "dep:typecast-json",
+    "dep:sha2",
+    "dep:thiserror",
+    "dep:tokio",
+]
+
+[dev-dependencies]
+clap.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+
+[[example]]
+name = "world-server"
+path = "examples/world-server.rs"
+required-features = ["program"]
 
 [lints]
 workspace = true

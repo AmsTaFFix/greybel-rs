@@ -1,5 +1,3 @@
-//! Storage for wallets and their balances.
-
 use greyhack_world_core::{CoinId, Database, Result};
 use greyhack_world_storage::sql::{
     FromRow, RowView, execute, fetch_all, fetch_opt, fetch_value, insert,
@@ -8,7 +6,6 @@ use turso::params;
 
 use crate::{Wallet, WalletId};
 
-/// Wallet columns in [`Wallet`] [`FromRow`] order.
 macro_rules! wallet_columns {
     () => {
         "id, user, password_hash, pin, bank_number, password_reset_at"
@@ -28,7 +25,6 @@ impl FromRow for Wallet {
     }
 }
 
-/// Wallet balance for one coin, keyed by coin name.
 struct BalanceRow {
     name: String,
     amount: f64,
@@ -43,8 +39,6 @@ impl FromRow for BalanceRow {
     }
 }
 
-/// Queries of [`Database`] for economy wallets.
-/// Queries of the tables owned by this area.
 pub(crate) struct WalletRepository {
     db: Database,
     computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,

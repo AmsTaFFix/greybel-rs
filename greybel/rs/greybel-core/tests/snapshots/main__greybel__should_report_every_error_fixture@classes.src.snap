@@ -9,13 +9,28 @@ input_file: greybel-core/tests/fixtures/greybel/errors/classes.src
 Chunk[1:1-11:1][
 	ClassStatement[1:1-2:10][
 		AssignmentStatement[1:1-1:11][Identifier[1:7-1:11][Base] = MapConstructor[1:1-1:1][]]
+		AssignmentStatement[1:1-1:1][MemberExpression[1:1-1:1][Identifier[1:7-1:11][Base].Identifier[1:1-1:1][__classID]] = Literal[1:7-1:11][Base]]
+		AssignmentStatement[2:1-2:1][MemberExpression[2:1-2:1][Identifier[1:7-1:11][Base].Identifier[1:7-1:7][constructor]] = Function[2:1-2:1][ =>
+			IfStatement[2:1-2:1][
+				IfShorthandClause[2:1-2:1][MemberExpression[2:1-2:1][Identifier[2:1-2:1][self].Identifier[2:1-2:1][__classID]]
+					AssignmentStatement[2:1-2:1][MemberExpression[2:1-2:1][Identifier[2:1-2:1][self].Identifier[2:1-2:1][classID]] = MemberExpression[2:1-2:1][Identifier[2:1-2:1][self].Identifier[2:1-2:1][__classID]]]
+				]
+			]
+			ReturnStatement[2:1-2:1][Identifier[2:1-2:1][self]]
+		]]
 		AssignmentStatement[2:1-2:1][MemberExpression[2:1-2:1][Identifier[1:7-1:11][Base].Identifier[1:7-1:7][create]] = Function[2:1-2:1][ =>
-			ReturnStatement[2:1-2:1][UnaryExpression[2:1-2:1][new Identifier[2:1-2:1][self]]]
+			ReturnStatement[2:1-2:1][CallExpression[2:1-2:1][MemberExpression[2:1-2:1][UnaryExpression[2:1-2:1][new Identifier[2:1-2:1][self]].Identifier[2:1-2:1][constructor]]()]]
 		]]
 	]
 	ClassStatement[3:1-8:10][
 		AssignmentStatement[3:1-3:21][Identifier[3:7-3:8][A] = UnaryExpression[3:17-3:21][new Identifier[3:17-3:21][Base]]]
+		AssignmentStatement[3:1-3:1][MemberExpression[3:1-3:1][Identifier[3:7-3:8][A].Identifier[3:1-3:1][__classID]] = Literal[3:7-3:8][A]]
 		AssignmentStatement[8:1-8:1][MemberExpression[8:1-8:1][Identifier[3:7-3:8][A].Identifier[3:7-3:7][constructor]] = Function[8:1-8:1][ =>
+			IfStatement[8:1-8:1][
+				IfShorthandClause[8:1-8:1][MemberExpression[8:1-8:1][Identifier[8:1-8:1][self].Identifier[8:1-8:1][__classID]]
+					AssignmentStatement[8:1-8:1][MemberExpression[8:1-8:1][Identifier[8:1-8:1][self].Identifier[8:1-8:1][classID]] = MemberExpression[8:1-8:1][Identifier[8:1-8:1][self].Identifier[8:1-8:1][__classID]]]
+				]
+			]
 			AssignmentStatement[4:2-4:12][MemberExpression[4:2-4:7][Identifier[8:1-8:1][self].Identifier[4:2-4:7][items]] = ListConstructor[4:10-4:12][]]
 			AssignmentStatement[6:2-6:7][MemberExpression[6:2-6:3][Identifier[8:1-8:1][self].Identifier[6:2-6:3][x]] = Literal[6:6-6:7][1]]
 			AssignmentStatement[7:2-7:7][MemberExpression[7:2-7:3][Identifier[8:1-8:1][self].Identifier[7:2-7:3][x]] = Literal[7:6-7:7][2]]

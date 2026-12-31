@@ -1,16 +1,14 @@
-//! Mail accounts, emails, and their replies.
-
 use greyhack_world_storage::TableSet;
 
 pub(crate) const GROUP: TableSet = TableSet::new(
-    "-- `npc_contents` is `UserMail.npcContentsGenerated`: whether an NPC account's mails were drawn, which happens once
+    "-- Grey Hack `UserMail.npcContentsGenerated`: NPC mails are drawn once.
 CREATE TABLE IF NOT EXISTS mail_accounts (
     address       TEXT PRIMARY KEY,
     password_hash TEXT NOT NULL REFERENCES passwords(hash),
     npc_contents  INTEGER NOT NULL DEFAULT 0
 );
 
--- one optional mail account per person (`Persona.email`), owned by NPC mail
+-- Grey Hack `Persona.email`.
 CREATE TABLE IF NOT EXISTS person_mail (
     person_id INTEGER PRIMARY KEY REFERENCES persons(id) ON DELETE CASCADE,
     address   TEXT NOT NULL REFERENCES mail_accounts(address) ON DELETE CASCADE
@@ -25,7 +23,7 @@ CREATE TABLE IF NOT EXISTS emails (
 );
 CREATE INDEX IF NOT EXISTS emails_inbox ON emails (address, id);
 
--- the messages after the first of a mail thread (`UserMail.Mail.messages`), in the order added
+-- Grey Hack `UserMail.Mail.messages`, in the order added.
 CREATE TABLE IF NOT EXISTS email_replies (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     email_id INTEGER NOT NULL REFERENCES emails(id) ON DELETE CASCADE,
@@ -41,5 +39,11 @@ CREATE TABLE IF NOT EXISTS mail_spam (
 );
 
 ",
-    &["mail_accounts", "person_mail", "emails", "email_replies", "mail_spam"],
+    &[
+        "mail_accounts",
+        "person_mail",
+        "emails",
+        "email_replies",
+        "mail_spam",
+    ],
 );

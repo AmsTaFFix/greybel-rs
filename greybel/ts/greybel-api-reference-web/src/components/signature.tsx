@@ -1,4 +1,4 @@
-import { Literal, MemberKind, TypePart, type Argument, type TypeText } from '../protocol.generated.js';
+import { Literal, MemberKind, TypePart, type Argument, type TypeText } from '../api-reference.client.generated.js';
 import { TypeName } from './link.js';
 
 export function Signature({ kind }: { kind: MemberKind }) {

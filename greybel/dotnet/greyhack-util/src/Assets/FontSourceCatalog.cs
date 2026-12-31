@@ -51,6 +51,15 @@ internal static class FontSourceCatalog
             null,
             "126a0ed061ff96c499b314bdcdacfa1c2ccd153fcd78e4fbb3575c88e98dae3d"
         ),
+        // The static Regular instance of Rubik 2.300, as the game embeds it: hinted with ttfautohint, which the
+        // game's hinted SDF atlas renders with.
+        new(
+            "Rubik",
+            "Rubik-Regular.ttf",
+            "https://raw.githubusercontent.com/googlefonts/rubik/9167c98fa8699d75ee51769eba20d81beb16bcb5/fonts/ttf/Rubik-Regular.ttf",
+            null,
+            "81518bc58b15cfa0cdf4bb149b63032121b691ecf298fc7da6fd2063fb80517e"
+        ),
     ];
 
     public static string? GetFile(string family) =>

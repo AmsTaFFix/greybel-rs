@@ -1,11 +1,10 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::coin_id;
+use super::find_coin_id;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::CoinCreateSubwallet;
 
-/// Creates a sub-wallet in this coin for `subWalletUser`/`subWalletPass`.
 #[native(method)]
 pub fn create_subwallet(
     vm: &mut Vm,
@@ -15,7 +14,7 @@ pub fn create_subwallet(
     #[name = "subWalletUser"] user: &Value,
     #[name = "subWalletPass"] password: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let Some(id) = coin_id(vm, this) else {
+    let Some(id) = find_coin_id(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let (Some(wallet_id), Some(pin), Some(user), Some(password)) = (
@@ -43,6 +42,6 @@ pub fn create_subwallet(
     Ok(respond(
         vm,
         server(vm)?.send_coin_create_subwallet(&message),
-        |_, outcome| outcome.response("create_subwallet"),
+        |_, outcome| outcome.into_value("create_subwallet"),
     ))
 }

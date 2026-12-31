@@ -1,5 +1,3 @@
-//! Shared helpers for `greybel-interpreter` integration tests.
-
 #![allow(dead_code)]
 
 pub mod cases;
@@ -11,21 +9,19 @@ pub mod value;
 use greybel_documents::AsyncResourceProvider;
 use greybel_interpreter::{Interpreter, RunResult, RuntimeError, Scheduler};
 use greybel_test_support::future::block_on;
-use greybel_test_support::interpreter::error_report;
+use greybel_test_support::interpreter::format_error_report;
 
-/// Serializes printed lines as pretty JSON and appends the formatted runtime error when present.
-pub fn snapshot(printed: &[String], error: Option<RuntimeError>) -> String {
-    let mut snapshot = serde_json::to_string_pretty(printed).expect("json");
+pub fn create_snapshot(output: &[String], error: Option<RuntimeError>) -> String {
+    let mut snapshot = serde_json::to_string_pretty(output).expect("json");
 
     if let Some(error) = error {
         snapshot.push('\n');
-        snapshot.push_str(&error_report(&error));
+        snapshot.push_str(&format_error_report(&error));
     }
 
     snapshot
 }
 
-/// Starts the interpreter with breakpoints enabled and runs until the first breakpoint or completion.
 pub fn pause<P: AsyncResourceProvider, S: Scheduler>(
     interpreter: &mut Interpreter<P, S>,
 ) -> RunResult {

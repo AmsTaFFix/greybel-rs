@@ -1,0 +1,37 @@
+class Base
+	kind = "base"
+	constructor(x)
+		self.x = x
+	end function
+end class
+class Nested extends Base
+	kind = "nested"
+	constructor(x)
+		if x then super.constructor(x)
+	end function
+end class
+class Twice extends Base
+	kind = "twice"
+	constructor(x)
+		super.constructor(x)
+		for i in range(1)
+			super.constructor(i)
+		end for
+		super.constructor(x)
+	end function
+end class
+class Inner extends Base
+	kind = "inner"
+	constructor(x)
+		super.constructor(x)
+		self.later = function()
+			return super.constructor(1)
+		end function
+	end function
+end class
+class Static extends Base
+	static kind = "static"
+	constructor(x)
+		if x then super.constructor(x)
+	end function
+end class

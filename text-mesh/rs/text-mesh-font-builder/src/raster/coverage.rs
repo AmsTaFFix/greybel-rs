@@ -1,6 +1,5 @@
 use super::path::FlatPath;
 
-/// Anti-aliased bitmap with exact per-pixel coverage encoded as 8-bit FreeType-compatible gray values in top-down rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoverageRaster {
     alpha: Vec<u8>,

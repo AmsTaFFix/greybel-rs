@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Packs a build of greyhack-setup (apps/rs/greyhack-setup-wizard) for one Rust target into the output folder:
-# greyhack-setup-wizard-<version>-<target>.zip for Windows, .tar.gz otherwise; on macOS the program is in
-# `Grey Hack Setup.app`. Usage: package-setup-wizard.sh <version> <rust target> <program> <output folder>
 set -euo pipefail
 
 version=$1

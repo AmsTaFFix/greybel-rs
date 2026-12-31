@@ -52,7 +52,7 @@ fn should_find_glyphs_given_in_any_order() {
 
 #[test]
 fn should_find_a_kerning_pair_by_both_characters() {
-    let pair = |first, second, x_advance| Kerning {
+    let create_kerning = |first, second, x_advance| Kerning {
         first,
         second,
         pair: KerningPair {
@@ -63,12 +63,15 @@ fn should_find_a_kerning_pair_by_both_characters() {
             ..KerningPair::default()
         },
     };
-    let font = FontAsset::default().with_kerning([pair('V', 'A', 2.0), pair('A', 'V', -1.0)]);
+    let font = FontAsset::default().with_kerning([
+        create_kerning('V', 'A', 2.0),
+        create_kerning('A', 'V', -1.0),
+    ]);
 
-    let found = (font.kerning('A', 'V'), font.kerning('V', 'V'));
+    let result = (font.kerning('A', 'V'), font.kerning('V', 'V'));
 
     assert_eq!(
-        (found.0.map(|pair| pair.first.x_advance), found.1),
+        (result.0.map(|pair| pair.first.x_advance), result.1),
         (Some(-1.0), None)
     );
 }

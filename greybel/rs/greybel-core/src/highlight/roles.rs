@@ -6,14 +6,14 @@ use super::HighlightKind;
 use crate::syntax::greybel::TypeBody;
 use crate::{Ast, IdentifierKind, Node, NodeId, NodeKind, Span, Visitor};
 
-pub(super) struct IdentifierRoles<'a> {
+pub(super) struct IdentifierRoleTable<'a> {
     type_spans: Vec<Span>,
     ast: &'a Ast,
     kinds: HashMap<u32, HighlightKind>,
 }
 
-impl<'a> IdentifierRoles<'a> {
-    pub(super) fn of(ast: &'a Ast) -> Self {
+impl<'a> IdentifierRoleTable<'a> {
+    pub(super) fn from_ast(ast: &'a Ast) -> Self {
         let mut type_spans = ast.type_spans();
 
         type_spans.sort_unstable_by_key(|span| span.start);
@@ -29,7 +29,7 @@ impl<'a> IdentifierRoles<'a> {
         roles
     }
 
-    pub(super) fn of_token(&self, span: Span) -> HighlightKind {
+    pub(super) fn highlight_kind(&self, span: Span) -> HighlightKind {
         if let Some(&kind) = self.kinds.get(&span.start) {
             return kind;
         }
@@ -59,9 +59,10 @@ impl<'a> IdentifierRoles<'a> {
     }
 }
 
-impl Visitor for IdentifierRoles<'_> {
+impl Visitor for IdentifierRoleTable<'_> {
     fn enter(&mut self, _id: NodeId, node: &Node) -> bool {
         match &node.kind {
+            NodeKind::Identifier(_) if node.span.is_empty() => {}
             NodeKind::Identifier(identifier) => {
                 let kind = match identifier.kind {
                     IdentifierKind::Argument => HighlightKind::Parameter,
@@ -95,8 +96,9 @@ impl Visitor for IdentifierRoles<'_> {
 
                         self.kinds.insert(member.name.start, kind);
 
-                        for &(parameter, _) in member.parameters.iter().flatten() {
-                            self.kinds.insert(parameter.start, HighlightKind::Parameter);
+                        for parameter in member.parameters.iter().flatten() {
+                            self.kinds
+                                .insert(parameter.name.start, HighlightKind::Parameter);
                         }
                     }
                 }

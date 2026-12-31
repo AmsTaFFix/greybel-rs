@@ -1,5 +1,3 @@
-//! Implements `#[derive(NodeFieldContainer)]` for `greybel_core` AST node structs.
-
 mod builder;
 mod tagged_fields;
 

@@ -1,0 +1,191 @@
+use core 2.0;
+
+/// Rendering is compatible with TextMesh Pro drawing.
+protocol Terminal = "greyhack-terminal" {
+    provider View {
+        message Textures {} -> Result<TextureSet, TextureFailure>
+        message Draw {
+            flatten viewport: Viewport,
+        } -> Scene
+        /// CSS pixels; positive scrolls down.
+        message Scroll {
+            delta: f32,
+        }
+        /// Absent splits lines as the game does.
+        message SetLineLimits {
+            limits?: LineLimits,
+        }
+        /// The region's bar collapsed or expanded the region; a collapsed region gives its height to the text area.
+        message SetRegionCollapse {
+            is_collapsed: bool,
+        }
+        /// The size of the program's terminal, the canvas's when absent. The canvas shows a terminal of another size
+        /// centered, with equal margins around a smaller one and cut equally on both sides of a wider one; a terminal
+        /// higher than the canvas is cut on the side away from its text area, at the top with the region docked
+        /// at the top or without one, so its newest lines show. With a size, the screen's last
+        /// terminal-extension `Resize` command sets it instead, as it sets the program's.
+        message SetTerminalSize {
+            size?: TerminalSize,
+        }
+        /// Software drawing for pages without WebGL2.
+        message Paint {
+            flatten viewport: Viewport,
+        } -> Image
+    }
+
+    client Page {
+        message Redraw {}
+        /// The shown text after each output batch: printed lines with their tags, without the terminal extension's
+        /// command lines.
+        message ScreenText {
+            text: string,
+        }
+    }
+}
+
+/// CSS pixels.
+struct TerminalSize {
+    width: u32,
+    height: u32,
+}
+
+/// Sizes are CSS pixels.
+struct Viewport {
+    width: f32,
+    height: f32,
+    pixel_ratio: f32,
+}
+
+struct TextureSet {
+    atlases: list<Atlas>,
+    sprite_sheet: Image,
+}
+
+union TextureFailure {
+    MissingAtlas {
+        font: string,
+        index: u8,
+    },
+}
+
+/// Font atlas `index` containing one distance byte per pixel in top-to-bottom rows.
+struct Atlas {
+    font: u32,
+    index: u8,
+    width: u32,
+    height: u32,
+    alpha: bytes,
+}
+
+/// RGBA image containing four bytes per pixel in top-to-bottom rows.
+struct Image {
+    width: u32,
+    height: u32,
+    rgba: bytes,
+    /// Empty for texture assets. Software terminal images are already composed with these placements.
+    placements: list<ScenePlacement>,
+    region?: Region,
+}
+
+/// A shown scene, positioned in UI pixels from the region's top left. Each scene pixel covers `scale` × `scale` UI
+/// pixels. `version` changes when its pixels or placement change.
+struct ScenePlacement {
+    id: u32,
+    version: u64,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    scale: f32,
+    rgba: bytes,
+}
+
+/// The docked full-width region and reduced text rectangle in UI pixels on the canvas.
+struct Region {
+    /// The terminal's left edge.
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    text_y: f32,
+    text_height: f32,
+}
+
+/// Meshes are in text drawing order; the docked region follows them.
+struct Scene {
+    frame: Frame,
+    meshes: list<Mesh>,
+    placements: list<ScenePlacement>,
+    region?: Region,
+}
+
+struct Frame {
+    /// Device pixels (`_ScreenParams.xy`).
+    width: u32,
+    height: u32,
+    /// Column-major projection from y-down pixel coordinates into clip space.
+    projection: list<f32>(16..=16),
+    /// Per-pass `u_sample_offset` values measured in device pixels.
+    samples: list<Vector2>(1..=8),
+    /// Limit on distance-field samples along a stretched glyph (`u_anisotropy`).
+    anisotropy: u8,
+    background: Color,
+}
+
+/// Each quad has four 24-byte little-endian vertices: position (two `f32`), UV (two `f32`), scale (`f32`), color (four
+/// `u8`).
+struct Mesh {
+    material: Material,
+    vertices: bytes,
+}
+
+union Material {
+    /// Uniforms are null when unavailable.
+    Font {
+        font: u32,
+        atlas: u8,
+        uniforms: DistanceField?,
+    },
+    Sprites,
+}
+
+struct DistanceField {
+    face_color: Vector4,
+    outline_color: Vector4,
+    gradient_scale: f32,
+    sharpness: f32,
+    weight_normal: f32,
+    weight_bold: f32,
+    face_dilate: f32,
+    scale_ratio_a: f32,
+    outline_width: f32,
+    outline_softness: f32,
+    scale: Vector2,
+    vertex_offset: Vector2,
+}
+
+struct Vector2 {
+    x: f32,
+    y: f32,
+}
+
+struct Vector4 {
+    x: f32,
+    y: f32,
+    z: f32,
+    w: f32,
+}
+
+struct Color {
+    r: u8,
+    g: u8,
+    b: u8,
+    a: u8,
+}
+
+/// Limits count UTF-16 units; overlong lines split into pieces of `text_per_line` units.
+struct LineLimits {
+    /// At least 1.
+    text_per_line: u32,
+    tags_per_line?: u32,
+}

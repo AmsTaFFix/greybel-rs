@@ -1,5 +1,6 @@
 using BepInEx;
 using GreyHackTestSupport.Plugin.Bridge;
+using GreyHackTestSupport.Plugin.Bridge.Game;
 using GreyHackTestSupport.Plugin.Patches;
 using HarmonyLib;
 #if BEPINEX6
@@ -16,6 +17,12 @@ public class TestSupportPlugin : BaseUnityPlugin
 
     void Awake()
     {
+        if (GameMemberTable.GetMissingMembers() is { Count: > 0 } absent)
+        {
+            Logger.LogError(
+                $"The game has none of these members the test support reads: {string.Join(", ", absent)}"
+            );
+        }
         MusicPlayerPatch.Mute();
         ServerPortPatch.Port = Config
             .Bind("General", "ServerPort", 21200, "Port of the game's single-player server")
@@ -26,6 +33,11 @@ public class TestSupportPlugin : BaseUnityPlugin
                 .Bind("General", "TestPort", 0, "Port of the test-only setup/query protocol")
                 .Value
         );
+    }
+
+    void Update()
+    {
+        bridge?.FrameDelay.Wait();
     }
 
     void OnDestroy()

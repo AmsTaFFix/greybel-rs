@@ -29,7 +29,7 @@ impl CallSite<'_> {
         argument_nodes: &[],
     };
 
-    pub(crate) fn member_access(receiver: Option<Receiver>) -> CallSite<'static> {
+    pub(crate) fn from_receiver(receiver: Option<Receiver>) -> CallSite<'static> {
         CallSite {
             method: true,
             receiver,
@@ -134,11 +134,11 @@ impl Inference<'_> {
         let bindings = names
             .into_iter()
             .map(|name| {
-                let bound = evidence
+                let bound_type = evidence
                     .get(&name)
                     .map_or(TypeId::UNKNOWN, |types| self.types.union_all(types.clone()));
 
-                (name, bound)
+                (name, bound_type)
             })
             .collect();
 

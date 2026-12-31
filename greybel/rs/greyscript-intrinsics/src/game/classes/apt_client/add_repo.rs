@@ -1,11 +1,10 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::access;
+use super::find_access;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AptClientAddRepo;
 
-/// Registers an IP repository on `port` in `sources.txt`.
 #[native(method)]
 pub fn add_repo(
     vm: &mut Vm,
@@ -14,7 +13,7 @@ pub fn add_repo(
     #[default(1542)] port: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
     let (Some(access), Some(repository), Some(port)) = (
-        access(vm, this),
+        find_access(vm, this),
         repository.as_str(),
         port.as_int().and_then(|port| u16::try_from(port).ok()),
     ) else {

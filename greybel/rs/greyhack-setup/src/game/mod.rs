@@ -1,13 +1,14 @@
 mod locator;
+mod process;
 mod steam;
 
 use std::path::{Path, PathBuf};
 
 pub use self::locator::GameLocator;
+pub use self::process::{GameProcess, SystemGameProcess};
 pub use self::steam::SteamLibraryCatalog;
 use crate::error::{SetupError, SetupResult};
 
-/// Paths to a Grey Hack installation's executable, data folder, and BepInEx folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameLayout {
     folder: PathBuf,
@@ -16,7 +17,6 @@ pub struct GameLayout {
 }
 
 impl GameLayout {
-    /// The game in `folder`: `Grey Hack.app` on macOS, `Grey Hack.exe` on Windows, a `*.x86_64` program on Linux.
     pub fn from_folder(folder: impl Into<PathBuf>) -> SetupResult<Self> {
         let folder = folder.into();
         let app = folder.join("Grey Hack.app");

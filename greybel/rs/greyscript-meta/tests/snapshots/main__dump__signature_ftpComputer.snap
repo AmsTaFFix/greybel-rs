@@ -2,6 +2,7 @@
 source: greyscript-meta/tests/dump.rs
 expression: part
 ---
+classID: ftpComputer
 definitionOrder:
   - get_name
   - File
@@ -144,7 +145,7 @@ descriptionOrder:
   - create_folder
 descriptions:
   $meta:
-    description: "A `ftpComputer` object can be obtained by using [host_computer](#FTPSHELL_HOST_COMPUTER). The `classID` used for this object is `\"ftpComputer\"`."
+    description: "A `ftpComputer` object can be obtained by using [host_computer](#FTPSHELL_HOST_COMPUTER)."
     example: ~
   File:
     description: "Returns the file or folder at an absolute or relative path. Returns `\"File: Invalid arguments\"` for an empty or non-string path, and `null` when the path or computer is invalid or the shell user no longer exists."

@@ -5,10 +5,9 @@ use greyhack_world_libraries::{Library, NodeDraft, NpcDebugCredentials, ZeroDayR
 
 use super::set_library;
 
-pub fn debug_world() -> World {
+pub fn create_debug_world() -> World {
     let world = block_on(World::new(&PlayerOptions::default())).expect("a world");
 
-    // Debug accounts reference the shared password table; register the fixture password first.
     block_on(
         world
             .modules
@@ -52,7 +51,7 @@ pub fn debug_world() -> World {
             .core
             .files
             .lookup
-            .folder(player, "/root", true)
+            .find_folder(player, "/root", true)
             .await
             .expect("the world reads")
             .expect("/root");
@@ -65,7 +64,7 @@ pub fn debug_world() -> World {
             .await
             .expect("the world reads")
             .expect("the debug library")
-            .challenge();
+            .generate_challenge();
 
         world
             .modules
@@ -73,11 +72,11 @@ pub fn debug_world() -> World {
             .generator
             .add_full_node(
                 &root,
-                &NodeDraft::file(
+                &NodeDraft::new_file(
                     "patch.src",
                     "test",
-                    PermissionSet::default_for(false),
-                    FileData::text(&challenge.correct_code),
+                    PermissionSet::from_folder_flag(false),
+                    FileData::from_text(&challenge.correct_code),
                 ),
             )
             .await

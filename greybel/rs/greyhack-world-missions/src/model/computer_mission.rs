@@ -6,8 +6,7 @@ use crate::config::Archetype;
 /// `MissionConfig.ComputerMission`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComputerMission {
-    /// The kind the network takes when the mission sets one (`ComputerMission.tipoRed`, with
-    /// `isRandomTipoRed` unset).
+    /// Grey Hack `ComputerMission.tipoRed`; `None` means `isRandomTipoRed`.
     pub network_kind: Option<NetworkKind>,
     pub computer_index_net: i32,
     pub clone_npc_pc_idx: i32,

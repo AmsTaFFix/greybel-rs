@@ -1,4 +1,4 @@
 [project]
 kind = "app"
-# Named after its program, `greybel`.
 tag = "greybel/v{version}"
+uses = ["ts/greyhack-script-window-page"]

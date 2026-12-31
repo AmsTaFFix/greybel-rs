@@ -19,23 +19,24 @@ impl Fold {
         let mut ranges = Vec::new();
 
         for node in ast.descendants(ast.root()) {
-            Self::block(ast, node, &mut ranges);
+            Self::collect_block(ast, node, &mut ranges);
         }
-        Self::comments(ast, &mut ranges);
-        Self::imports(ast, &mut ranges);
+
+        Self::collect_comments(ast, &mut ranges);
+        Self::collect_imports(ast, &mut ranges);
         ranges.sort_by_key(|range| (range.start_line, range.end_line));
         ranges.dedup();
 
         ranges
     }
 
-    fn block(ast: &Ast, node: NodeId, ranges: &mut Vec<Self>) {
+    fn collect_block(ast: &Ast, node: NodeId, ranges: &mut Vec<Self>) {
         let line = |offset| ast.lines().line(offset);
         let span = ast.span(node);
         let body = match ast.kind(node) {
             NodeKind::Function(function) => Some(function.body),
-            NodeKind::IfClause(clause) if !clause.shortcut => Some(clause.body),
-            NodeKind::ElseClause(clause) if !clause.shortcut => Some(clause.body),
+            NodeKind::IfClause(clause) if !clause.shorthand => Some(clause.body),
+            NodeKind::ElseClause(clause) if !clause.shorthand => Some(clause.body),
             NodeKind::While(statement) => Some(statement.body),
             NodeKind::For(statement) => Some(statement.body),
             _ => None,
@@ -53,14 +54,14 @@ impl Fold {
         }
     }
 
-    fn comments(ast: &Ast, ranges: &mut Vec<Self>) {
+    fn collect_comments(ast: &Ast, ranges: &mut Vec<Self>) {
         let mut run: Option<(u32, u32)> = None;
 
         for comment in &ast.comments {
             let start = ast.lines().line(comment.span.start);
             let end = ast.lines().line(comment.span.end);
 
-            if comment.is_multiline || !Self::starts_line(ast, comment.span) {
+            if comment.is_multiline || !Self::is_line_start(ast, comment.span) {
                 Self::push(ranges, start, end, FoldKind::Comment);
                 continue;
             }
@@ -81,7 +82,7 @@ impl Fold {
         }
     }
 
-    fn imports(ast: &Ast, ranges: &mut Vec<Self>) {
+    fn collect_imports(ast: &Ast, ranges: &mut Vec<Self>) {
         let mut lines: Vec<u32> = [&ast.imports, &ast.includes, &ast.native_imports]
             .into_iter()
             .flatten()
@@ -95,7 +96,9 @@ impl Fold {
 
         for line in lines {
             run = match run {
-                Some((first, last)) if Self::blank_between(ast, last, line) => Some((first, line)),
+                Some((first, last)) if Self::is_blank_between(ast, last, line) => {
+                    Some((first, line))
+                }
                 Some((first, last)) => {
                     Self::push(ranges, first, last, FoldKind::Imports);
 
@@ -110,14 +113,14 @@ impl Fold {
         }
     }
 
-    fn starts_line(ast: &Ast, span: Span) -> bool {
+    fn is_line_start(ast: &Ast, span: Span) -> bool {
         let line = ast.lines().line(span.start);
         let start = ast.lines().line_start(line).unwrap_or(span.start);
 
         ast.slice(Span::new(start, span.start)).trim().is_empty()
     }
 
-    fn blank_between(ast: &Ast, first: u32, last: u32) -> bool {
+    fn is_blank_between(ast: &Ast, first: u32, last: u32) -> bool {
         let (Some(start), Some(end)) = (
             ast.lines().line_start(first + 1),
             ast.lines().line_start(last),

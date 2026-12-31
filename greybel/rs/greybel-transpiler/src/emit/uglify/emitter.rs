@@ -10,8 +10,8 @@ use crate::emit::{EmitExpressions, EmitFlags, EmitFunctions, EmitState, Emitter,
 use crate::error::Result;
 
 impl Emitter for UglifyEmitter {
-    fn preamble(&self, s: &EmitState<'_>) -> Vec<String> {
-        self.preamble_lines(s)
+    fn preamble(&self, state: &EmitState<'_>) -> Vec<String> {
+        self.preamble_lines(state)
     }
 
     fn runtime_name<'a>(&'a self, name: &'a str) -> &'a str {
@@ -22,151 +22,156 @@ impl Emitter for UglifyEmitter {
         }
     }
 
-    fn end_statement(&mut self, s: &mut EmitState<'_>) {
-        if !s.is_line_empty() {
-            s.eol();
+    fn end_statement(&mut self, state: &mut EmitState<'_>) {
+        if !state.is_line_empty() {
+            state.push_eol();
         }
     }
 
-    fn emit_parameters(&mut self, s: &mut EmitState<'_>, parameters: &[NodeId]) -> Result<()> {
-        let parameters = s.emitted_parameters(parameters);
+    fn emit_parameters(&mut self, state: &mut EmitState<'_>, parameters: &[NodeId]) -> Result<()> {
+        let parameters = state.collect_emitted_parameters(parameters);
 
-        self.in_parameters(s, |this, s| {
-            this.emit_with_separators(s, &parameters, Punct::Comma.as_str())
+        self.with_parameters(state, |this, state| {
+            this.emit_with_separators(state, &parameters, Punct::Comma.as_str())
         })
     }
 
     fn emit_function(
         &mut self,
-        s: &mut EmitState<'_>,
+        state: &mut EmitState<'_>,
         id: NodeId,
         node: &Function,
         flags: EmitFlags,
     ) -> Result<()> {
-        s.keyword(Keyword::Function);
-        self.emit_templates(s, id);
+        state.push_keyword(Keyword::Function);
+        self.emit_templates(state, id);
 
-        if !node.parameters.is_empty() || s.written_returns(id).is_some() {
-            s.punct(Punct::LParen);
-            self.emit_parameters(s, s.ast().list(node.parameters))?;
-            s.punct(Punct::RParen);
+        if !node.parameters.is_empty() || state.written_returns(id).is_some() {
+            state.push_punct(Punct::LParen);
+            self.emit_parameters(state, state.ast().list(node.parameters))?;
+            state.push_punct(Punct::RParen);
         }
 
-        self.emit_return_type(s, id);
+        self.emit_return_type(state, id);
 
         if flags.header_only {
             return Ok(());
         }
 
-        s.eol();
-        self.emit_function_body(s, node)?;
-        s.keyword(Keyword::EndFunction);
+        state.push_eol();
+        self.emit_function_body(state, node)?;
+        state.push_keyword(Keyword::EndFunction);
 
         Ok(())
     }
 
     fn emit_identifier(
         &mut self,
-        s: &mut EmitState<'_>,
+        state: &mut EmitState<'_>,
         node: &Identifier,
         flags: EmitFlags,
     ) -> Result<()> {
-        let original = s.resolve(node.name);
+        let original_name = state.resolve(node.name);
 
         if self.options.disable_namespaces_optimization {
-            s.push(original);
+            state.push(original_name);
 
             return Ok(());
         }
 
         if !flags.is_member
             && node.kind == IdentifierKind::Variable
-            && let Some(alias) = self.minification.native_alias(original)
+            && let Some(alias) = self.minification.native_alias(original_name)
         {
-            s.push(alias);
+            state.push(alias);
 
             return Ok(());
         }
 
-        let name = if !flags.is_member || flags.base_is_scope {
-            self.resolved_name(original)
+        let name = if !flags.is_member || flags.has_scope_base {
+            self.resolved_name(original_name)
         } else {
-            original
+            original_name
         };
 
-        s.push(name);
-        if flags.is_for_loop_variable && name != original {
+        state.push(name);
+        if flags.is_for_loop_variable && name != original_name {
             let index_name = format!("{LOOP_INDEX_PREFIX}{name}{LOOP_INDEX_SUFFIX}");
 
-            self.rename_loop_index(original, index_name);
+            self.rename_loop_index(original_name, index_name);
         }
 
         Ok(())
     }
 
-    fn emit_member(&mut self, s: &mut EmitState<'_>, node: &Member) -> Result<()> {
-        self.emit(s, node.base, EmitFlags::default())?;
-        s.punct(Punct::Dot);
+    fn emit_member(&mut self, state: &mut EmitState<'_>, node: &Member) -> Result<()> {
+        self.emit(state, node.base, EmitFlags::default())?;
+        state.push_punct(Punct::Dot);
 
-        let flags = member_flags(s, node.base);
+        let flags = member_flags(state, node.base);
 
-        self.emit(s, node.identifier, flags)
+        self.emit(state, node.identifier, flags)
     }
 
     fn emit_call(
         &mut self,
-        s: &mut EmitState<'_>,
+        state: &mut EmitState<'_>,
         id: NodeId,
         node: &Call,
         _flags: EmitFlags,
     ) -> Result<()> {
-        self.emit(s, node.base, EmitFlags::default())?;
+        self.emit(state, node.base, EmitFlags::default())?;
 
-        let Some(argument) = s.has_index_key_argument(node) else {
-            return self.emit_call_arguments(s, id, node);
+        let Some(argument) = state.has_index_key_argument(node) else {
+            return self.emit_call_arguments(state, id, node);
         };
 
-        if let Some(name) = s.string_value(argument) {
+        if let Some(name) = state.string_value(argument) {
             let name = self.minification.rename(&name);
 
-            s.punct(Punct::LParen);
-            s.write_quoted_text(name);
-            s.punct(Punct::RParen);
+            state.push_punct(Punct::LParen);
+            state.write_quoted_text(name);
+            state.push_punct(Punct::RParen);
 
             return Ok(());
         }
 
-        s.punct(Punct::LParen);
-        self.emit(s, argument, EmitFlags::default())?;
-        s.punct(Punct::RParen);
+        state.push_punct(Punct::LParen);
+        self.emit(state, argument, EmitFlags::default())?;
+        state.push_punct(Punct::RParen);
 
         Ok(())
     }
 
-    fn emit_literal(&mut self, s: &mut EmitState<'_>, id: NodeId, node: &Literal) -> Result<()> {
-        let source = s.text(id);
+    fn emit_literal(
+        &mut self,
+        state: &mut EmitState<'_>,
+        id: NodeId,
+        node: &Literal,
+    ) -> Result<()> {
+        let source = state.text(id);
 
         if !self.options.disable_literals_optimization
             && !self.in_parameters
             && let Some(variable) = self.minification.hoisted_variable(node, source)
         {
-            s.push(variable);
+            state.push(variable);
 
             return Ok(());
         }
 
-        s.literal(
+        state.push_literal(
             id,
             node,
             source,
             LiteralStyle::Output,
-            self.runtime_name(multiline_string_helper(s.options())),
+            self.runtime_name(multiline_string_helper(state.options())),
         );
 
         Ok(())
     }
 
-    fn require_assignment(&self, _s: &EmitState<'_>, namespace: &str) -> String {
+    fn require_assignment(&self, _state: &EmitState<'_>, namespace: &str) -> String {
         format!(
             "{}{}{}{QUOTE}{namespace}{QUOTE}{}",
             Punct::Assign,

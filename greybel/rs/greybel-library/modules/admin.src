@@ -1,0 +1,9 @@
+// Returns the simulator's admin object for setting the clock and creating or inspecting networks and computers,
+// or null when disabled by the host. Importing this module outside Greybel's simulator exits with
+// "Runtime error: greybel:admin is only available in the simulator."
+let admin = function(): admin|null
+	if globals.hasIndex("IS_GREYBEL") then return __get_internal_greybel
+	exit("Runtime error: greybel:admin is only available in the simulator.")
+end function
+
+module.exports = admin

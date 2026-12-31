@@ -1,5 +1,3 @@
-//! Service control operations (`ServicesIntrinsics`) restricted to root.
-
 use greyhack_world_programs::protocol::{
     Failure, Outcome, ServiceControlFailure, ServiceInstallService, ServiceStartService,
     ServiceStopService,
@@ -33,8 +31,8 @@ pub(crate) fn register<
                     )
                     .await?
                 {
-                    Ok(success) => success.into_protocol(),
-                    Err(failure) => refusal(failure),
+                    Ok(is_success) => is_success.into_protocol(),
+                    Err(failure) => to_refusal(failure),
                 },
             )
         },
@@ -57,10 +55,10 @@ pub(crate) fn register<
                     )
                     .await?
                 {
-                    Ok(ServiceStart::Missing) => Outcome::False,
+                    Ok(ServiceStart::MissingService) => Outcome::False,
                     Ok(ServiceStart::Success) => Outcome::True,
                     Ok(ServiceStart::Failure) => Outcome::Null,
-                    Err(failure) => refusal(failure),
+                    Err(failure) => to_refusal(failure),
                 },
             )
         },
@@ -83,18 +81,17 @@ pub(crate) fn register<
                     )
                     .await?
                 {
-                    Ok(success) => success.into_protocol(),
-                    Err(failure) => refusal(failure),
+                    Ok(is_success) => is_success.into_protocol(),
+                    Err(failure) => to_refusal(failure),
                 },
             )
         },
     );
 }
 
-/// Converts a refusal service operation to an outcome.
-fn refusal(failure: WorldFailure) -> Outcome {
+fn to_refusal(failure: WorldFailure) -> Outcome {
     Outcome::Failure(Failure::ServiceControl(match failure {
-        WorldFailure::RootOnly => ServiceControlFailure::RootOnly,
+        WorldFailure::NonRootUser => ServiceControlFailure::RootOnly,
         WorldFailure::RouterHttp => ServiceControlFailure::RouterHttp,
     }))
 }

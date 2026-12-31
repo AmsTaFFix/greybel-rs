@@ -10,3 +10,13 @@ mod router;
 mod rules;
 mod server;
 mod support;
+#[allow(
+    clippy::all,
+    clippy::pedantic,
+    clippy::nursery,
+    reason = "the modules of `typeport generate`, from typeport.toml"
+)]
+#[rustfmt::skip]
+mod bindings {
+    pub mod world_client;
+}

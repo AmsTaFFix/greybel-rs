@@ -1,5 +1,3 @@
-//! A simulated network like the game's: the [`NetworkLayout`] of a [`NetworkSnapshot`] the bridge read.
-
 use greyhack_behaviour::{
     Command, DeviceKind, FIRST_VERSION, FileData, FileKind, FirewallRule, LibraryKind,
     NetworkAdmin, NetworkKind, PermissionSet, Requirement, Reward, SAFE_MODE_TERMINAL,
@@ -24,15 +22,14 @@ use greyhack_world_libraries::{
 };
 use serde::Deserialize;
 
-/// The layout of the network `snapshot` read, node by node in its order.
-pub fn layout(snapshot: &NetworkSnapshot) -> NetworkLayout {
+pub fn to_network_layout(snapshot: &NetworkSnapshot) -> NetworkLayout {
     NetworkLayout {
-        kind: NetworkKind::of_game_name(&snapshot.kind).unwrap_or(NetworkKind::Unknown),
+        kind: NetworkKind::from_game_name(&snapshot.kind).unwrap_or(NetworkKind::Unknown),
         public_ip: snapshot.public_ip.clone(),
         position: if snapshot.position.len() == 2 {
             [snapshot.position[0], snapshot.position[1]]
         } else {
-            greyhack_behaviour::position_for_ip(&snapshot.public_ip)
+            greyhack_behaviour::calculate_position_for_ip(&snapshot.public_ip)
         },
         // The snapshot has the web address; the domain is what follows its `www.` (`ServerMap.RouterNode.GetDomain`).
         domain: snapshot
@@ -49,9 +46,9 @@ pub fn layout(snapshot: &NetworkSnapshot) -> NetworkLayout {
                 mail: contact.mail.clone(),
                 phone: contact.phone.clone(),
             }),
-        disabled: snapshot.disabled,
+        inactive: snapshot.is_disabled,
         net_speed: snapshot.net_speed,
-        rental_admin: snapshot.rental_admin,
+        has_rental_admin: snapshot.rental_admin,
         admin: snapshot
             .admin
             .as_ref()
@@ -61,7 +58,7 @@ pub fn layout(snapshot: &NetworkSnapshot) -> NetworkLayout {
                 pc_experience: admin.pc_experience,
                 work_performance: WorkPerformance::from_code(admin.work_performance)
                     .expect("the game's work performance"),
-                dead_or_fired: admin.dead_or_fired,
+                dead_or_fired: admin.is_dead_or_fired,
             }),
         nodes: snapshot
             .nodes
@@ -70,12 +67,12 @@ pub fn layout(snapshot: &NetworkSnapshot) -> NetworkLayout {
                 parent: node.parent.map(|parent| parent as usize),
                 gateway: node.gateway.clone(),
                 device: match &node.node {
-                    LanNodeKind::Router(router) => router_layout(&node.local_ip, router),
+                    LanNodeKind::Router(router) => to_router_layout(&node.local_ip, router),
                     LanNodeKind::Hub => DeviceLayout::Hub,
                     LanNodeKind::Computer(computer) => {
                         DeviceLayout::Computer(Box::new(ComputerDraft {
-                            hidden: node.hidden,
-                            ..computer_draft(&node.local_ip, computer)
+                            is_hidden: node.is_hidden,
+                            ..to_computer_draft(&node.local_ip, computer)
                         }))
                     }
                 },
@@ -86,7 +83,7 @@ pub fn layout(snapshot: &NetworkSnapshot) -> NetworkLayout {
             .iter()
             .filter_map(|choice| {
                 Some((
-                    greyhack_behaviour::LibraryKind::of_file(&choice.kind)?,
+                    greyhack_behaviour::LibraryKind::from_file_name(&choice.kind)?,
                     choice.version.clone(),
                 ))
             })
@@ -94,8 +91,7 @@ pub fn layout(snapshot: &NetworkSnapshot) -> NetworkLayout {
     }
 }
 
-/// The global economy of `snapshot`, with names in place of the game's database ids.
-pub fn economy(snapshot: &NetworkSnapshot) -> EconomyLayout {
+pub fn to_economy_layout(snapshot: &NetworkSnapshot) -> EconomyLayout {
     EconomyLayout {
         banks: snapshot
             .banks
@@ -137,9 +133,9 @@ pub fn economy(snapshot: &NetworkSnapshot) -> EconomyLayout {
                 creator_user: coin.creator_user.clone(),
                 creator_password: coin.creator_password.clone(),
                 address: coin.address.clone(),
-                cycle_hours: coin.mining_cycle,
+                cycle_hours: coin.mine_cycle,
                 reward: coin.reward,
-                mined_coins: coin.mined_coins,
+                mined_coins: coin.coin_yield,
                 max_supply: coin.max_supply,
                 price: coin.price,
                 prices: coin
@@ -193,8 +189,8 @@ pub fn economy(snapshot: &NetworkSnapshot) -> EconomyLayout {
     }
 }
 
-fn router_layout(local_ip: &str, router: &RouterSnapshot) -> DeviceLayout {
-    let (own, forwards): (Vec<&TablePortSnapshot>, Vec<&TablePortSnapshot>) = router
+fn to_router_layout(local_ip: &str, router: &RouterSnapshot) -> DeviceLayout {
+    let (own_ports, forwards): (Vec<&TablePortSnapshot>, Vec<&TablePortSnapshot>) = router
         .ports
         .iter()
         .partition(|port| port.local_ip == local_ip);
@@ -204,7 +200,7 @@ fn router_layout(local_ip: &str, router: &RouterSnapshot) -> DeviceLayout {
             essid: router.essid.as_ref().map(ToString::to_string),
             bssid: router.bssid.as_ref().map(ToString::to_string),
             wifi_password: router.wifi_password.clone(),
-            firewall_rules: router.firewall_rules.iter().map(firewall_rule).collect(),
+            firewall_rules: router.firewall_rules.iter().map(to_firewall_rule).collect(),
             firewall_active: true,
             computer: Box::new(ComputerDraft {
                 kind: if router.kind == "SWITCH" {
@@ -221,18 +217,18 @@ fn router_layout(local_ip: &str, router: &RouterSnapshot) -> DeviceLayout {
                         ..User::new(&user.name, &user.password)
                     })
                     .collect(),
-                filesystem: filesystem(&router.files),
+                filesystem: to_filesystem(&router.files),
                 ..ComputerDraft::new("router", local_ip)
             }),
         },
-        ports: own
+        ports: own_ports
             .into_iter()
             .filter_map(|port| {
                 Some(Port {
                     number: port.number,
                     service: ServiceId::from_name(&port.service)?,
-                    version: port_version(&port.version),
-                    closed: port.closed,
+                    version: normalize_port_version(&port.version),
+                    closed: port.is_closed,
                     visible: port.visible,
                 })
             })
@@ -248,23 +244,22 @@ fn router_layout(local_ip: &str, router: &RouterSnapshot) -> DeviceLayout {
     }
 }
 
-/// A firewall rule, each field `Any` or its value as the game prints it.
-fn firewall_rule(rule: &FirewallRuleSnapshot) -> FirewallRule {
-    let field = |value: &str| (value != "Any").then(|| value.to_owned());
+fn to_firewall_rule(rule: &FirewallRuleSnapshot) -> FirewallRule {
+    let parse_field = |value: &str| (value != "Any").then(|| value.to_owned());
 
     FirewallRule {
         allow: rule.action == "ALLOW",
         port: rule.port.parse().ok(),
-        source: field(&rule.source),
-        destination: field(&rule.destination),
+        source: parse_field(&rule.source),
+        destination: parse_field(&rule.destination),
     }
 }
 
-fn computer_draft(local_ip: &str, computer: &ComputerSnapshot) -> ComputerDraft {
+fn to_computer_draft(local_ip: &str, computer: &ComputerSnapshot) -> ComputerDraft {
     ComputerDraft {
-        kind: device_kind(&computer.kind),
+        kind: to_device_kind(&computer.kind),
         is_player: computer.player,
-        network_kind: NetworkKind::of_game_name(&computer.network_kind),
+        network_kind: NetworkKind::from_game_name(&computer.network_kind),
         users: computer
             .users
             .iter()
@@ -288,7 +283,7 @@ fn computer_draft(local_ip: &str, computer: &ComputerSnapshot) -> ComputerDraft 
                 } else {
                     process.ram_mb
                 },
-                protected: process.name == "Xorg"
+                system: process.name == "Xorg"
                     || process.name == "kernel_task"
                     || process.name == SAFE_MODE_TERMINAL,
                 service: None,
@@ -297,7 +292,7 @@ fn computer_draft(local_ip: &str, computer: &ComputerSnapshot) -> ComputerDraft 
             .collect(),
         rental_home_ip: computer.rental_home_ip.clone(),
         saved_networks: computer
-            .saved_networks
+            .network_saves
             .iter()
             .map(|network| SavedNetwork {
                 bssid: network.bssid.clone(),
@@ -311,20 +306,20 @@ fn computer_draft(local_ip: &str, computer: &ComputerSnapshot) -> ComputerDraft 
             .iter()
             .map(ToString::to_string)
             .collect(),
-        ports: computer.ports.iter().filter_map(port).collect(),
-        filesystem: filesystem(&computer.files),
-        hardware: hardware(computer),
-        reboot_end: if computer.rebooting { u64::MAX } else { 0 },
+        ports: computer.ports.iter().filter_map(to_port).collect(),
+        filesystem: to_filesystem(&computer.files),
+        hardware: to_hardware(computer),
+        reboot_end: if computer.is_rebooting { u64::MAX } else { 0 },
         smart: computer.smart.as_ref().map(|smart| SmartApplianceSettings {
             model: smart.model.clone(),
-            required_power: smart.required_power,
-            required_temperature: smart.required_temperature,
+            required_power: smart.power_requirement,
+            required_temperature: smart.temperature_requirement,
             power: smart.power,
             temperature: smart.temperature,
             alarm: smart.alarm,
-            override_enabled: smart.override_enabled,
+            override_enabled: smart.is_override_enabled,
             recovery_at: smart
-                .broken_until
+                .repair_date
                 .as_deref()
                 .map_or(0, greyhack_behaviour::parse_date),
         }),
@@ -332,14 +327,13 @@ fn computer_draft(local_ip: &str, computer: &ComputerSnapshot) -> ComputerDraft 
     }
 }
 
-/// Greybel's standard hardware with the computer's network cards, the first of the kind it is connected with active.
-fn hardware(computer: &ComputerSnapshot) -> Hardware {
+fn to_hardware(computer: &ComputerSnapshot) -> Hardware {
     let active_wifi = match &*computer.active_net_card {
         "WIFI" => Some(true),
         "ETHERNET" => Some(false),
         _ => None,
     };
-    let active = computer
+    let active_index = computer
         .net_cards
         .iter()
         .position(|card| Some(card.wifi) == active_wifi);
@@ -349,13 +343,13 @@ fn hardware(computer: &ComputerSnapshot) -> Hardware {
         .enumerate()
         .map(|(index, card)| NetCard {
             part: Part::new(&card.name),
-            monitor_enabled: card.monitor_enabled,
-            active: Some(index) == active,
+            monitor_active: card.is_monitor_enabled,
+            active: Some(index) == active_index,
             ..NetCard::new(card.wifi, card.monitor_support)
         })
         .collect();
 
-    let mut hardware = Hardware::standard(
+    let mut hardware = Hardware::new_standard(
         computer.ram_mb,
         computer.disk_mb,
         &MinerHardware {
@@ -372,8 +366,7 @@ fn hardware(computer: &ComputerSnapshot) -> Hardware {
     hardware
 }
 
-/// The kind of a computer as the game names it (`NetworkLan.TypeDevice`).
-fn device_kind(name: &str) -> DeviceKind {
+fn to_device_kind(name: &str) -> DeviceKind {
     match name {
         "CAMERA" => DeviceKind::Camera,
         "SMARTPHONE" => DeviceKind::Smartphone,
@@ -383,20 +376,18 @@ fn device_kind(name: &str) -> DeviceKind {
     }
 }
 
-fn port(port: &PortSnapshot) -> Option<Port> {
+fn to_port(port: &PortSnapshot) -> Option<Port> {
     Some(Port {
         number: port.number,
         service: ServiceId::from_name(&port.service)?,
-        version: port_version(&port.version),
-        closed: port.closed,
+        version: normalize_port_version(&port.version),
+        closed: port.is_closed,
         visible: port.visible,
     })
 }
 
-/// The version of a port. The game has none while the service library is missing or invalid
-/// (`Router.GetPortVersion` answers `unknown`), and the port stays in its tables; the copy gives it the first version,
-/// which no script reads, as the port's own version is that of the library file.
-fn port_version(version: &str) -> String {
+/// The game reports `unknown` without a valid service library; no script reads the substituted version.
+fn normalize_port_version(version: &str) -> String {
     if version == "unknown" {
         FIRST_VERSION.to_owned()
     } else {
@@ -404,31 +395,30 @@ fn port_version(version: &str) -> String {
     }
 }
 
-/// The file system of `files`, each after the folder it is in.
-fn filesystem(files: &[FileSnapshot]) -> FileSystemDraft {
+fn to_filesystem(files: &[FileSnapshot]) -> FileSystemDraft {
     let mut filesystem = FileSystemDraft::new();
 
     for file in files {
         let (folder, name) = file.path.rsplit_once('/').unwrap_or(("", &file.path));
         let folder = if folder.is_empty() { "/" } else { folder };
         let (Some(parent), Some(permissions)) = (
-            filesystem.folder(folder, false),
+            filesystem.find_folder(folder, false),
             PermissionSet::parse(&file.permissions),
         ) else {
             continue;
         };
         let mut node = if file.folder {
-            NodeDraft::folder(name, &file.owner, permissions)
+            NodeDraft::new_folder(name, &file.owner, permissions)
         } else {
-            NodeDraft::file(name, &file.owner, permissions, file_data(file))
+            NodeDraft::new_file(name, &file.owner, permissions, to_file_data(file))
         };
 
         node.group.clone_from(&file.group);
         node.symlink.clone_from(&file.symlink);
-        node.protected = file.protected;
+        node.is_protected = file.is_protected;
         node.timestamp = file.timestamp;
-        node.library = (FileKind::of_layout(file.type_file, file.binary) == FileKind::Library)
-            .then(|| library(&file.content))
+        node.library = (FileKind::from_layout(file.type_file, file.binary) == FileKind::Library)
+            .then(|| parse_library(&file.content))
             .flatten()
             .map(Box::new);
         filesystem.add(parent, node);
@@ -438,14 +428,14 @@ fn filesystem(files: &[FileSnapshot]) -> FileSystemDraft {
     filesystem.with_absolute_dates()
 }
 
-fn file_data(file: &FileSnapshot) -> FileData {
-    let kind = FileKind::of_layout(file.type_file, file.binary);
+fn to_file_data(file: &FileSnapshot) -> FileData {
+    let kind = FileKind::from_layout(file.type_file, file.binary);
 
     FileData {
         kind,
         content: file.content.clone(),
         command: (kind == FileKind::Binary)
-            .then(|| Command::of_name(&file.command))
+            .then(|| Command::from_name(&file.command))
             .flatten(),
         command_name: file.command.clone(),
         size: file.size,
@@ -454,13 +444,11 @@ fn file_data(file: &FileSnapshot) -> FileData {
     }
 }
 
-/// Registers the game's newest version of every library (`VersionsControl.lastLibs`), so a copied library that the
-/// game already replaced is not the newest one in the copy either.
 pub fn register_latest_libraries(world: &World, snapshot: &NetworkSnapshot) {
     greybel_test_support::future::block_on(world.begin())
         .expect("the mirrored library transaction begins");
     for content in &snapshot.latest_libraries {
-        if let Some(library) = library(content) {
+        if let Some(library) = parse_library(content) {
             greybel_test_support::future::block_on(
                 world.modules.libraries.updates.register_library(&library),
             )
@@ -470,7 +458,7 @@ pub fn register_latest_libraries(world: &World, snapshot: &NetworkSnapshot) {
 
     for history in &snapshot.library_history {
         for content in &history.contents {
-            if let Some(library) = library(content) {
+            if let Some(library) = parse_library(content) {
                 greybel_test_support::future::block_on(
                     world
                         .modules
@@ -484,7 +472,11 @@ pub fn register_latest_libraries(world: &World, snapshot: &NetworkSnapshot) {
     }
 
     let Some(router) = greybel_test_support::future::block_on(
-        world.modules.core.networks.router_at(&snapshot.public_ip),
+        world
+            .modules
+            .core
+            .networks
+            .find_router_at(&snapshot.public_ip),
     )
     .expect("the mirrored network lookup") else {
         return;
@@ -494,7 +486,7 @@ pub fn register_latest_libraries(world: &World, snapshot: &NetworkSnapshot) {
         .iter()
         .filter_map(|choice| {
             Some((
-                greyhack_behaviour::LibraryKind::of_file(&choice.kind)?,
+                greyhack_behaviour::LibraryKind::from_file_name(&choice.kind)?,
                 choice.version.clone(),
             ))
         })
@@ -530,9 +522,7 @@ pub fn register_latest_libraries(world: &World, snapshot: &NetworkSnapshot) {
         .expect("the mirrored library transaction commits");
 }
 
-/// A library from the game's own serialized `Library` (`Library`: `listaZonaMem`, `Vulnerabilidad` and
-/// `HelperHackResult`).
-pub fn library(content: &str) -> Option<Library> {
+pub fn parse_library(content: &str) -> Option<Library> {
     let game = serde_json::from_str::<GameLibrary>(content).ok()?;
 
     Some(Library {
@@ -604,7 +594,7 @@ struct GameLibrary {
     #[serde(rename = "idLib")]
     id_lib: i64,
     version: GameVersion,
-    #[serde(rename = "listaZonaMem", deserialize_with = "game_zones")]
+    #[serde(rename = "listaZonaMem", deserialize_with = "deserialize_game_zones")]
     zones: Vec<GameZone>,
 }
 
@@ -668,7 +658,7 @@ struct GameResult {
 }
 
 /// Deserializes the dictionary without sorting its addresses: the game scans them in insertion order.
-fn game_zones<'de, D>(deserializer: D) -> Result<Vec<GameZone>, D::Error>
+fn deserialize_game_zones<'de, D>(deserializer: D) -> Result<Vec<GameZone>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {

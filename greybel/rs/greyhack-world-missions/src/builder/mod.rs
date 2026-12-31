@@ -1,4 +1,4 @@
-//! Builds procedural missions from the templates (`ProcMissionBuilder.BuildMission`).
+//! Grey Hack `ProcMissionBuilder.BuildMission`.
 
 mod attachments;
 mod beat;

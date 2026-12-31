@@ -1,8 +1,3 @@
-//! Asynchronous client for Grey Hack's message-hook plugin.
-//!
-//! [`protocol`] contains game messages and plugin duplex bindings. [`Client`] sends messages, matches responses,
-//! and manages notification subscriptions.
-//!
 //! ```no_run
 //! # async fn run() -> Result<(), greyhack_message_hook_client::ClientError> {
 //! use greyhack_message_hook_client::{Client, ClientOptions};
@@ -17,13 +12,28 @@
 
 pub mod protocol;
 
+#[cfg(feature = "client")]
 mod client;
+#[allow(
+    clippy::all,
+    clippy::pedantic,
+    clippy::nursery,
+    reason = "the modules of `typeport generate`, from typeport.toml"
+)]
+#[rustfmt::skip]
+mod bindings {
+    pub mod greyhack_client;
+    pub mod greyhack_provider;
+    pub mod message_hook;
+}
 
+#[cfg(feature = "client")]
 pub use client::{
-    Build, BuildOutcome, Client, ClientError, ClientOptions, Context, ContextOptions, Evaluation,
-    Filter, RuntimeState, Subscription,
+    CaptureOptions, Client, ClientError, ClientOptions, Context, ContextOptions, DeployEnd,
+    DeployEvent, Deployment, Evaluation, Filter, HookConnection, HookUnreachable, RuntimeState,
+    Subscription, TerminalKeyState,
 };
 pub use protocol::{
-    BuildState, ContextBreakpoint, DebugEntry, DebugFrame, DebugValue, GreybelNotification,
-    Payload, ScriptType, StackItem, StepMode,
+    Breakpoint, DebugEntry, DebugFrame, DebugValue, GreybelNotification, LineProfileEntry, Payload,
+    ProfileEntry, StackItem, StepMode,
 };

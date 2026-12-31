@@ -22,8 +22,7 @@ end if
 return @__REQUIRE_EVAL(@MODULES[ns],ns).exports
 end function
 MODULES["B"]=function(r)
-module={}
-module.exports={}
+module={"exports":{}}
 twice=function(n)
 return n*2
 end function
@@ -31,12 +30,35 @@ module.exports.twice=@twice
 count=1
 module.exports.count=@count
 export=2
+Dog={}
+Dog.__classID="Dog"
+Dog.constructor=function
+if self.__classID then self.classID=self.__classID
+return self
+end function
+Dog.create=function
+return (new self).constructor
+end function
+module.exports.Dog=@Dog
+Box={}
+Box.__classID=null
+Box.constructor=function
+if self.__classID then self.classID=self.__classID
+return self
+end function
+Box.create=function
+return (new self).constructor
+end function
+module.exports.Box=@Box
 return module
 end function
 __m = __REQUIRE("B")
 twice=@__m.twice
 count=@__m.count
+Dog=@__m.Dog
+Box=@__m.Box
 print(twice(count))
+print([Dog.create.classID,Box.create.hasIndex("classID")])
 === uglify
 globals.I=globals
 C={}
@@ -57,21 +79,43 @@ end if
 return @F(@C[ns],ns).exports
 end function
 C["B"]=function(r)
-H={}
-H.exports={}
-J=function(N)
-return N*2
+H={"exports":{}}
+J=function(R)
+return R*2
 end function
 H.exports.twice=@J
 K=1
 H.exports.count=@K
-M=2
+Q=2
+L={}
+L.__classID="Dog"
+L.constructor=function
+if self.__classID then self.classID=self.__classID
+return self
+end function
+L.create=function
+return (new self).constructor
+end function
+H.exports.Dog=@L
+M={}
+M.__classID=null
+M.constructor=function
+if self.__classID then self.classID=self.__classID
+return self
+end function
+M.create=function
+return (new self).constructor
+end function
+H.exports.Box=@M
 return H
 end function
-L=E("B")
-J=@L.twice
-K=@L.count
+N=E("B")
+J=@N.twice
+K=@N.count
+L=@N.Dog
+M=@N.Box
 print(J(K))
+print([L.create.classID,M.create.hasIndex("classID")])
 === beautify
 MODULES = {}
 EXPORTED = {}
@@ -91,21 +135,46 @@ __REQUIRE = function(ns)
 	return @__REQUIRE_EVAL(@MODULES[ns], ns).exports
 end function
 MODULES["B"] = function(r)
-	module = {}
-	module.exports = {}
-twice = function(n)
+	module = { "exports": {} }
+	twice = function(n)
 	return n * 2
 end function
 module.exports.twice = @twice
 count = 1
 module.exports.count = @count
 export = 2
+Dog = {}
+Dog.__classID = "Dog"
+Dog.constructor = function
+	if self.__classID then self.classID = self.__classID
+	return self
+end function
+Dog.create = function
+	return (new self).constructor
+end function
+module.exports.Dog = @Dog
+Box = {}
+Box.__classID = null
+Box.constructor = function
+	if self.__classID then self.classID = self.__classID
+	return self
+end function
+Box.create = function
+	return (new self).constructor
+end function
+module.exports.Box = @Box
 	return module
 end function
 __m = __REQUIRE("B")
 twice = @__m.twice
 count = @__m.count
+Dog = @__m.Dog
+Box = @__m.Box
 print twice(count)
+print [
+	Dog.create.classID,
+	Box.create.hasIndex("classID"),
+]
 === beautify, dev mode, keep parentheses, 10 spaces
 MODULES = {}
 EXPORTED = {}
@@ -125,13 +194,21 @@ __REQUIRE = function(ns)
           return @__REQUIRE_EVAL(@MODULES[ns], ns).exports
 end function
 MODULES["B"] = function(r)
-          module = {}
+          module = { "exports": {} }
           export twice = function(n)
           return n * 2
 end function
 export count = 1
 export = 2
+export class Dog
+end class
+export Box = class
+end class
           return module
 end function
-#import {twice, count} from "../dependencies/exported.src";
+#import {twice, count, Dog, Box} from "../dependencies/exported.src";
 print(twice(count))
+print([
+          Dog.create.classID,
+          Box.create.hasIndex("classID"),
+])

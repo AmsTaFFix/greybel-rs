@@ -1,7 +1,7 @@
 #[derive(Debug, Clone)]
 pub struct ShortNameIter {
     characters: Vec<char>,
-    counter: Vec<usize>,
+    digits: Vec<usize>,
 }
 
 impl ShortNameIter {
@@ -11,7 +11,7 @@ impl ShortNameIter {
 
         Self {
             characters,
-            counter: vec![0],
+            digits: vec![0],
         }
     }
 
@@ -20,9 +20,9 @@ impl ShortNameIter {
 
         let mut index = 0;
 
-        while index < self.counter.len() {
-            name.push(self.characters[self.counter[index]]);
-            if index == self.counter.len() - 1 {
+        while index < self.digits.len() {
+            name.push(self.characters[self.digits[index]]);
+            if index == self.digits.len() - 1 {
                 self.increment();
             }
 
@@ -31,7 +31,7 @@ impl ShortNameIter {
     }
 
     fn increment(&mut self) {
-        for digit in self.counter.iter_mut().rev() {
+        for digit in self.digits.iter_mut().rev() {
             *digit += 1;
             if *digit < self.characters.len() {
                 return;
@@ -40,7 +40,7 @@ impl ShortNameIter {
             *digit = 0;
         }
 
-        self.counter.push(0);
+        self.digits.push(0);
     }
 }
 

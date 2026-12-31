@@ -37,8 +37,6 @@ impl PartialEq for Variation {
 
 impl Eq for Variation {}
 
-/// Variation ordering: ascending numbers first with NaN last, then case-insensitive alphabetical text; text
-/// differing only by case uses byte order.
 impl Ord for Variation {
     fn cmp(&self, other: &Self) -> Ordering {
         match (self, other) {

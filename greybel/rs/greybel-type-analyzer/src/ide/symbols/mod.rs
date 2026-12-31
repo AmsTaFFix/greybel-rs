@@ -7,7 +7,7 @@ use workspace::SymbolQuery;
 pub use workspace::WorkspaceSymbol;
 
 use crate::analyzer::Analyzer;
-use crate::database::Annotate;
+use crate::database::CommentSource;
 
 impl Analyzer<'_> {
     #[must_use]
@@ -42,6 +42,10 @@ impl Analyzer<'_> {
                 &query,
                 &mut symbols,
             );
+        }
+
+        for (uri, file_index) in self.sidx() {
+            WorkspaceSymbol::collect_index(uri, file_index, &query, &mut symbols);
         }
 
         symbols.sort_by(|a, b| {

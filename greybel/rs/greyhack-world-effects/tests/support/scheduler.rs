@@ -2,10 +2,10 @@ use greyhack_world_effects::{RoutineId, Window};
 
 use super::{Counter, Greeting, Host, TestScheduler};
 
-pub fn window(now: u64) -> Window {
+pub fn create_window(current_time: u64) -> Window {
     Window {
-        now,
-        raise_after: 60,
+        current_time,
+        priority_raise_interval: 60,
     }
 }
 
@@ -13,7 +13,7 @@ pub async fn run_all(scheduler: &TestScheduler, host: &mut Host, now: u64) -> Ve
     let conn = host.conn.clone();
 
     while scheduler
-        .run_next_due(&conn, window(now))
+        .run_next_due_entry(&conn, create_window(now))
         .await
         .unwrap()
         .is_some()
@@ -22,16 +22,21 @@ pub async fn run_all(scheduler: &TestScheduler, host: &mut Host, now: u64) -> Ve
     host.state.borrow().output.clone()
 }
 
-pub async fn greet(scheduler: &TestScheduler, host: &Host, at: u64, text: &str) -> RoutineId {
+pub async fn greet(scheduler: &TestScheduler, host: &Host, due_time: u64, text: &str) -> RoutineId {
     scheduler
-        .schedule::<Greeting>(&host.conn, at, &text.to_owned())
+        .schedule::<Greeting>(&host.conn, due_time, &text.to_owned())
         .await
         .unwrap()
 }
 
-pub async fn count(scheduler: &TestScheduler, host: &Host, at: u64, amount: i64) -> RoutineId {
+pub async fn count(
+    scheduler: &TestScheduler,
+    host: &Host,
+    due_time: u64,
+    amount: i64,
+) -> RoutineId {
     scheduler
-        .schedule::<Counter>(&host.conn, at, &amount)
+        .schedule::<Counter>(&host.conn, due_time, &amount)
         .await
         .unwrap()
 }

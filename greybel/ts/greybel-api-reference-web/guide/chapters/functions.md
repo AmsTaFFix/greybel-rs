@@ -29,7 +29,7 @@ print format(7, "n=")   // n=7
 print format()           // missing
 ```
 
-Grey Hack requires literal defaults: numbers, strings, `true`, `false` and `null`, also in parentheses. It compiles an `@name` default too, but the parameter then holds the unevaluated reference itself: it prints as `@name`, `typeof` gives `"undefined"`, and it isn't the function (`@x == @name` gives `null`), so GreyScript rejects it as a non-literal default. Only Greybel's own dialect accepts a function reference such as `@name`, outside strict mode, and there the parameter receives `null`. Lists, maps, calculations, and other non-literal defaults are invalid; default to `null` and create the value in the function instead, which also gives each call a new list or map. Parameters are local variables of the function call.
+Grey Hack accepts only literal default values, including literals in parentheses. Greybel also accepts function-reference defaults outside strict mode and assigns `null` for them. Other expressions are invalid; use `null` and create lists or maps inside the function when each call needs a new value.
 
 ```
 collect = function(item, items = null)
@@ -68,14 +68,14 @@ greet = function(name)
 end function
 greet "Ada"
 
-answer = function()
+getValue = function()
     return 42
 end function
-print answer   // 42
-print answer() // 42
+print getValue   // 42
+print getValue() // 42
 ```
 
-Evaluating a function value normally causes an implicit call. This applies in assignments, arguments, and expressions, not just in statement position. Consequently, `x = answer` stores `42`, not the function.
+Evaluating a function value normally causes an implicit call. This applies in assignments, arguments, and expressions, not just in statement position. Consequently, `x = getValue` stores `42`, not the function.
 
 ## References
 
@@ -131,7 +131,7 @@ end function
 print factorial(5) // 120
 ```
 
-Grey Hack keeps the call stack in memory with no depth limit, so recursion that never reaches its base case keeps running until it is stopped or the game runs out of memory, which interrupts it with "Max memory usage reached. Script execution interrupted". Greybel has no depth limit either: it interrupts the program with the same message once it uses more memory than `run.memoryLimit` in `greybel.json` allows (1024 MiB by default).
+Grey Hack has no call-stack depth limit, so recursion that never reaches its base case runs until it is stopped or the game runs out of memory, which interrupts it with "Max memory usage reached. Script execution interrupted". Greybel has no depth limit either: it interrupts the program with the same message once it uses more memory than `run.memoryLimit` in `greybel.json` allows (1024 MiB by default).
 
 ## Nested functions
 

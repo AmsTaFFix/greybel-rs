@@ -1,4 +1,3 @@
-/// A police and a student record.
 pub const DATABASE: &str = concat!(
     r#"{"records":[{"kind":2,"person_id":"7","full_name":"Jane Doe","age":31,"phone":"512345678","#,
     r#""mail_address":"doe@police.test","face_parts":[{"name":"hair3","scale":{"x":1.5,"y":1.0},"#,

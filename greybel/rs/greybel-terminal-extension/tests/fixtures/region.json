@@ -1,0 +1,87 @@
+[
+  {
+    "name": "scaled region",
+    "window": {
+      "width": 1000,
+      "height": 600
+    },
+    "commands": [
+      {
+        "Scene": {
+          "kind": "Flat",
+          "area": {
+            "x": 0,
+            "y": 0,
+            "width": 256,
+            "height": 128
+          },
+          "scale": 2.0,
+          "background": 255
+        }
+      },
+      {
+        "Show": {}
+      }
+    ],
+    "dock": "Top",
+    "region": {
+      "y": 0,
+      "width": 1000,
+      "height": 256
+    },
+    "text_area": {
+      "y": 272,
+      "width": 1000,
+      "height": 328
+    },
+    "text_size": {
+      "width": 1000,
+      "height": 328
+    }
+  },
+  {
+    "name": "a region at the limit leaves the bar and a text line",
+    "window": {
+      "width": 1000,
+      "height": 600
+    },
+    "commands": [
+      {
+        "Scene": {
+          "kind": "Flat",
+          "area": {
+            "x": 0,
+            "y": 0,
+            "width": 256,
+            "height": 512
+          },
+          "scale": 2.0,
+          "background": 255
+        }
+      },
+      {
+        "Show": {}
+      },
+      {
+        "Dock": {
+          "side": "Bottom"
+        }
+      }
+    ],
+    "dock": "Bottom",
+    "region": {
+      "y": 50,
+      "width": 1000,
+      "height": 550
+    },
+    "text_area": {
+      "y": 0,
+      "width": 1000,
+      "height": 34
+    },
+    "text_size": {
+      "width": 1000,
+      "height": 34
+    }
+  }
+]

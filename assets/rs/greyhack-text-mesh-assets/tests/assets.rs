@@ -47,7 +47,7 @@ fn should_load_the_fonts_and_materials_of_the_games_resources() {
 #[test]
 fn should_use_the_games_default_terminal_theme() {
     let theme = *TERMINAL_THEME;
-    let component = theme.component(&TEXT_ASSETS);
+    let component = theme.create_component(&TEXT_ASSETS);
 
     assert_eq!(
         (component.color, theme.background, component.size),

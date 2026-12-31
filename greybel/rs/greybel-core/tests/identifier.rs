@@ -5,7 +5,7 @@ fn should_lex_non_ascii_identifiers_without_errors() {
     let outputs = sources.map(|source| {
         (
             source,
-            greybel_core::parse_unsafe(source, greybel_core::ParserOptions::default()),
+            greybel_core::ParseOutput::parse_unsafe(source, greybel_core::ParserOptions::default()),
         )
     });
 
@@ -18,7 +18,7 @@ fn should_lex_non_ascii_identifiers_without_errors() {
 fn should_keep_non_ascii_identifiers_in_the_tree() {
     let source = "日本 = 1";
 
-    let ast = greybel_core::parse(source, greybel_core::ParserOptions::default()).unwrap();
+    let ast = greybel_core::Ast::parse(source, greybel_core::ParserOptions::default()).unwrap();
 
     assert!(ast.to_string().contains("日本"));
 }

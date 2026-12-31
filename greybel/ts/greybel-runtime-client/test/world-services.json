@@ -1,0 +1,92 @@
+[
+  {
+    "arguments": [
+      "--port",
+      "0",
+      "--seed",
+      "test",
+      "--idle-timeout",
+      "600"
+    ],
+    "endpointArgument": "--world",
+    "idleTimeout": 600,
+    "key": {
+      "name": "world",
+      "parameters": [
+        {
+          "text": "test"
+        }
+      ]
+    },
+    "name": "shared",
+    "program": 3,
+    "scope": "shared",
+    "seed": "test",
+    "title": "World of seed \"test\"",
+    "toolchain": "1.2.3",
+    "worlds": null
+  },
+  {
+    "arguments": [
+      "--port",
+      "0",
+      "--seed",
+      "a \"quoted\" seed",
+      "--idle-timeout",
+      "30",
+      "--worlds",
+      "/tmp/worlds"
+    ],
+    "endpointArgument": "--world",
+    "idleTimeout": 30,
+    "key": {
+      "name": "world",
+      "parameters": [
+        {
+          "text": "a \"quoted\" seed"
+        },
+        {
+          "folder": "/tmp/worlds"
+        }
+      ]
+    },
+    "name": "worlds folder",
+    "program": 3,
+    "scope": "shared",
+    "seed": "a \"quoted\" seed",
+    "title": "World of seed \"a \"quoted\" seed\"",
+    "toolchain": "1.2.3",
+    "worlds": "/tmp/worlds"
+  },
+  {
+    "arguments": [
+      "--port",
+      "0",
+      "--seed",
+      "test",
+      "--idle-timeout",
+      "0",
+      "--memory"
+    ],
+    "endpointArgument": "--world",
+    "idleTimeout": 600,
+    "key": {
+      "name": "world",
+      "parameters": [
+        {
+          "text": "test"
+        },
+        {
+          "folder": "/tmp/worlds"
+        }
+      ]
+    },
+    "name": "own world",
+    "program": 3,
+    "scope": "task",
+    "seed": "test",
+    "title": "Own world of seed \"test\"",
+    "toolchain": "1.2.3",
+    "worlds": "/tmp/worlds"
+  }
+]

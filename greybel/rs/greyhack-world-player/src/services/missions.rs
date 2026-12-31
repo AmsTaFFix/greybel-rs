@@ -1,56 +1,47 @@
-//! Accepting a procedural mission (`MissionsHelperServer.AcceptMissionServerRpc`).
-
-use greyhack_behaviour::{GROUP_COUNT, MissionKind, kind_for_ip, random_group_for_mission};
+use greyhack_behaviour::{GROUP_COUNT, MissionKind, derive_kind_for_ip, draw_group_for_mission};
 use greyhack_world_assets::GameTextTable;
 use greyhack_world_core::Result;
-use greyhack_world_missions::group_mission;
+use greyhack_world_missions::build_group_mission;
 
-/// Why a mission was not accepted (`MissionsHelperServer.AcceptMissionServerRpc`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MissionFailure {
-    /// The address is not a hack shop or police network (`MISSION_ERROR`).
-    NotAMissionShop,
-    /// The player has no mail account.
+    NonMissionShop,
     NoMailAccount,
-    /// No group of addresses carries a mission for the offer.
     NoMission,
 }
 
-/// An accepted procedural mission.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AcceptedMission {
-    /// Public addresses of the networks of the mission, the first the one the contract names.
     pub group: Vec<String>,
 }
 
-/// Methods of [`World`] for player missions.
 impl MissionOfferService {
     pub async fn accept_procedural_mission(
         &self,
         shop_ip: &str,
     ) -> Result<Option<std::result::Result<AcceptedMission, MissionFailure>>> {
-        let Some(shop) = self.networks.routers.router_at(shop_ip).await? else {
+        let Some(shop) = self.networks.routers.find_router_at(shop_ip).await? else {
             return Ok(None);
         };
-        let Some(network) = self.networks.settings.network(shop.network).await? else {
+        let Some(network) = self.networks.settings.find_network(shop.network).await? else {
             return Ok(None);
         };
         let kind = match network.kind {
             greyhack_behaviour::NetworkKind::HackShop => MissionKind::Procedural,
             greyhack_behaviour::NetworkKind::Police => MissionKind::PoliceProcedural,
-            _ => return Ok(Some(Err(MissionFailure::NotAMissionShop))),
+            _ => return Ok(Some(Err(MissionFailure::NonMissionShop))),
         };
         let Some(address) = self.mail.mail_address(self.world.player_person()).await? else {
             return Ok(Some(Err(MissionFailure::NoMailAccount)));
         };
         let mut rng = self.world.world_mut().rng.fork("mission offer");
-        let index = rng.range(0, kind.count() - 1);
-        let start = rng.range(0, GROUP_COUNT - 1);
-        let Some(group) = random_group_for_mission(&self.world.world_seed(), kind, index, start)
+        let index = rng.draw_in_range(0, kind.count() - 1);
+        let start = rng.draw_in_range(0, GROUP_COUNT - 1);
+        let Some(group) = draw_group_for_mission(&self.world.world_seed(), kind, index, start)
         else {
             return Ok(Some(Err(MissionFailure::NoMission)));
         };
-        let Some(part) = group_mission(&self.world.world_seed(), &group, kind, index, false)
+        let Some(part) = build_group_mission(&self.world.world_seed(), &group, kind, index, false)
             .and_then(|mission| mission.parts.into_iter().next())
         else {
             return Ok(Some(Err(MissionFailure::NoMission)));
@@ -62,9 +53,9 @@ impl MissionOfferService {
 
         let placement = self
             .network_generation
-            .lan_plan(
+            .generate_lan_plan(
                 &group[0],
-                kind_for_ip(&self.world.world_seed(), &group[0]),
+                derive_kind_for_ip(&self.world.world_seed(), &group[0]),
                 true,
                 false,
             )
@@ -104,12 +95,11 @@ impl MissionOfferService {
     }
 }
 
-/// A world service with only its declared dependencies.
 pub struct MissionOfferService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,
     pub(crate) network_generation:
-        greyhack_world_modules::Dep<greyhack_world_creation::NetworkGeneration>,
+        greyhack_world_modules::Dep<greyhack_world_creation::NetworkGenerationService>,
     pub(crate) mail: greyhack_world_modules::Dep<greyhack_world_npcs::Mail>,
 }
 
@@ -117,7 +107,9 @@ impl MissionOfferService {
     pub(crate) fn new(
         world: &greyhack_world_core::WorldRef,
         networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,
-        network_generation: greyhack_world_modules::Dep<greyhack_world_creation::NetworkGeneration>,
+        network_generation: greyhack_world_modules::Dep<
+            greyhack_world_creation::NetworkGenerationService,
+        >,
         mail: greyhack_world_modules::Dep<greyhack_world_npcs::Mail>,
     ) -> Self {
         Self {

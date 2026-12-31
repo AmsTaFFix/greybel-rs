@@ -1,6 +1,3 @@
-//! Computer file-system data: database [`Node`] rows and the in-memory [`FileSystemDraft`] used
-//! during generation.
-
 use greyhack_behaviour::path::ROOT;
 use greyhack_behaviour::{
     FileData, MAX_SYMLINKS, METADATA_SIZE, Permission, PermissionSet, Principal, path,
@@ -12,41 +9,37 @@ use crate::{FileFailure, User};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeId(pub u32);
 
-/// A [`Node`] is either a folder with children or a file with data.
 #[derive(Debug, Clone, PartialEq)]
 pub enum NodeKind {
     Folder,
     File(FileData),
 }
 
-/// Database row for a file or folder. The name is the final path segment. Children are ordered
-/// folders first, then files, preserving insertion order within each group.
+/// Children are ordered folders first, then files, each in insertion order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Node {
     pub id: NodeId,
     pub computer: ComputerId,
     pub parent: Option<NodeId>,
-    /// Absolute path; `/` identifies the root folder.
+    /// `/` identifies the root folder.
     pub path: String,
     pub owner: String,
     pub group: String,
     pub permissions: PermissionSet,
-    /// Symlink target, or an empty string for non-symlinks.
+    /// Empty for non-symlinks.
     pub symlink: String,
-    pub protected: bool,
-    /// World time of the last content change (`Fichero.timestampTicks`).
+    pub is_protected: bool,
+    /// Last content change (`Fichero.timestampTicks`).
     pub timestamp: u64,
     pub kind: NodeKind,
 }
 
 impl Node {
-    /// Protected root-level entries cannot be moved, renamed, or deleted.
     #[must_use]
-    pub fn is_protected_in_root(&self) -> bool {
-        self.protected && self.path != ROOT && path::parent(&self.path) == ROOT
+    pub fn is_immutable_in_root(&self) -> bool {
+        self.is_protected && self.path != ROOT && path::parent(&self.path) == ROOT
     }
 
-    /// Final path segment; `/` for the root folder.
     #[must_use]
     pub fn name(&self) -> &str {
         if self.path == ROOT {
@@ -91,10 +84,9 @@ impl Node {
         )
     }
 
-    /// Returns whether `user` can write using `TienePermisoEscritura`; protected files always return false.
     #[must_use]
     pub fn can_write(&self, user: Option<&User>) -> bool {
-        !self.protected
+        !self.is_protected
             && self.permissions.allows(
                 Permission::Write,
                 &self.owner,
@@ -113,11 +105,6 @@ impl Node {
         )
     }
 
-    /// Changes permissions as permitted by `UpdatePermisos` for `user`.
-    ///
-    /// # Errors
-    ///
-    /// Returns why `user` cannot change the permissions.
     pub fn try_set_permissions(
         &mut self,
         permissions: PermissionSet,
@@ -131,7 +118,7 @@ impl Node {
             return Err(FileFailure::NoPermission);
         }
 
-        if self.protected {
+        if self.is_protected {
             return Err(FileFailure::SystemFile);
         }
 
@@ -140,8 +127,7 @@ impl Node {
         Ok(())
     }
 
-    /// Returns `GetSizeBytes` for a file or symlink, or the folder's own size excluding its
-    /// contents (see `World::size`).
+    /// Folder size excludes its contents (`GetSizeBytes`).
     #[must_use]
     pub fn own_size(&self, metadata: bool) -> u64 {
         if self.is_symlink() {
@@ -157,20 +143,19 @@ impl Node {
     }
 }
 
-/// Result of a completed filtered copy (`Fichero.FiltrarContenidoCopiable`).
+/// Grey Hack `Fichero.FiltrarContenidoCopiable`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CopyReport {
-    /// New root node, or the existing folder merged with the source.
+    /// The copy, or the merged existing folder.
     pub node: Node,
-    /// Whether any source entry was skipped.
-    pub skipped: bool,
+    pub partial: bool,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct CopyPlan {
     pub new_entries: usize,
     pub file_size: u64,
-    pub skipped: bool,
+    pub partial: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -179,14 +164,12 @@ pub struct FolderDraft {
     pub files: Vec<NodeId>,
 }
 
-/// A [`NodeDraft`] is either a folder with children or a file with data.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DraftKind {
     Folder(FolderDraft),
     File(FileData),
 }
 
-/// File or folder in a [`FileSystemDraft`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeDraft<L = Library> {
     pub name: String,
@@ -194,20 +177,18 @@ pub struct NodeDraft<L = Library> {
     pub owner: String,
     pub group: String,
     pub permissions: PermissionSet,
-    /// Symlink target, or an empty string for non-symlinks.
+    /// Empty for non-symlinks.
     pub symlink: String,
-    pub protected: bool,
-    /// World time of the last content change. Zero requests an inherited initial age from `add`.
+    pub is_protected: bool,
+    /// Zero requests an inherited initial age from `add`.
     pub timestamp: u64,
     pub kind: DraftKind,
-    /// Library weakness data used by `metaxploit` and `overflow`.
     pub library: Option<Box<L>>,
 }
 
 impl<L> NodeDraft<L> {
-    /// Creates a folder with `owner` and its matching group.
     #[must_use]
-    pub fn folder(name: &str, owner: &str, permissions: PermissionSet) -> Self {
+    pub fn new_folder(name: &str, owner: &str, permissions: PermissionSet) -> Self {
         Self::new(
             name,
             owner,
@@ -216,15 +197,18 @@ impl<L> NodeDraft<L> {
         )
     }
 
-    /// Creates a file with `owner` and its matching group.
     #[must_use]
-    pub fn file(name: &str, owner: &str, permissions: PermissionSet, mut data: FileData) -> Self {
+    pub fn new_file(
+        name: &str,
+        owner: &str,
+        permissions: PermissionSet,
+        mut data: FileData,
+    ) -> Self {
         if data.kind == greyhack_behaviour::FileKind::Binary
             && data.command.is_none()
             && data.command_name.is_empty()
         {
-            // `Archivo(string, string, string, bool, bool)` names an otherwise unconfigured binary
-            // after its file.
+            // Grey Hack `Archivo` names an unconfigured binary after its file.
             name.clone_into(&mut data.command_name);
         }
 
@@ -239,7 +223,7 @@ impl<L> NodeDraft<L> {
             group: owner.to_owned(),
             permissions,
             symlink: String::new(),
-            protected: false,
+            is_protected: false,
             timestamp: 0,
             kind,
             library: None,
@@ -271,15 +255,13 @@ impl<L> NodeDraft<L> {
         }
     }
 
-    /// Returns the file's `Library` weakness data, if present.
     #[must_use]
     pub fn library(&self) -> Option<&L> {
         self.library.as_deref()
     }
 }
 
-/// Generated ordered file tree addressed by [`NodeId`]. IDs are draft indexes, not database row
-/// IDs. The complete tree is inserted into the database.
+/// IDs are draft indexes, not database row IDs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileSystemDraft<L = Library> {
     nodes: Vec<Option<NodeDraft<L>>>,
@@ -295,11 +277,9 @@ impl<L> Default for FileSystemDraft<L> {
 impl<L> FileSystemDraft<L> {
     const ROOT: NodeId = NodeId(0);
 
-    /// Creates a file system containing only a root-owned `drwxr-xr-x` root folder
-    /// (`FileSystem.CarpetaRaiz` in `XmlGlobal.BaseFileSystem`).
     #[must_use]
     pub fn new() -> Self {
-        let mut root = NodeDraft::folder(
+        let mut root = NodeDraft::new_folder(
             ROOT,
             greyhack_behaviour::ROOT_USER,
             PermissionSet::parse("drwxr-xr-x").expect("a valid permission set"),
@@ -314,9 +294,7 @@ impl<L> FileSystemDraft<L> {
         }
     }
 
-    /// Marks the dates of the nodes as the dates the files have, which insertion does not shift by the stable
-    /// per-computer offset of a template clone (`XmlGlobal.CloneTemplate`). A copy of a computer that already exists
-    /// uses it, as its files are dated already.
+    /// Insertion does not shift dates by the template clone's per-computer offset (`XmlGlobal.CloneTemplate`).
     #[must_use]
     pub fn with_absolute_dates(mut self) -> Self {
         self.absolute_dates = true;
@@ -324,7 +302,6 @@ impl<L> FileSystemDraft<L> {
         self
     }
 
-    /// Whether the dates of the nodes are final, see [`Self::with_absolute_dates`].
     #[must_use]
     pub fn has_absolute_dates(&self) -> bool {
         self.absolute_dates
@@ -335,17 +312,11 @@ impl<L> FileSystemDraft<L> {
         Self::ROOT
     }
 
-    /// # Panics
-    ///
-    /// Panics when `id` references a removed node.
     #[must_use]
     pub fn node(&self, id: NodeId) -> &NodeDraft<L> {
         self.nodes[id.0 as usize].as_ref().expect("a live node")
     }
 
-    /// # Panics
-    ///
-    /// Panics when `id` references a removed node.
     pub fn node_mut(&mut self, id: NodeId) -> &mut NodeDraft<L> {
         self.nodes[id.0 as usize].as_mut().expect("a live node")
     }
@@ -364,25 +335,22 @@ impl<L> FileSystemDraft<L> {
         }
     }
 
-    /// Returns subfolders in insertion order.
     #[must_use]
     pub fn folders(&self, id: NodeId) -> &[NodeId] {
         self.folder_lists(id).map_or(&[], |folder| &folder.folders)
     }
 
-    /// Returns files in insertion order.
     #[must_use]
     pub fn files(&self, id: NodeId) -> &[NodeId] {
         self.folder_lists(id).map_or(&[], |folder| &folder.files)
     }
 
-    /// Returns subfolders before files in `GetFicheros` order.
     #[must_use]
     pub fn children(&self, id: NodeId) -> Vec<NodeId> {
         [self.folders(id), self.files(id)].concat()
     }
 
-    fn child_with_name(&self, folder: NodeId, name: &str) -> Option<NodeId> {
+    fn find_child(&self, folder: NodeId, name: &str) -> Option<NodeId> {
         self.children(folder)
             .into_iter()
             .find(|child| self.node(*child).name == name)
@@ -390,7 +358,7 @@ impl<L> FileSystemDraft<L> {
 
     #[must_use]
     pub fn has_child(&self, folder: NodeId, name: &str) -> bool {
-        self.child_with_name(folder, name).is_some()
+        self.find_child(folder, name).is_some()
     }
 
     #[must_use]
@@ -408,13 +376,18 @@ impl<L> FileSystemDraft<L> {
         format!("/{}", names.join("/"))
     }
 
-    /// Resolves a folder from the root, optionally following its final symlink.
     #[must_use]
-    pub fn folder(&self, path: &str, follow: bool) -> Option<NodeId> {
-        self.folder_from(path, Self::ROOT, follow, 0)
+    pub fn find_folder(&self, path: &str, follow: bool) -> Option<NodeId> {
+        self.find_folder_from(path, Self::ROOT, follow, 0)
     }
 
-    fn folder_from(&self, path: &str, start: NodeId, follow: bool, links: u32) -> Option<NodeId> {
+    fn find_folder_from(
+        &self,
+        path: &str,
+        start: NodeId,
+        follow: bool,
+        links: u32,
+    ) -> Option<NodeId> {
         if path.is_empty() {
             return None;
         }
@@ -433,7 +406,7 @@ impl<L> FileSystemDraft<L> {
         if segments.len() > 1 {
             let remainder = format!("/{}", segments[1..].join("/"));
 
-            return self.folder_from(&remainder, segment_folder, follow, links);
+            return self.find_folder_from(&remainder, segment_folder, follow, links);
         }
 
         let node = self.node(segment_folder);
@@ -446,25 +419,24 @@ impl<L> FileSystemDraft<L> {
             return None;
         }
 
-        if self.folder(&node.symlink, false).is_none() {
+        if self.find_folder(&node.symlink, false).is_none() {
             return Some(segment_folder);
         }
 
-        self.folder_from(&node.symlink, Self::ROOT, true, links + 1)
+        self.find_folder_from(&node.symlink, Self::ROOT, true, links + 1)
     }
 
-    /// Returns the file at `path` using `GetArchivo`, following symlinks in parent segments.
     #[must_use]
-    pub fn file(&self, path: &str, follow: bool) -> Option<NodeId> {
-        self.file_at(path, follow, 0)
+    pub fn find_file(&self, path: &str, follow: bool) -> Option<NodeId> {
+        self.find_file_at(path, follow, 0)
     }
 
-    fn file_at(&self, path: &str, follow: bool, links: u32) -> Option<NodeId> {
+    fn find_file_at(&self, path: &str, follow: bool, links: u32) -> Option<NodeId> {
         if path.is_empty() {
             return None;
         }
 
-        let folder = self.folder(path::parent(path), true)?;
+        let folder = self.find_folder(path::parent(path), true)?;
         let name = path::file_name(path);
         let file_id = self
             .files(folder)
@@ -481,33 +453,30 @@ impl<L> FileSystemDraft<L> {
             return None;
         }
 
-        if self.file(&node.symlink, false).is_none() {
+        if self.find_file(&node.symlink, false).is_none() {
             return Some(file_id);
         }
 
-        self.file_at(&node.symlink, true, links + 1)
+        self.find_file_at(&node.symlink, true, links + 1)
     }
 
     #[must_use]
-    pub fn library(&self, path: &str, follow: bool) -> Option<&L> {
-        self.node(self.file(path, follow)?).library()
+    pub fn find_library(&self, path: &str, follow: bool) -> Option<&L> {
+        self.node(self.find_file(path, follow)?).library()
     }
 
-    /// Adds `node` to `folder`, replacing an entry with the same name.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `folder` refers to a file.
     pub fn add(&mut self, folder: NodeId, mut node: NodeDraft<L>) -> NodeId {
-        if let Some(same_name_child) = self.child_with_name(folder, &node.name) {
+        if let Some(same_name_child) = self.find_child(folder, &node.name) {
             self.remove(same_name_child);
         }
 
         node.parent = Some(folder);
 
         if node.timestamp == 0 && self.node(folder).timestamp != 0 {
-            node.timestamp =
-                greyhack_behaviour::template_timestamp(self.node(folder).timestamp, &node.name);
+            node.timestamp = greyhack_behaviour::derive_template_timestamp(
+                self.node(folder).timestamp,
+                &node.name,
+            );
         }
 
         let is_folder = node.is_folder();
@@ -526,7 +495,6 @@ impl<L> FileSystemDraft<L> {
         id
     }
 
-    /// Gives every node that belongs to `old` to `new`, as renaming an account does.
     pub fn rename_owner(&mut self, old: &str, new: &str) {
         for node in self.nodes.iter_mut().flatten() {
             if node.owner == old {
@@ -539,7 +507,6 @@ impl<L> FileSystemDraft<L> {
         }
     }
 
-    /// Removes `id` and its descendants. Returns false for the root or a removed node.
     pub fn remove(&mut self, id: NodeId) -> bool {
         let Some(parent) = self.nodes[id.0 as usize]
             .as_ref()

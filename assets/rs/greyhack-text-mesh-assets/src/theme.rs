@@ -15,7 +15,6 @@ pub struct TerminalTheme {
     pub cells: CellMetricContainer,
 }
 
-/// Default terminal text and background colors, font family and size, and cell metrics.
 pub static TERMINAL_THEME: LazyLock<TerminalTheme> = LazyLock::new(|| {
     let (text, background) = crate::bundle::SETUP
         .colors()
@@ -41,7 +40,7 @@ pub static TERMINAL_THEME: LazyLock<TerminalTheme> = LazyLock::new(|| {
 
 impl TerminalTheme {
     #[must_use]
-    pub const fn component<'a>(&self, assets: &'a TextAssetTable) -> TextComponent<'a> {
+    pub const fn create_component<'a>(&self, assets: &'a TextAssetTable) -> TextComponent<'a> {
         TextComponent::new(self.text, self.font_size, assets)
     }
 }

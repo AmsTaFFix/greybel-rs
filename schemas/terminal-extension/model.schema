@@ -1,0 +1,664 @@
+/// Encodes each list item below 16,384 as one termbase unit and stores the unit count in the line's numbers.
+const tag unit_list on field;
+
+/// Marks a command collected by a transaction until `Commit`; other commands execute immediately.
+const tag drawing on variant;
+
+/// A rectangle: pixels of an image or tiles of a tile map.
+struct Area {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+
+/// Scene position relative to the region's top left in UI pixels (fractions allowed) and size in integer scene pixels.
+struct SceneRectangle {
+    x: f64,
+    y: f64,
+    width: u32,
+    height: u32,
+}
+
+/// A point in scene pixels or world units.
+struct Point {
+    x: f64,
+    y: f64,
+}
+
+/// A rectangle shape's area in pixels of its own coordinates.
+struct ShapeArea {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// Object transform: scale, clockwise rotation in degrees, then translation in scene pixels. Negative scales mirror.
+struct Placement {
+    x: f64,
+    y: f64,
+    rotation: f64,
+    scale_x: f64,
+    scale_y: f64,
+}
+
+/// A vertical source column drawn as `height` pixels from `top`. `v` and `dv` are the initial source row and row step
+/// in 16.16 fixed point; source rows wrap. Clipping skips pixels without changing texture sampling. Use `v = 0` and
+/// `dv = source_height * 65536 / height` to stretch the full column.
+struct Column {
+    x: i32,
+    top: i32,
+    height: u32,
+    source_x: u32,
+    v: i32,
+    dv: i32,
+    shade: u8,
+}
+
+/// An affine horizontal span from `x1` inclusive to `x2` exclusive. Source coordinates and steps use 16.16 fixed point.
+struct Span {
+    y: i32,
+    x1: i32,
+    x2: i32,
+    u: i32,
+    v: i32,
+    du: i32,
+    dv: i32,
+    shade: u8,
+}
+
+/// One line of image pixels, including both endpoints.
+struct Line {
+    x0: i32,
+    y0: i32,
+    x1: i32,
+    y1: i32,
+    color: u16,
+}
+
+/// A pixel of a `ShadedImage` that translucent drawing blended a color into: `pixel` counts row by row from the
+/// image's top left, `color` is the blend, `0xRRGGBBAA` with an alpha above 0.
+struct BlendPixel {
+    pixel: u32,
+    color: u32,
+}
+
+/// A command that failed; the terminal prints its failure line.
+struct Failure {
+    /// The command's variant index in `Command`, as its line carries it.
+    kind: u32,
+}
+
+/// A key press: `key` uses snapshot key codes and `time` is the terminal clock in milliseconds.
+struct KeyPress {
+    /// Sequential terminal key-press id since `Hello`, starting at 1.
+    id: u32,
+    key: u16,
+    time: u32,
+}
+
+/// A failed command, including transaction commands.
+struct FailureEntry {
+    /// Sequential terminal failure id since `Hello`, starting at 1.
+    id: u32,
+    /// The command's variant index in `Command`.
+    kind: u32,
+}
+
+/// The key presses of the second before a snapshot, oldest first, at most 64.
+struct KeyHistory {
+    presses: list<KeyPress>,
+    /// More presses happened in that second; the oldest are missing.
+    is_truncated: bool,
+}
+
+/// The failed commands of the second before a snapshot, oldest first, at most 16.
+struct FailureHistory {
+    failures: list<FailureEntry>,
+    is_truncated: bool,
+}
+
+/// The transactions that ended in the second before a snapshot, oldest first, at most 16.
+struct TransactionHistory {
+    results: list<TransactionResult>,
+    is_truncated: bool,
+}
+
+/// The keys Grey Hack's `poll_input` names, as a key code of a snapshot: the member's value.
+enum Key {
+    Enter,
+    Backspace,
+    Tab,
+    Escape,
+    Delete,
+    UpArrow,
+    DownArrow,
+    RightArrow,
+    LeftArrow,
+    Insert,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
+    F13,
+    F14,
+    F15,
+}
+
+enum DockSide {
+    Top,
+    Bottom,
+}
+
+/// A part of a snapshot that `SetSnapshotSections` turns on or off.
+enum SnapshotSection {
+    /// `terminal`: the window and text sizes and the dock side.
+    Terminal,
+    /// `input`: the keys down and the key presses.
+    Input,
+    /// `stats`: failed commands, ended transactions, truncated updates, missing lines and memory.
+    Stats,
+}
+
+/// The window and text sizes of a snapshot.
+struct TerminalSection {
+    width: u32,
+    height: u32,
+    text_width: u32,
+    text_height: u32,
+    dock: DockSide,
+}
+
+/// The keys of a snapshot.
+struct InputSection {
+    /// Currently pressed keys, oldest first. Values 0 to 28 are `Key` codes; values 32+ are UTF-16 code units.
+    active_keys: list<u16>,
+    key_history: KeyHistory,
+    /// Only for keys from a terminal that reports no key releases, whose `active_keys` are derived from the
+    /// keyboard's repeat: the keys whose repeats still arrive, oldest press first, which `poll_input` reports as down.
+    repeat_keys: list<u16>?,
+    /// For terminals without key-up events: the inferred release time of each active key without a repeat. Another
+    /// character supersedes that time; a repeated key is released by a later snapshot.
+    releases: list<KeyRelease>?,
+}
+
+/// An inferred key release for a terminal without key-up events.
+struct KeyRelease {
+    /// A key code, as in `active_keys`.
+    key: u16,
+    /// Release time in milliseconds on the snapshot's clock.
+    time: u32,
+}
+
+/// The failures, transactions, truncations, missing lines and memory of a snapshot.
+struct StatsSection {
+    failures: FailureHistory,
+    transactions: TransactionHistory,
+    /// Count of terminal updates since `Hello` truncated at 160,000 characters; dropped output may include commands.
+    truncation_count: u32,
+    /// Count of the program's printed command lines since `Hello` that never arrived, by their sequence numbers.
+    missing_line_count: u32,
+    /// Image and scene memory usage in bytes.
+    memory: u32,
+}
+
+/// The objects a scene takes, chosen when it is created; objects and commands of another kind fail while it exists.
+enum SceneKind {
+    /// 2D: sprites, shapes, texts and tile maps seen through an orthographic camera, drawn in `order`.
+    Flat,
+    /// 2.5D: walls, planes, billboards and backgrounds on a 2D map seen through a perspective camera, lit by their light
+    /// level and the scene's fade, under a screen layer of 2D objects.
+    Level,
+    /// 3D: the `Level` objects and meshes, each with a position, a yaw, a pitch, a roll and a scale.
+    Space,
+}
+
+/// An entry of `SpacePlaceBatch`: a mesh moved to `x`, `y`, `z` (world units) and turned to `yaw`, `pitch` and `roll`
+/// (degrees), as `Mesh` places it.
+struct SpacePlace {
+    object: u32,
+    x: f64,
+    y: f64,
+    z: f64,
+    yaw: f64,
+    pitch: f64,
+    roll: f64,
+}
+
+/// A corner of a mesh: `x`, `y`, `z` in the mesh's own coordinates (world units) and its texel `u`, `v` (texels).
+struct MeshVertex {
+    x: f64,
+    y: f64,
+    z: f64,
+    u: f64,
+    v: f64,
+}
+
+/// A triangle of a mesh: the indices of its three vertices.
+struct MeshTriangle {
+    a: u32,
+    b: u32,
+    c: u32,
+}
+
+/// An entry of `PlaceBatch`: a 2D object moved to `x`, `y` (scene pixels) and turned to `rotation` (degrees).
+struct FlatPlace {
+    object: u32,
+    x: f64,
+    y: f64,
+    rotation: f64,
+}
+
+/// An entry of `LevelPlaceBatch`: a billboard moved to `x`, `y`, `z` (world units).
+struct LevelPlace {
+    object: u32,
+    x: f64,
+    y: f64,
+    z: f64,
+}
+
+/// A transaction that ended: applied, or discarded with the reason in `status`.
+struct TransactionResult {
+    transaction: u32,
+    status: TransactionStatus,
+    /// The transaction's commands that arrived before it ended.
+    arrival_count: u32,
+    /// The commands that failed while the transaction was applied.
+    failures: list<Failure>,
+}
+
+enum TransactionStatus {
+    /// Every command arrived and was executed.
+    Success,
+    /// `Commit` named more or fewer commands than arrived, or a transaction that isn't open.
+    Incomplete,
+    /// The collected commands would have used more than 67,108,864 bytes with the images and the scene.
+    OverLimit,
+    /// A new `Begin` arrived, or no `Commit` within 30 seconds of `Begin`.
+    Abandonment,
+}
+
+/// A terminal extension command. A batch is one line: `ESC ] gb ;`, header, `|`, numbers, `|`, strings, BEL.
+/// The decimal header contains schema minor, sequence number, compression and command count; compressions 1 and 2 add
+/// a byte count. `f64` uses Grey Hack's `str` format and nearest-double parsing. Compression 0 uses termbase commands.
+/// Compression 2 uses empty numbers and DEFLATE-compressed binary commands packed 15 bits per termbase unit.
+/// Compression 1 has the same form, but only `Image` commands in typeport's binary encoding revision 0: terminals read
+/// it for the upload files of `greybel pack` 1.0.0 to 1.0.3, and nothing writes it. The terminal reads a line at its
+/// header's minor, refuses a newer minor than it knows, and writes responses and snapshots at the minor of the
+/// program's last request line.
+///
+/// The sequence number detects printed lines that never arrive, such as the unsent prints `clear_screen` discards.
+/// A program numbers its printed lines 1, 2, 3 and so on from each `Hello`; 0 is an unnumbered line, as request
+/// lines and generated upload files are, which the terminal doesn't check. From `Hello` until the program's prompt
+/// without a request or its end, a printed line whose number is above the next expected one counts the numbers
+/// between as missing lines; a lower number, which Grey Hack's ordered delivery can't cause, counts as one missing
+/// line. Either way the terminal runs the line, expects the numbers after it and adds the count to the stats
+/// section's `missing_line_count`; a missing line is no failed command. Response and snapshot lines the terminal
+/// writes have no sequence number: their header is the minor, compression 0 and count 1.
+///
+/// A request (`Hello`, `Size`, `TextSize`, `Commit`) is the last command of a batch in a `user_input` prompt.
+/// The terminal executes it without showing the prompt and returns the response as the input text. Prompt markup
+/// and fallback text remain visible on terminals without the extension.
+///
+/// A terminal has at most one scene, created by `Scene` in a region docked above or below the text area.
+/// Scene pixels use `area.width` × `area.height`, `scale` UI pixels per pixel, an opaque background and a camera.
+/// `Flat` objects persist until destroyed; frames send changes and `Show` renders current state. Images contain
+/// palette indices and support pixel updates and drawing commands. An image pivot positions dependent sprites and
+/// billboards. Unlit 2D rendering uses pixel centers for coverage and point sampling, no anti-aliasing, tint
+/// multiplication, alpha blending, then `order` and id ordering. A `Flat` scene draws its camera layer through the
+/// camera, then the flash, then its screen layer without the camera, each by `order` and id.
+///
+/// `Level` and `Space` use perspective world coordinates: +x/+y on the map, +y down, +z up, clockwise angles from
+/// +x. `Space` adds meshes. Walls, planes, billboards and backgrounds use repeated textures; one texel spans one
+/// world unit on walls and planes. Rendering order is backgrounds by id, opaque depth-tested walls and planes with
+/// texture alpha ignored, alpha-blended billboards far-to-near, flash, then the unlit 2D screen layer without the
+/// world camera by `order` and id. Camera depth is 1 to 131,072 world units. Meshes use wall/plane rendering and
+/// are visible from both sides.
+///
+/// Light ranges from 0 (black) to 255 (unmodified texture). `Fade` interpolates light with camera depth to
+/// `level` / 255 at `distance` and beyond. Per-vertex lighting splits wall segments and plane-fan triangles to a
+/// maximum length of `distance` / 8; these count toward the triangle limit. Walls, planes and meshes use a textured
+/// depth pass followed by an equal-depth black pass with alpha 1 - light; billboards multiply texture color by light.
+///
+/// Per-terminal limits, checked before drawing: 4,096 objects; 20,000 triangles; 67,108,864 bytes. Triangle counts:
+/// rectangle 2, circle fill 30, n-point polygon n - 2, segment 2, outline 2 per side (circle outline 64), wall 2
+/// per segment, split plane fan, mesh triangle count, billboard 2, background 2. Image memory starts at 5 bytes per
+/// pixel. Indices of 256+ from `Image`/`Frame`/`Patch`/`Fill`/`LineBatch` or their drawing add 1 byte; shading below
+/// 255 from `Blit`/`ColumnBatch`/`SpanBatch` or shaded sources adds 1; `Image` replacement resets both additions.
+/// Translucent destination pixels use 8 bytes, tiles 2, mesh vertices 20, mesh triangles 12 and scene pixels 4.
+/// Images/scenes: 1 to 1,024 pixels per side; polygons/planes: 3 to 64 convex points; meshes: 3 to 65,536 vertices;
+/// texts: 256 UTF-16 units and 4 to 128 pixels high. Positions/texel offsets: finite, ±65,536. Sizes/radii/widths/
+/// fade distances: finite, 0 to 65,536. Scale magnitude: 1/256 to 64; negative scales mirror. Fields of view: 30 to
+/// 120 degrees; pitch: ±85 degrees; shift: ±scene height; angles: finite.
+union Command {
+    /// Starts snapshots and returns the first `Snapshot`. Snapshots stop at program exit or a non-request
+    /// `user_input` prompt. `version` is the program's expected extension version.
+    Hello { request: u32, version: u32 },
+    /// The terminal window's size in UI pixels, after a running window animation; the response is `Size`.
+    Size { request: u32 },
+    /// The size of the text area below or above the region; the response is `Size`.
+    TextSize { request: u32 },
+    /// Sets the terminal window's size in UI pixels.
+    Resize { width: u32, height: u32 },
+    Maximize,
+    Restore,
+    /// Moves the terminal window to this screen position in UI pixels.
+    Move { x: i32, y: i32 },
+    /// The terminal window's title, one line: the terminal shows each line break as a space.
+    Title { text: string },
+    /// The terminal edge the region is docked to.
+    Dock { side: DockSide },
+    /// Removes the last `count` printed lines.
+    RemoveLines { count: u32 },
+    /// Replaces printed line `index`, counted from the end: 0 is the last line. Line breaks in `text` show as more
+    /// rows of that line, which later indexes count as one line.
+    ReplaceLine { index: u32, text: string },
+    /// While locked the terminal doesn't scroll to the newest line.
+    ScrollLock { is_locked: bool },
+    /// Collects subsequent `@drawing` commands until `Commit`; other commands execute immediately. Each transaction
+    /// line starts with `Begin` to recover from missing lines. Repeating its id continues the transaction; another id,
+    /// 30 seconds without `Commit`, or program exit discards it.
+    Begin { transaction: u32 },
+    /// Executes collected commands in order only when `command_count` arrived; otherwise discards them. Compressed
+    /// transaction lines contain only `@drawing` commands. Returns `Transaction` and snapshots results for one second.
+    Commit { transaction: u32, command_count: u32 },
+    /// Sets the `0xRRGGBBAA` palette colors from index `first` on, at most 4,096 colors in all. The palette grows to
+    /// `first` plus the count of `colors` and never shrinks; indices it skips become transparent `0x00000000`. The
+    /// next `Show` applies them to existing image indices.
+    @drawing Palette { first: u32, colors: list<u32> },
+    /// Creates or replaces an image from row-major palette indices. `pivot` uses fractional pixels from the top left
+    /// when `has_pivot` is set. Replacement of an image in use requires the same dimensions.
+    @drawing Image {
+        image: u32,
+        width: u32,
+        height: u32,
+        has_pivot: bool,
+        pivot: Point,
+        @unit_list pixels: list<u16>,
+    },
+    /// Replaces every pixel of the image, row by row, as palette indices.
+    @drawing Frame { image: u32, @unit_list pixels: list<u16> },
+    /// Replaces the pixels of `area` of the image, row by row, as palette indices.
+    @drawing Patch { image: u32, area: Area, @unit_list pixels: list<u16> },
+    @drawing Fill { image: u32, area: Area, color: u16 },
+    /// Stretches `source_area` over `area`, skipping transparent pixels. `shade` multiplies colors by `shade` / 255.
+    /// `Fill`, `Frame`, `Patch` and `LineBatch` are unshaded.
+    @drawing Blit { image: u32, source: u32, area: Area, source_area: Area, shade: u8 },
+    @drawing ColumnBatch { image: u32, source: u32, columns: list<Column> },
+    @drawing SpanBatch { image: u32, source: u32, spans: list<Span> },
+    @drawing LineBatch { image: u32, lines: list<Line> },
+    /// Removes an image that no object uses.
+    @drawing DestroyImage { image: u32 },
+    /// Creates the sole scene at `area`, with `scale` UI pixels per scene pixel (1/256 to 16) and an opaque
+    /// `0xRRGGBBAA` background. Fails if a scene exists.
+    @drawing Scene { kind: SceneKind, area: SceneRectangle, scale: f64, background: u32 },
+    /// Moves or resizes the scene without changing its objects.
+    @drawing SceneArea { area: SceneRectangle, scale: f64 },
+    /// Centers the `Flat` camera on scene point `x`, `y` at `zoom`. New cameras are centered at zoom 1. Zoom scales
+    /// the camera layer around the view's center; `Scroll` factors scale only the camera's movement.
+    @drawing Camera { x: f64, y: f64, zoom: f64 },
+    /// Renders current scene state. Unchanged frames reuse the previous render.
+    @drawing Show,
+    /// Removes the scene and its objects; the region disappears and another scene may be created.
+    @drawing DestroyScene,
+    /// Creates or replaces a sprite from `source`. `pivot` is its position and transform origin. Without `has_pivot`,
+    /// the sprite follows the image pivot across `SetSprite` and `Pivot`; `pivot` is the fallback position.
+    @drawing Sprite {
+        object: u32,
+        image: u32,
+        source: Area,
+        has_pivot: bool,
+        pivot: Point,
+        placement: Placement,
+        order: i32,
+    },
+    /// Creates or replaces a rectangle in local coordinates. `fill` and `outline` are `0xRRGGBBAA`; a positive
+    /// `outline_width` draws the outline inside the edge.
+    @drawing Rectangle {
+        object: u32,
+        area: ShapeArea,
+        fill: u32,
+        outline: u32,
+        outline_width: f64,
+        placement: Placement,
+        order: i32,
+    },
+    /// Creates or replaces a 32-point circle, with the first point right of `center`.
+    @drawing Circle {
+        object: u32,
+        center: Point,
+        radius: f64,
+        fill: u32,
+        outline: u32,
+        outline_width: f64,
+        placement: Placement,
+        order: i32,
+    },
+    /// Creates or replaces a convex polygon shape of 3 to 64 points in order around it.
+    @drawing Polygon {
+        object: u32,
+        points: list<Point>,
+        fill: u32,
+        outline: u32,
+        outline_width: f64,
+        placement: Placement,
+        order: i32,
+    },
+    /// Creates or replaces a local-coordinate line extending `width` / 2 beyond both endpoints.
+    @drawing Segment {
+        object: u32,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        color: u32,
+        width: f64,
+        placement: Placement,
+        order: i32,
+    },
+    /// Creates or replaces text in the terminal font. The object position is the first line's top left; each line feed
+    /// starts a line one line height of the font lower; markup is literal. Smoothed text covers edge pixels partly;
+    /// with `is_sharp` a pixel is drawn in full where smoothed text covers at least half of it, else not at all.
+    @drawing Text {
+        object: u32,
+        text: string,
+        size: u32,
+        color: u32,
+        is_sharp: bool,
+        placement: Placement,
+        order: i32,
+    },
+    /// Creates or replaces a `columns` × `rows` tile map (1 to 256 each) of `tile_width` × `tile_height` tiles.
+    /// Tile 0 is empty; positive indices select atlas tiles in row-major order from 1; out-of-range indices are empty.
+    @drawing Tilemap {
+        object: u32,
+        image: u32,
+        tile_width: u32,
+        tile_height: u32,
+        columns: u32,
+        rows: u32,
+        @unit_list tiles: list<u16>,
+        placement: Placement,
+        order: i32,
+    },
+    /// Moves a 2D object to `x`, `y` (scene pixels).
+    @drawing Place { object: u32, x: f64, y: f64 },
+    /// Turns a 2D object to `rotation` degrees, clockwise.
+    @drawing Rotate { object: u32, rotation: f64 },
+    /// Scales a 2D object or a billboard; a negative scale mirrors.
+    @drawing Scale { object: u32, scale_x: f64, scale_y: f64 },
+    /// The drawing order of a 2D object.
+    @drawing Order { object: u32, order: i32 },
+    /// Multiplies 2D object or billboard colors by `0xRRGGBBAA`; the default is `0xffffffff`.
+    @drawing Tint { object: u32, color: u32 },
+    @drawing Visibility { object: u32, is_visible: bool },
+    /// Changes a sprite or billboard to `source` of `image`. Explicit pivots retain their source pixel; inherited
+    /// pivots switch to the new image's pivot.
+    @drawing SetSprite { object: u32, image: u32, source: Area },
+    @drawing SetText { object: u32, text: string },
+    /// Replaces the tiles of `area` (in tiles) of a tile map, row by row.
+    @drawing SetTiles { object: u32, area: Area, @unit_list tiles: list<u16> },
+    @drawing DestroyObject { object: u32 },
+    /// Fades `Level`/`Space` light linearly with camera depth to `level` / 255 at `distance` and beyond. Distance 0 disables fade.
+    @drawing Fade { distance: f64, level: u8 },
+    /// Blends `0xRRGGBBAA` over the scene's view, below the screen layer; alpha 0 disables the flash.
+    @drawing Flash { color: u32 },
+    /// Sets the perspective camera at world `x`, `y`, `z`, clockwise `angle`, `pitch` (-85 to 85 degrees up), and
+    /// horizontal `field_of_view` (30 to 120 degrees). Camera right remains horizontal. Positive `shift` moves the
+    /// horizon and backgrounds down without changing orientation, depth, light or screen layer; vertical walls remain
+    /// vertical and shift magnitude is at most scene height. Pitch moves backgrounds down by
+    /// tan(`pitch`) × (width / 2) / tan(`field_of_view` / 2) scene pixels. Defaults: position 0, 0, 0; facing +x;
+    /// pitch 0; field of view 90 degrees; shift 0.
+    @drawing LevelCamera {
+        x: f64,
+        y: f64,
+        z: f64,
+        angle: f64,
+        pitch: f64,
+        field_of_view: f64,
+        shift: f64,
+    },
+    /// Creates or replaces a double-sided wall between two map points and heights. Repeating texture coordinates
+    /// start at column `u` at `x0`, `y0` and row `v` at `top`, advancing toward `x1`, `y1` and downward.
+    @drawing Wall {
+        object: u32,
+        image: u32,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        bottom: f64,
+        top: f64,
+        u: f64,
+        v: f64,
+        light: u8,
+    },
+    /// Creates or replaces a double-sided convex floor/ceiling of 3 to 64 map points at height `z`. The texture
+    /// repeats along map axes with texel `u`, `v` at map origin.
+    @drawing Plane {
+        object: u32,
+        image: u32,
+        points: list<Point>,
+        z: f64,
+        u: f64,
+        v: f64,
+        light: u8,
+    },
+    /// Creates or replaces an upright camera-facing billboard from `source`, positioned at its `pivot`. Without
+    /// `has_pivot`, it follows the image pivot like `Sprite`. Texel size is `scale_x` × `scale_y` world units;
+    /// negative scales mirror.
+    @drawing Billboard {
+        object: u32,
+        image: u32,
+        source: Area,
+        has_pivot: bool,
+        pivot: Point,
+        x: f64,
+        y: f64,
+        z: f64,
+        scale_x: f64,
+        scale_y: f64,
+        light: u8,
+    },
+    /// Creates or replaces an unlit background behind all objects. The image repeats at one texel per scene pixel,
+    /// `turn_width` texels per camera revolution, and top row `top`. Texture column `u` is centered at camera angle
+    /// `u` / `turn_width` revolutions; columns interpolate linearly across the field of view.
+    @drawing Background { object: u32, image: u32, turn_width: u32, top: f64 },
+    /// The light level of a wall, plane, mesh or billboard.
+    @drawing Light { object: u32, level: u8 },
+    /// Moves and turns the 2D objects of `places` at once, as `Place` and `Rotate` do for each.
+    @drawing PlaceBatch { places: list<FlatPlace> },
+    /// Moves the billboards of `places` at once.
+    @drawing LevelPlaceBatch { places: list<LevelPlace> },
+    /// Creates or replaces a double-sided textured `Space` mesh. Local coordinates are scaled (negative mirrors),
+    /// rotated in degrees by roll around +x (+z toward +y), pitch around +y (+x toward +z), then yaw around +z
+    /// (+x toward +y), and translated to world `x`, `y`, `z`.
+    @drawing Mesh {
+        object: u32,
+        image: u32,
+        vertices: list<MeshVertex>,
+        triangles: list<MeshTriangle>,
+        x: f64,
+        y: f64,
+        z: f64,
+        yaw: f64,
+        pitch: f64,
+        roll: f64,
+        scale: f64,
+        light: u8,
+    },
+    /// Moves and turns the meshes of `places` at once.
+    @drawing SpacePlaceBatch { places: list<SpacePlace> },
+    /// Sets an image pivot in pixels from its top left; dependent sprites and billboards follow it.
+    @drawing Pivot { image: u32, x: f64, y: f64 },
+    /// Creates or replaces an image as `Image` does, with what drawing into an image adds: `shades`, empty or each
+    /// pixel's shade row by row as shaded drawing stores it (255 unshaded), and `blends`, the pixels translucent
+    /// drawing blended a color into, by ascending pixel, drawn in that color instead of their index's until a drawing
+    /// replaces them. With `is_wide` the indices take 2 bytes each, as after an index of 256 or more. It counts
+    /// toward the memory limit as such an image does. A terminal's screen writes it to recreate its images.
+    @drawing ShadedImage {
+        image: u32,
+        width: u32,
+        height: u32,
+        has_pivot: bool,
+        pivot: Point,
+        is_wide: bool,
+        @unit_list pixels: list<u16>,
+        @unit_list shades: list<u8>,
+        blends: list<BlendPixel>,
+    },
+    /// Adds `first` to the ids of the `Image` commands in the next command line the program prints; that line ends
+    /// the offset, with or without `Image` commands, and a later `ImageOffset` replaces it. The terminal applies it
+    /// as it reads the lines, before a transaction collects commands, so it doesn't count toward `Commit`. An `Image`
+    /// whose id would pass 4,294,967,295 fails.
+    ImageOffset { first: u32 },
+    /// Moves a `Flat` scene's 2D object to its screen layer, drawn over the flash in scene pixels from the scene's top
+    /// left without the camera, or back to its camera layer. New and replaced objects are in the camera layer.
+    @drawing Layer { object: u32, is_screen: bool },
+    /// Scroll factors of a `Flat` scene's 2D object in the camera layer (-64 to 64): it moves `x` and `y` times the
+    /// camera's movement from the scene's center, so 1, 1 (the default, also of replaced objects) follows the camera
+    /// and 0, 0 stays in place. Zoom still scales it around the view's center; the screen layer ignores the factors.
+    @drawing Scroll { object: u32, x: f64, y: f64 },
+    /// The sections that snapshots carry; `Hello` turns every section on. A change pushes a snapshot. It isn't
+    /// `@drawing`: an open transaction doesn't collect it.
+    SetSnapshotSections { sections: list<SnapshotSection> },
+}
+
+/// A request response returned through `user_input`, or a snapshot written to program input. Uses uncompressed
+/// command-batch framing with the response replacing command count and commands.
+union Response {
+    /// A size in UI pixels.
+    Size {
+        request: u32,
+        width: u32,
+        height: u32,
+    },
+    /// Terminal state returned by `Hello` and updated through program input between prompts. The next `poll_input`
+    /// returns the newest snapshot. Entries expire after one second; consumers process ids above their last read id.
+    /// It carries the sections `SetSnapshotSections` turned on, every section from `Hello` on; `version` and `time` are
+    /// always present.
+    Snapshot {
+        version: u32,
+        /// Milliseconds on the terminal's clock when the snapshot was made.
+        time: u32,
+        terminal: TerminalSection?,
+        input: InputSection?,
+        stats: StatsSection?,
+    },
+    Transaction { result: TransactionResult },
+    /// A request line that failed to decode or has no request.
+    Error { message: string },
+}

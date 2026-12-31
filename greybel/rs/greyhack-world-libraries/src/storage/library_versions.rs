@@ -1,6 +1,3 @@
-//! What the world remembers about the versions of its libraries: the saved versions, and the use and patching of the
-//! weaknesses of the newest version of each kind (`VersionsControl`).
-
 use greyhack_behaviour::LibraryKind;
 use greyhack_world_core::{ComputerId, Database, LibraryId, Result};
 use greyhack_world_storage::sql::{
@@ -8,7 +5,6 @@ use greyhack_world_storage::sql::{
 };
 use turso::params;
 
-/// Uses of one weakness of the newest version of a library kind.
 pub struct UseCount {
     pub(crate) address: String,
     pub(crate) unsec_value: String,
@@ -25,8 +21,6 @@ impl FromRow for UseCount {
     }
 }
 
-/// Queries of [`Database`] for library versions.
-/// Queries of the tables owned by this area.
 pub(crate) struct LibraryVersionRepository {
     db: Database,
 }

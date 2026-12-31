@@ -1,13 +1,5 @@
 #![deny(clippy::await_holding_refcell_ref)]
 
-//! The Grey Hack economy domain: bank accounts and recurring payments, coins and mining, wallets
-//! and sub-wallets, and their order-book market.
-//!
-//! [`EconomyModule`] registers the domain schema, services, routine kinds, and lazy dependencies.
-//! The composition root registers [`routes::register`] for its concrete world. Coin scripts use
-//! core's lazy `NetworkGeneration` service to reach the creation domain. Public entities and services
-//! are re-exported at the crate root; repositories remain private to the domain.
-
 pub mod generation;
 pub mod model;
 pub mod objects;
@@ -18,7 +10,7 @@ pub mod storage;
 
 use std::rc::Rc;
 
-pub use generation::{CoinDraft, default_coins};
+pub use generation::{CoinDraft, generate_default_coins};
 use greyhack_world_core::WorldRef;
 use greyhack_world_effects::Routine;
 use greyhack_world_modules::{Module, Registry};
@@ -37,24 +29,15 @@ use storage::{
     RoutineRepository, SubscriptionRepository, SubwalletRepository, WalletRepository,
 };
 
-/// Services and repositories of the economy domain.
 #[derive(Clone)]
 pub struct EconomyModule {
-    /// Bank accounts, transfers, subscriptions, payments, and rentals.
     pub bank: Rc<Bank>,
-    /// Coins, settings, and mining rewards.
     pub coins: Rc<CoinService>,
-    /// Wallets, sub-wallets, balances, and PINs.
     pub wallets: Rc<WalletService>,
-    /// Offers, trades, and prices.
     pub market: Rc<Market>,
-    /// Coin mining rounds.
     pub coin_round: Rc<CoinRound>,
-    /// Recurring bank payments.
     pub payment: Rc<Payment>,
-    /// Daily coin-price upkeep.
     pub daily_upkeep: Rc<DailyUpkeep>,
-    /// Mining subscriptions and their typed work.
     pub mine_jobs: Rc<MineJobService>,
 }
 
@@ -63,13 +46,13 @@ impl EconomyModule {
         let world: &WorldRef = registry.world();
         let scheduler = registry.scheduler();
         let db = world.db().clone();
-        let banks = Rc::new(BankRepository::new(db.clone(), registry.get()));
+        let banks = Rc::new(BankRepository::new(db.clone(), registry.request()));
         let subscriptions = Rc::new(SubscriptionRepository::new(db.clone()));
         let rentals = Rc::new(RentalRepository::new(db.clone()));
-        let coins = Rc::new(CoinRepository::new(db.clone(), registry.get()));
+        let coins = Rc::new(CoinRepository::new(db.clone(), registry.request()));
         let offers = Rc::new(OfferRepository::new(db.clone()));
-        let wallet_rows = Rc::new(WalletRepository::new(db.clone(), registry.get()));
-        let subwallets = Rc::new(SubwalletRepository::new(db.clone(), registry.get()));
+        let wallet_rows = Rc::new(WalletRepository::new(db.clone(), registry.request()));
+        let subwallets = Rc::new(SubwalletRepository::new(db.clone(), registry.request()));
         let mine_rows = Rc::new(MineJobRepository::new(db));
         let routine_rows = Rc::new(RoutineRepository::new(world.db().clone()));
 
@@ -87,19 +70,19 @@ impl EconomyModule {
             coins.clone(),
             subwallets.clone(),
             offers.clone(),
-            registry.get(),
-            registry.get(),
+            registry.request(),
+            registry.request(),
         ));
         let coins_service = Rc::new(CoinService::new(
             world,
-            services::CoinServiceSupport {
+            services::CoinServiceDependencies {
                 coins: coins.clone(),
                 subwallets: subwallets.clone(),
-                computers: registry.get(),
-                networks: registry.get(),
-                wallets: registry.get(),
-                network_generation: registry.get(),
-                mine_jobs: registry.get(),
+                computers: registry.request(),
+                networks: registry.request(),
+                wallets: registry.request(),
+                network_generation: registry.request(),
+                mine_jobs: registry.request(),
             },
         ));
         let market = Rc::new(Market::new(
@@ -112,25 +95,25 @@ impl EconomyModule {
         ));
         let coin_round = Rc::new(CoinRound::new(
             world,
-            routines::CoinRoundSupport {
-                computers: registry.get(),
-                coins: registry.get(),
-                wallets: registry.get(),
-                mine_jobs: registry.get(),
+            routines::CoinRoundDependencies {
+                computers: registry.request(),
+                coins: registry.request(),
+                wallets: registry.request(),
+                mine_jobs: registry.request(),
                 routines: routine_rows.clone(),
                 scheduler: scheduler.clone(),
             },
         ));
         let mine_jobs = Rc::new(MineJobService::new(
             world,
-            routines::MineJobServiceSupport {
-                computers: registry.get(),
-                coins: registry.get(),
-                wallets: registry.get(),
+            routines::MineJobServiceDependencies {
+                computers: registry.request(),
+                coins: registry.request(),
+                wallets: registry.request(),
                 jobs: mine_rows,
                 routines: routine_rows,
-                work: registry.works(),
-                coin_round: registry.get(),
+                work: registry.work_queue(),
+                coin_round: registry.request(),
             },
         ));
 
@@ -140,13 +123,12 @@ impl EconomyModule {
             wallets,
             market,
             coin_round,
-            payment: Rc::new(Payment::new(world, registry.get(), scheduler.clone())),
-            daily_upkeep: Rc::new(DailyUpkeep::new(world, registry.get(), scheduler)),
+            payment: Rc::new(Payment::new(world, registry.request(), scheduler.clone())),
+            daily_upkeep: Rc::new(DailyUpkeep::new(world, registry.request(), scheduler)),
             mine_jobs,
         }
     }
 
-    /// Returns the economy schema in creation order.
     #[must_use]
     pub fn schema() -> DomainSchema {
         DomainSchema::new(

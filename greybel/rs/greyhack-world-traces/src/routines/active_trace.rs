@@ -1,5 +1,3 @@
-//! Active-trace routine owned by the traces domain.
-
 use std::rc::Rc;
 
 use greyhack_world_core::WorldRef;
@@ -13,14 +11,13 @@ use turso::{Connection, params};
 use crate::storage::schema;
 use crate::{TraceId, TraceService};
 
-/// An active trace runs out.
-pub struct ActiveTrace {
+pub struct ActiveTraceRoutine {
     world: WorldRef,
     traces: greyhack_world_modules::Dep<TraceService>,
     scheduler: Rc<Scheduler>,
 }
 
-impl ActiveTrace {
+impl ActiveTraceRoutine {
     pub(crate) fn new(
         world: &WorldRef,
         traces: greyhack_world_modules::Dep<TraceService>,
@@ -36,25 +33,24 @@ impl ActiveTrace {
     pub(crate) async fn schedule_with(
         world: &WorldRef,
         scheduler: &Scheduler,
-        at: u64,
+        due_time: u64,
         trace: TraceId,
     ) -> greyhack_world_core::Result<RoutineId> {
         Ok(scheduler
-            .schedule::<Self>(&world.db().connection(), at, &trace)
+            .schedule::<Self>(&world.db().connection(), due_time, &trace)
             .await?)
     }
 
-    /// Schedules the end of an active trace.
     pub async fn schedule(
         &self,
-        at: u64,
+        due_time: u64,
         trace: TraceId,
     ) -> greyhack_world_core::Result<RoutineId> {
-        Self::schedule_with(&self.world, &self.scheduler, at, trace).await
+        Self::schedule_with(&self.world, &self.scheduler, due_time, trace).await
     }
 }
 
-impl Routine for ActiveTrace {
+impl Routine for ActiveTraceRoutine {
     type Data = TraceId;
 
     const KEY: &'static str = "traces.active_trace";
@@ -68,7 +64,7 @@ impl Routine for ActiveTrace {
         execute(
             conn,
             "INSERT INTO routine_active_traces (routine_id, trace_id) VALUES (?1, ?2)",
-            params![id.get().cast_signed(), data.0],
+            params![id.value().cast_signed(), data.0],
         )
         .await?;
 
@@ -79,7 +75,7 @@ impl Routine for ActiveTrace {
         let trace = fetch_value::<u32>(
             conn,
             "SELECT trace_id FROM routine_active_traces WHERE routine_id = ?1",
-            params![id.get().cast_signed()],
+            params![id.value().cast_signed()],
         )
         .await?;
 

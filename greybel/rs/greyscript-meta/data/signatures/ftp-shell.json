@@ -1,6 +1,7 @@
 {
   "type": "ftpShell",
   "extends": "map",
+  "classID": "ftpshell",
   "definitions": {
     "host_computer": {
       "id": "host_computer",

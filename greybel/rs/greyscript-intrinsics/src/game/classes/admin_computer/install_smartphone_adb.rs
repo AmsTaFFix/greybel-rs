@@ -1,16 +1,15 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::address;
+use super::find_address;
 use crate::error::IntrinsicError;
 use crate::game::client::object::ComputerAddress;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminInstallSmartphoneAdb;
 
-/// Installs this smartphone's ADB service.
 #[native(method)]
 pub fn install_smartphone_adb(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
     const NAME: &str = "install_smartphone_adb";
-    let Some(ComputerAddress { public_ip, lan_ip }) = address(vm, this, NAME) else {
+    let Some(ComputerAddress { public_ip, lan_ip }) = find_address(vm, this, NAME) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = AdminInstallSmartphoneAdb {

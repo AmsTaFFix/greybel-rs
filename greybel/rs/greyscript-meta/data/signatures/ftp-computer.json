@@ -1,6 +1,7 @@
 {
   "type": "ftpComputer",
   "extends": "map",
+  "classID": "ftpComputer",
   "definitions": {
     "get_name": {
       "id": "get_name",

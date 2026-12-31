@@ -150,7 +150,7 @@
     ]
   },
   "atan": {
-    "description": "Returns the inverse tangent (in radians) of a `number`.",
+    "description": "Returns the inverse tangent (in radians) of `y`, or with `x` the angle of the point (`x`, `y`) from -pi to pi, like `atan2` in other languages.",
     "example": [
       "opposite = 8",
       "hypotenuse = 10",

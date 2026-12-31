@@ -4,7 +4,7 @@ use crate::atlas::GlyphRect;
 use crate::face::FaceInfo;
 use crate::glyph::GlyphMetrics;
 
-/// Sprite glyph's metrics, its sheet rectangle (y from the bottom, as Unity's `glyphRect`) and its scale.
+/// The sheet rectangle's y is bottom-up, as Unity's `glyphRect`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct SpriteGlyph {
     pub metrics: GlyphMetrics,
@@ -12,7 +12,6 @@ pub struct SpriteGlyph {
     pub scale: f32,
 }
 
-/// Size of a sprite asset's sheet in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SpriteTexture {
     pub width: u16,

@@ -1,7 +1,7 @@
 use serde::Deserialize;
 
 use super::companion_file_spec::CompanionFileSpec;
-use super::defaults::{default_file_name, default_raw_content, yes};
+use super::defaults::{default_file_name, default_raw_content, default_true};
 
 /// `MissionConfig.FileOptionSpec`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -29,9 +29,9 @@ pub struct FileOptionSpec {
 impl Default for FileOptionSpec {
     fn default() -> Self {
         Self {
-            random_file_name: yes(),
+            random_file_name: default_true(),
             file_name: default_file_name(),
-            random_path: yes(),
+            random_path: default_true(),
             path: String::new(),
             symlink_target: String::new(),
             owner: String::new(),

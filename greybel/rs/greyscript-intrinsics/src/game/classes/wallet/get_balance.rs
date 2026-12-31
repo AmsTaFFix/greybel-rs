@@ -1,19 +1,18 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::wallet_id;
+use super::find_wallet_id;
 use crate::error::IntrinsicError;
-use crate::game::classes::blockchain::figure;
+use crate::game::classes::blockchain::create_figure_value;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::WalletGetBalance;
 
-/// Returns the balance in `coinName`, or null when `coinName` is omitted.
 #[native(method)]
 pub fn get_balance(
     vm: &mut Vm,
     this: &Value,
     #[name = "coinName"] coin: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let (Some(id), Some(coin)) = (wallet_id(vm, this), coin.as_str()) else {
+    let (Some(id), Some(coin)) = (find_wallet_id(vm, this), coin.as_str()) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = WalletGetBalance {
@@ -25,6 +24,6 @@ pub fn get_balance(
     Ok(respond(
         vm,
         server(vm)?.send_wallet_get_balance(&message),
-        |_, balance| figure("get_balance", balance),
+        |_, balance| create_figure_value("get_balance", balance),
     ))
 }

@@ -6,12 +6,11 @@ using GreyHackTestSupport.Plugin.Bridge.Connection;
 using GreyHackTestSupport.Plugin.Bridge.Fixtures;
 using GreyHackTestSupport.Plugin.Bridge.Game;
 using GreyHackTestSupport.Plugin.Patches;
-using GreyHackTestSupport.Protocol;
-using GameProtocol = GreyHackMessageHook.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
+using GameProtocol = GreyHackMessageHook.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Setup;
 
-/// <summary>Prepares a new player computer for each test and restores changes from the previous test.</summary>
 internal sealed class PlayerSetup(
     MainThread main,
     Player player,
@@ -20,19 +19,11 @@ internal sealed class PlayerSetup(
     IReadOnlyList<IFixture> fixtures
 )
 {
-    /// <summary>Timeout for new-player computer creation.</summary>
     private static readonly TimeSpan NewPlayerTime = TimeSpan.FromSeconds(120);
 
-    /// <summary>Serializes setup operations because concurrent setups would wait for the same new computer.</summary>
+    /// <summary>Concurrent setups would wait for the same new computer.</summary>
     private Task currentSetup = Task.CompletedTask;
 
-    /// <summary>
-    /// Recreates the player computer through the normal deletion flow. It returns to the main menu with
-    /// "delete computer" selected (<c>BiosMenu.UpdateDeletePlayer</c>), logs in with <c>forceDeletePlayer</c>, and lets
-    /// the server delete and reinstall the computer (<c>PlayerHelperServer.AllowLogin</c>). Each test receives a new
-    /// computer, home, and hardware with the fixture RAM and <c>metaxploit.so</c>. Previous-test world changes are
-    /// restored first.
-    /// </summary>
     public void ReplaceComputer(Requester requester)
     {
         main.Post(
@@ -58,6 +49,7 @@ internal sealed class PlayerSetup(
 
     private async Task<Reply> CreateComputer()
     {
+        GameMemberTable.CheckMembers();
         foreach (IFixture fixture in fixtures)
         {
             fixture.Reset();
@@ -66,14 +58,13 @@ internal sealed class PlayerSetup(
         store.Reset();
 
         TaskCompletionSource<bool> installation = new TaskCompletionSource<bool>();
-        Action onInstall = () => installation.TrySetResult(true);
+        Action signalInstallation = () => installation.TrySetResult(true);
 
-        NewPlayerPatch.NewComputer += onInstall;
+        NewPlayerPatch.NotifyNewComputer += signalInstallation;
 
         try
         {
             BiosMenuPatch.DeleteComputer = true;
-            // Return to the main menu so test support can start single player again.
             PlayerClient.Singleton.Disconnect();
 
             if (
@@ -88,7 +79,7 @@ internal sealed class PlayerSetup(
         }
         finally
         {
-            NewPlayerPatch.NewComputer -= onInstall;
+            NewPlayerPatch.NotifyNewComputer -= signalInstallation;
         }
 
         PlayerServer server = player.Server;
@@ -102,9 +93,8 @@ internal sealed class PlayerSetup(
         Hardware hardware = computer.GetHardware();
         hardware.rams.Clear();
         hardware.rams.Add(new Hardware.RAM(PlayerFixture.MachineName, 4096, 1, new Random(), true));
-        // A new player's CPU makes every decipher and metaxploit scan take about 48 seconds
-        // (`PlayerUtils.GetTiempoCracking`: 30 / speed × 1.65); a faster CPU lets tests that run several finish within
-        // their time limit.
+        // A new player's CPU takes about 48 s per decipher or metaxploit scan (`PlayerUtils.GetTiempoCracking`:
+        // 30 / speed × 1.65); a faster CPU lets tests that run several finish in time.
         foreach (Hardware.CPU cpu in hardware.cpus)
         {
             cpu.speed = PlayerFixture.CpuSpeed;

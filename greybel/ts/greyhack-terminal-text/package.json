@@ -1,6 +1,6 @@
 {
   "name": "greyhack-terminal-text",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The terminal side of the greyhack-terminal-text crate: its protocol, for rendering Grey Hack's rich text as ANSI escape sequences, served by the runtime",
   "license": "MIT",
   "type": "module",
@@ -22,9 +22,14 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "duplex-core": "^0.1.0"
+    "@typeport/duplex-channel": "^1.0.1",
+    "@typeport/duplex-client": "^1.0.1",
+    "@typeport/duplex-core": "^1.0.1",
+    "@typeport/duplex-transport": "^1.0.1",
+    "@typeport/typecast-binary": "^1.0.1",
+    "@typeport/typedef-core": "^1.0.1"
   },
   "devDependencies": {
-    "duplex-driver-stdio": "^0.1.0"
+    "@typeport/duplex-client-driver-stream": "^1.0.1"
   }
 }

@@ -46,7 +46,7 @@ impl<'a> TextLayout<'a> {
 
     #[must_use]
     pub fn preferred_height(&self, text: &Text, width: f32) -> f32 {
-        let source = self.source(text);
+        let source = self.create_source(text);
 
         self.measure_height(&source, width)
     }
@@ -56,7 +56,6 @@ impl<'a> TextLayout<'a> {
         self.layout_with_geometry(text, width, height).0
     }
 
-    /// Returns [`Self::layout`] with the per-element and per-line data required by TMP mesh generation.
     #[must_use]
     pub fn layout_with_geometry(
         &self,
@@ -64,7 +63,7 @@ impl<'a> TextLayout<'a> {
         width: f32,
         height: f32,
     ) -> (Layout, LayoutGeometry) {
-        let source = self.source(text);
+        let source = self.create_source(text);
         let preferred_height = self.measure_height(&source, width);
 
         self.arrange(&source, width, height, preferred_height)
@@ -76,7 +75,7 @@ impl<'a> TextLayout<'a> {
         width: f32,
         min_height: f32,
     ) -> (Layout, LayoutGeometry) {
-        let source = self.source(text);
+        let source = self.create_source(text);
         let preferred_height = self.measure_height(&source, width);
 
         self.arrange(
@@ -87,7 +86,7 @@ impl<'a> TextLayout<'a> {
         )
     }
 
-    fn source(&self, text: &Text) -> Source {
+    fn create_source(&self, text: &Text) -> Source {
         Source::new(text, self.fonts, self.assets, self.settings.font_size)
     }
 
@@ -124,9 +123,8 @@ impl<'a> TextLayout<'a> {
     }
 }
 
-/// Evaluates TMP `value += addend` with Mono semantics: the float addend expression uses double precision
-/// and the sum rounds to float once instead of rounding each single-precision step.
+/// Mono evaluates the addend in double precision and rounds the sum to float once.
 #[allow(clippy::cast_possible_truncation)]
-pub(crate) fn mono_sum(value: f32, addend: f64) -> f32 {
+pub(crate) fn add_with_mono_precision(value: f32, addend: f64) -> f32 {
     (f64::from(value) + addend) as f32
 }

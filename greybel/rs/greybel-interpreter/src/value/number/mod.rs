@@ -43,7 +43,7 @@ impl Number {
     }
 
     #[must_use]
-    pub const fn get(self) -> f64 {
+    pub const fn to_f64(self) -> f64 {
         self.0
     }
 
@@ -66,7 +66,7 @@ impl Number {
     }
 
     #[must_use]
-    pub fn repeat_count(self, len: usize) -> Option<usize> {
+    pub fn to_repeat_count(self, len: usize) -> Option<usize> {
         if !self.0.is_finite() {
             return None;
         }
@@ -126,7 +126,7 @@ impl Number {
     }
 
     #[must_use]
-    pub fn bitwise(self, operator: BitwiseOp, other: Self) -> Self {
+    pub fn apply_bitwise(self, operator: BitwiseOp, other: Self) -> Self {
         #[allow(clippy::cast_possible_truncation)]
         let (x, y) = (self.0 as i64, other.0 as i64);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

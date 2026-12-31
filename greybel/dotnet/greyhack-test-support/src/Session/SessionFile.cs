@@ -4,51 +4,69 @@ using GreyHackTestSupport.Platform;
 
 namespace GreyHackTestSupport.Session;
 
-/// <summary>
-/// Controls a work folder's shared session through two files. The host writes the session file when the game is
-/// ready, and each use updates its timestamp for idle detection. The stop file requests host termination.
-/// </summary>
 internal sealed class SessionFile(WorkFolder folder)
 {
-    public void Write(SessionRecord record) =>
-        File.WriteAllText(folder.SessionFile, record.ToJson());
+    private const int LogTailLength = 40;
 
-    /// <summary>Gets the session record only when its host is running and both ports accept connections.</summary>
+    public void Write(SessionRecord record) =>
+        File.WriteAllText(folder.SessionFile, SchemaJson.Write(SessionRecordCodec.Write, record));
+
     public SessionRecord? ReadLive()
     {
         SessionRecord? record = Read();
-        if (record is null || !IsRunning(record.Pid))
+        if (record is null || !IsProcessActive((int)record.Pid))
         {
             return null;
         }
-        return LocalPort.Listens(record.Port) && LocalPort.Listens(record.TestPort) ? record : null;
+        return
+            LocalPort.Listens(record.Connection.Port)
+            && LocalPort.Listens(record.Connection.TestPort)
+            ? record
+            : null;
     }
 
-    /// <summary>Gets the session record without checking host status.</summary>
     public SessionRecord? Read() =>
         File.Exists(folder.SessionFile)
-            ? SessionRecord.Parse(File.ReadAllText(folder.SessionFile))
+            ? SchemaJson.Read(File.ReadAllText(folder.SessionFile), SessionRecordCodec.Read)
             : null;
 
-    /// <summary>Updates the session's last-used timestamp.</summary>
     public void UpdateLastUse() => File.SetLastWriteTimeUtc(folder.SessionFile, DateTime.UtcNow);
 
-    /// <summary>True when no session use occurred for longer than <paramref name="idleTimeout"/>.</summary>
     public bool IsIdle(TimeSpan idleTimeout) =>
         DateTime.UtcNow - File.GetLastWriteTimeUtc(folder.SessionFile) > idleTimeout;
 
+    /// <summary>A stop signal can't reach the host on every system.</summary>
     public void RequestStop() => File.WriteAllText(folder.StopFile, "");
 
-    public bool IsStopRequested => File.Exists(folder.StopFile);
+    /// <summary>On macOS and Linux, a game exit code of 128 + N means signal N.</summary>
+    public void WriteExit(string reason, int? gameExitCode, string log) =>
+        File.WriteAllText(
+            folder.ExitFile,
+            SchemaJson.Write(
+                SessionExitCodec.Write,
+                new SessionExit(
+                    DateTimeOffset.Now.ToString("O"),
+                    reason,
+                    gameExitCode,
+                    GameLog.ReadTail(log, LogTailLength)
+                )
+            )
+        );
 
-    /// <summary>Removes the session and stop files.</summary>
+    public SessionExit? ReadExit() =>
+        File.Exists(folder.ExitFile)
+            ? SchemaJson.Read(File.ReadAllText(folder.ExitFile), SessionExitCodec.Read)
+            : null;
+
+    public bool HasStopRequest => File.Exists(folder.StopFile);
+
     public void Clear()
     {
         File.Delete(folder.SessionFile);
         File.Delete(folder.StopFile);
     }
 
-    private static bool IsRunning(int pid)
+    public static bool IsProcessActive(int pid)
     {
         try
         {
@@ -59,5 +77,12 @@ internal sealed class SessionFile(WorkFolder folder)
         {
             return false;
         }
+    }
+
+    public static string DescribeExit(SessionExit exit)
+    {
+        string code = exit.GameExitCode is { } exitCode ? $", game exit code {exitCode}" : "";
+        string time = DateTimeOffset.Parse(exit.Time).ToString("yyyy-MM-dd HH:mm:ss");
+        return $"the previous game session ended at {time}: {exit.Reason}{code}";
     }
 }

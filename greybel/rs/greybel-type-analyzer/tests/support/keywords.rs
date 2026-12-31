@@ -1,10 +1,9 @@
 use greybel_type_analyzer::{Analyzer, CompletionItemKind, Dialect};
 
-use super::{PATH, marked, uri, with_document};
+use super::{PATH, parse_markers, uri, with_document};
 
-/// The labels of the keyword and snippet completions at the `|` in `source`.
 pub fn keyword_labels(source: &str) -> Vec<String> {
-    let (source, positions) = marked(source);
+    let (source, positions) = parse_markers(source);
     let workspace = with_document(Dialect::Greybel, &source);
 
     Analyzer::new(&workspace)
@@ -20,9 +19,8 @@ pub fn keyword_labels(source: &str) -> Vec<String> {
         .collect()
 }
 
-/// The snippet text of the completion `label` at the `|` in `source`.
 pub fn snippet(source: &str, label: &str) -> Option<String> {
-    let (source, positions) = marked(source);
+    let (source, positions) = parse_markers(source);
     let workspace = with_document(Dialect::Greybel, &source);
 
     Analyzer::new(&workspace)
@@ -32,9 +30,8 @@ pub fn snippet(source: &str, label: &str) -> Option<String> {
         .snippet
 }
 
-/// The labels of every completion at the `|` in GreyScript `source`.
 pub fn labels_at(source: &str) -> Vec<String> {
-    let (source, positions) = marked(source);
+    let (source, positions) = parse_markers(source);
     let workspace = with_document(Dialect::GreyScript, &source);
 
     Analyzer::new(&workspace)

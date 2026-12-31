@@ -1,19 +1,23 @@
-import { MessageTargetDriver, WorkerHost, type MessageTarget } from 'duplex-driver-worker';
+import {
+  ClientWorkerDriver,
+  type MessageTarget,
+  type PreparedPort,
+  type WorkerHost
+} from '@typeport/duplex-client-driver-worker';
 import { render } from 'preact';
 import { serveWasm, type WasmSource } from 'wasm-host/worker';
 
 import styles from './api-reference.css?inline';
 import { App } from './components/app.js';
 import { ReferenceTab } from './components/tabs.js';
-import { Link } from './protocol.generated.js';
-import { ReaderChannel } from './reader.generated.js';
-import { OpenDocument, PageChannel } from './workbench-page.generated.js';
+import { Link } from './api-reference.client.generated.js';
+import { ReaderChannel } from './api-reference.client.generated.js';
+import { OpenDocument, PageChannel } from './workbench.client.generated.js';
 import ApiReferenceWorker from './worker.ts?worker&inline';
 
 const STYLE_ID = 'api-reference-styles';
 
 export interface ApiReferenceOptions {
-  /** The package's `greybel-api-reference-web.wasm`: its URL, or its bytes or module, or the promise of one. */
   readonly wasm: WasmSource | PromiseLike<WasmSource>;
 
   readonly editor?: MessageTarget;
@@ -26,18 +30,14 @@ export interface ApiReferenceOptions {
 
   readonly onExcludedTagsChange?: (tags: readonly string[]) => void;
 
-  /** The id of the part of the guide, type or member to show first, such as `guide-values-lists`. */
   readonly anchor?: string;
 
-  /** The tab shown first: the API's types and members by default. */
   readonly tab?: ReferenceTab;
 
   readonly onTabChange?: (tab: ReferenceTab) => void;
 
-  /** Shows a "Star on GitHub" link to this address in the header. */
   readonly repositoryUrl?: string;
 
-  /** Shows the image at this address before the title in the header. */
   readonly logoUrl?: string;
 }
 
@@ -56,6 +56,7 @@ class ApiReferenceView implements ApiReference {
 
   readonly #root: HTMLElement;
   readonly #host: WorkerHost<{ reader: ReaderChannel }>;
+  readonly #editor?: PreparedPort;
   readonly #editorChannel?: PageChannel;
   readonly #documentationUrl?: string;
 
@@ -68,11 +69,13 @@ class ApiReferenceView implements ApiReference {
 
     serveWasm(worker, options.wasm);
 
-    this.#host = new WorkerHost(worker, { reader: { channelClass: ReaderChannel } });
+    this.#host = ClientWorkerDriver.connect(worker, { reader: (transport) => new ReaderChannel(transport) });
+    this.#editor = editor === undefined ? undefined : ClientWorkerDriver.adopt(editor);
 
-    const editorChannel = editor === undefined ? undefined : new PageChannel(new MessageTargetDriver(editor));
+    const editorChannel = this.#editor === undefined ? undefined : new PageChannel(this.#editor.transport);
 
     this.#editorChannel = editorChannel;
+    this.#editor?.start();
 
     this.#adoptStyles(root.ownerDocument);
     root.classList.add('api-reference');
@@ -96,7 +99,7 @@ class ApiReferenceView implements ApiReference {
               : (content) => void editorChannel.send(new OpenDocument({ content }))
           }
           anchor={options.anchor}
-          copyLink={documentationUrl === undefined ? undefined : (link) => this.#copyLink(link)}
+          copyLink={documentationUrl === undefined ? undefined : (link, tab) => this.#copyLink(link, tab)}
         />,
         root
       )
@@ -106,20 +109,18 @@ class ApiReferenceView implements ApiReference {
   close(): void {
     render(null, this.#root);
     this.#editorChannel?.close();
+    this.#editor?.dispose();
     this.#host.close();
   }
 
-  /**
-   * Copies the address of `link` in the documentation: a member as `?filter=owner.name`, a part of the guide as
-   * `?tab=guide#anchor`.
-   */
-  #copyLink(link: Link): void {
+  #copyLink(link: Link, tab: ReferenceTab): void {
     if (this.#documentationUrl === undefined) return;
 
     const url = new URL(this.#documentationUrl);
 
     if (link instanceof Link.Member) {
       url.searchParams.set('filter', `${link.owner}.${link.name}`);
+      if (tab === ReferenceTab.Libraries) url.searchParams.set('tab', tab);
     } else if (link instanceof Link.Page) {
       url.searchParams.set('tab', ReferenceTab.Guide);
       url.hash = link.anchor;

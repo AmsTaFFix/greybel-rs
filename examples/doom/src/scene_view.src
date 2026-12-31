@@ -1,0 +1,516 @@
+// The renderer for terminals with Greybel's extension: the map built once as
+// a greybel:scene Level (walls, floors, ceilings, the sky as a background,
+// actors as billboards) with the status bar, the weapon and messages on the
+// level's screen layer. Each frame sends only what changed: the camera,
+// billboards that moved or changed picture, walls of moving sectors, and
+// status bar pictures whose value changed.
+//
+// The level is 640 x 480 scene pixels, Doom's 320 x 200 screen at 2 x 2.4
+// scene pixels per Doom pixel: Doom's pixels were 1.2 times as tall as wide
+// on a 4:3 screen. Heights are stretched by 1.2 for the same reason, and
+// tools/import-wad.ts stretched the wall textures by as much.
+
+#include_once "lib/math.src"
+#include type "interfaces.src"
+#import greybel from "greybel:util"
+#import term from "greybel:terminal"
+#import scene from "greybel:scene"
+#import assets from "assets.src"
+#import {View} from "view.src"
+#import status_bar from "status_bar.src"
+#import {UPPER_UNPEGGED, LOWER_UNPEGGED, HIDDEN} from "map.src"
+
+const WIDTH = 640
+const HEIGHT = 480
+const PIXEL_WIDTH = 2
+const PIXEL_HEIGHT = 2.4
+const HEIGHT_SCALE = 1.2
+// Doom's horizon is row 84 of the 168 rows above the status bar.
+const HORIZON_SHIFT = 84 * PIXEL_HEIGHT - HEIGHT / 2
+// Light fades with distance to Doom's light at FADE_DISTANCE units.
+const FADE_DISTANCE = 1024
+// The sky texture spans 90 degrees and is 2.5 times as wide in the art.
+const SKY_TURN_WIDTH = 2560
+// Doom's automap colours in its palette: walls, steps of the floor and the
+// ceiling, and the player's arrow.
+const MAP_WALL = 176
+const MAP_FLOOR_STEP = 64
+const MAP_CEILING_STEP = 231
+const MAP_PLAYER = 209
+// The arrow's lines in Doom pixels, pointing along +x.
+const ARROW = [[-7, 0, 7, 0], [7, 0, 3.5, -2.5], [7, 0, 3.5, 2.5]]
+
+// A sector's light level as a scene light: Doom's brightness 96 units away.
+scene_light = function(level: number): number
+	return floor(clamp(level / 128 - 0.458, 0.06, 1) * 255)
+end function
+
+// How much the light at FADE_DISTANCE is of the light 96 units away, for the
+// light level of the player's sector.
+fade_level = function(level: number): number
+	brightness = 1 - (60 - level / 4) / 32
+	near = clamp(brightness + 40 / 96, 0.06, 1)
+	far = clamp(brightness + 40 / FADE_DISTANCE, 0.03, 1)
+	return floor(min(1, far / near) * 255)
+end function
+
+export class SceneView extends View
+	constructor(game_map: GameMap, colors: map, sprite_table: map)
+		super.constructor(sprite_table)
+		self.map = game_map
+		self.palettes = colors.palettes
+		self.images = {}
+		for entry in assets.PACK.IMAGES
+			path = entry.key
+			self.images[path[path.indexOf("/") + 1:path.indexOf(".png")]] = entry.value
+		end for
+		return self
+	end function
+
+	// Uploads the art and builds the level; returns null, or why it failed.
+	start(): string|null
+		term.maximize
+		size = term.size
+		width = 1000
+		height = 600
+		if size != null then
+			width = size.width
+			height = size.height
+		end if
+		scale = min(width / WIDTH, (height - 50) / HEIGHT)
+		result = self.upload
+		if not result.is_applied then return "the upload failed: " + result.reason
+		clear_screen
+		self.level = scene.Level.create(floor((width - WIDTH * scale) / 2), 0, WIDTH, HEIGHT, scale, "000000")
+		for line in self.map.lines
+			line.walls = []
+		end for
+		for sector in self.map.sectors
+			sector.planes = []
+			self.build_planes(sector)
+		end for
+		for line in self.map.lines
+			self.build_walls(line)
+		end for
+		self.level.add_background(self.images["sky/SKY1"], SKY_TURN_WIDTH, -16 * PIXEL_HEIGHT)
+		self.fade = -1
+		self.palette = 0
+		self.billboards = {}
+		self.status_sprites = {}
+		self.status_pictures = {}
+		self.weapon_sprite = self.screen_sprite(self.images["weapons/PISGA0"], 0, 0, 5)
+		self.weapon_picture = ""
+		self.weapon_tint = ""
+		self.flash_sprite = self.screen_sprite(self.images["weapons/PISFA0"], 0, 0, 5)
+		self.flash_sprite.hide
+		self.flash_picture = ""
+		self.glyphs = []
+		self.message = ""
+		self.automap = null
+		greybel.flush
+		return null
+	end function
+
+	// Sends the packed images in one transaction, with a progress line, up
+	// to three times while the terminal reports it as not applied.
+	upload(): map
+		terminal = term
+		show_progress = function(event)
+			terminal.replace_line(0, "Loading the art: " + floor(event.progress * 100 / event.total) + "%")
+		end function
+		print("Loading the art...")
+		greybel.on("upload", @show_progress)
+		transaction = greybel.Transaction.create
+		for attempt in range(1, 3)
+			transaction.begin
+			scene.palette(assets.PACK.PALETTE)
+			greybel.upload(assets.PACK)
+			result = transaction.commit
+			if result.is_applied then break
+		end for
+		greybel.off("upload", @show_progress)
+		return result
+	end function
+
+	screen_sprite(image: Image, x: number, y: number, order: number): Sprite
+		sprite = self.level.screen.add_sprite(image, x, y)
+		sprite.scale(PIXEL_WIDTH, PIXEL_HEIGHT)
+		sprite.set_order(order)
+		return sprite
+	end function
+
+	begin(game: World)
+		for billboard in self.billboards.values
+			billboard.object.destroy
+		end for
+		self.billboards = {}
+		self.update_sectors(game)
+	end function
+
+	// Adds a wall between heights `bottom` and `top` with its texture row v
+	// at the top, lit by the sector `lit_by`.
+	add_wall(line: map, x0: number, y0: number, x1: number, y1: number, bottom: number, top: number, texture: string, u: number, v: number, lit_by: map, contrast: number)
+		if texture == "-" or top <= bottom or not self.images.hasIndex("walls/" + texture) then return
+		image = self.images["walls/" + texture]
+		wall = self.level.add_wall(x0, y0, x1, y1, bottom * HEIGHT_SCALE, top * HEIGHT_SCALE, image, u % image.width, v % image.height, scene_light(lit_by.light + contrast))
+		line.walls.push([wall, lit_by, contrast])
+	end function
+
+	// The walls of a line, as Doom chooses them: one wall for a one-sided
+	// line; for a two-sided line a lower wall where the floor behind is
+	// higher, an upper wall where the ceiling behind is lower, and a middle
+	// texture, such as bars, drawn once over the opening. Pegging decides
+	// where a texture starts: by default at the top of the wall, or with
+	// the line's unpegged flags from the floor or the ceiling.
+	build_walls(line: map)
+		for entry in line.walls
+			entry[0].destroy
+		end for
+		line.walls = []
+		contrast = 0
+		if line.dy == 0 then contrast = -16
+		if line.dx == 0 then contrast = 16
+		front = line.front_sector
+		if line.back == null then
+			side = line.front
+			v = side.y_offset * HEIGHT_SCALE
+			if line.flags & LOWER_UNPEGGED and self.images.hasIndex("walls/" + side.middle) then v += self.images["walls/" + side.middle].height - (front.ceiling - front.floor) * HEIGHT_SCALE
+			self.add_wall(line, line.x0, line.y0, line.x1, line.y1, front.floor, front.ceiling, side.middle, side.x_offset, v, front, contrast)
+			return
+		end if
+		for k in [0, 1]
+			if k == 0 then
+				side = line.front
+				me = front
+				other = line.back_sector
+				ends = [line.x0, line.y0, line.x1, line.y1]
+			else
+				side = line.back
+				me = line.back_sector
+				other = front
+				ends = [line.x1, line.y1, line.x0, line.y0]
+			end if
+			if other.floor > me.floor then
+				v = side.y_offset * HEIGHT_SCALE
+				if line.flags & LOWER_UNPEGGED then v += (me.ceiling - other.floor) * HEIGHT_SCALE
+				self.add_wall(line, ends[0], ends[1], ends[2], ends[3], me.floor, other.floor, side.lower, side.x_offset, v, me, contrast)
+			end if
+			if other.ceiling < me.ceiling and not (me.is_sky and other.is_sky) and self.images.hasIndex("walls/" + side.upper) then
+				v = side.y_offset * HEIGHT_SCALE
+				if not line.flags & UPPER_UNPEGGED then v += self.images["walls/" + side.upper].height - (me.ceiling - other.ceiling) * HEIGHT_SCALE
+				self.add_wall(line, ends[0], ends[1], ends[2], ends[3], other.ceiling, me.ceiling, side.upper, side.x_offset, v, me, contrast)
+			end if
+			if side.middle != "-" and self.images.hasIndex("walls/" + side.middle) then
+				texture_height = self.images["walls/" + side.middle].height / HEIGHT_SCALE
+				opening_top = min(me.ceiling, other.ceiling)
+				opening_bottom = max(me.floor, other.floor)
+				texture_top = opening_top + side.y_offset
+				if line.flags & LOWER_UNPEGGED then texture_top = opening_bottom + texture_height + side.y_offset
+				top = min(opening_top, texture_top)
+				self.add_wall(line, ends[0], ends[1], ends[2], ends[3], max(opening_bottom, texture_top - texture_height), top, side.middle, side.x_offset, (texture_top - top) * HEIGHT_SCALE, me, contrast)
+			end if
+		end for
+	end function
+
+	build_planes(sector: map)
+		for plane in sector.planes
+			plane.destroy
+		end for
+		sector.planes = []
+		if sector.ceiling <= sector.floor then return
+		light = scene_light(sector.light)
+		for name in [sector.floor_flat, sector.ceiling_flat]
+			is_floor = name == sector.floor_flat and sector.planes.len == 0
+			if not is_floor and sector.is_sky then continue
+			if not self.images.hasIndex("flats/" + name) then continue
+			z = sector.ceiling
+			if is_floor then z = sector.floor
+			for piece in sector.pieces
+				sector.planes.push(self.level.add_plane(piece, z * HEIGHT_SCALE, self.images["flats/" + name], 0, 0, light))
+			end for
+		end for
+	end function
+
+	// Rebuilds what moving sectors, changed lights and switches changed.
+	update_sectors(game: World)
+		for sector in game.sector_changes.values
+			self.build_planes(sector)
+			for line in sector.lines
+				game.line_changes[line.index] = line
+			end for
+		end for
+		for line in game.line_changes.values
+			self.build_walls(line)
+		end for
+		for sector in game.light_changes.values
+			light = scene_light(sector.light)
+			for plane in sector.planes
+				plane.light(light)
+			end for
+			for line in sector.lines
+				for entry in line.walls
+					if entry[1] == sector then entry[0].light(scene_light(sector.light + entry[2]))
+				end for
+			end for
+		end for
+		game.sector_changes = {}
+		game.line_changes = {}
+		game.light_changes = {}
+	end function
+
+	draw(game: World, show_map: number)
+		level = self.level
+		player = game.player
+		self.update_sectors(game)
+		fade = fade_level(player.sector.light)
+		if fade != self.fade then
+			level.fade(FADE_DISTANCE, fade)
+			self.fade = fade
+		end if
+		level.camera.move(player.x, player.y, player.view_z * HEIGHT_SCALE, player.angle, 90, 0, HORIZON_SHIFT)
+		objects_to_place = self.draw_actors(game)
+		objects_to_place += self.draw_weapon(player)
+		if objects_to_place.len > 0 then level.place(objects_to_place)
+		self.draw_status_bar(player)
+		if player.message_tics > 0 then self.set_message(player.message) else self.set_message("")
+		palette = status_bar.palette_index(player)
+		if palette != self.palette then
+			scene.palette(self.palettes[palette])
+			self.palette = palette
+		end if
+		self.draw_automap(player, show_map)
+		level.show
+	end function
+
+	// Billboards for the actors: new ones are added, removed ones destroyed,
+	// and of the others only what changed is sent. Returns the billboards
+	// that moved, for one `place`.
+	draw_actors(game: World): list
+		objects_to_place = []
+		player = game.player
+		extra_light = 0
+		if not player.weapon.flash.is_removed then extra_light = 16
+		visible_actor_ids = {}
+		for actor in game.actors
+			if actor.is_removed then continue
+			visible_actor_ids[actor.id] = 1
+			sector_light = actor.sector.light + extra_light
+			view = null
+			if self.billboards.hasIndex(actor.id) then
+				view = self.billboards[actor.id]
+				// a picture that looks the same from every side changes only with the actor
+				if view.rotation == 0 and view.frame == actor.frame and view.sector_light == sector_light and view.x == actor.x and view.y == actor.y and view.z == actor.z then continue
+			end if
+			picture = self.sprite_picture(actor, player.x, player.y)
+			if picture == null then continue
+			light = 255
+			if not actor.bright then light = scene_light(sector_light)
+			if view == null then
+				object = self.level.add_billboard(self.images["sprites/" + picture[0]], actor.x, actor.y, actor.z * HEIGHT_SCALE, 1, null, null, null, light)
+				view = {"object": object, "picture": picture[0], "is_mirrored": not picture[1], "light": light, "x": actor.x, "y": actor.y, "z": actor.z}
+				if actor.hasIndex("is_ghost") then object.tint("ffffff60")
+				self.billboards[actor.id] = view
+			end if
+			view.rotation = picture[2]
+			view.frame = actor.frame
+			view.sector_light = sector_light
+			object = view.object
+			if view.picture != picture[0] then
+				object.set_image(self.images["sprites/" + picture[0]])
+				view.picture = picture[0]
+			end if
+			if view.is_mirrored != picture[1] then
+				if picture[1] then object.scale(-1, HEIGHT_SCALE) else object.scale(1, HEIGHT_SCALE)
+				view.is_mirrored = picture[1]
+			end if
+			if view.light != light then
+				object.light(light)
+				view.light = light
+			end if
+			if view.x != actor.x or view.y != actor.y or view.z != actor.z then
+				object.x = actor.x
+				object.y = actor.y
+				object.z = actor.z * HEIGHT_SCALE
+				view.x = actor.x
+				view.y = actor.y
+				view.z = actor.z
+				objects_to_place.push(object)
+			end if
+		end for
+		for id in self.billboards.indexes
+			if visible_actor_ids.hasIndex(id) then continue
+			self.billboards[id].object.destroy
+			self.billboards.remove(id)
+		end for
+		return objects_to_place
+	end function
+
+	// The weapon and its flash, their offset pixel at Doom's x, y - 16.5,
+	// darkened by the light of the player's sector.
+	draw_weapon(player: PlayerState): list
+		weapon = player.weapon
+		picture = weapon.sprite + weapon.frame + "0"
+		if picture != self.weapon_picture and self.images.hasIndex("weapons/" + picture) then
+			self.weapon_sprite.set_image(self.images["weapons/" + picture])
+			self.weapon_picture = picture
+		end if
+		self.weapon_sprite.x = weapon.x * PIXEL_WIDTH
+		self.weapon_sprite.y = (weapon.y - 16.5) * PIXEL_HEIGHT
+		objects_to_place = [self.weapon_sprite]
+		flash = weapon.flash
+		flash_picture = ""
+		if not flash.is_removed then flash_picture = flash.sprite + flash.frame + "0"
+		if flash_picture != self.flash_picture then
+			if flash_picture == "" then
+				self.flash_sprite.hide
+			else
+				self.flash_sprite.set_image(self.images["weapons/" + flash_picture])
+				self.flash_sprite.hide(0)
+			end if
+			self.flash_picture = flash_picture
+		end if
+		if flash_picture != "" then
+			self.flash_sprite.x = self.weapon_sprite.x
+			self.flash_sprite.y = self.weapon_sprite.y
+			objects_to_place.push(self.flash_sprite)
+		end if
+		extra_light = 0
+		if flash_picture != "" then extra_light = 16
+		gray = floor(clamp((player.sector.light + extra_light) / 128 - 0.2, 0.25, 1) * 255)
+		tint = hex2(gray) * 3
+		if tint != self.weapon_tint then
+			self.weapon_sprite.tint(tint)
+			self.weapon_tint = tint
+		end if
+		return objects_to_place
+	end function
+
+	// Each status bar picture is a screen sprite that changes its image only
+	// when its value changes.
+	draw_status_bar(player: PlayerState)
+		for entry in status_bar.slots(player)
+			name = entry.key
+			picture = entry.value[0]
+			if self.status_pictures.hasIndex(name) and self.status_pictures[name] == picture then continue
+			if not self.status_sprites.hasIndex(name) then
+				image = self.images["hud/STTNUM0"]
+				if picture != "" then image = self.images["hud/" + picture]
+				order = 10
+				if name == "bar" then order = 9
+				sprite = self.screen_sprite(image, entry.value[1] * PIXEL_WIDTH, entry.value[2] * PIXEL_HEIGHT, order)
+				self.status_sprites[name] = sprite
+				if picture == "" then sprite.hide
+			else if picture == "" then
+				self.status_sprites[name].hide
+			else
+				sprite = self.status_sprites[name]
+				sprite.set_image(self.images["hud/" + picture])
+				if self.status_pictures[name] == "" then sprite.hide(0)
+			end if
+			self.status_pictures[name] = picture
+		end for
+	end function
+
+	// The message line at the top left, in Doom's small font.
+	set_message(text: string)
+		if text == self.message then return
+		self.message = text
+		x = 0
+		count = 0
+		for character in text.upper
+			name = "hud/STCFN" + ("00" + character.code)[-3:]
+			if not self.images.hasIndex(name) then
+				x += 4
+				continue
+			end if
+			image = self.images[name]
+			if count < self.glyphs.len then
+				glyph = self.glyphs[count]
+				glyph.set_image(image)
+				glyph.x = x * PIXEL_WIDTH
+				glyph.hide(0)
+				self.level.place([glyph])
+			else
+				self.glyphs.push(self.screen_sprite(image, x * PIXEL_WIDTH, PIXEL_HEIGHT, 11))
+			end if
+			x += image.width
+			count += 1
+		end for
+		for glyph in self.glyphs[count:]
+			glyph.hide
+		end for
+	end function
+
+	// The automap over the view: the map's walls drawn once into an image of
+	// Doom's 320 x 168 view with the image's line drawing, and the player's
+	// arrow as three screen lines that turn with the player.
+	draw_automap(player: PlayerState, show_map: number)
+		if self.automap == null then
+			if not show_map then return
+			self.build_automap
+		end if
+		automap = self.automap
+		if automap.is_visible != show_map then
+			for object in [automap.sprite] + automap.arrow
+				object.hide(not show_map)
+			end for
+			automap.is_visible = show_map
+		end if
+		if not show_map then return
+		turn_x = cos(player.angle * DEG)
+		turn_y = sin(player.angle * DEG)
+		x = (automap.left + player.x * automap.scale) * PIXEL_WIDTH
+		y = (automap.top + player.y * automap.scale) * PIXEL_HEIGHT
+		for i in range(0, 2)
+			point = ARROW[i]
+			arrow_line = automap.arrow[i]
+			arrow_line.x = x + (point[0] * turn_x - point[1] * turn_y) * PIXEL_WIDTH
+			arrow_line.y = y + (point[0] * turn_y + point[1] * turn_x) * PIXEL_WIDTH
+			arrow_line.rotation = player.angle + angle_to(point[0], point[1], point[2], point[3])
+		end for
+		self.level.place(automap.arrow)
+	end function
+
+	build_automap()
+		game_map = self.map
+		scale = min(312 / (game_map.right - game_map.left), 160 / (game_map.bottom - game_map.top))
+		left = 160 - (game_map.left + game_map.right) / 2 * scale
+		top = 84 - (game_map.top + game_map.bottom) / 2 * scale
+		lines = []
+		for line in game_map.lines
+			if line.flags & HIDDEN then continue
+			color = MAP_WALL
+			if line.back != null then
+				if line.front_sector.floor != line.back_sector.floor then
+					color = MAP_FLOOR_STEP
+				else if line.front_sector.ceiling != line.back_sector.ceiling then
+					color = MAP_CEILING_STEP
+				else
+					continue
+				end if
+			end if
+			lines.push([round(left + line.x0 * scale), round(top + line.y0 * scale), round(left + line.x1 * scale), round(top + line.y1 * scale), color])
+		end for
+		image = scene.Image.create(320, 168, scene.encode([0] * (320 * 168)))
+		image.lines(lines)
+		sprite = self.screen_sprite(image, 0, 0, 6)
+		arrow = []
+		color = self.palettes[0][MAP_PLAYER]
+		for point in ARROW
+			length = distance(point[0], point[1], point[2], point[3]) * PIXEL_WIDTH
+			arrow_line = self.level.screen.add_line(0, 0, length, 0, color, 2)
+			arrow_line.set_order(7)
+			arrow.push(arrow_line)
+		end for
+		self.automap = {"sprite": sprite, "arrow": arrow, "scale": scale, "left": left, "top": top, "is_visible": 1}
+	end function
+
+	close()
+		self.level.destroy
+	end function
+end class
+
+const HEX = "0123456789abcdef"
+hex2 = function(value: number): string
+	return HEX[floor(value / 16)] + HEX[value % 16]
+end function

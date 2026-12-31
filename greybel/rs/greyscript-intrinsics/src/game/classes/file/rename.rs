@@ -1,13 +1,12 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::check_new_name;
 
-use super::file;
+use super::find_file;
 use crate::error::IntrinsicError;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::server::{program, refuse, respond, server};
 use crate::protocol::FileRename;
 
-/// Renames the file; returns `""` on success or the failure reason.
 #[native(method)]
 pub fn rename(
     vm: &mut Vm,
@@ -23,7 +22,7 @@ pub fn rename(
     }
 
     let name = vm.heap().display(new_name).to_string();
-    let Some(file) = file(vm, this, "rename") else {
+    let Some(file) = find_file(vm, this, "rename") else {
         return Ok(NativeOutput::ready(false));
     };
 
@@ -40,6 +39,6 @@ pub fn rename(
     Ok(respond(
         vm,
         server(vm)?.send_file_rename(&message),
-        |_, change| change.response("rename"),
+        |_, change| change.into_value("rename"),
     ))
 }

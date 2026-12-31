@@ -52,10 +52,10 @@ impl Identifier {
             .as_identifier()
             .map(|token| (token.name(parser.source()), token.hash()))
         else {
-            let got = parser.token().describe(parser.source());
+            let actual = parser.token().describe(parser.source());
             let diagnostic = match kind {
-                IdentifierKind::Argument => ExpectationDiagnostic::Parameter { got },
-                _ => ExpectationDiagnostic::Identifier { got },
+                IdentifierKind::Argument => ExpectationDiagnostic::Parameter { actual },
+                _ => ExpectationDiagnostic::Identifier { actual },
             };
             let span = parser.token().span();
 

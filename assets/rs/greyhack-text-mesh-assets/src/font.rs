@@ -22,7 +22,6 @@ macro_rules! font {
 }
 
 impl FontFile {
-    /// Returns the source fonts and SIL OFL licenses for Grey Hack's font assets.
     #[must_use]
     pub fn all() -> &'static [Self] {
         static ALL: LazyLock<Vec<FontFile>> = LazyLock::new(|| {
@@ -55,6 +54,17 @@ impl FontFile {
                     "MPLUS1Code-Regular.ttf",
                     "MPLUS1Code-LICENSE.txt",
                     ["Mplus1Code-Regular SDF_JP"]
+                ),
+                font!(
+                    "Rubik",
+                    "Rubik-Regular.ttf",
+                    "Rubik-LICENSE.txt",
+                    [
+                        "Rubik-Regular",
+                        "Rubik-Regular SDF",
+                        "Rubik-Regular-PL SDF",
+                        "Rubik-Regular-TR SDF",
+                    ]
                 ),
                 font!(
                     "Taviraj",

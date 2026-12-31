@@ -1,8 +1,8 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::library;
+use super::find_library;
 use crate::error::IntrinsicError;
-use crate::game::client::failure::failure_value;
+use crate::game::client::failure::create_failure_value;
 use crate::game::client::object;
 use crate::game::client::object::{GameObject, Kind};
 use crate::game::client::server::{program, respond, server};
@@ -16,7 +16,7 @@ pub fn debug_tools(
     password: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
     let (Some(library), Some(user), Some(password)) =
-        (library(vm, this), user.as_str(), password.as_str())
+        (find_library(vm, this), user.as_str(), password.as_str())
     else {
         return Ok(NativeOutput::ready(Value::Null));
     };
@@ -33,11 +33,11 @@ pub fn debug_tools(
         |vm, outcome| {
             let value = match outcome {
                 ObjectOutcome::Object(tools) => {
-                    object::create_of(vm, Kind::DebugLibrary, GameObject::DebugLibrary, tools)?
+                    object::create_from_id(vm, Kind::DebugLibrary, GameObject::DebugLibrary, tools)?
                 }
                 ObjectOutcome::Null => Value::Null,
                 ObjectOutcome::False => Value::FALSE,
-                ObjectOutcome::Failure(failure) => failure_value("debug_tools", &failure)?,
+                ObjectOutcome::Failure(failure) => create_failure_value("debug_tools", &failure)?,
             };
 
             Ok::<_, IntrinsicError>(value)

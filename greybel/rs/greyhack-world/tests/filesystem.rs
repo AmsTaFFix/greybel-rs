@@ -6,17 +6,19 @@ use greyhack_world_core::{FileFailure, NodeDraft, ScriptFileFailure};
 use greyhack_world_creation::DeviceLayout;
 use greyhack_world_services::AptFailure;
 
-use crate::support::filesystem::{add_source_file, computers_for_copy, tree};
+use crate::support::filesystem::{
+    add_source_file, create_computers_for_copy, create_world_with_tree,
+};
 
 #[tokio::test]
 async fn should_print_the_paths_of_found_nodes() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let user = world
         .modules
         .core
         .files
         .lookup
-        .folder(computer, "/home/bob", true)
+        .find_folder(computer, "/home/bob", true)
         .await
         .unwrap()
         .unwrap();
@@ -25,7 +27,7 @@ async fn should_print_the_paths_of_found_nodes() {
         .core
         .files
         .lookup
-        .file(computer, "/home/bob/notes.txt", true)
+        .find_file(computer, "/home/bob/notes.txt", true)
         .await
         .unwrap()
         .unwrap();
@@ -36,13 +38,13 @@ async fn should_print_the_paths_of_found_nodes() {
 
 #[tokio::test]
 async fn should_find_folders_by_path() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let user = world
         .modules
         .core
         .files
         .lookup
-        .folder(computer, "/home/bob", true)
+        .find_folder(computer, "/home/bob", true)
         .await
         .unwrap()
         .unwrap();
@@ -53,45 +55,45 @@ async fn should_find_folders_by_path() {
         ("/link", true),
         ("/link", false),
     ];
-    let mut found = Vec::new();
+    let mut found_folders = Vec::new();
 
     for (path, follow) in lookups {
-        found.push(
+        found_folders.push(
             world
                 .modules
                 .core
                 .files
                 .lookup
-                .folder(computer, path, follow)
+                .find_folder(computer, path, follow)
                 .await
                 .unwrap(),
         );
     }
 
     let [
-        relative,
-        trailing_slash,
-        missing,
+        relative_lookup,
+        trailing_slash_lookup,
+        missing_lookup,
         followed_link,
         unfollowed_link,
-    ]: [Option<_>; 5] = found.try_into().unwrap();
+    ]: [Option<_>; 5] = found_folders.try_into().unwrap();
 
-    assert_eq!(relative, Some(user.clone()));
-    assert_eq!(trailing_slash, Some(user.clone()));
-    assert_eq!(missing, None);
+    assert_eq!(relative_lookup, Some(user.clone()));
+    assert_eq!(trailing_slash_lookup, Some(user.clone()));
+    assert_eq!(missing_lookup, None);
     assert_eq!(followed_link, Some(user.clone()));
     assert_ne!(unfollowed_link, Some(user));
 }
 
 #[tokio::test]
 async fn should_find_an_entry_by_path() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let user = world
         .modules
         .core
         .files
         .lookup
-        .folder(computer, "/home/bob", true)
+        .find_folder(computer, "/home/bob", true)
         .await
         .unwrap()
         .unwrap();
@@ -100,7 +102,7 @@ async fn should_find_an_entry_by_path() {
         .core
         .files
         .lookup
-        .entry(computer, "/home/bob", true)
+        .find_entry(computer, "/home/bob", true)
         .await
         .unwrap();
 
@@ -109,46 +111,46 @@ async fn should_find_an_entry_by_path() {
 
 #[tokio::test]
 async fn should_find_a_file_through_a_symlink() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let notes = world
         .modules
         .core
         .files
         .lookup
-        .file(computer, "/home/bob/notes.txt", true)
+        .find_file(computer, "/home/bob/notes.txt", true)
         .await
         .unwrap()
         .unwrap();
-    let found = world
+    let found_file = world
         .modules
         .core
         .files
         .lookup
-        .file(computer, "/link/notes.txt", true)
+        .find_file(computer, "/link/notes.txt", true)
         .await
         .unwrap();
 
-    assert_eq!(found, Some(notes));
+    assert_eq!(found_file, Some(notes));
 }
 
 #[tokio::test]
 async fn should_replace_a_file_when_adding_a_folder_of_its_name() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let user = world
         .modules
         .core
         .files
         .lookup
-        .folder(computer, "/home/bob", true)
+        .find_folder(computer, "/home/bob", true)
         .await
         .unwrap()
         .unwrap();
-    let before = world
+    let count_before = world
         .modules
         .core
         .files
         .sizes
-        .file_count(computer)
+        .count_files(computer)
         .await
         .unwrap();
 
@@ -158,7 +160,7 @@ async fn should_replace_a_file_when_adding_a_folder_of_its_name() {
         .generator
         .add_full_node(
             &user,
-            &NodeDraft::folder("notes.txt", "bob", PermissionSet::default_for(true)),
+            &NodeDraft::new_folder("notes.txt", "bob", PermissionSet::from_folder_flag(true)),
         )
         .await
         .unwrap();
@@ -169,7 +171,7 @@ async fn should_replace_a_file_when_adding_a_folder_of_its_name() {
             .core
             .files
             .lookup
-            .files(&user)
+            .list_files(&user)
             .await
             .unwrap()
             .len(),
@@ -181,7 +183,7 @@ async fn should_replace_a_file_when_adding_a_folder_of_its_name() {
             .core
             .files
             .lookup
-            .folders(&user)
+            .list_folders(&user)
             .await
             .unwrap()
             .len(),
@@ -193,22 +195,22 @@ async fn should_replace_a_file_when_adding_a_folder_of_its_name() {
             .core
             .files
             .sizes
-            .file_count(computer)
+            .count_files(computer)
             .await
             .unwrap(),
-        before
+        count_before
     );
 }
 
 #[tokio::test]
 async fn should_free_the_nodes_of_a_removed_folder() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let user = world
         .modules
         .core
         .files
         .lookup
-        .folder(computer, "/home/bob", true)
+        .find_folder(computer, "/home/bob", true)
         .await
         .unwrap()
         .unwrap();
@@ -219,34 +221,34 @@ async fn should_free_the_nodes_of_a_removed_folder() {
         .generator
         .add_full_node(
             &user,
-            &NodeDraft::folder("notes.txt", "bob", PermissionSet::default_for(true)),
+            &NodeDraft::new_folder("notes.txt", "bob", PermissionSet::from_folder_flag(true)),
         )
         .await
         .unwrap();
 
-    let home = world
+    let home_folder = world
         .modules
         .core
         .files
         .lookup
-        .folder(computer, "/home", true)
+        .find_folder(computer, "/home", true)
         .await
         .unwrap()
         .unwrap();
-    let before = world
+    let count_before = world
         .modules
         .core
         .files
         .sizes
-        .file_count(computer)
+        .count_files(computer)
         .await
         .unwrap();
-    let removed = world
+    let removed_count = world
         .modules
         .core
         .files
         .sizes
-        .descendant_count(&home)
+        .count_descendants(&home_folder)
         .await
         .unwrap()
         + 1;
@@ -256,7 +258,7 @@ async fn should_free_the_nodes_of_a_removed_folder() {
         .core
         .files
         .changes
-        .remove_node(&home)
+        .remove_node(&home_folder)
         .await
         .unwrap();
 
@@ -266,7 +268,7 @@ async fn should_free_the_nodes_of_a_removed_folder() {
             .core
             .files
             .lookup
-            .folder(computer, "/home/bob", true)
+            .find_folder(computer, "/home/bob", true)
             .await
             .unwrap(),
         None
@@ -277,10 +279,10 @@ async fn should_free_the_nodes_of_a_removed_folder() {
             .core
             .files
             .sizes
-            .file_count(computer)
+            .count_files(computer)
             .await
             .unwrap(),
-        before - removed
+        count_before - removed_count
     );
     assert!(
         world
@@ -288,7 +290,7 @@ async fn should_free_the_nodes_of_a_removed_folder() {
             .core
             .files
             .lookup
-            .folder(computer, "/link", false)
+            .find_folder(computer, "/link", false)
             .await
             .unwrap()
             .is_some()
@@ -297,13 +299,13 @@ async fn should_free_the_nodes_of_a_removed_folder() {
 
 #[tokio::test]
 async fn should_copy_a_folder() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let user = world
         .modules
         .core
         .files
         .lookup
-        .folder(computer, "/home/bob", true)
+        .find_folder(computer, "/home/bob", true)
         .await
         .unwrap()
         .unwrap();
@@ -312,7 +314,7 @@ async fn should_copy_a_folder() {
         .core
         .files
         .lookup
-        .root(computer)
+        .find_root(computer)
         .await
         .unwrap()
         .unwrap();
@@ -332,7 +334,7 @@ async fn should_copy_a_folder() {
             .core
             .files
             .lookup
-            .file(computer, "/copy/notes.txt", true)
+            .find_file(computer, "/copy/notes.txt", true)
             .await
             .unwrap()
             .is_some()
@@ -343,7 +345,7 @@ async fn should_copy_a_folder() {
             .core
             .files
             .lookup
-            .file(computer, "/home/bob/notes.txt", true)
+            .find_file(computer, "/home/bob/notes.txt", true)
             .await
             .unwrap()
             .is_some()
@@ -352,13 +354,13 @@ async fn should_copy_a_folder() {
 
 #[tokio::test]
 async fn should_move_a_folder() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let user = world
         .modules
         .core
         .files
         .lookup
-        .folder(computer, "/home/bob", true)
+        .find_folder(computer, "/home/bob", true)
         .await
         .unwrap()
         .unwrap();
@@ -367,7 +369,7 @@ async fn should_move_a_folder() {
         .core
         .files
         .lookup
-        .root(computer)
+        .find_root(computer)
         .await
         .unwrap()
         .unwrap();
@@ -386,7 +388,7 @@ async fn should_move_a_folder() {
         .core
         .files
         .lookup
-        .folder(computer, "/copy", true)
+        .find_folder(computer, "/copy", true)
         .await
         .unwrap()
         .unwrap();
@@ -396,7 +398,7 @@ async fn should_move_a_folder() {
         .generator
         .add_full_node(
             &root,
-            &NodeDraft::folder("tmp", "root", PermissionSet::default_for(true)),
+            &NodeDraft::new_folder("tmp", "root", PermissionSet::from_folder_flag(true)),
         )
         .await
         .unwrap();
@@ -416,7 +418,7 @@ async fn should_move_a_folder() {
             .core
             .files
             .lookup
-            .folder(computer, "/copy", true)
+            .find_folder(computer, "/copy", true)
             .await
             .unwrap()
             .is_none()
@@ -427,17 +429,16 @@ async fn should_move_a_folder() {
             .core
             .files
             .lookup
-            .file(computer, "/tmp/moved/notes.txt", true)
+            .find_file(computer, "/tmp/moved/notes.txt", true)
             .await
             .unwrap()
             .is_some()
     );
 }
 
-/// `PlayerUtils.CrearArchivo` rejects even empty files and symlink targets when no space remains.
 #[tokio::test]
 async fn should_reject_file_creation_and_symlinks_without_free_space() {
-    let mut layout = crate::support::layout::layout();
+    let mut layout = crate::support::layout::create_layout();
 
     for node in &mut layout.nodes {
         if let DeviceLayout::Computer(computer) = &mut node.device
@@ -454,18 +455,18 @@ async fn should_reject_file_creation_and_symlinks_without_free_space() {
     .await
     .unwrap();
     let computer = world.handle.player();
-    let available = world
+    let available_mb = world
         .modules
         .core
         .files
         .sizes
-        .available_storage_mb(computer)
+        .calculate_available_storage_mb(computer)
         .await
         .unwrap();
 
-    assert!(available < 0.0, "available storage: {available}");
+    assert!(available_mb < 0.0, "available storage: {available_mb}");
 
-    let touched = world
+    let touch_result = world
         .modules
         .core
         .files
@@ -476,10 +477,10 @@ async fn should_reject_file_creation_and_symlinks_without_free_space() {
 
     assert!(
         matches!(
-            touched,
+            touch_result,
             Some(Err(ScriptFileFailure::File(FileFailure::DiskFull)))
         ),
-        "{touched:?}"
+        "{touch_result:?}"
     );
 
     let root = world
@@ -487,7 +488,7 @@ async fn should_reject_file_creation_and_symlinks_without_free_space() {
         .core
         .files
         .lookup
-        .root(computer)
+        .find_root(computer)
         .await
         .unwrap()
         .unwrap();
@@ -497,16 +498,16 @@ async fn should_reject_file_creation_and_symlinks_without_free_space() {
         .generator
         .add_full_node(
             &root,
-            &NodeDraft::file(
+            &NodeDraft::new_file(
                 "target",
                 ROOT_USER,
-                PermissionSet::default_for(false),
-                FileData::text(""),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_text(""),
             ),
         )
         .await
         .unwrap();
-    let linked = world
+    let symlink_result = world
         .modules
         .core
         .files
@@ -516,23 +517,28 @@ async fn should_reject_file_creation_and_symlinks_without_free_space() {
         .unwrap();
 
     assert!(matches!(
-        linked,
+        symlink_result,
         Err(ScriptFileFailure::File(FileFailure::DiskFull))
     ));
 }
 
 #[tokio::test]
 async fn should_reject_a_copy_that_exceeds_the_destination_free_space() {
-    let (mut world, source, destination) = computers_for_copy().await;
+    let (mut world, source, destination) = create_computers_for_copy().await;
 
-    add_source_file(&mut world, source, FileData::binary(10_000_000_001)).await;
+    add_source_file(
+        &mut world,
+        source,
+        FileData::from_binary_size(10_000_000_001),
+    )
+    .await;
 
     let source_node = world
         .modules
         .core
         .files
         .lookup
-        .file(source, "/source.txt", false)
+        .find_file(source, "/source.txt", false)
         .await
         .unwrap()
         .unwrap();
@@ -541,20 +547,23 @@ async fn should_reject_a_copy_that_exceeds_the_destination_free_space() {
         .core
         .files
         .sizes
-        .size(&source_node, false)
+        .calculate_size(&source_node, false)
         .await
         .unwrap();
-    let free = world
+    let free_mb = world
         .modules
         .core
         .files
         .sizes
-        .available_storage_mb(destination)
+        .calculate_available_storage_mb(destination)
         .await
         .unwrap();
 
     assert_eq!(source_size, 10_000_000_001);
-    assert!(10_000.000_001 > free, "destination free space: {free} MB");
+    assert!(
+        10_000.000_001 > free_mb,
+        "destination free space: {free_mb} MB"
+    );
 
     let result = world
         .modules
@@ -577,7 +586,7 @@ async fn should_reject_a_copy_that_exceeds_the_destination_free_space() {
             .core
             .files
             .lookup
-            .file(destination, "/source.txt", false)
+            .find_file(destination, "/source.txt", false)
             .await
             .unwrap()
             .is_none()
@@ -586,16 +595,16 @@ async fn should_reject_a_copy_that_exceeds_the_destination_free_space() {
 
 #[tokio::test]
 async fn should_count_destination_folders_toward_the_copy_entry_limit() {
-    let (mut world, source, destination) = computers_for_copy().await;
+    let (mut world, source, destination) = create_computers_for_copy().await;
 
-    add_source_file(&mut world, source, FileData::text("source")).await;
+    add_source_file(&mut world, source, FileData::from_text("source")).await;
 
     let target = world
         .modules
         .core
         .files
         .lookup
-        .root(destination)
+        .find_root(destination)
         .await
         .unwrap()
         .unwrap();
@@ -607,10 +616,10 @@ async fn should_count_destination_folders_toward_the_copy_entry_limit() {
             .generator
             .add_full_node(
                 &target,
-                &NodeDraft::folder(
+                &NodeDraft::new_folder(
                     &format!("folder-{index}"),
                     ROOT_USER,
-                    PermissionSet::default_for(true),
+                    PermissionSet::from_folder_flag(true),
                 ),
             )
             .await
@@ -636,16 +645,16 @@ async fn should_count_destination_folders_toward_the_copy_entry_limit() {
 
 #[tokio::test]
 async fn should_reject_a_copy_that_exceeds_the_destination_global_node_limit() {
-    let (mut world, source, destination) = computers_for_copy().await;
+    let (mut world, source, destination) = create_computers_for_copy().await;
 
-    add_source_file(&mut world, source, FileData::text("source")).await;
+    add_source_file(&mut world, source, FileData::from_text("source")).await;
 
     let target = world
         .modules
         .core
         .files
         .lookup
-        .root(destination)
+        .find_root(destination)
         .await
         .unwrap()
         .unwrap();
@@ -655,7 +664,7 @@ async fn should_reject_a_copy_that_exceeds_the_destination_global_node_limit() {
         .generator
         .add_full_node(
             &target,
-            &NodeDraft::folder("filler", ROOT_USER, PermissionSet::default_for(true)),
+            &NodeDraft::new_folder("filler", ROOT_USER, PermissionSet::from_folder_flag(true)),
         )
         .await
         .unwrap();
@@ -666,7 +675,7 @@ async fn should_reject_a_copy_that_exceeds_the_destination_global_node_limit() {
         .core
         .files
         .sizes
-        .file_count(destination)
+        .count_files(destination)
         .await
         .unwrap()
         < MAX_FILES
@@ -677,10 +686,10 @@ async fn should_reject_a_copy_that_exceeds_the_destination_global_node_limit() {
             .generator
             .add_full_node(
                 &filler,
-                &NodeDraft::file(
+                &NodeDraft::new_file(
                     &format!("file-{index}"),
                     ROOT_USER,
-                    PermissionSet::default_for(false),
+                    PermissionSet::from_folder_flag(false),
                     FileData::default(),
                 ),
             )
@@ -710,7 +719,7 @@ async fn should_reject_a_copy_that_exceeds_the_destination_global_node_limit() {
             .core
             .files
             .lookup
-            .file(destination, "/source.txt", false)
+            .find_file(destination, "/source.txt", false)
             .await
             .unwrap()
             .is_none()
@@ -719,13 +728,13 @@ async fn should_reject_a_copy_that_exceeds_the_destination_global_node_limit() {
 
 #[tokio::test]
 async fn should_require_an_execute_bit_for_root_and_for_traversal() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let root_user = world
         .modules
         .core
         .computers
         .users
-        .user(computer, ROOT_USER)
+        .find_user(computer, ROOT_USER)
         .await
         .unwrap()
         .unwrap();
@@ -734,7 +743,7 @@ async fn should_require_an_execute_bit_for_root_and_for_traversal() {
         .core
         .computers
         .users
-        .user(computer, "test")
+        .find_user(computer, "test")
         .await
         .unwrap()
         .unwrap();
@@ -743,7 +752,7 @@ async fn should_require_an_execute_bit_for_root_and_for_traversal() {
         .core
         .files
         .lookup
-        .file(computer, "/home/bob/notes.txt", false)
+        .find_file(computer, "/home/bob/notes.txt", false)
         .await
         .unwrap()
         .unwrap();
@@ -753,7 +762,7 @@ async fn should_require_an_execute_bit_for_root_and_for_traversal() {
     notes.permissions = PermissionSet::parse("-rw------x").unwrap();
     assert!(notes.can_execute(Some(&root_user)));
 
-    notes.permissions = PermissionSet::default_for(false);
+    notes.permissions = PermissionSet::from_folder_flag(false);
     world
         .modules
         .core
@@ -768,7 +777,7 @@ async fn should_require_an_execute_bit_for_root_and_for_traversal() {
         .core
         .files
         .lookup
-        .folder(computer, "/home/bob", false)
+        .find_folder(computer, "/home/bob", false)
         .await
         .unwrap()
         .unwrap();
@@ -799,7 +808,7 @@ async fn should_require_an_execute_bit_for_root_and_for_traversal() {
             .core
             .files
             .lookup
-            .entry_for_user(computer, "/home/bob/notes.txt", false, "test")
+            .find_entry_for_user(computer, "/home/bob/notes.txt", false, "test")
             .await
             .unwrap()
             .is_none()
@@ -810,7 +819,7 @@ async fn should_require_an_execute_bit_for_root_and_for_traversal() {
             .core
             .files
             .lookup
-            .entry_for_user(computer, "/home/bob/notes.txt", false, ROOT_USER)
+            .find_entry_for_user(computer, "/home/bob/notes.txt", false, ROOT_USER)
             .await
             .unwrap()
             .is_some()
@@ -819,33 +828,33 @@ async fn should_require_an_execute_bit_for_root_and_for_traversal() {
 
 #[tokio::test]
 async fn should_require_write_and_execute_to_modify_folder_contents() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let account = world
         .modules
         .core
         .computers
         .users
-        .user(computer, "test")
+        .find_user(computer, "test")
         .await
         .unwrap()
         .unwrap();
-    let mut home = world
+    let mut home_folder = world
         .modules
         .core
         .files
         .lookup
-        .folder(computer, "/home/test", false)
+        .find_folder(computer, "/home/test", false)
         .await
         .unwrap()
         .unwrap();
 
-    home.permissions = PermissionSet::parse("drw--wx-wx").unwrap();
+    home_folder.permissions = PermissionSet::parse("drw--wx-wx").unwrap();
     world
         .modules
         .core
         .files
         .changes
-        .save_node(&home)
+        .save_node(&home_folder)
         .await
         .unwrap();
     assert!(
@@ -854,18 +863,18 @@ async fn should_require_write_and_execute_to_modify_folder_contents() {
             .core
             .files
             .permissions
-            .can_modify_contents(&home, Some(&account))
+            .can_modify_contents(&home_folder, Some(&account))
             .await
             .unwrap()
     );
 
-    home.permissions = PermissionSet::parse("drwxrwxrwx").unwrap();
+    home_folder.permissions = PermissionSet::parse("drwxrwxrwx").unwrap();
     world
         .modules
         .core
         .files
         .changes
-        .save_node(&home)
+        .save_node(&home_folder)
         .await
         .unwrap();
     assert!(
@@ -874,7 +883,7 @@ async fn should_require_write_and_execute_to_modify_folder_contents() {
             .core
             .files
             .permissions
-            .can_modify_contents(&home, Some(&account))
+            .can_modify_contents(&home_folder, Some(&account))
             .await
             .unwrap()
     );
@@ -882,13 +891,13 @@ async fn should_require_write_and_execute_to_modify_folder_contents() {
 
 #[tokio::test]
 async fn should_check_owner_and_group_changes_recursively() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let account = world
         .modules
         .core
         .computers
         .users
-        .user(computer, "test")
+        .find_user(computer, "test")
         .await
         .unwrap()
         .unwrap();
@@ -897,16 +906,16 @@ async fn should_check_owner_and_group_changes_recursively() {
         .core
         .computers
         .users
-        .user(computer, "guest")
+        .find_user(computer, "guest")
         .await
         .unwrap()
         .unwrap();
-    let home = world
+    let home_folder = world
         .modules
         .core
         .files
         .lookup
-        .folder(computer, "/home/test", false)
+        .find_folder(computer, "/home/test", false)
         .await
         .unwrap()
         .unwrap();
@@ -917,7 +926,7 @@ async fn should_check_owner_and_group_changes_recursively() {
             .core
             .files
             .permissions
-            .set_owner(&home, Some(ROOT_USER), None, Some(&account), false)
+            .set_owner(&home_folder, Some(ROOT_USER), None, Some(&account), false)
             .await
             .unwrap(),
         Err(FileFailure::NoPermission)
@@ -928,7 +937,7 @@ async fn should_check_owner_and_group_changes_recursively() {
             .core
             .files
             .permissions
-            .set_owner(&home, Some("test"), None, Some(&guest), false)
+            .set_owner(&home_folder, Some("test"), None, Some(&guest), false)
             .await
             .unwrap(),
         Err(FileFailure::NoPermission)
@@ -939,12 +948,12 @@ async fn should_check_owner_and_group_changes_recursively() {
         .libraries
         .generator
         .add_full_node(
-            &home,
-            &NodeDraft::file(
+            &home_folder,
+            &NodeDraft::new_file(
                 "root.txt",
                 ROOT_USER,
-                PermissionSet::default_for(false),
-                FileData::text("root"),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_text("root"),
             ),
         )
         .await
@@ -955,7 +964,13 @@ async fn should_check_owner_and_group_changes_recursively() {
         .core
         .files
         .permissions
-        .set_owner(&home, Some("test"), Some("test"), Some(&account), true)
+        .set_owner(
+            &home_folder,
+            Some("test"),
+            Some("test"),
+            Some(&account),
+            true,
+        )
         .await
         .unwrap()
         .unwrap();
@@ -965,7 +980,7 @@ async fn should_check_owner_and_group_changes_recursively() {
         .core
         .files
         .lookup
-        .node(computer, child.id)
+        .find_node(computer, child.id)
         .await
         .unwrap()
         .unwrap();
@@ -975,13 +990,13 @@ async fn should_check_owner_and_group_changes_recursively() {
 
 #[tokio::test]
 async fn should_merge_copies_and_preserve_destination_file_metadata() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let account = world
         .modules
         .core
         .computers
         .users
-        .user(computer, ROOT_USER)
+        .find_user(computer, ROOT_USER)
         .await
         .unwrap()
         .unwrap();
@@ -990,7 +1005,7 @@ async fn should_merge_copies_and_preserve_destination_file_metadata() {
         .core
         .files
         .lookup
-        .folder(computer, "/home/bob", false)
+        .find_folder(computer, "/home/bob", false)
         .await
         .unwrap()
         .unwrap();
@@ -999,12 +1014,12 @@ async fn should_merge_copies_and_preserve_destination_file_metadata() {
         .core
         .files
         .lookup
-        .root(computer)
+        .find_root(computer)
         .await
         .unwrap()
         .unwrap();
 
-    let first = world
+    let first_copy = world
         .modules
         .core
         .files
@@ -1025,12 +1040,12 @@ async fn should_merge_copies_and_preserve_destination_file_metadata() {
         .libraries
         .generator
         .add_full_node(
-            &first.node,
-            &NodeDraft::file(
+            &first_copy.node,
+            &NodeDraft::new_file(
                 "extra.txt",
                 ROOT_USER,
-                PermissionSet::default_for(false),
-                FileData::text("extra"),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_text("extra"),
             ),
         )
         .await
@@ -1040,7 +1055,7 @@ async fn should_merge_copies_and_preserve_destination_file_metadata() {
         .core
         .files
         .lookup
-        .file(computer, "/copy/notes.txt", false)
+        .find_file(computer, "/copy/notes.txt", false)
         .await
         .unwrap()
         .unwrap();
@@ -1057,7 +1072,7 @@ async fn should_merge_copies_and_preserve_destination_file_metadata() {
         .await
         .unwrap();
 
-    let second = world
+    let second_copy = world
         .modules
         .core
         .files
@@ -1074,14 +1089,14 @@ async fn should_merge_copies_and_preserve_destination_file_metadata() {
         .unwrap()
         .unwrap();
 
-    assert_eq!(second.node.id, first.node.id);
+    assert_eq!(second_copy.node.id, first_copy.node.id);
     assert!(
         world
             .modules
             .core
             .files
             .lookup
-            .node(computer, extra.id)
+            .find_node(computer, extra.id)
             .await
             .unwrap()
             .is_some()
@@ -1092,7 +1107,7 @@ async fn should_merge_copies_and_preserve_destination_file_metadata() {
         .core
         .files
         .lookup
-        .file(computer, "/copy/notes.txt", false)
+        .find_file(computer, "/copy/notes.txt", false)
         .await
         .unwrap()
         .unwrap();
@@ -1105,13 +1120,13 @@ async fn should_merge_copies_and_preserve_destination_file_metadata() {
 
 #[tokio::test]
 async fn should_skip_unreadable_copy_entries_and_reject_overwriting_oneself() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let account = world
         .modules
         .core
         .computers
         .users
-        .user(computer, "test")
+        .find_user(computer, "test")
         .await
         .unwrap()
         .unwrap();
@@ -1120,16 +1135,16 @@ async fn should_skip_unreadable_copy_entries_and_reject_overwriting_oneself() {
         .core
         .files
         .lookup
-        .folder(computer, "/home/bob", false)
+        .find_folder(computer, "/home/bob", false)
         .await
         .unwrap()
         .unwrap();
-    let home = world
+    let home_folder = world
         .modules
         .core
         .files
         .lookup
-        .folder(computer, "/home/test", false)
+        .find_folder(computer, "/home/test", false)
         .await
         .unwrap()
         .unwrap();
@@ -1140,11 +1155,11 @@ async fn should_skip_unreadable_copy_entries_and_reject_overwriting_oneself() {
         .generator
         .add_full_node(
             &bob,
-            &NodeDraft::file(
+            &NodeDraft::new_file(
                 "secret.txt",
                 ROOT_USER,
                 PermissionSet::parse("-rw-------").unwrap(),
-                FileData::text("secret"),
+                FileData::from_text("secret"),
             ),
         )
         .await
@@ -1157,7 +1172,7 @@ async fn should_skip_unreadable_copy_entries_and_reject_overwriting_oneself() {
         .changes
         .copy_with_rules(
             &bob,
-            &home,
+            &home_folder,
             "filtered",
             Some(&account),
             Some(&account),
@@ -1167,14 +1182,14 @@ async fn should_skip_unreadable_copy_entries_and_reject_overwriting_oneself() {
         .unwrap()
         .unwrap();
 
-    assert!(report.skipped);
+    assert!(report.partial);
     assert!(
         world
             .modules
             .core
             .files
             .lookup
-            .file(computer, "/home/test/filtered/notes.txt", false)
+            .find_file(computer, "/home/test/filtered/notes.txt", false)
             .await
             .unwrap()
             .is_some()
@@ -1185,7 +1200,7 @@ async fn should_skip_unreadable_copy_entries_and_reject_overwriting_oneself() {
             .core
             .files
             .lookup
-            .file(computer, "/home/test/filtered/secret.txt", false)
+            .find_file(computer, "/home/test/filtered/secret.txt", false)
             .await
             .unwrap()
             .is_none()
@@ -1196,7 +1211,7 @@ async fn should_skip_unreadable_copy_entries_and_reject_overwriting_oneself() {
         .core
         .files
         .lookup
-        .file(computer, "/home/bob/notes.txt", false)
+        .find_file(computer, "/home/bob/notes.txt", false)
         .await
         .unwrap()
         .unwrap();
@@ -1223,22 +1238,22 @@ async fn should_skip_unreadable_copy_entries_and_reject_overwriting_oneself() {
 
 #[tokio::test]
 async fn should_delete_depth_first_and_report_partial_or_cancelled_deletion() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let account = world
         .modules
         .core
         .computers
         .users
-        .user(computer, "test")
+        .find_user(computer, "test")
         .await
         .unwrap()
         .unwrap();
-    let home = world
+    let home_folder = world
         .modules
         .core
         .files
         .lookup
-        .folder(computer, "/home/test", false)
+        .find_folder(computer, "/home/test", false)
         .await
         .unwrap()
         .unwrap();
@@ -1247,32 +1262,32 @@ async fn should_delete_depth_first_and_report_partial_or_cancelled_deletion() {
         .libraries
         .generator
         .add_full_node(
-            &home,
-            &NodeDraft::folder("top", "test", PermissionSet::default_for(true)),
+            &home_folder,
+            &NodeDraft::new_folder("top", "test", PermissionSet::from_folder_flag(true)),
         )
         .await
         .unwrap();
-    let locked = world
+    let locked_folder = world
         .modules
         .libraries
         .generator
         .add_full_node(
             &top,
-            &NodeDraft::folder("locked", ROOT_USER, PermissionSet::default_for(true)),
+            &NodeDraft::new_folder("locked", ROOT_USER, PermissionSet::from_folder_flag(true)),
         )
         .await
         .unwrap();
-    let keep = world
+    let user_owned_file = world
         .modules
         .libraries
         .generator
         .add_full_node(
             &top,
-            &NodeDraft::file(
+            &NodeDraft::new_file(
                 "keep.txt",
                 "test",
-                PermissionSet::default_for(false),
-                FileData::text("keep"),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_text("keep"),
             ),
         )
         .await
@@ -1282,12 +1297,12 @@ async fn should_delete_depth_first_and_report_partial_or_cancelled_deletion() {
         .libraries
         .generator
         .add_full_node(
-            &locked,
-            &NodeDraft::file(
+            &locked_folder,
+            &NodeDraft::new_file(
                 "secret.txt",
                 ROOT_USER,
-                PermissionSet::default_for(false),
-                FileData::text("secret"),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_text("secret"),
             ),
         )
         .await
@@ -1310,7 +1325,7 @@ async fn should_delete_depth_first_and_report_partial_or_cancelled_deletion() {
             .core
             .files
             .lookup
-            .node(computer, keep.id)
+            .find_node(computer, user_owned_file.id)
             .await
             .unwrap()
             .is_none()
@@ -1321,7 +1336,7 @@ async fn should_delete_depth_first_and_report_partial_or_cancelled_deletion() {
             .core
             .files
             .lookup
-            .node(computer, secret.id)
+            .find_node(computer, secret.id)
             .await
             .unwrap()
             .is_some()
@@ -1332,7 +1347,7 @@ async fn should_delete_depth_first_and_report_partial_or_cancelled_deletion() {
             .core
             .files
             .lookup
-            .node(computer, top.id)
+            .find_node(computer, top.id)
             .await
             .unwrap()
             .is_some()
@@ -1344,10 +1359,10 @@ async fn should_delete_depth_first_and_report_partial_or_cancelled_deletion() {
             .core
             .files
             .changes
-            .delete_with_rules(&locked, Some(&account))
+            .delete_with_rules(&locked_folder, Some(&account))
             .await
             .unwrap(),
-        Err(FileFailure::DeletePermission(locked.path.clone()))
+        Err(FileFailure::DeletePermission(locked_folder.path.clone()))
     );
     assert!(
         world
@@ -1355,7 +1370,7 @@ async fn should_delete_depth_first_and_report_partial_or_cancelled_deletion() {
             .core
             .files
             .lookup
-            .node(computer, secret.id)
+            .find_node(computer, secret.id)
             .await
             .unwrap()
             .is_some()
@@ -1364,13 +1379,13 @@ async fn should_delete_depth_first_and_report_partial_or_cancelled_deletion() {
 
 #[tokio::test]
 async fn should_timestamp_new_nodes_and_keep_timestamps_on_copies() {
-    let (world, computer) = tree().await;
+    let (world, computer) = create_world_with_tree().await;
     let account = world
         .modules
         .core
         .computers
         .users
-        .user(computer, ROOT_USER)
+        .find_user(computer, ROOT_USER)
         .await
         .unwrap()
         .unwrap();
@@ -1380,7 +1395,7 @@ async fn should_timestamp_new_nodes_and_keep_timestamps_on_copies() {
         .core
         .files
         .lookup
-        .root(computer)
+        .find_root(computer)
         .await
         .unwrap()
         .unwrap();
@@ -1389,12 +1404,12 @@ async fn should_timestamp_new_nodes_and_keep_timestamps_on_copies() {
     assert!(root.timestamp < parse_date(greyhack_behaviour::START_DATE));
     world.modules.routines.set_date("05/Mar/2026 - 14:07");
 
-    let home = world
+    let home_folder = world
         .modules
         .core
         .files
         .lookup
-        .folder(computer, "/home/test", false)
+        .find_folder(computer, "/home/test", false)
         .await
         .unwrap()
         .unwrap();
@@ -1403,12 +1418,12 @@ async fn should_timestamp_new_nodes_and_keep_timestamps_on_copies() {
         .libraries
         .generator
         .add_full_node(
-            &home,
-            &NodeDraft::file(
+            &home_folder,
+            &NodeDraft::new_file(
                 "dated",
                 "test",
-                PermissionSet::default_for(false),
-                FileData::text("date"),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_text("date"),
             ),
         )
         .await
@@ -1421,7 +1436,14 @@ async fn should_timestamp_new_nodes_and_keep_timestamps_on_copies() {
         .core
         .files
         .changes
-        .copy_with_rules(&file, &home, "copy", Some(&account), Some(&account), false)
+        .copy_with_rules(
+            &file,
+            &home_folder,
+            "copy",
+            Some(&account),
+            Some(&account),
+            false,
+        )
         .await
         .unwrap()
         .unwrap();
@@ -1431,10 +1453,10 @@ async fn should_timestamp_new_nodes_and_keep_timestamps_on_copies() {
 
 #[tokio::test]
 async fn should_transfer_ownership_and_preserve_metadata_on_scp_overwrite() {
-    let (mut world, source, _) = computers_for_copy().await;
+    let (mut world, source, _) = create_computers_for_copy().await;
     let destination = world.handle.player();
 
-    add_source_file(&mut world, source, FileData::text("scp")).await;
+    add_source_file(&mut world, source, FileData::from_text("scp")).await;
 
     let report = world
         .modules
@@ -1480,19 +1502,19 @@ async fn should_transfer_ownership_and_preserve_metadata_on_scp_overwrite() {
         .unwrap()
         .unwrap();
 
-    let copied = world
+    let copied_file = world
         .modules
         .core
         .files
         .lookup
-        .file(destination, "/home/test/source.txt", false)
+        .find_file(destination, "/home/test/source.txt", false)
         .await
         .unwrap()
         .unwrap();
 
-    assert_eq!(copied.owner, "test");
-    assert_eq!(copied.group, "custom");
-    assert_eq!(copied.permissions.as_str(), "-rwxr-xr-x");
+    assert_eq!(copied_file.owner, "test");
+    assert_eq!(copied_file.group, "custom");
+    assert_eq!(copied_file.permissions.as_str(), "-rwxr-xr-x");
 }
 
 #[tokio::test]
@@ -1504,7 +1526,7 @@ async fn should_store_raw_commands_and_validate_the_apt_cache() {
         .core
         .files
         .lookup
-        .root(computer)
+        .find_root(computer)
         .await
         .unwrap()
         .unwrap();
@@ -1514,11 +1536,11 @@ async fn should_store_raw_commands_and_validate_the_apt_cache() {
         .generator
         .add_full_node(
             &root,
-            &NodeDraft::file(
+            &NodeDraft::new_file(
                 "record.bin",
                 ROOT_USER,
-                PermissionSet::default_for(false),
-                FileData::binary(42),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_binary_size(42),
             ),
         )
         .await
@@ -1548,7 +1570,7 @@ async fn should_store_raw_commands_and_validate_the_apt_cache() {
         .core
         .files
         .lookup
-        .file(computer, "/etc/apt/aptcache.bin", false)
+        .find_file(computer, "/etc/apt/aptcache.bin", false)
         .await
         .unwrap()
         .unwrap();
@@ -1560,7 +1582,7 @@ async fn should_store_raw_commands_and_validate_the_apt_cache() {
         .core
         .files
         .lookup
-        .folder(computer, "/etc/apt", false)
+        .find_folder(computer, "/etc/apt", false)
         .await
         .unwrap()
         .unwrap();
@@ -1571,11 +1593,11 @@ async fn should_store_raw_commands_and_validate_the_apt_cache() {
         .generator
         .add_full_node(
             &apt,
-            &NodeDraft::file(
+            &NodeDraft::new_file(
                 "aptcache.bin",
                 ROOT_USER,
-                PermissionSet::default_for(false),
-                FileData::text("not a cache"),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_text("not a cache"),
             ),
         )
         .await

@@ -1,7 +1,7 @@
 [package]
 name = "greybel-mcp"
 description = "MCP server for GreyScript and MiniScript API reference, diagnostics, builds, transformation, and simulated execution"
-version = "0.1.1"
+version = "1.0.2"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -12,28 +12,53 @@ autotests = false
 doctest = false
 
 [dependencies]
-scheduler = { workspace = true, features = ["tokio"] }
+base64.workspace = true
 greybel-api-reference.workspace = true
-greybel-builder = { workspace = true, features = ["game"] }
+greybel-builder = { workspace = true, features = ["protocol"] }
 greybel-core.workspace = true
 greybel-documents.workspace = true
 greybel-documents-fs-provider.workspace = true
 greybel-io.workspace = true
+greybel-library.workspace = true
 greybel-project = { workspace = true, features = ["builder", "runtime"] }
-greybel-runtime = { workspace = true, features = ["game"] }
+greybel-runtime = { workspace = true, features = ["protocol"] }
+greybel-terminal-extension.workspace = true
 greybel-type-analyzer.workspace = true
-greyhack-terminal-text.workspace = true
-greybel-runtime-world.workspace = true
-greyscript-intrinsics.workspace = true
-rmcp.workspace = true
+greyhack-terminal-text = { workspace = true, features = ["image"] }
+greyhack-terminal-video.workspace = true
+greyhack-behaviour.workspace = true
+greyhack-script-window = { workspace = true, features = ["schema"] }
+greyhack-message-hook-client.workspace = true
+greybel-builder-client.workspace = true
+greybel-daemon-client.workspace = true
+greybel-doctor.workspace = true
+greybel-runtime-client.workspace = true
+greyhack-setup.workspace = true
+path-slash.workspace = true
+rmcp = { workspace = true, features = ["client"] }
 schemars.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+typecast-core.workspace = true
+typecast-json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
 
+[features]
+# Requires GREY_HACK_PATH, the .NET SDK, and a logged-in Steam session.
+game-tests = []
+
 [dev-dependencies]
+base64.workspace = true
+greybel-deploy.workspace = true
+greybel-test-support = { workspace = true, features = ["programs", "message-hook", "game"] }
+greybel-toolchain.workspace = true
+greyhack-test-support-client.workspace = true
+png.workspace = true
+typedef-core.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt", "io-util", "macros"] }
+tokio = { workspace = true, features = ["rt", "io-util", "macros", "net", "time"] }
+typedef-schema.workspace = true
 
 [[test]]
 name = "main"

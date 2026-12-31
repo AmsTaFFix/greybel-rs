@@ -1,18 +1,14 @@
-//! Test game server on TCP, allowing separate `greybel` processes to share one generated world.
-
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread;
 
-use duplex_driver_stdio::StreamDriver;
+use duplex_provider_driver_stream::{ProviderStream, StreamOptions};
+use duplex_scheduler::TokioScheduler;
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_operations::WorldServer;
-use scheduler::TokioScheduler;
 use tokio::net::TcpListener;
 use tokio::task::LocalSet;
 
-/// Starts a dedicated thread serving a world generated from seed `test` and returns its TCP address. The server runs
-/// for the remainder of the test process.
 pub fn serve() -> String {
     let (sender, address) = mpsc::channel();
 
@@ -37,7 +33,13 @@ pub fn serve() -> String {
             loop {
                 let (stream, _) = listener.accept().await.expect("accepts");
 
-                server.attach(&StreamDriver::tcp(stream).expect("the connection is set up"));
+                let transport = ProviderStream::prepare_tcp(stream, StreamOptions::default())
+                    .expect("the connection is set up");
+
+                server
+                    .attach(transport.transport())
+                    .expect("the server listens");
+                transport.start().expect("the transport starts");
             }
         });
     });

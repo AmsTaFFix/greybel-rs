@@ -1,0 +1,726 @@
+---
+source: greyscript-meta/tests/dump.rs
+expression: part
+---
+classID: window
+definitionOrder:
+  - add_label
+  - add_button
+  - add_input
+  - add_textarea
+  - add_checkbox
+  - add_dropdown
+  - add_list
+  - add_progress
+  - add_row
+  - add_column
+  - show
+  - close
+  - wait_event
+  - poll_event
+definitions:
+  add_button:
+    argStrings:
+      - - string
+      - - string
+    id: add_button
+    json:
+      arguments:
+        - default: ~
+          label: id
+          opt: false
+          types:
+            - string
+        - default:
+            type: string
+            value: ""
+          label: text
+          opt: false
+          types:
+            - string
+      description: "Adds a button to the window and returns it as a `widget`. It shows `text`; clicking it sends a `click` event. `id` names it in events and is unique in the window. Returns `\"add_button: Invalid arguments\"` when `id` is empty or not a `string`, or `text` is not a `string`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when `text` is longer than 4000 characters, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+      example:
+        - "w = create_window(\"Example\")"
+        - "ok = w.add_button(\"ok\", \"OK\")"
+      isProtected: false
+      returns:
+        - widget
+        - string
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - widget
+      - string
+      - "null"
+    returnVariations:
+      ok:
+        - "add_button: Invalid arguments"
+    tags:
+      - method
+    typeString: function
+    variations:
+      ok: []
+  add_checkbox:
+    argStrings:
+      - - string
+      - - string
+      - - number
+    id: add_checkbox
+    json:
+      arguments:
+        - default: ~
+          label: id
+          opt: false
+          types:
+            - string
+        - default:
+            type: string
+            value: ""
+          label: text
+          opt: false
+          types:
+            - string
+        - default:
+            type: number
+            value: 0
+          label: value
+          opt: false
+          types:
+            - number
+      description: "Adds a checkbox to the window and returns it as a `widget`. It shows `text` and is checked when `value` is non-zero. Toggling it sends a `change` event, and its value is `0` or `1`. `id` names it in events and is unique in the window. Returns `\"add_checkbox: Invalid arguments\"` when `id` is empty or not a `string`, `text` is not a `string`, or `value` is not a `number`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when `text` is longer than 4000 characters, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+      example:
+        - "w = create_window(\"Example\")"
+        - "remember = w.add_checkbox(\"remember\", \"Remember me\", 1)"
+      isProtected: false
+      returns:
+        - widget
+        - string
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - widget
+      - string
+      - "null"
+    returnVariations:
+      ok:
+        - "add_checkbox: Invalid arguments"
+    tags:
+      - method
+    typeString: function
+    variations:
+      ok: []
+  add_column:
+    argStrings:
+      - - string
+    id: add_column
+    json:
+      arguments:
+        - default: ~
+          label: id
+          opt: false
+          types:
+            - string
+      description: "Adds a column to the window and returns it as a `container`. A column stacks the widgets added to it. `id` names it in events and is unique in the window. Returns `\"add_column: Invalid arguments\"` when `id` is empty or not a `string`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+      example:
+        - "w = create_window(\"Example\")"
+        - "side = w.add_column(\"side\")"
+      isProtected: false
+      returns:
+        - container
+        - string
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - container
+      - string
+      - "null"
+    returnVariations:
+      ok:
+        - "add_column: Invalid arguments"
+    tags:
+      - method
+    typeString: function
+    variations:
+      ok: []
+  add_dropdown:
+    argStrings:
+      - - string
+      - - list<string>
+      - - number
+    id: add_dropdown
+    json:
+      arguments:
+        - default: ~
+          label: id
+          opt: false
+          types:
+            - string
+        - default: ~
+          label: items
+          opt: true
+          types:
+            - type: list
+              valueType: string
+        - default:
+            type: number
+            value: 0
+          label: value
+          opt: false
+          types:
+            - number
+      description: "Adds a dropdown to the window and returns it as a `widget`. It lists `items` with the item at index `value` selected. Picking an item sends a `change` event, and its value is the selected index. `id` names it in events and is unique in the window. Returns `\"add_dropdown: Invalid arguments\"` when `id` is empty or not a `string`, `items` is not a `list` of `string`s, or `value` is not a `number`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when there are more than 100 items or an item is longer than 64 characters, when `value` is not an index of `items` (`0` with no items), or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+      example:
+        - "w = create_window(\"Example\")"
+        - "level = w.add_dropdown(\"level\", [\"low\", \"high\"], 1)"
+      isProtected: false
+      returns:
+        - widget
+        - string
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - widget
+      - string
+      - "null"
+    returnVariations:
+      ok:
+        - "add_dropdown: Invalid arguments"
+    tags:
+      - method
+    typeString: function
+    variations:
+      ok: []
+  add_input:
+    argStrings:
+      - - string
+      - - string
+      - - number
+    id: add_input
+    json:
+      arguments:
+        - default: ~
+          label: id
+          opt: false
+          types:
+            - string
+        - default:
+            type: string
+            value: ""
+          label: value
+          opt: false
+          types:
+            - string
+        - default:
+            type: number
+            value: 0
+          label: isPassword
+          opt: false
+          types:
+            - number
+      description: "Adds a single-line input field to the window and returns it as a `widget`. Its initial value is `value`, and a non-zero `isPassword` masks the typed text. Pressing Enter in the field sends a `submit` event, and its value is the typed `string`. `id` names it in events and is unique in the window. Returns `\"add_input: Invalid arguments\"` when `id` is empty or not a `string`, `value` is not a `string`, or `isPassword` is not a `number`; a non-`number` `isPassword` returns this `string` before anything else is checked. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when `value` is longer than 256 characters or contains a line break, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+      example:
+        - "w = create_window(\"Example\")"
+        - "user = w.add_input(\"user\", \"guest\")"
+      isProtected: false
+      returns:
+        - widget
+        - string
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - widget
+      - string
+      - "null"
+    returnVariations:
+      ok:
+        - "add_input: Invalid arguments"
+    tags:
+      - method
+    typeString: function
+    variations:
+      ok: []
+  add_label:
+    argStrings:
+      - - string
+      - - string
+    id: add_label
+    json:
+      arguments:
+        - default: ~
+          label: id
+          opt: false
+          types:
+            - string
+        - default:
+            type: string
+            value: ""
+          label: text
+          opt: false
+          types:
+            - string
+      description: "Adds a label to the window and returns it as a `widget`. It shows `text`. `id` names it in events and is unique in the window. Returns `\"add_label: Invalid arguments\"` when `id` is empty or not a `string`, or `text` is not a `string`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when `text` is longer than 4000 characters, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+      example:
+        - "w = create_window(\"Example\")"
+        - "name_label = w.add_label(\"name_label\", \"Name:\")"
+      isProtected: false
+      returns:
+        - widget
+        - string
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - widget
+      - string
+      - "null"
+    returnVariations:
+      ok:
+        - "add_label: Invalid arguments"
+    tags:
+      - method
+    typeString: function
+    variations:
+      ok: []
+  add_list:
+    argStrings:
+      - - string
+      - - list<string>
+      - - number
+      - - number
+    id: add_list
+    json:
+      arguments:
+        - default: ~
+          label: id
+          opt: false
+          types:
+            - string
+        - default: ~
+          label: items
+          opt: true
+          types:
+            - type: list
+              valueType: string
+        - default:
+            type: number
+            value: -1
+          label: value
+          opt: false
+          types:
+            - number
+        - default:
+            type: number
+            value: 5
+          label: rows
+          opt: false
+          types:
+            - number
+      description: "Adds a list to the window and returns it as a `widget`. It shows `items` with the item at index `value` selected, or none for `-1`. `rows` is clamped to 3 to 20. Selecting an item sends a `change` event, and its value is the selected index or `-1`. Each item counts toward the window's 400 list rows. `id` names it in events and is unique in the window. Returns `\"add_list: Invalid arguments\"` when `id` is empty or not a `string`, `items` is not a `list` of `string`s, or `value` or `rows` is not a `number`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when there are more than 100 items or an item is longer than 64 characters, when `value` is neither `-1` nor an index of `items`, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+      example:
+        - "w = create_window(\"Example\")"
+        - "choice = w.add_list(\"choice\", [\"alpha\", \"beta\", \"gamma\"])"
+      isProtected: false
+      returns:
+        - widget
+        - string
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - widget
+      - string
+      - "null"
+    returnVariations:
+      ok:
+        - "add_list: Invalid arguments"
+    tags:
+      - method
+    typeString: function
+    variations:
+      ok: []
+  add_progress:
+    argStrings:
+      - - string
+      - - number
+    id: add_progress
+    json:
+      arguments:
+        - default: ~
+          label: id
+          opt: false
+          types:
+            - string
+        - default:
+            type: number
+            value: 0
+          label: value
+          opt: false
+          types:
+            - number
+      description: "Adds a progress bar to the window and returns it as a `widget`. It is filled to `value`, from `0` to `1`. `id` names it in events and is unique in the window. Returns `\"add_progress: Invalid arguments\"` when `id` is empty or not a `string`, or `value` is not a `number`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when `value` is outside `0` to `1`, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+      example:
+        - "w = create_window(\"Example\")"
+        - "progress = w.add_progress(\"progress\", 0.5)"
+      isProtected: false
+      returns:
+        - widget
+        - string
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - widget
+      - string
+      - "null"
+    returnVariations:
+      ok:
+        - "add_progress: Invalid arguments"
+    tags:
+      - method
+    typeString: function
+    variations:
+      ok: []
+  add_row:
+    argStrings:
+      - - string
+    id: add_row
+    json:
+      arguments:
+        - default: ~
+          label: id
+          opt: false
+          types:
+            - string
+      description: "Adds a row to the window and returns it as a `container`. A row lays out the widgets added to it side by side. `id` names it in events and is unique in the window. Returns `\"add_row: Invalid arguments\"` when `id` is empty or not a `string`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+      example:
+        - "w = create_window(\"Example\")"
+        - "buttons = w.add_row(\"buttons\")"
+      isProtected: false
+      returns:
+        - container
+        - string
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - container
+      - string
+      - "null"
+    returnVariations:
+      ok:
+        - "add_row: Invalid arguments"
+    tags:
+      - method
+    typeString: function
+    variations:
+      ok: []
+  add_textarea:
+    argStrings:
+      - - string
+      - - string
+      - - number
+    id: add_textarea
+    json:
+      arguments:
+        - default: ~
+          label: id
+          opt: false
+          types:
+            - string
+        - default:
+            type: string
+            value: ""
+          label: value
+          opt: false
+          types:
+            - string
+        - default:
+            type: number
+            value: 5
+          label: rows
+          opt: false
+          types:
+            - number
+      description: "Adds a multi-line text area to the window and returns it as a `widget`. Its initial value is `value`; `rows` is clamped to 3 to 20; its value is the typed `string`. `id` names it in events and is unique in the window. Returns `\"add_textarea: Invalid arguments\"` when `id` is empty or not a `string`, `value` is not a `string`, or `rows` is not a `number`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when `value` is longer than 2000 characters, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+      example:
+        - "w = create_window(\"Example\")"
+        - "notes = w.add_textarea(\"notes\", \"\", 8)"
+      isProtected: false
+      returns:
+        - widget
+        - string
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - widget
+      - string
+      - "null"
+    returnVariations:
+      ok:
+        - "add_textarea: Invalid arguments"
+    tags:
+      - method
+    typeString: function
+    variations:
+      ok: []
+  close:
+    argStrings: []
+    id: close_window
+    json:
+      arguments: []
+      description: "Closes the window and returns `1`. Its widgets and pending events are dropped, and every method of the window and its widgets returns `null` afterwards. Returns `null` when the window is already closed."
+      example:
+        - "w = create_window(\"Example\")"
+        - w.show
+        - wait(2)
+        - w.close
+      isProtected: false
+      returns:
+        - number
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - number
+      - "null"
+    returnVariations:
+      ok:
+        - 1
+    tags:
+      - method
+    typeString: function
+    variations:
+      ok: []
+  poll_event:
+    argStrings: []
+    id: poll_event
+    json:
+      arguments: []
+      description: "Returns the next event of the window without pausing the script, or `null` when there is none. The event is a `map`: `type` is `\"click\"`, `\"submit\"`, `\"change\"` or `\"close\"`; `id` is the id of the widget that sent it, or `null` for `close`; `values` maps the id of every input field, text area, checkbox, dropdown and list to its value (see [get_value](#WIDGET_GET_VALUE)). A `close` event means the user closed the window, which is then closed. The game is polled for a new event at most once every 100 milliseconds; calls in between return `null`. A window that was never shown receives no events, so call [show](#WINDOW_SHOW) first. Returns `null` when the window is closed. Use during SSH encryption raises a runtime error."
+      example:
+        - "w = create_window(\"Progress\")"
+        - "bar = w.add_progress(\"bar\")"
+        - "w.add_button(\"stop\", \"Stop\")"
+        - w.show
+        - "for step in range(1, 100)"
+        - "   event = w.poll_event"
+        - "   if event != null then break"
+        - "   bar.set_value(step / 100)"
+        - "   wait(0.1)"
+        - end for
+      isProtected: false
+      returns:
+        - windowEvent
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - windowEvent
+      - "null"
+    returnVariations:
+      ok: []
+    tags:
+      - method
+      - ssh incompatible
+    typeString: function
+    variations:
+      ok: []
+  show:
+    argStrings: []
+    id: show_window
+    json:
+      arguments: []
+      description: "Shows the window and returns `1`. A window stays invisible until it is shown, and only a shown window receives events, so call `show` before [wait_event](#WINDOW_WAIT_EVENT) or [poll_event](#WINDOW_POLL_EVENT). Later calls change nothing. Returns `null` when the window is closed."
+      example:
+        - "w = create_window(\"Example\")"
+        - "w.add_label(\"hello\", \"Hello\")"
+        - w.show
+      isProtected: false
+      returns:
+        - number
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - number
+      - "null"
+    returnVariations:
+      ok:
+        - 1
+    tags:
+      - method
+    typeString: function
+    variations:
+      ok: []
+  wait_event:
+    argStrings: []
+    id: wait_event
+    json:
+      arguments: []
+      description: "Pauses the script until the user acts on the window and returns the event. The event is a `map`: `type` is `\"click\"`, `\"submit\"`, `\"change\"` or `\"close\"`; `id` is the id of the widget that sent it, or `null` for `close`; `values` maps the id of every input field, text area, checkbox, dropdown and list to its value (see [get_value](#WIDGET_GET_VALUE)). A `close` event means the user closed the window, which is then closed. Buttons send `click`, input fields send `submit` when Enter is pressed, and checkboxes, dropdowns and lists send `change`. Events from disabled or hidden widgets are dropped, and at most 16 events wait for the script; later ones are dropped. A window that was never shown receives no events, so call [show](#WINDOW_SHOW) first; otherwise `wait_event` waits until the script is stopped. Returns `null` when the window is closed or the script is stopped. Use during SSH encryption raises a runtime error."
+      example:
+        - "w = create_window(\"Greeting\", 300, 160)"
+        - "name = w.add_input(\"name\")"
+        - "w.add_button(\"ok\", \"Greet\")"
+        - w.show
+        - while true
+        - "   event = w.wait_event"
+        - "   if event == null or event.type == \"close\" then break"
+        - "   if event.type == \"click\" and event.id == \"ok\" then print(\"Hello \" + event.values.name)"
+        - end while
+      isProtected: false
+      returns:
+        - windowEvent
+        - "null"
+      type: function
+    origin: window
+    otherLanguageDescription: ~
+    returnStrings:
+      - windowEvent
+      - "null"
+    returnVariations:
+      ok: []
+    tags:
+      - method
+      - ssh incompatible
+    typeString: function
+    variations:
+      ok: []
+descriptionOrder:
+  - $meta
+  - add_label
+  - add_button
+  - add_input
+  - add_textarea
+  - add_checkbox
+  - add_dropdown
+  - add_list
+  - add_progress
+  - add_row
+  - add_column
+  - show
+  - close
+  - wait_event
+  - poll_event
+descriptions:
+  $meta:
+    description: "A `window` object is a script window, opened by [create_window](#GENERAL_CREATE_WINDOW). A program has at most one window, shared with the programs it launches. The window stays invisible until [show](#WINDOW_SHOW) is called, and only a shown window receives events. It closes when the user closes it, when [close](#WINDOW_CLOSE) is called, or when the program that created it ends or crashes; after that, its methods and those of its widgets return `null`. A window contains at most 64 widgets, of which at most 32 are input fields, text areas, checkboxes, dropdowns and lists. Each input field reserves 256 characters and each text area 2000, out of 8192 per window. The texts of labels, buttons and checkboxes and the items of dropdowns and lists add up to at most 12000 characters, and lists contain at most 400 items in total. An id has at most 32 characters, a text at most 4000, and an item at most 64; a dropdown or list has at most 100 items. Going over a limit raises a runtime error. Adding more than 64 widgets within one second pauses the script until a second has passed."
+    example:
+      - "w = create_window(\"Login\", 320, 180)"
+      - "w.add_label(\"title\", \"Sign in\")"
+      - "w.add_input(\"user\")"
+      - "w.add_input(\"password\", \"\", 1)"
+      - "w.add_button(\"ok\", \"OK\")"
+      - w.show
+      - event = w.wait_event
+      - "if event != null and event.type == \"click\" then print(\"User: \" + event.values.user)"
+      - w.close
+  add_button:
+    description: "Adds a button to the window and returns it as a `widget`. It shows `text`; clicking it sends a `click` event. `id` names it in events and is unique in the window. Returns `\"add_button: Invalid arguments\"` when `id` is empty or not a `string`, or `text` is not a `string`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when `text` is longer than 4000 characters, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+    example:
+      - "w = create_window(\"Example\")"
+      - "ok = w.add_button(\"ok\", \"OK\")"
+  add_checkbox:
+    description: "Adds a checkbox to the window and returns it as a `widget`. It shows `text` and is checked when `value` is non-zero. Toggling it sends a `change` event, and its value is `0` or `1`. `id` names it in events and is unique in the window. Returns `\"add_checkbox: Invalid arguments\"` when `id` is empty or not a `string`, `text` is not a `string`, or `value` is not a `number`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when `text` is longer than 4000 characters, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+    example:
+      - "w = create_window(\"Example\")"
+      - "remember = w.add_checkbox(\"remember\", \"Remember me\", 1)"
+  add_column:
+    description: "Adds a column to the window and returns it as a `container`. A column stacks the widgets added to it. `id` names it in events and is unique in the window. Returns `\"add_column: Invalid arguments\"` when `id` is empty or not a `string`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+    example:
+      - "w = create_window(\"Example\")"
+      - "side = w.add_column(\"side\")"
+  add_dropdown:
+    description: "Adds a dropdown to the window and returns it as a `widget`. It lists `items` with the item at index `value` selected. Picking an item sends a `change` event, and its value is the selected index. `id` names it in events and is unique in the window. Returns `\"add_dropdown: Invalid arguments\"` when `id` is empty or not a `string`, `items` is not a `list` of `string`s, or `value` is not a `number`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when there are more than 100 items or an item is longer than 64 characters, when `value` is not an index of `items` (`0` with no items), or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+    example:
+      - "w = create_window(\"Example\")"
+      - "level = w.add_dropdown(\"level\", [\"low\", \"high\"], 1)"
+  add_input:
+    description: "Adds a single-line input field to the window and returns it as a `widget`. Its initial value is `value`, and a non-zero `isPassword` masks the typed text. Pressing Enter in the field sends a `submit` event, and its value is the typed `string`. `id` names it in events and is unique in the window. Returns `\"add_input: Invalid arguments\"` when `id` is empty or not a `string`, `value` is not a `string`, or `isPassword` is not a `number`; a non-`number` `isPassword` returns this `string` before anything else is checked. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when `value` is longer than 256 characters or contains a line break, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+    example:
+      - "w = create_window(\"Example\")"
+      - "user = w.add_input(\"user\", \"guest\")"
+  add_label:
+    description: "Adds a label to the window and returns it as a `widget`. It shows `text`. `id` names it in events and is unique in the window. Returns `\"add_label: Invalid arguments\"` when `id` is empty or not a `string`, or `text` is not a `string`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when `text` is longer than 4000 characters, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+    example:
+      - "w = create_window(\"Example\")"
+      - "name_label = w.add_label(\"name_label\", \"Name:\")"
+  add_list:
+    description: "Adds a list to the window and returns it as a `widget`. It shows `items` with the item at index `value` selected, or none for `-1`. `rows` is clamped to 3 to 20. Selecting an item sends a `change` event, and its value is the selected index or `-1`. Each item counts toward the window's 400 list rows. `id` names it in events and is unique in the window. Returns `\"add_list: Invalid arguments\"` when `id` is empty or not a `string`, `items` is not a `list` of `string`s, or `value` or `rows` is not a `number`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when there are more than 100 items or an item is longer than 64 characters, when `value` is neither `-1` nor an index of `items`, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+    example:
+      - "w = create_window(\"Example\")"
+      - "choice = w.add_list(\"choice\", [\"alpha\", \"beta\", \"gamma\"])"
+  add_progress:
+    description: "Adds a progress bar to the window and returns it as a `widget`. It is filled to `value`, from `0` to `1`. `id` names it in events and is unique in the window. Returns `\"add_progress: Invalid arguments\"` when `id` is empty or not a `string`, or `value` is not a `number`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when `value` is outside `0` to `1`, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+    example:
+      - "w = create_window(\"Example\")"
+      - "progress = w.add_progress(\"progress\", 0.5)"
+  add_row:
+    description: "Adds a row to the window and returns it as a `container`. A row lays out the widgets added to it side by side. `id` names it in events and is unique in the window. Returns `\"add_row: Invalid arguments\"` when `id` is empty or not a `string`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+    example:
+      - "w = create_window(\"Example\")"
+      - "buttons = w.add_row(\"buttons\")"
+  add_textarea:
+    description: "Adds a multi-line text area to the window and returns it as a `widget`. Its initial value is `value`; `rows` is clamped to 3 to 20; its value is the typed `string`. `id` names it in events and is unique in the window. Returns `\"add_textarea: Invalid arguments\"` when `id` is empty or not a `string`, `value` is not a `string`, or `rows` is not a `number`. Raises a runtime error when `id` is longer than 32 characters or already used in the window, when `value` is longer than 2000 characters, or when a window limit is reached (see [window](#WINDOW)). Returns `null` when the window is closed."
+    example:
+      - "w = create_window(\"Example\")"
+      - "notes = w.add_textarea(\"notes\", \"\", 8)"
+  close:
+    description: "Closes the window and returns `1`. Its widgets and pending events are dropped, and every method of the window and its widgets returns `null` afterwards. Returns `null` when the window is already closed."
+    example:
+      - "w = create_window(\"Example\")"
+      - w.show
+      - wait(2)
+      - w.close
+  poll_event:
+    description: "Returns the next event of the window without pausing the script, or `null` when there is none. The event is a `map`: `type` is `\"click\"`, `\"submit\"`, `\"change\"` or `\"close\"`; `id` is the id of the widget that sent it, or `null` for `close`; `values` maps the id of every input field, text area, checkbox, dropdown and list to its value (see [get_value](#WIDGET_GET_VALUE)). A `close` event means the user closed the window, which is then closed. The game is polled for a new event at most once every 100 milliseconds; calls in between return `null`. A window that was never shown receives no events, so call [show](#WINDOW_SHOW) first. Returns `null` when the window is closed. Use during SSH encryption raises a runtime error."
+    example:
+      - "w = create_window(\"Progress\")"
+      - "bar = w.add_progress(\"bar\")"
+      - "w.add_button(\"stop\", \"Stop\")"
+      - w.show
+      - "for step in range(1, 100)"
+      - "   event = w.poll_event"
+      - "   if event != null then break"
+      - "   bar.set_value(step / 100)"
+      - "   wait(0.1)"
+      - end for
+  show:
+    description: "Shows the window and returns `1`. A window stays invisible until it is shown, and only a shown window receives events, so call `show` before [wait_event](#WINDOW_WAIT_EVENT) or [poll_event](#WINDOW_POLL_EVENT). Later calls change nothing. Returns `null` when the window is closed."
+    example:
+      - "w = create_window(\"Example\")"
+      - "w.add_label(\"hello\", \"Hello\")"
+      - w.show
+  wait_event:
+    description: "Pauses the script until the user acts on the window and returns the event. The event is a `map`: `type` is `\"click\"`, `\"submit\"`, `\"change\"` or `\"close\"`; `id` is the id of the widget that sent it, or `null` for `close`; `values` maps the id of every input field, text area, checkbox, dropdown and list to its value (see [get_value](#WIDGET_GET_VALUE)). A `close` event means the user closed the window, which is then closed. Buttons send `click`, input fields send `submit` when Enter is pressed, and checkboxes, dropdowns and lists send `change`. Events from disabled or hidden widgets are dropped, and at most 16 events wait for the script; later ones are dropped. A window that was never shown receives no events, so call [show](#WINDOW_SHOW) first; otherwise `wait_event` waits until the script is stopped. Returns `null` when the window is closed or the script is stopped. Use during SSH encryption raises a runtime error."
+    example:
+      - "w = create_window(\"Greeting\", 300, 160)"
+      - "name = w.add_input(\"name\")"
+      - "w.add_button(\"ok\", \"Greet\")"
+      - w.show
+      - while true
+      - "   event = w.wait_event"
+      - "   if event == null or event.type == \"close\" then break"
+      - "   if event.type == \"click\" and event.id == \"ok\" then print(\"Hello \" + event.values.name)"
+      - end while
+extends: map
+hidden: false

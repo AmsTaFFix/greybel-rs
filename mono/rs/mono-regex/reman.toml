@@ -1,2 +1,6 @@
 [project]
 kind = "library"
+
+[tasks.dotnet]
+suite = "integration"
+run = "cargo nextest run -p mono-regex --features dotnet --test '*'"

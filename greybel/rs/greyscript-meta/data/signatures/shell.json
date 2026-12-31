@@ -1,6 +1,7 @@
 {
   "type": "shell",
   "extends": "map",
+  "classID": "shell",
   "definitions": {
     "host_computer": {
       "id": "host_computer",

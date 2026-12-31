@@ -1,4 +1,4 @@
-export function withGlobal<T>(name: string, value: unknown, run: () => T): T {
+export function runWithGlobal<T>(name: string, value: unknown, run: () => T): T {
   const original = Object.getOwnPropertyDescriptor(globalThis, name);
   Object.defineProperty(globalThis, name, {
     value,

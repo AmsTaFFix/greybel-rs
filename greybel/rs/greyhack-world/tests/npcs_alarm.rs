@@ -1,11 +1,11 @@
 use greyhack_behaviour::NetworkKind;
 use greyhack_world_npcs::AlarmFailure;
 
-use crate::support::npcs_jobs::{public_ip, world_with};
+use crate::support::npcs_jobs::{create_world_with_network, public_ip};
 
 #[tokio::test]
 async fn should_validate_phone_alarm_times() {
-    let (world, network) = world_with(NetworkKind::Supermarket).await;
+    let (world, network) = create_world_with_network(NetworkKind::Supermarket).await;
     let address = public_ip(&world, network).await;
 
     assert_eq!(

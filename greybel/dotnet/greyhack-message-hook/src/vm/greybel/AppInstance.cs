@@ -16,10 +16,6 @@ namespace GreyHackMessageHook.Greybel
 
         public Interpreter Interpreter;
 
-        /// <summary>True when the program crashed; assigned before termination with <c>IdProcess.ScriptEnd</c>.</summary>
-        public bool Failed { get; private set; }
-
-        /// <summary>Maximum time program termination waits for the launcher to forward remaining messages.</summary>
         private static readonly System.TimeSpan ListenTime = System.TimeSpan.FromSeconds(5);
 
         public Interpreter WaitForCompilation(System.TimeSpan timeout)
@@ -30,7 +26,7 @@ namespace GreyHackMessageHook.Greybel
 
         public void Start(
             AppLauncher launcher,
-            ContextManager.ContextProcess process,
+            ContextRegistry.ContextProcess process,
             FilePath filePath,
             string source,
             string playerId,
@@ -39,7 +35,7 @@ namespace GreyHackMessageHook.Greybel
             CustomVector.Vector2 posNodoPlayer,
             HelperConfigInterpreter helperConfigInterpreter,
             string serialCpuSockets,
-            System.Action<Interpreter> onInterpreter
+            System.Action<Interpreter> notifyInterpreter
         )
         {
             Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
@@ -64,7 +60,7 @@ namespace GreyHackMessageHook.Greybel
                                 helperConfigInterpreter,
                                 serialCpuSockets,
                                 defaultBashId,
-                                onInterpreter
+                                notifyInterpreter
                             );
                         }
                         finally
@@ -78,7 +74,7 @@ namespace GreyHackMessageHook.Greybel
 
         private void Run(
             AppLauncher launcher,
-            ContextManager.ContextProcess process,
+            ContextRegistry.ContextProcess process,
             FilePath filePath,
             string source,
             string playerId,
@@ -88,7 +84,7 @@ namespace GreyHackMessageHook.Greybel
             HelperConfigInterpreter helperConfigInterpreter,
             string serialCpuSockets,
             string defaultBashId,
-            System.Action<Interpreter> onInterpreter
+            System.Action<Interpreter> notifyInterpreter
         )
         {
             Interpreter = new Interpreter(
@@ -106,7 +102,7 @@ namespace GreyHackMessageHook.Greybel
             );
             Interpreter.Params = process.Params;
             Interpreter.PrintsCallStack = process.PrintsCallStack;
-            onInterpreter(Interpreter);
+            notifyInterpreter(Interpreter);
             Interpreter.hostData.SetAppLauncher(launcher);
             // MainClass.Main assigns the player's pending shell to a program running off the player computer.
             if (computerId != playerComputerId)
@@ -126,44 +122,54 @@ namespace GreyHackMessageHook.Greybel
                 Interpreter.hostData.AddPendingShell(shell);
             }
             Stopwatch stopwatch = new Stopwatch();
-            bool wasPaused = false;
+            bool isPauseActive = false;
             CpuUsage cpuUsage = new CpuUsage();
             do
             {
                 Interpreter.RunUntilDone(0.01, returnEarly: true);
+                RuntimeMetadata metadata = RuntimeMetadataRegistry.GetMetadata(Interpreter);
+                if (
+                    metadata?.pendingEvaluation != null
+                    && Interpreter.vm.GetTopContext() == metadata.pendingEvaluation.context
+                )
+                {
+                    Interpreter.vm.pause = true;
+                    metadata.FinishEvaluation(process.AppController.Player);
+                }
                 compilation.Set();
                 process?.RunRequests();
                 Thread.Yield();
                 Interpreter.SendPendingPrint();
                 Interpreter.SendPendingSniffers();
                 Interpreter.ShouldSendFolders(stopwatch);
-                if (Interpreter.Paused() && !wasPaused && !Interpreter.hostData.canceled)
+                if (Interpreter.Paused() && !isPauseActive && !Interpreter.hostData.canceled)
                 {
-                    wasPaused = true;
+                    isPauseActive = true;
                 }
-                if (wasPaused && Interpreter.hostData.canceled)
+                if (isPauseActive && Interpreter.hostData.canceled)
                 {
-                    wasPaused = false;
+                    isPauseActive = false;
                     Interpreter.Resume();
                 }
                 if (!Interpreter.Running() && Interpreter.hostData.IsPendingVM())
                 {
-                    // Save the launched program's computer before replacing it with the launching program's state.
                     string childComputerId = Interpreter.computerID;
                     HelperScript.HelperVmState lastVm = Interpreter.hostData.GetLastVM();
                     if (Interpreter.exitBashReboot)
                     {
-                        // MainClass: a reboot of the terminal's computer also exits the program that started the
-                        // terminal. The program has no terminal below it here, so nothing is left to continue.
+                        // MainClass: rebooting the terminal's computer also exits the program that started the
+                        // terminal.
                         lastVm = Interpreter.hostData.GetLastVM();
                     }
                     int bouncesBeforeExit = Interpreter.GetStartNumBounces();
                     if (lastVm != null)
                     {
                         Interpreter.SetVmState(lastVm);
+                        // MainClass closes a launched program's window on return, but not its launcher's window.
+                        CloseWindowAbove(Interpreter.hostData.GetContStack());
                     }
-                    // MainClass: ending a terminal's bash with `exit`, or a connection interrupted or a reboot,
-                    // closes the programs of the remote it was on (`flag4`).
+                    // MainClass: ending a terminal's bash (exit, interrupt, reboot) closes the remote's programs
+                    // (`flag4`).
                     bool endedTerminal =
                         Interpreter.exitingBash
                         || Interpreter.interruptConnection
@@ -176,8 +182,8 @@ namespace GreyHackMessageHook.Greybel
                     Interpreter.exitingBash = false;
                     Interpreter.exitBashReboot = false;
                     Interpreter.interruptConnection = false;
-                    // Match the game terminal (MainClass): a crashed launched program resets the custom object, and
-                    // the launching program continues with non-crash state.
+                    // MainClass: a crashed launched program resets the custom object; the launcher continues with
+                    // non-crash state.
                     if (Interpreter.hostData.scriptCrash)
                     {
                         Interpreter.hostData.ResetCustomObject();
@@ -230,10 +236,16 @@ namespace GreyHackMessageHook.Greybel
                         }
                     }
                 }
-            } while (Interpreter.Running());
+            } while (Interpreter.Running() || IsStoppedAtEnd(process));
 
             process?.RunRequests();
+            RuntimeMetadataRegistry
+                .GetMetadata(Interpreter)
+                ?.CancelEvaluation(process?.AppController.Player);
 
+            // MainClass closes the window on a crash (CloseWindowAbove(-1)) and when the program returns to bash. A
+            // context runs the program at depth 0 with no bash to return to, so the window closes whenever it ends.
+            CloseWindowAbove(-1);
             Interpreter.SendPendingPrint();
             Interpreter
                 .GetHostComputer(checkConnection: false)
@@ -247,6 +259,30 @@ namespace GreyHackMessageHook.Greybel
             // End the context only after the client receives the program's final print.
             (launcher as AppController)?.MessagesEnd.Wait(ListenTime);
             process?.Finish(Interpreter.hostData.scriptCrash);
+        }
+
+        private void CloseWindowAbove(int depth)
+        {
+            object gui = RelevantGameMemberTable.InterpreterGui?.GetValue(Interpreter);
+            if (gui != null)
+            {
+                RelevantGameMemberTable.GuiStateCloseWindowAbove?.Invoke(
+                    gui,
+                    new object[] { depth }
+                );
+            }
+        }
+
+        /// <summary>At a final <c>debugger</c>, no code remains, but evaluation continues until resume or exit.</summary>
+        private bool IsStoppedAtEnd(ContextRegistry.ContextProcess process)
+        {
+            RuntimeMetadata metadata = RuntimeMetadataRegistry.GetMetadata(Interpreter);
+
+            return process != null
+                && metadata != null
+                && metadata.activeBreakpoint
+                && !Interpreter.hostData.canceled
+                && process.GetPhase() == RunPhase.Pause;
         }
     }
 }

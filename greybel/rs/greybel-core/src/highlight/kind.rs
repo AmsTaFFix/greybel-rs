@@ -1,4 +1,4 @@
-/// What a highlighted token is. The discriminants are the LSP semantic token type indexes of [`HighlightKind::ALL`].
+/// Discriminants are the LSP semantic token type indexes of `HighlightKind::ALL`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum HighlightKind {

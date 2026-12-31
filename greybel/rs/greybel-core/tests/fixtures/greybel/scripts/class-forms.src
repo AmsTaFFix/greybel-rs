@@ -1,0 +1,20 @@
+class Animal
+	constructor(name)
+		self.name = name
+	end function
+end class
+export class Dog extends Animal implements Pet
+	static sound = "woof"
+end class
+Stray = class extends Dog
+end class
+lib = {}
+lib.Item = class
+	count = 0
+end class
+export Box = class
+end class
+class Plain
+end class
+x = class + 1
+y = class.y

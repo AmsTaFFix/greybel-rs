@@ -57,7 +57,7 @@ internal sealed class StringFixtureBuilder : IFixtureBuilder
         "I\u0307",
     ];
 
-    private static readonly string[] Needles =
+    private static readonly string[] SearchTerms =
     [
         "",
         "a",
@@ -123,12 +123,12 @@ internal sealed class StringFixtureBuilder : IFixtureBuilder
 
     private static IEnumerable<string> FormatSearchRows(IEnumerable<string> texts) =>
         from text in texts
-        from needle in Needles
+        from searchTerm in SearchTerms
         select Json.FormatArray([
             Json.FormatString(text),
-            Json.FormatString(needle),
-            Json.FormatInt(text.IndexOf(needle, StringComparison.Ordinal)),
-            Json.FormatInt(text.LastIndexOf(needle, StringComparison.Ordinal)),
+            Json.FormatString(searchTerm),
+            Json.FormatInt(text.IndexOf(searchTerm, StringComparison.Ordinal)),
+            Json.FormatInt(text.LastIndexOf(searchTerm, StringComparison.Ordinal)),
         ]);
 
     private const ulong TextSeed = 0x57a1;

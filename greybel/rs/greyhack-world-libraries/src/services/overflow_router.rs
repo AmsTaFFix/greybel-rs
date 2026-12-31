@@ -1,14 +1,12 @@
-//! Overflow attacks against router kernels.
-
-use greyhack_behaviour::{LanFailure, LibraryKind, Requirement, Reward, is_lan_ip, same_subnet};
+use greyhack_behaviour::{LanFailure, LibraryKind, Requirement, Reward, is_lan_ip, is_same_subnet};
 use greyhack_world_core::{ComputerId, Result, RouterId};
 
 use super::report::{
-    AttackResult, ExploitLog, ExploitOutcome, ExploitReport, UnmetRequirement, attack, report,
+    AttackResult, ExploitLog, ExploitOutcome, ExploitReport, UnmetRequirement,
+    create_attack_report, create_report,
 };
 use crate::{OverflowService, Weakness};
 
-/// Methods of [`World`] for exploits overflow router.
 impl OverflowService {
     pub async fn overflow_router(
         &self,
@@ -22,20 +20,26 @@ impl OverflowService {
         if self
             .networks
             .settings
-            .is_disabled(router.computer())
+            .is_inactive(router.computer())
             .await?
         {
-            return Ok(report(ExploitLog::Nothing, ExploitOutcome::DisabledNetwork));
+            return Ok(create_report(
+                ExploitLog::Nothing,
+                ExploitOutcome::DisabledNetwork,
+            ));
         }
 
-        let kernel = self.networks.routers.kernel_file(router).await?;
+        let kernel = self.networks.routers.find_kernel_file(router).await?;
         let library = match &kernel {
             Some(kernel) => self.generator.full_library_of(kernel).await?,
             None => None,
         };
         let weakness = library.and_then(|library| library.weakness(address, unsec_value).cloned());
         let Some(weakness) = weakness else {
-            return Ok(report(ExploitLog::MissingWeakness, ExploitOutcome::Nothing));
+            return Ok(create_report(
+                ExploitLog::MissingWeakness,
+                ExploitOutcome::NoEffect,
+            ));
         };
 
         if self
@@ -43,31 +47,34 @@ impl OverflowService {
             .is_crown_shield_network(router.computer())
             .await?
         {
-            return Ok(report(ExploitLog::CrownShield, ExploitOutcome::Nothing));
+            return Ok(create_report(
+                ExploitLog::CrownShield,
+                ExploitOutcome::NoEffect,
+            ));
         }
 
         if weakness.reward != Reward::FirewallDisable
-            && let Some(failure) = self.router_reach(router, reach).await?
+            && let Some(failure) = self.check_router_reach(router, reach).await?
         {
-            return Ok(report(
+            return Ok(create_report(
                 ExploitLog::ConnectionRefusal(failure),
-                ExploitOutcome::Nothing,
+                ExploitOutcome::NoEffect,
             ));
         }
 
         if let Some(unmet) = self
-            .unmet_router_requirement(router, &weakness, session_computer)
+            .find_unmet_router_requirement(router, &weakness, session_computer)
             .await?
         {
-            return Ok(attack(
+            return Ok(create_attack_report(
                 None,
                 AttackResult::Unmet(unmet),
-                ExploitOutcome::Nothing,
+                ExploitOutcome::NoEffect,
             ));
         }
 
         let report = self
-            .perform(router.computer(), &weakness, args, None)
+            .perform_overflow(router.computer(), &weakness, args, None)
             .await?;
 
         self.versions
@@ -83,21 +90,21 @@ impl OverflowService {
 }
 
 impl OverflowService {
-    pub async fn router_reach(
+    pub async fn check_router_reach(
         &self,
         router: RouterId,
         (address, origin): (&str, ComputerId),
     ) -> Result<Option<LanFailure>> {
-        let Some(origin_row) = self.computers.computer(origin).await? else {
+        let Some(origin_row) = self.computers.find_computer(origin).await? else {
             return Ok(None);
         };
-        let Some(router_row) = self.networks.router(router).await? else {
+        let Some(router_row) = self.networks.find_router(router).await? else {
             return Ok(None);
         };
         let source = if is_lan_ip(address) {
             origin_row.local_ip
         } else {
-            self.networks.topology.public_ip(origin).await?
+            self.networks.topology.read_public_ip(origin).await?
         };
 
         if source == address {
@@ -106,17 +113,17 @@ impl OverflowService {
 
         self.networks
             .reach
-            .firewall_ping_status(router_row.network, &source, address, 0)
+            .check_firewall_ping_status(router_row.network, &source, address, 0)
             .await
     }
 
-    pub async fn unmet_router_requirement(
+    pub async fn find_unmet_router_requirement(
         &self,
         router: RouterId,
         weakness: &Weakness,
         session_computer: ComputerId,
     ) -> Result<Option<UnmetRequirement>> {
-        let devices = self.networks.topology.devices(router).await?.len();
+        let devices = self.networks.topology.list_devices(router).await?.len();
         let too_few_users = weakness
             .requirements
             .contains(&Requirement::NumberUsersRegister)
@@ -127,7 +134,7 @@ impl OverflowService {
             return Ok(Some(UnmetRequirement::TooFewUsers));
         }
 
-        let Some(router) = self.networks.routers.router(router).await? else {
+        let Some(router) = self.networks.routers.find_router(router).await? else {
             return Ok(Some(UnmetRequirement::TargetMissing));
         };
         let local_ip = router.local_ip.clone();
@@ -136,9 +143,9 @@ impl OverflowService {
             && !self
                 .networks
                 .topology
-                .computer(session_computer)
+                .find_computer(session_computer)
                 .await?
-                .is_some_and(|computer| same_subnet(&computer.local_ip, &local_ip))
+                .is_some_and(|computer| is_same_subnet(&computer.local_ip, &local_ip))
         {
             return Ok(Some(UnmetRequirement::OtherSubnet));
         }
@@ -147,7 +154,7 @@ impl OverflowService {
             let forward_count = self
                 .networks
                 .router_config
-                .port_forwards(router.id)
+                .list_port_forwards(router.id)
                 .await?
                 .into_iter()
                 .filter(|forward| forward.lan_ip == local_ip)
@@ -162,7 +169,7 @@ impl OverflowService {
             && self
                 .networks
                 .routers
-                .router_gateway_connections(router.id)
+                .count_router_gateway_connections(router.id)
                 .await?
                 < weakness.num_conn_gateway as usize
         {

@@ -14,23 +14,23 @@ pub fn load_collation_fixtures() -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).expect("the fixture")).expect("JSON")
 }
 
-pub fn rows<'v>(fixtures: &'v Value, name: &str) -> &'v [Value] {
+pub fn read_rows<'v>(fixtures: &'v Value, name: &str) -> &'v [Value] {
     fixtures[name].as_array().expect("a list of rows")
 }
 
-pub fn text(value: &Value) -> &str {
+pub fn as_text(value: &Value) -> &str {
     value.as_str().expect("a string")
 }
 
-pub fn number(value: &Value) -> i64 {
+pub fn to_number(value: &Value) -> i64 {
     value.as_i64().expect("a number")
 }
 
-pub fn position(found: Option<usize>) -> i64 {
-    found.map_or(-1, |at| i64::try_from(at).expect("small"))
+pub fn to_position(index: Option<usize>) -> i64 {
+    index.map_or(-1, |index| i64::try_from(index).expect("small"))
 }
 
-pub fn units(value: &Value) -> Vec<u16> {
+pub fn parse_units(value: &Value) -> Vec<u16> {
     value
         .as_array()
         .expect("units")
@@ -53,10 +53,10 @@ pub fn check(differences: &[String]) {
     );
 }
 
-pub fn check_of(differences: &[String], total: usize) {
+pub fn check_with_total(differences: &[String], total_count: usize) {
     assert!(
         differences.is_empty(),
-        "{} of {total} differ from the game:\n{}",
+        "{} of {total_count} differ from the game:\n{}",
         differences.len(),
         differences
             .iter()

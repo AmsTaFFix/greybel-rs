@@ -1,49 +1,32 @@
-import { World } from 'greyhack-world-operations';
 import { ExtensionContext } from 'vscode';
 
-import { ApiReference } from './api-reference';
-import { BuildCommand } from './build';
-import { DebugController } from './debug';
-import { LanguageServer } from './language-client-web';
-import { RuntimePeerLauncher } from './launcher/runtime';
-import { WorkerLauncher } from './launcher/worker';
-import { WorldWorker } from './launcher/world-worker';
-import { NextErrorCommand } from './next-error';
-import { Preview } from './preview';
-import { ProjectReader } from './project';
-import { ProfilePicker } from './project/profile-picker';
-import { ProjectSettings } from './project/settings';
-import { ShareCommand } from './share';
-import { SnippetCommand } from './snippets';
-import { TransformCommand } from './transform';
+import { FeatureContainer } from './feature-container';
+import { LanguageServer } from './language-server/web-client';
+import { WebAssemblyDaemon } from './daemon/web-assembly/host';
+import { BrowserWorkerFactory } from './daemon/web-assembly/worker';
 
 export async function activate(context: ExtensionContext) {
-  const settings = await ProjectSettings.load(context);
-  const languageServer = new LanguageServer(context);
-  const projects = new ProjectReader(languageServer.start(), settings);
-
-  settings.start(context);
-  new ProfilePicker(context, projects);
-
-  const preview = new Preview(context);
-  const world = new WorldWorker(context);
-  const runtimeLauncher = new RuntimePeerLauncher(world, (port) =>
-    new WorkerLauncher(
-      context,
-      'runtime-web',
-      port === undefined ? {} : { ports: [{ protocol: World, port }] }
-    ).launch()
+  const { extensionUri } = context;
+  const daemon = new WebAssemblyDaemon(extensionUri, new BrowserWorkerFactory());
+  const languageServer = new LanguageServer(extensionUri);
+  const features = FeatureContainer.create(
+    context.extension,
+    daemon.dispatcher,
+    languageServer,
+    undefined,
+    context.workspaceState,
+    {
+      unavailability:
+        'VS Code for the Web has no connection to Grey Hack. Use VS Code on the desktop to import into the game.',
+      doctorUnavailability:
+        "VS Code for the Web runs Greybel's programs in workers of the extension, which updates with the extension.",
+      canInstall: false
+    }
   );
-  const builderLauncher = new WorkerLauncher(context, 'builder-web');
 
-  new DebugController(context, runtimeLauncher, world, projects, preview);
-  new BuildCommand(context, builderLauncher, projects);
-  new TransformCommand(context, builderLauncher, projects);
-  new NextErrorCommand(context);
+  context.subscriptions.push(daemon, languageServer, features);
 
-  new ApiReference(context);
-  new SnippetCommand(context);
-  new ShareCommand(context, projects);
+  return features;
 }
 
 export function deactivate() {}

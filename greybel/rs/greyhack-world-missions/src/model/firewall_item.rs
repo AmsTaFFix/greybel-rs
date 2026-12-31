@@ -5,14 +5,14 @@ pub enum FirewallAction {
     Deny,
 }
 
-/// `HwFirewallRule.Rule.Status`: whether a rule matches anything or one value.
+/// Grey Hack `HwFirewallRule.Rule.Status`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FirewallMatch {
     Any,
     Single,
 }
 
-/// `MissionConfig.FirewallItem`: a rule the mission adds to the main router's firewall.
+/// Grey Hack `MissionConfig.FirewallItem`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FirewallItem {
     pub action: FirewallAction,

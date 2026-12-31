@@ -18,22 +18,22 @@ Chunk[1:1-23:1][
 		]
 	]]
 	IfStatement[10:1-10:27][
-		IfShortcutClause[10:1-10:21][Identifier[10:4-10:5][x]
+		IfShorthandClause[10:1-10:21][Identifier[10:4-10:5][x]
 			AssignmentStatement[10:11-10:16][Identifier[10:11-10:12][y] = Literal[10:15-10:16][1]]
 		]
-		ElseShortcutClause[10:22-10:27][
+		ElseShorthandClause[10:22-10:27][
 			AssignmentStatement[10:22-10:27][Identifier[10:22-10:23][y] = Literal[10:26-10:27][2]]
 		}]
 	]
 	WhileStatement[11:1-15:10][BinaryExpression[11:7-11:13][Identifier[11:7-11:8][i] < Literal[11:11-11:13][10]]
 		AssignmentStatement[12:2-12:8][Identifier[12:2-12:3][i] = BinaryExpression[12:7-12:8][Identifier[12:2-12:3][i] + Literal[12:7-12:8][1]]]
 		IfStatement[13:2-13:25][
-			IfShortcutClause[13:2-13:25][BinaryExpression[13:5-13:11][Identifier[13:5-13:6][i] == Literal[13:10-13:11][5]]
+			IfShorthandClause[13:2-13:25][BinaryExpression[13:5-13:11][Identifier[13:5-13:6][i] == Literal[13:10-13:11][5]]
 				ContinueStatement[13:17-13:25]
 			]
 		]
 		IfStatement[14:2-14:22][
-			IfShortcutClause[14:2-14:22][BinaryExpression[14:5-14:11][Identifier[14:5-14:6][i] == Literal[14:10-14:11][8]]
+			IfShorthandClause[14:2-14:22][BinaryExpression[14:5-14:11][Identifier[14:5-14:6][i] == Literal[14:10-14:11][8]]
 				BreakStatement[14:17-14:22]
 			]
 		]

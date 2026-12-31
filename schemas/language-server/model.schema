@@ -1,0 +1,60 @@
+use typedef 1.0;
+use greybel;
+
+/// The `greybel` section of `workspace/configuration` and `workspace/didChangeConfiguration`; omitted settings use
+/// defaults.
+struct LanguageServerSettings {
+    /// How the server reads the source files, as `greybel.json` describes them.
+    source: SourceSettings = {},
+    /// The features the server provides.
+    features: FeatureSwitches = {},
+    /// The inlay hints the server shows.
+    @vscode_section("greybel.typeAnalyzer.inlayHints")
+    inlay_hints: InlayHintSwitches = {},
+}
+
+/// Language features the server provides or delegates to another extension.
+struct FeatureSwitches {
+    /// Formats documents.
+    @vscode_setting("greybel.formatter")
+    formatting: bool = true,
+    /// Completes names and paths.
+    @vscode_setting("greybel.autocomplete")
+    completion: bool = true,
+    /// Shows documentation in hovers.
+    @vscode_setting("greybel.hoverdocs")
+    hover_documentation: bool = true,
+    /// Reports syntax and type-analysis diagnostics.
+    @vscode_setting("greybel.diagnostic")
+    diagnostics: bool = true,
+}
+
+/// The kinds of inlay hints the server shows.
+struct InlayHintSwitches {
+    /// The inferred type after a variable's first assignment.
+    @vscode_setting("variableTypes")
+    variable_types: bool = true,
+    /// The parameter name before each argument of a call.
+    @vscode_setting("parameterNames")
+    parameter_names: bool = true,
+    /// The inferred type after a parameter without a documented type.
+    @vscode_setting("parameterTypes")
+    parameter_types: bool = true,
+    /// The inferred return type after a function's parameter list.
+    @vscode_setting("returnTypes")
+    return_types: bool = true,
+}
+
+/// The `initializationOptions` of `initialize`.
+struct InitializationOptions {
+    /// The dialect the server reads every document in.
+    dialect: Dialect = GreyScript,
+}
+
+/// Script dialects.
+@lower_case
+enum Dialect {
+    MiniScript,
+    Greybel,
+    GreyScript,
+}

@@ -1,6 +1,6 @@
-using Duplex;
 using GreyHackMessageHook.Game;
 using NetworkMessages;
+using Typeport.Duplex;
 
 namespace GreyHackMessageHook.Tests.Support;
 

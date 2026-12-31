@@ -1,0 +1,87 @@
+/// An asset of a `Check`: its path relative to the checked folder and the MD5 of its content as Grey Hack's `md5`
+/// computes it, 32 lowercase hexadecimal digits of the content's UTF-8 bytes.
+struct AssetHash {
+    path: string,
+    md5: string,
+}
+
+/// A command of Greybel's deploy script, the program that writes builds, imports and assets into Grey Hack. Greybel
+/// sends a batch of them as the input of the script's `user_input` prompt, in one line framed like a terminal
+/// extension batch: `ESC ] gb ;`, the header, `|`, the numbers, `|`, the strings, then BEL. The header is the minor of
+/// this schema, the compression (always 0) and the count of commands, decimal and separated by commas; the numbers and
+/// strings are the commands in the termbase codec. A line longer than 2 MiB of UTF-8 arrives in parts of at most
+/// 2 MiB: every part but the last starts with `+` and the last with `-`; the script responds to each part but the last
+/// with a prompt without responses.
+///
+/// The script executes the commands in order and stops at the first failure. Its next prompt carries a line of the
+/// same framing with one `Response` per command of the batch, inside `<size=0>` and `</size>`.
+///
+/// The script's program arguments are `--temporary-folder=<folder>`, the session's temporary folder, and
+/// `--record=<name>`, the name of the project's asset record; each is optional and never empty. Any other argument
+/// ends the script with a `Failure` progress line.
+union Command {
+    /// Reads the project's asset record `<folder>/<record>`, named by the `--record` argument, deletes the files it
+    /// lists that `files` doesn't, and compares the MD5 of each of `files` with the file in the game. The response is
+    /// `Check`.
+    Check { folder: string, files: list<AssetHash> },
+    /// Writes `content` to the file at `path`, creating the missing folders. A temporary file's `path` is relative to
+    /// the session's temporary folder, which `Cleanup` deletes; any other `path` is absolute. The response is
+    /// `Write`.
+    Write { path: string, content: string, is_temporary: bool },
+    /// Compiles the source at the absolute path `entry` with `shell.build` into the folder `destination`. The response
+    /// is `Compile`.
+    Compile { entry: string, destination: string, allow_import: bool },
+    /// Deletes the session's temporary folder. The response is `Cleanup`.
+    Cleanup,
+    /// Writes the record of the last `Check` to `<folder>/<record>`, one `<md5> <path>` line per asset, when
+    /// `folder` isn't empty, and prints the session's summary. The response is `Finish`; after that prompt the
+    /// script ends, whatever its input.
+    Finish { folder: string },
+    /// Prints `Plan` with `write_count`, the count of `Write` commands of the session, assets included, and
+    /// `compile_count`, the count of its `Compile` commands. Greybel sends it once the counts are known: first in the
+    /// batch after `Check`, or first in the session without assets. The response is `Plan`.
+    Plan { write_count: u32, compile_count: u32 },
+}
+
+/// The outcome of a command, in the order of the batch.
+union Response {
+    /// The indexes in `files` of the assets that are missing or differ from their MD5, and the paths, relative to the
+    /// folder, of the deleted files.
+    Check { changes: list<u32>, deletions: list<string> },
+    Write,
+    /// `path` is the compiled program.
+    Compile { path: string },
+    Cleanup,
+    Finish,
+    /// The command failed with `message`; the commands after it in the batch didn't run.
+    Failure { message: string },
+    /// A command after a failed one in the same batch.
+    Skip,
+    Plan,
+}
+
+/// A step of the deploy script, which it prints as a line framed like its responses, a batch of one `Progress`,
+/// followed by a sentence for the player watching its terminal. Greybel's message hook relays the line and removes it
+/// from the terminal's output.
+union Progress {
+    /// A `Check` found `change_count` assets missing or different and `match_count` as recorded.
+    Check { match_count: u32, change_count: u32 },
+    /// A `Check` deleted the asset at `path`, relative to the asset folder.
+    Deletion { path: string },
+    /// `character_count` UTF-16 units were written to the absolute `path`.
+    Write { path: string, character_count: u32 },
+    CompilationStart { entry: string },
+    /// `binary` is the absolute path of the compiled program.
+    CompilationEnd { binary: string },
+    /// The command named `command` (`check`, `write`, `compile`, `cleanup` or `finish`) failed with `reason`.
+    /// `command` is `arguments` when the script's program arguments are invalid; the script then ends.
+    Failure { command: string, reason: string },
+    /// The session's counts, at its end.
+    Completion { write_count: u32, match_count: u32, delete_count: u32, compile_count: u32 },
+    /// The session writes `write_count` files, assets included, and compiles `compile_count` programs; printed before
+    /// the first `Write`.
+    Plan { write_count: u32, compile_count: u32 },
+    /// A `Check` compared `compare_count` of its `asset_count` assets with their MD5; printed when the check starts,
+    /// before its deletions, and after each tenth of the assets.
+    Comparison { compare_count: u32, asset_count: u32 },
+}

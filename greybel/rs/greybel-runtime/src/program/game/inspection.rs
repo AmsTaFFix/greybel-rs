@@ -1,14 +1,15 @@
 use greyhack_message_hook_client::{DebugEntry, DebugFrame, DebugValue};
 
+use super::files::GameSourceTable;
 use crate::protocol::{
-    Evaluation, EvaluationFailure, InspectionFailure, Scope, SourceLocation, StackFrame, Variable,
+    Evaluation, EvaluationFailure, InspectionFailure, Scope, StackFrame, Variable,
 };
 
-/// Game stop state and editor references retained until resume.
 pub(super) struct GameInspection {
     frames: Vec<DebugFrame>,
     globals: Vec<DebugEntry>,
     references: Vec<Reference>,
+    sources: GameSourceTable,
 }
 
 enum Reference {
@@ -16,17 +17,21 @@ enum Reference {
     Globals,
     Value {
         value: DebugValue,
-        /// Optional expression for reading the value in the innermost frame.
         evaluate_name: Option<String>,
     },
 }
 
 impl GameInspection {
-    pub(super) fn new(frames: Vec<DebugFrame>, globals: Vec<DebugEntry>) -> Self {
+    pub(super) fn new(
+        frames: Vec<DebugFrame>,
+        globals: Vec<DebugEntry>,
+        sources: GameSourceTable,
+    ) -> Self {
         Self {
             frames,
             globals,
             references: Vec::new(),
+            sources,
         }
     }
 
@@ -37,12 +42,12 @@ impl GameInspection {
             .map(|(index, frame)| StackFrame {
                 id: u32::try_from(index).unwrap_or(u32::MAX),
                 name: frame.name.clone(),
-                location: Some(SourceLocation::in_game(&frame.filepath, frame.line_num)),
+                location: Some(self.sources.locate(&frame.filepath, frame.line_num)),
             })
             .collect()
     }
 
-    pub(super) fn scopes(&mut self, frame: u32) -> Result<Vec<Scope>, InspectionFailure> {
+    pub(super) fn create_scopes(&mut self, frame: u32) -> Result<Vec<Scope>, InspectionFailure> {
         let frame = frame as usize;
 
         if frame >= self.frames.len() {
@@ -61,7 +66,6 @@ impl GameInspection {
         ])
     }
 
-    /// Returns the reevaluation expression used to fetch children of a game-truncated referenced value.
     pub(super) fn children_expression(&self, reference: u32) -> Option<String> {
         match self.reference(reference).ok()? {
             Reference::Value {
@@ -72,7 +76,6 @@ impl GameInspection {
         }
     }
 
-    /// Replaces a referenced `DebugValue` with its full reevaluated value.
     pub(super) fn take_children(&mut self, reference: u32, value: DebugValue) {
         let index = (reference as usize).wrapping_sub(1);
 
@@ -81,7 +84,10 @@ impl GameInspection {
         }
     }
 
-    pub(super) fn variables(&mut self, reference: u32) -> Result<Vec<Variable>, InspectionFailure> {
+    pub(super) fn create_variables(
+        &mut self,
+        reference: u32,
+    ) -> Result<Vec<Variable>, InspectionFailure> {
         let entries: Vec<(DebugEntry, Option<String>)> = match self.reference(reference)? {
             Reference::Locals(frame) => self.frames[*frame]
                 .locals
@@ -120,13 +126,14 @@ impl GameInspection {
 
         Ok(entries
             .into_iter()
-            .map(|(entry, evaluate_name)| self.variable(entry.name, entry.value, evaluate_name))
+            .map(|(entry, evaluate_name)| {
+                self.create_variable(entry.name, entry.value, evaluate_name)
+            })
             .collect())
     }
 
-    /// Creates a protocol evaluation and reference for an expression result.
-    pub(super) fn evaluation(&mut self, value: DebugValue, code: &str) -> Evaluation {
-        let reference = self.value_reference(&value, Some(format!("({code})")));
+    pub(super) fn create_evaluation(&mut self, value: DebugValue, code: &str) -> Evaluation {
+        let reference = self.register_value_reference(&value, Some(format!("({code})")));
 
         Evaluation {
             value: value.text,
@@ -135,14 +142,13 @@ impl GameInspection {
         }
     }
 
-    /// Creates a protocol variable and reference from its current value and optional read expression.
-    pub(super) fn variable(
+    pub(super) fn create_variable(
         &mut self,
         name: String,
         value: DebugValue,
         evaluate_name: Option<String>,
     ) -> Variable {
-        let reference = self.value_reference(&value, evaluate_name.clone());
+        let reference = self.register_value_reference(&value, evaluate_name.clone());
 
         Variable {
             name,
@@ -153,8 +159,7 @@ impl GameInspection {
         }
     }
 
-    /// Builds assignments for innermost locals, globals, or referenced collection entries; rejects other scopes.
-    pub(super) fn assignable(
+    pub(super) fn resolve_assignment_target(
         &self,
         reference: u32,
         name: &str,
@@ -186,7 +191,11 @@ impl GameInspection {
         }
     }
 
-    fn value_reference(&mut self, value: &DebugValue, evaluate_name: Option<String>) -> u32 {
+    fn register_value_reference(
+        &mut self,
+        value: &DebugValue,
+        evaluate_name: Option<String>,
+    ) -> u32 {
         if value.children.is_empty() && !(value.truncated && evaluate_name.is_some()) {
             return 0;
         }

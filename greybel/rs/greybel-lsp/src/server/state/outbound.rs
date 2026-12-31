@@ -5,18 +5,22 @@ use rustc_hash::FxHashMap;
 use crate::message::{Message, Notification, Request, RequestId};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::server) enum Expectation {
+pub(in crate::server) enum AwaitedResponse {
     Configuration,
     FileSearch,
+    /// Folders to retry with `custom/find-files` if the client rejects `custom/find-folder-files`; empty after the
+    /// fallback request.
+    FolderSearch(Vec<Uri>),
+    ProjectSearch,
     Read(Uri),
-    ProjectFile(Uri),
+    Registration,
 }
 
 #[derive(Debug, Default)]
 pub(in crate::server) struct Outbound {
     messages: Vec<Message>,
     next_id: i64,
-    awaited_responses: FxHashMap<RequestId, Expectation>,
+    awaited_responses: FxHashMap<RequestId, AwaitedResponse>,
 }
 
 impl Outbound {
@@ -27,7 +31,7 @@ impl Outbound {
     pub(in crate::server) fn request<R: LspRequest>(
         &mut self,
         params: R::Params,
-        expectation: Expectation,
+        expectation: AwaitedResponse,
     ) {
         let id = RequestId::Number(self.next_id);
 
@@ -42,7 +46,7 @@ impl Outbound {
             .push(Message::Notification(Notification::new::<N>(params)));
     }
 
-    pub(in crate::server) fn resolve(&mut self, id: &RequestId) -> Option<Expectation> {
+    pub(in crate::server) fn resolve(&mut self, id: &RequestId) -> Option<AwaitedResponse> {
         self.awaited_responses.remove(id)
     }
 

@@ -1,6 +1,7 @@
 {
   "type": "metaMail",
   "extends": "map",
+  "classID": "MetaMail",
   "definitions": {
     "delete": {
       "id": "delete_mail",

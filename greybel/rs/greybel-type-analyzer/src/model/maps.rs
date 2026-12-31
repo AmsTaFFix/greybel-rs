@@ -1,9 +1,10 @@
 use indexmap::IndexMap;
 use meta_utils::BaseType;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{
-    CallContextId, CustomType, KeyRef, MapData, MapId, MapOrigin, SemanticModel, SlotId, SlotList,
+    CallContextId, CustomType, DocumentIndex, Key, KeyRef, MapData, MapId, MapOrigin,
+    SemanticModel, Site, SlotId, SlotList, TypeDefinition, TypeNameId, TypeNameKind, TypeScope,
 };
 use crate::types::{ApiFunction, TypeId, TypeTable};
 
@@ -11,6 +12,10 @@ impl SemanticModel {
     #[must_use]
     pub fn map(&self, id: MapId) -> &MapData {
         &self.maps[id.index()]
+    }
+
+    pub(crate) fn add_dynamic_write(&mut self, id: MapId, site: Site) {
+        self.maps[id.index()].dynamic_write.get_or_insert(site);
     }
 
     pub(crate) fn map_count(&self) -> usize {
@@ -52,8 +57,22 @@ impl SemanticModel {
             entries: IndexMap::default(),
             dynamic_key,
             dynamic_value,
+            dynamic_write: None,
         });
         self.map_ids.insert((origin, context), id);
+
+        if let MapOrigin::Scope(scope) = origin {
+            let variables = &self.variables[scope.index()];
+            let names = &self.names;
+            let entries = &mut self.maps[id.index()].entries;
+
+            for (&name, &slot) in variables {
+                entries.insert(
+                    Key::String(names[name.index()].clone().into_boxed_str()),
+                    slot,
+                );
+            }
+        }
 
         id
     }
@@ -78,6 +97,12 @@ impl SemanticModel {
     }
 
     pub(crate) fn insert_entry(&mut self, map: MapId, key: KeyRef<'_>) -> SlotId {
+        if let (MapOrigin::Scope(scope), Some(name)) = (self.map(map).origin, key.as_str()) {
+            let name = self.insert_name(name);
+
+            return self.insert_variable_by_id(scope, name);
+        }
+
         if let Some(&slot) = self.maps[map.index()].entries.get(&key) {
             return slot;
         }
@@ -156,13 +181,125 @@ impl SemanticModel {
         slots
     }
 
-    pub fn custom_types(&self) -> impl Iterator<Item = &CustomType> {
-        self.custom_types.values()
+    #[must_use]
+    pub(crate) fn override_slots(&self, types: &TypeTable, slots: &[SlotId]) -> Vec<SlotId> {
+        let mut owners: Vec<(MapId, KeyRef<'_>)> = self
+            .class_maps()
+            .flat_map(|map| {
+                self.map(map)
+                    .entries
+                    .iter()
+                    .filter(|&(key, slot)| slots.contains(slot) && Self::is_member(key))
+                    .map(move |(key, _)| (map, key.as_key_ref()))
+            })
+            .collect();
+        let mut slots = slots.to_vec();
+
+        if owners.is_empty() {
+            return slots;
+        }
+
+        let chains: FxHashMap<MapId, Vec<MapId>> = self
+            .class_maps()
+            .map(|map| (map, self.isa_chain(types, map)))
+            .collect();
+        let mut next = 0;
+
+        while let Some(&(owner, key)) = owners.get(next) {
+            next += 1;
+
+            let ancestors = &chains[&owner];
+
+            for (&map, chain) in &chains {
+                let Some(&slot) = self.map(map).entries.get(&key) else {
+                    continue;
+                };
+                let is_related = chain.contains(&owner) || ancestors.contains(&map);
+
+                if is_related && !owners.contains(&(map, key)) {
+                    owners.push((map, key));
+
+                    if !slots.contains(&slot) {
+                        slots.push(slot);
+                    }
+                }
+            }
+        }
+
+        slots
     }
 
     #[must_use]
-    pub fn custom_type(&self, name: &str) -> Option<&CustomType> {
-        self.custom_types.get(name)
+    pub(crate) fn subclass_slots(
+        &self,
+        types: &TypeTable,
+        receivers: &[MapId],
+        key: &str,
+    ) -> Vec<SlotId> {
+        let key = KeyRef::String(key);
+
+        self.class_maps()
+            .filter(|map| !receivers.contains(map))
+            .filter_map(|map| {
+                let slot = *self.map(map).entries.get(&key)?;
+                let chain = self.isa_chain(types, map);
+
+                receivers
+                    .iter()
+                    .any(|receiver| chain.contains(receiver))
+                    .then_some(slot)
+            })
+            .collect()
+    }
+
+    pub(crate) fn member_entries(&self) -> FxHashMap<SlotId, (MapId, &str)> {
+        self.class_maps()
+            .flat_map(|map| {
+                self.map(map)
+                    .entries
+                    .iter()
+                    .filter_map(move |(key, &slot)| {
+                        let name = key.as_key_ref().as_str()?;
+
+                        Self::is_member(key).then_some((slot, (map, name)))
+                    })
+            })
+            .collect()
+    }
+
+    pub(crate) fn owner_name(&self, map: MapId) -> Option<&str> {
+        let class = match self.map(map).origin {
+            MapOrigin::Instance(class) => class,
+            _ => map,
+        };
+
+        self.class_name(class)
+    }
+
+    fn class_maps(&self) -> impl Iterator<Item = MapId> + use<'_> {
+        self.maps().filter(|&map| {
+            matches!(
+                self.map(map).origin,
+                MapOrigin::Literal(_) | MapOrigin::New(_) | MapOrigin::Instance(_)
+            )
+        })
+    }
+
+    fn is_member(key: &Key) -> bool {
+        key.as_key_ref().as_str().is_some() && !key.as_key_ref().is_isa()
+    }
+
+    pub fn custom_types(&self) -> impl Iterator<Item = &CustomType> {
+        self.custom_types.iter()
+    }
+
+    #[must_use]
+    pub fn custom_type(&self, document: DocumentIndex, name: &str) -> Option<&CustomType> {
+        let id = self
+            .type_scope
+            .find_kind(document, name, TypeNameKind::Custom)?;
+
+        self.custom_type_of(self.type_scope.get(id).map?)
     }
 
     #[must_use]
@@ -171,6 +308,40 @@ impl SemanticModel {
     }
 
     pub(crate) fn add_custom_type(&mut self, ty: CustomType) {
-        self.custom_types.insert(ty.name.clone(), ty);
+        self.custom_types.push(ty);
+    }
+
+    #[must_use]
+    pub fn type_scope(&self) -> &TypeScope {
+        &self.type_scope
+    }
+
+    pub(crate) fn type_scope_mut(&mut self) -> &mut TypeScope {
+        &mut self.type_scope
+    }
+
+    #[must_use]
+    pub fn class_name(&self, map: MapId) -> Option<&str> {
+        self.class_declaration(map)
+            .map(|id| self.type_scope.get(id).name.as_str())
+    }
+
+    #[must_use]
+    pub fn class_declaration(&self, map: MapId) -> Option<TypeNameId> {
+        self.class_declarations.get(&map).copied()
+    }
+
+    pub(crate) fn add_class_declaration(&mut self, map: MapId, id: TypeNameId) {
+        self.class_declarations.insert(map, id);
+    }
+
+    /// The `type` statements of every analyzed document, in document and source order.
+    #[must_use]
+    pub fn type_definitions(&self) -> &[TypeDefinition] {
+        &self.type_definitions
+    }
+
+    pub(crate) fn add_type_definition(&mut self, definition: TypeDefinition) {
+        self.type_definitions.push(definition);
     }
 }

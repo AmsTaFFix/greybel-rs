@@ -1,12 +1,9 @@
-//! Network construction from an explicit layout, including copied Grey Hack networks.
-
 use greyhack_world_core::{
     ComputerId, LanPlace, LayoutFailure, NetworkDraft, Result, RouterId, WorldError,
 };
 
-use crate::{DeviceLayout, ForwardLayout, NetworkGeneration, NetworkLayout};
+use crate::{DeviceLayout, ForwardLayout, NetworkGenerationService, NetworkLayout};
 
-/// Mutable indexes and generated entities of an explicit layout.
 #[derive(Default)]
 struct LayoutBuilder<'a> {
     nodes: Vec<ComputerId>,
@@ -19,7 +16,7 @@ struct LayoutBuilder<'a> {
 impl<'a> LayoutBuilder<'a> {
     async fn add_node(
         &mut self,
-        generation: &NetworkGeneration,
+        generation: &NetworkGenerationService,
         network: greyhack_world_core::NetworkId,
         index: usize,
         node: &'a crate::LanNodeLayout,
@@ -40,7 +37,7 @@ impl<'a> LayoutBuilder<'a> {
                 ports,
                 forwards,
             } => {
-                let place = parent.map(LanPlace::device_under);
+                let place = parent.map(LanPlace::new_device);
                 let mut draft_with_choices = draft.clone();
 
                 generation
@@ -56,7 +53,7 @@ impl<'a> LayoutBuilder<'a> {
                 for port in ports {
                     let library = generation
                         .files
-                        .library_row(port.service.library_kind(), &port.version)
+                        .resolve_library_row(port.service.library_kind(), &port.version)
                         .await?;
 
                     generation
@@ -80,7 +77,7 @@ impl<'a> LayoutBuilder<'a> {
                 };
 
                 generation
-                    .add_hub(network, &LanPlace::device_under(parent))
+                    .add_hub(network, &LanPlace::new_device(parent))
                     .await?
             }
             DeviceLayout::Computer(draft) => {
@@ -89,7 +86,7 @@ impl<'a> LayoutBuilder<'a> {
                         index,
                     }));
                 };
-                let place = LanPlace::computer_under(parent, main, &node.gateway);
+                let place = LanPlace::new_computer(parent, main, &node.gateway);
                 let mut draft_with_choices = draft.clone();
 
                 generation
@@ -105,7 +102,7 @@ impl<'a> LayoutBuilder<'a> {
                 if let Some(smart) = &draft.smart {
                     generation
                         .appliances
-                        .save_smart(computer, Some(smart))
+                        .save_smart_settings(computer, Some(smart))
                         .await?;
                 }
 
@@ -123,8 +120,7 @@ impl<'a> LayoutBuilder<'a> {
     }
 }
 
-/// Explicit-layout construction.
-impl NetworkGeneration {
+impl NetworkGenerationService {
     pub async fn add_network_layout(
         &self,
         layout: &NetworkLayout,
@@ -155,7 +151,7 @@ impl NetworkGeneration {
             self.npcs.set_network_admin(network, None, admin).await?;
         }
 
-        if layout.disabled {
+        if layout.inactive {
             self.networks.disable_network(network, true).await?;
         }
 
@@ -175,7 +171,7 @@ impl NetworkGeneration {
             .main
             .filter(|_| matches!(layout.nodes[0].device, DeviceLayout::Router { .. }))
         else {
-            return Err(WorldError::Layout(LayoutFailure::FirstNodeNotRouter));
+            return Err(WorldError::Layout(LayoutFailure::InvalidFirstNode));
         };
 
         for (router, forwards) in builder.tables {
@@ -183,7 +179,7 @@ impl NetworkGeneration {
                 .await?;
         }
 
-        if layout.rental_admin {
+        if layout.has_rental_admin {
             self.jobs
                 .spawn_rental_admin(&layout.public_ip, network)
                 .await?;

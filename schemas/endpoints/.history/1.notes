@@ -1,0 +1,13 @@
+# 1.0
+
++ const REPOSITORY
++ const GITHUB_REPOSITORY
++ const RELEASE_FEED
++ const LOGO
++ const FAVICON
++ const HOME_SITE
++ const EDITOR_SITE
++ const DOCUMENTATION_SITE
++ const MARKETPLACE_PAGE
++ const OPEN_VSX_PAGE
++ const NPM_CDN

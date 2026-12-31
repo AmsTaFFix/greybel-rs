@@ -4,15 +4,25 @@ expression: out
 input_file: greybel-transpiler/tests/fixtures/greybel/scripts/export.src
 ---
 === default
-#import {twice, count} from "../dependencies/exported.src";
+#import {twice, count, Dog, Box} from "../dependencies/exported.src";
 print(twice(count))
+print([Dog.create.classID,Box.create.hasIndex("classID")])
 === uglify
 globals.I=globals
-#import {twice, count} from "../dependencies/exported.src";
+#import {twice, count, Dog, Box} from "../dependencies/exported.src";
 print(J(K))
+print([L.create.classID,M.create.hasIndex("classID")])
 === beautify
-#import {twice, count} from "../dependencies/exported.src";
+#import {twice, count, Dog, Box} from "../dependencies/exported.src";
 print twice(count)
+print [
+	Dog.create.classID,
+	Box.create.hasIndex("classID"),
+]
 === beautify, dev mode, keep parentheses, 10 spaces
-#import {twice, count} from "../dependencies/exported.src";
+#import {twice, count, Dog, Box} from "../dependencies/exported.src";
 print(twice(count))
+print([
+          Dog.create.classID,
+          Box.create.hasIndex("classID"),
+])

@@ -1,5 +1,5 @@
 <Solution>
-  <!-- The plugin builds only in its own configurations (Release-/Debug-BepInEx5/6); the tests build its Debug-BepInEx5. -->
+  <!-- The plugin builds only in its BepInEx configurations; the tests build Debug-BepInEx5. -->
   <Project Path="src/GreyHackMessageHook.csproj">
     <Build Project="false" />
   </Project>

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using AssetsTools.NET;
 using AssetsTools.NET.Extra;
 
@@ -31,9 +32,12 @@ internal sealed class GameData
 
     public IReadOnlyList<(string Path, GameAsset? Asset)> Resources { get; }
 
+    public string ManagedFolder { get; }
+
     public GameData(string folder, string cache)
     {
-        manager.MonoTempGenerator = new MonoCecilTempGenerator(Path.Combine(folder, "Managed"));
+        ManagedFolder = Path.Combine(folder, "Managed");
+        manager.MonoTempGenerator = new MonoCecilTempGenerator(ManagedFolder);
         foreach (string name in SerializedFiles)
         {
             string path = Path.Combine(folder, name);
@@ -103,6 +107,46 @@ internal sealed class GameData
         }
     }
 
+    /// <summary><c>GameObject.m_Tag</c> numbers custom tags from <see cref="FirstCustomTag"/>.</summary>
+    public IReadOnlyList<string> GetTags()
+    {
+        AssetsFileInstance globals = files.Single(file => file.name == "globalgamemanagers");
+        AssetFileInfo tagManager = globals.file.GetAssetsOfType(AssetClassID.TagManager).Single();
+        return manager
+            .GetBaseField(globals, tagManager)["tags.Array"]
+            .Children.Select(tag => tag.AsString)
+            .ToList();
+    }
+
+    /// <summary><c>anisotropicTextures</c>: 0 off, 1 per texture, 2 forced on.</summary>
+    public JsonObject GetTextureQuality()
+    {
+        AssetsFileInstance globals = files.Single(file => file.name == "globalgamemanagers");
+        AssetFileInfo quality = globals.file.GetAssetsOfType(AssetClassID.QualitySettings).Single();
+        AssetTypeValueField fields = manager.GetBaseField(globals, quality);
+        return new JsonObject
+        {
+            ["currentQuality"] = fields["m_CurrentQuality"].AsInt,
+            ["levels"] = new JsonArray(
+                fields["m_QualitySettings.Array"]
+                    .Children.Select(level =>
+                        (JsonNode?)
+                            new JsonObject
+                            {
+                                ["name"] = level["name"].AsString,
+                                ["anisotropicTextures"] = level["anisotropicTextures"].AsInt,
+                                ["textureLimit"] = level.Get("globalTextureMipmapLimit").IsDummy
+                                    ? level["masterTextureLimit"].AsInt
+                                    : level["globalTextureMipmapLimit"].AsInt,
+                            }
+                    )
+                    .ToArray()
+            ),
+        };
+    }
+
+    public const int FirstCustomTag = 20000;
+
     public IEnumerable<GameAsset> GetResources(string path) =>
         Resources
             .Where(resource => resource.Path == path && resource.Asset != null)
@@ -123,4 +167,83 @@ internal sealed class GameData
         }
         return (width, height, topDown);
     }
+
+    /// <summary>Rows start at the top of the sprite's fractional texture rectangle.</summary>
+    public (int Width, int Height, byte[] Bgra) ReadSpritePixels(GameAsset sprite)
+    {
+        var (texture, rect) = FindSpriteTexture(sprite);
+        var (width, height, bgra) = ReadPixels(texture);
+        float x = rect["x"].AsFloat;
+        float y = rect["y"].AsFloat;
+        int left = (int)MathF.Floor(x);
+        int bottom = (int)MathF.Floor(y);
+        int spriteWidth = (int)MathF.Ceiling(x + rect["width"].AsFloat) - left;
+        int spriteHeight = (int)MathF.Ceiling(y + rect["height"].AsFloat) - bottom;
+        byte[] pixels = new byte[spriteWidth * spriteHeight * 4];
+        for (int row = 0; row < spriteHeight; row++)
+        {
+            int sourceRow = height - bottom - spriteHeight + row;
+            Buffer.BlockCopy(
+                bgra,
+                (sourceRow * width + left) * 4,
+                pixels,
+                row * spriteWidth * 4,
+                spriteWidth * 4
+            );
+        }
+        return (spriteWidth, spriteHeight, pixels);
+    }
+
+    public AssetTypeValueField FindSpriteTextureRect(GameAsset sprite) =>
+        FindSpriteTexture(sprite).Rect;
+
+    /// <summary><c>FilterMode</c>: 0 point, 1 bilinear, 2 trilinear.</summary>
+    public JsonObject DescribeSpriteTexture(GameAsset sprite)
+    {
+        var (texture, _) = FindSpriteTexture(sprite);
+        AssetTypeValueField settings = texture.Fields["m_TextureSettings"];
+        return new JsonObject
+        {
+            ["width"] = texture.Fields["m_Width"].AsInt,
+            ["height"] = texture.Fields["m_Height"].AsInt,
+            ["mipCount"] = texture.Fields["m_MipCount"].AsInt,
+            ["filterMode"] = settings["m_FilterMode"].AsInt,
+            ["mipBias"] = AssetFieldReader.ExtractNumber(settings["m_MipBias"]),
+            ["anisotropy"] = settings["m_Aniso"].AsInt,
+        };
+    }
+
+    /// <summary>A sprite packed into an atlas stores its texture and rectangle under its render data key.</summary>
+    private (GameAsset Texture, AssetTypeValueField Rect) FindSpriteTexture(GameAsset sprite)
+    {
+        AssetTypeValueField renderData = sprite.Fields["m_RD"];
+        GameAsset? texture = Dereference(sprite, renderData["texture"]);
+        AssetTypeValueField rect = renderData["textureRect"];
+        if (texture == null)
+        {
+            GameAsset atlas =
+                Dereference(sprite, sprite.Fields["m_SpriteAtlas"])
+                ?? throw new InvalidDataException($"the sprite {sprite.Name} has no texture");
+            AssetTypeValueField key = sprite.Fields["m_RenderDataKey"];
+            AssetTypeValueField entry = atlas
+                .Fields["m_RenderDataMap.Array"]
+                .Children.First(pair => IsSameRenderDataKey(pair["first"], key))["second"];
+            texture =
+                Dereference(atlas, entry["texture"])
+                ?? throw new InvalidDataException($"the atlas of {sprite.Name} has no texture");
+            rect = entry["textureRect"];
+        }
+        return (texture, rect);
+    }
+
+    private static bool IsSameRenderDataKey(
+        AssetTypeValueField first,
+        AssetTypeValueField second
+    ) =>
+        first["second"].AsLong == second["second"].AsLong
+        && Enumerable
+            .Range(0, 4)
+            .All(index =>
+                first["first"][$"data[{index}]"].AsUInt == second["first"][$"data[{index}]"].AsUInt
+            );
 }

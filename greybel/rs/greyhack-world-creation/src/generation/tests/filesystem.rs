@@ -7,14 +7,14 @@ fn should_inherit_open_folder_permissions_for_generated_content() {
     build_filesystem(&mut computer);
 
     let fs = &mut computer.filesystem;
-    let lib = fs.folder("/lib", false).unwrap();
+    let lib = fs.find_folder("/lib", false).unwrap();
 
-    fs.node_mut(lib).permissions = perms("drwxrwxrwx");
+    fs.node_mut(lib).permissions = parse_permissions("drwxrwxrwx");
 
     add_libraries(&mut computer, ["test.so".to_owned()]);
 
     let fs = &computer.filesystem;
-    let library = fs.file("/lib/test.so", false).unwrap();
+    let library = fs.find_file("/lib/test.so", false).unwrap();
 
     assert_eq!(fs.node(library).permissions.as_str(), "-rwxrwxrwx");
 
@@ -23,13 +23,13 @@ fn should_inherit_open_folder_permissions_for_generated_content() {
     build_filesystem(&mut computer);
 
     let fs = &mut computer.filesystem;
-    let var = fs.folder("/var", false).unwrap();
+    let var = fs.find_folder("/var", false).unwrap();
 
-    fs.node_mut(var).permissions = perms("drwxrwxrwx");
+    fs.node_mut(var).permissions = parse_permissions("drwxrwxrwx");
 
     inherit_open_system_log_permissions(fs);
 
-    let log = fs.file("/var/system.log", false).unwrap();
+    let log = fs.find_file("/var/system.log", false).unwrap();
 
     assert_eq!(fs.node(log).permissions.as_str(), "-rwxrwxrwx");
 }

@@ -1,5 +1,3 @@
-//! The game's terminal split_rule its output into lines.
-
 use text_mesh_core::{LineLimits, LineSplitRule, TerminalOutput};
 
 #[test]
@@ -78,7 +76,7 @@ fn should_cut_a_line_over_the_limits_into_pieces_of_the_text_limit() {
         text_per_line: 100,
         tags_per_line: Some(50),
     };
-    let lengths = |text: &str| -> Vec<usize> {
+    let measure_line_lengths = |text: &str| -> Vec<usize> {
         TerminalOutput::new(text)
             .with_split_rule(LineSplitRule::Limits(limits))
             .lines()
@@ -87,7 +85,7 @@ fn should_cut_a_line_over_the_limits_into_pieces_of_the_text_limit() {
             .collect()
     };
 
-    assert_eq!(lengths(&"x".repeat(250)), [100, 100, 50]);
-    assert_eq!(lengths(&"<b>x</b>".repeat(10)), [80]);
-    assert_eq!(lengths(&"<b>x</b>".repeat(20)), [100, 60]);
+    assert_eq!(measure_line_lengths(&"x".repeat(250)), [100, 100, 50]);
+    assert_eq!(measure_line_lengths(&"<b>x</b>".repeat(10)), [80]);
+    assert_eq!(measure_line_lengths(&"<b>x</b>".repeat(20)), [100, 60]);
 }

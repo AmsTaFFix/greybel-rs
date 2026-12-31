@@ -1,0 +1,57 @@
+name: Marketplaces
+
+# Publishes a released greybel-vs VSIX to the Visual Studio Marketplace and Open VSX. The release workflow calls it after
+# `finish`; run it by hand to publish a release again.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The greybel-vs release tag, such as greybel-vs/v4.0.0.
+        type: string
+        required: true
+      ref:
+        description: The commit to check out, such as the release commit (default the run's).
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The greybel-vs release tag, such as greybel-vs/v4.0.0.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: marketplaces
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          node: 'true'
+      - name: Download the release's VSIX
+        run: gh release download "${{ inputs.tag }}" --pattern '*.vsix' --dir out/vsix
+      - name: Publish to the Visual Studio Marketplace
+        working-directory: apps/ts/greybel-vs
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          for file in ../../../out/vsix/*.vsix; do
+            pnpm exec vsce publish --skip-duplicate --packagePath "$file"
+          done
+      - name: Publish to Open VSX
+        working-directory: apps/ts/greybel-vs
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          for file in ../../../out/vsix/*.vsix; do
+            pnpm exec ovsx publish "$file" --skip-duplicate
+          done

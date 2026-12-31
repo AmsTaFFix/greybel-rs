@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::library;
+use super::find_library;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::MetaLibIsPatched;
@@ -11,7 +11,7 @@ pub fn is_patched(
     this: &Value,
     #[default(0)] getdate: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let Some(library) = library(vm, this) else {
+    let Some(library) = find_library(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -28,6 +28,6 @@ pub fn is_patched(
     Ok(respond(
         vm,
         server(vm)?.send_meta_lib_is_patched(&message),
-        |_, state| state.response(),
+        |_, state| state.into_value(),
     ))
 }

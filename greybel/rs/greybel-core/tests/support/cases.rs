@@ -4,7 +4,7 @@ use greybel_core::{Ast, ColumnSettings, Dialect, NodeId, ParserOptions, Version}
 use greybel_symbols::names::UNNAMED_SOURCE;
 use serde::Serialize;
 use serde_json::Value;
-use support::outputs::{Setup, columns, lexer, parser};
+use support::outputs::{DialectSetup, read_columns, run_lexer, run_parser};
 
 use crate::support;
 
@@ -14,30 +14,28 @@ pub struct Case {
     pub output: Value,
 }
 
-/// TypeScript fixture setup: MiniScript 1.6 with no file name or environment.
-pub const MINISCRIPT: Setup = Setup {
+pub const MINISCRIPT: DialectSetup = DialectSetup {
     name: "miniscript",
     options: |_| ParserOptions {
         version: Version::V1_6,
         ..ParserOptions::new(Dialect::MiniScript)
     },
-    extras: |_, _| BTreeMap::new(),
+    extra_outputs: |_, _| BTreeMap::new(),
 };
 
-pub const GREYBEL: Setup = Setup {
+pub const GREYBEL: DialectSetup = DialectSetup {
     name: "greybel",
-    options: |case| case_options(Dialect::Greybel, case),
-    extras: greybel_extras,
+    options: |case| create_case_options(Dialect::Greybel, case),
+    extra_outputs: collect_greybel_extras,
 };
 
-pub const GREYSCRIPT: Setup = Setup {
+pub const GREYSCRIPT: DialectSetup = DialectSetup {
     name: "greyscript",
-    options: |case| case_options(Dialect::GreyScript, case),
-    extras: greyscript_extras,
+    options: |case| create_case_options(Dialect::GreyScript, case),
+    extra_outputs: collect_greyscript_extras,
 };
 
-/// Builds parser options for `dialect` using the fixture's file name and environment.
-pub fn case_options(dialect: Dialect, case: &Value) -> ParserOptions {
+pub fn create_case_options(dialect: Dialect, case: &Value) -> ParserOptions {
     let environment = case["env"]
         .as_object()
         .into_iter()
@@ -63,7 +61,7 @@ pub fn dump(ast: &Ast, ids: &[NodeId], columns: ColumnSettings) -> Vec<String> {
     ids.iter().map(|&id| ast.dump(id, columns)).collect()
 }
 
-pub fn greybel_extras(ast: &Ast, columns: ColumnSettings) -> BTreeMap<String, Vec<String>> {
+pub fn collect_greybel_extras(ast: &Ast, columns: ColumnSettings) -> BTreeMap<String, Vec<String>> {
     BTreeMap::from([
         ("imports".to_owned(), dump(ast, &ast.imports, columns)),
         ("includes".to_owned(), dump(ast, &ast.includes, columns)),
@@ -71,18 +69,21 @@ pub fn greybel_extras(ast: &Ast, columns: ColumnSettings) -> BTreeMap<String, Ve
     ])
 }
 
-pub fn greyscript_extras(ast: &Ast, columns: ColumnSettings) -> BTreeMap<String, Vec<String>> {
-    let mut extras = greybel_extras(ast, columns);
+pub fn collect_greyscript_extras(
+    ast: &Ast,
+    columns: ColumnSettings,
+) -> BTreeMap<String, Vec<String>> {
+    let mut extra_outputs = collect_greybel_extras(ast, columns);
 
-    extras.insert(
+    extra_outputs.insert(
         "nativeImports".to_owned(),
         dump(ast, &ast.native_imports, columns),
     );
 
-    extras
+    extra_outputs
 }
 
-pub fn inputs(dialect: &Setup) -> Vec<Value> {
+pub fn read_inputs(dialect: &DialectSetup) -> Vec<Value> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
         .join(dialect.name)
@@ -92,9 +93,8 @@ pub fn inputs(dialect: &Setup) -> Vec<Value> {
     serde_json::from_str(&text).expect("inputs are valid JSON")
 }
 
-/// Returns lexer and parser cases for the dialect's inputs, with lexer cases first.
-pub fn outputs(dialect: &Setup) -> (Vec<Case>, Vec<Case>) {
-    inputs(dialect)
+pub fn build_outputs(dialect: &DialectSetup) -> (Vec<Case>, Vec<Case>) {
+    read_inputs(dialect)
         .into_iter()
         .map(|input| {
             let output = if input["kind"] == "lexer" {
@@ -102,9 +102,9 @@ pub fn outputs(dialect: &Setup) -> (Vec<Case>, Vec<Case>) {
                 let grammar = (dialect.options)(&input).grammar();
                 let unsafe_mode = input["unsafe"].as_bool().unwrap_or(false);
 
-                lexer(content, grammar, columns(&input), unsafe_mode)
+                run_lexer(content, grammar, read_columns(&input), unsafe_mode)
             } else {
-                parser(&input, dialect)
+                run_parser(&input, dialect)
             };
 
             Case { input, output }

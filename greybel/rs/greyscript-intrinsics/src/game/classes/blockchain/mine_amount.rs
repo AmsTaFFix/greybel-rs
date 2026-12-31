@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::{blockchain, figure};
+use super::{create_figure_value, find_blockchain};
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::BlockchainAmountMined;
@@ -11,7 +11,7 @@ pub fn amount_mined(
     this: &Value,
     #[name = "coinName"] name: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let (Some(name), Some(blockchain)) = (name.as_str(), blockchain(vm, this)) else {
+    let (Some(name), Some(blockchain)) = (name.as_str(), find_blockchain(vm, this)) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = BlockchainAmountMined {
@@ -23,6 +23,6 @@ pub fn amount_mined(
     Ok(respond(
         vm,
         server(vm)?.send_blockchain_amount_mined(&message),
-        |_, amount| figure("amount_mined", amount),
+        |_, amount| create_figure_value("amount_mined", amount),
     ))
 }

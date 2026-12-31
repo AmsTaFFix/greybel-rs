@@ -53,9 +53,7 @@ impl NameList {
         })[self as usize]
     }
 
-    /// Replaces the bundled lists with the game's own texts. The bundle stores the lists in a shuffled order, so the
-    /// seeded draws from them (`WordGenerator.GetNombre`, `MarkovNameGenerator.NextName`) only match the game's when
-    /// its texts are used. Returns `false` and changes nothing when the lists were already replaced or read.
+    /// The bundle's lists are shuffled, so seeded draws match the game only when its own texts are used.
     pub fn replace_texts(texts: impl IntoIterator<Item = (Self, String)>) -> bool {
         if ENTRIES.get().is_some() {
             return false;
@@ -71,9 +69,8 @@ impl NameList {
             .is_ok()
     }
 
-    /// The list the game loads as resource `name` (`TextFiles/Names/<name>`).
     #[must_use]
-    pub fn of_resource(name: &str) -> Option<Self> {
+    pub fn from_resource(name: &str) -> Option<Self> {
         Some(match name {
             "male-names" => Self::MaleNames,
             "female-names" => Self::FemaleNames,

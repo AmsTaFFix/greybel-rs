@@ -1,25 +1,23 @@
 import { memo } from 'preact/compat';
 
-import { Block } from '../protocol.generated.js';
+import { Block } from '../api-reference.client.generated.js';
 import { BlockText } from '../state/block-text.js';
 import type { ChapterContent } from '../state/use-guide.js';
 import { Description } from './description.js';
 
-/** A part of a chapter: one of its level-2 headings and the blocks up to the next. */
 export interface ChapterPart {
   readonly anchor: string;
   readonly title: string;
   readonly blocks: readonly Block[];
-  /** The part's text, in lowercase, as the guide's search reads it. */
+  /** Lowercase, as the guide's search reads it. */
   readonly text: string;
 }
 
-/** A chapter split at its level-2 headings into a lead and parts, with heading anchors and searchable text. */
 export class ChapterStructure {
   readonly anchor: string;
   readonly title: string;
   readonly lead: readonly Block[];
-  /** The title and the lead's text, in lowercase, as the guide's search reads them. */
+  /** Lowercase, as the guide's search reads them. */
   readonly leadText: string;
   readonly parts: readonly ChapterPart[];
   readonly headingIds: ReadonlyMap<Block, string>;

@@ -1,5 +1,3 @@
-//! Persistence of the core: connection handling, schemas, and one repository per table area.
-
 mod computers;
 mod database;
 mod hardware;
@@ -14,7 +12,7 @@ pub mod world_meta;
 use std::rc::Rc;
 
 pub(crate) use computers::ComputerRepository;
-pub use computers::seconds;
+pub use computers::to_database_seconds;
 pub use database::Database;
 pub(crate) use hardware::HardwareRepository;
 pub(crate) use libraries::LibraryIdentityRepository;
@@ -24,7 +22,6 @@ pub(crate) use routers::RouterRepository;
 pub(crate) use users::UserRepository;
 pub(crate) use world_meta::WorldMetaRepository;
 
-/// Repositories shared by core services and built once with their module.
 #[derive(Clone)]
 pub(crate) struct CoreStorage {
     pub computers: Rc<ComputerRepository>,

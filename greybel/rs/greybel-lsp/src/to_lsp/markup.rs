@@ -12,61 +12,75 @@ impl Markup {
     pub const SIGNATURE_LANGUAGE: &'static str = "greyscript-signature";
 
     #[must_use]
-    pub fn hover(&self, hover: &Hover) -> lsp::Hover {
+    pub fn format_hover(&self, hover: &Hover) -> lsp::Hover {
         let heading = match hover.kind {
-            HoverKind::Signature => self.code(Self::SIGNATURE_LANGUAGE, &hover.text),
+            HoverKind::Signature => self.format_code(Self::SIGNATURE_LANGUAGE, &hover.text),
             HoverKind::Sentence => hover.text.clone(),
         };
         let mut sections = vec![heading];
 
         if let Some(documentation) = &hover.documentation {
-            sections.extend(self.documentation_sections(documentation));
+            sections.extend(self.create_documentation_sections(documentation));
         }
 
         lsp::Hover {
-            contents: lsp::Contents::MarkupContent(self.content(self.join(&sections))),
+            contents: lsp::Contents::MarkupContent(self.create_content(self.join(&sections))),
             range: Some(hover.range.to_lsp()),
         }
     }
 
     #[must_use]
-    pub fn signature_help(&self, help: &SignatureHelp) -> lsp::SignatureHelp {
+    pub fn format_signature_help(
+        &self,
+        signatures: &[SignatureHelp],
+    ) -> Option<lsp::SignatureHelp> {
+        let first = signatures.first()?;
+
+        Some(lsp::SignatureHelp {
+            signatures: signatures
+                .iter()
+                .map(|signature| self.format_signature(signature))
+                .collect(),
+            active_signature: Some(0),
+            active_parameter: Some(lsp::ActiveParameter::Int(Self::to_active_parameter(first))),
+        })
+    }
+
+    fn format_signature(&self, help: &SignatureHelp) -> lsp::SignatureInformation {
         let parameters = help
             .parameters
             .iter()
             .map(|parameter| lsp::ParameterInformation {
                 label: lsp::ParameterInformationLabel::String(parameter.label.clone()),
-                documentation: parameter
-                    .documentation
-                    .as_ref()
-                    .map(|text| lsp::Documentation::MarkupContent(self.content(text.clone()))),
+                documentation: parameter.documentation.as_ref().map(|text| {
+                    lsp::Documentation::MarkupContent(self.create_content(text.clone()))
+                }),
             })
             .collect();
-        let active = u32::try_from(help.active_parameter).unwrap_or(u32::MAX);
 
-        lsp::SignatureHelp {
-            signatures: vec![lsp::SignatureInformation {
-                label: help.label.clone(),
-                documentation: help
-                    .documentation
-                    .as_ref()
-                    .map(|documentation| self.documentation(documentation)),
-                parameters: Some(parameters),
-                active_parameter: None,
-            }],
-            active_signature: Some(0),
-            active_parameter: Some(lsp::ActiveParameter::Int(active)),
+        lsp::SignatureInformation {
+            label: help.label.clone(),
+            documentation: help
+                .documentation
+                .as_ref()
+                .map(|documentation| self.format_documentation(documentation)),
+            parameters: Some(parameters),
+            active_parameter: Some(lsp::ActiveParameter::Int(Self::to_active_parameter(help))),
         }
     }
 
-    #[must_use]
-    pub fn documentation(&self, documentation: &Documentation) -> lsp::Documentation {
-        let text = self.join(&self.documentation_sections(documentation));
-
-        lsp::Documentation::MarkupContent(self.content(text))
+    fn to_active_parameter(help: &SignatureHelp) -> u32 {
+        u32::try_from(help.active_parameter).unwrap_or(u32::MAX)
     }
 
-    fn content(&self, value: String) -> lsp::MarkupContent {
+    #[must_use]
+    pub fn format_documentation(&self, documentation: &Documentation) -> lsp::Documentation {
+        let text = self.join(&self.create_documentation_sections(documentation));
+
+        lsp::Documentation::MarkupContent(self.create_content(text))
+    }
+
+    fn create_content(&self, value: String) -> lsp::MarkupContent {
         lsp::MarkupContent {
             kind: if self.markdown {
                 lsp::MarkupKind::Markdown
@@ -77,7 +91,7 @@ impl Markup {
         }
     }
 
-    fn code(&self, language: &str, code: &str) -> String {
+    fn format_code(&self, language: &str, code: &str) -> String {
         if self.markdown {
             format!("```{language}\n{code}\n```")
         } else {
@@ -85,7 +99,7 @@ impl Markup {
         }
     }
 
-    fn documentation_sections(&self, documentation: &Documentation) -> Vec<String> {
+    fn create_documentation_sections(&self, documentation: &Documentation) -> Vec<String> {
         let mut sections = Vec::new();
 
         if let Some(description) = &documentation.description {
@@ -101,7 +115,7 @@ impl Markup {
 
             sections.push(format!(
                 "{heading}\n{}",
-                self.code(self.language, &documentation.examples.join("\n"))
+                self.format_code(self.language, &documentation.examples.join("\n"))
             ));
         }
 

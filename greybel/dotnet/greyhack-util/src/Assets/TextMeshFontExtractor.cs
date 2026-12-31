@@ -24,7 +24,8 @@ internal sealed class TextMeshFontExtractor(
         "tabSize",
     ];
 
-    private const string ExcludedFallbackPrefix = "NotoSansMonoCJK";
+    private const string CjkFallbackPrefix = "NotoSansMonoCJK";
+    private const string FirstCjkFont = "NotoSansMonoCJKsc-Regular SDF_ZH_01";
 
     /// <summary>Maps text mesh bundle keys to the terminal line font, its fallbacks, and global fallbacks.</summary>
     public IEnumerable<(string Key, JsonNode Value)> Extract(GameAsset text)
@@ -32,19 +33,32 @@ internal sealed class TextMeshFontExtractor(
         GameAsset settings = game.GetAssetsOfClass("TMP_Settings").First();
         var order = new List<string>();
         var specs = new Dictionary<string, JsonObject>();
+        var unavailableCharacters = new SortedSet<uint>();
+        var rangeFonts = new HashSet<string>();
 
         void Visit(GameAsset font)
         {
             string name = font.Name;
-            if (
-                specs.ContainsKey(name)
-                || name.StartsWith(ExcludedFallbackPrefix, StringComparison.Ordinal)
-            )
+            if (SkipFont(name))
             {
-                return;
+                if (!rangeFonts.Add(name))
+                {
+                    return;
+                }
+                foreach (var character in GetArray(font.Fields, "m_CharacterTable"))
+                {
+                    unavailableCharacters.Add(character["m_Unicode"].AsUInt);
+                }
             }
-            specs[name] = ExtractFontSpec(font);
-            order.Add(name);
+            else
+            {
+                if (specs.ContainsKey(name))
+                {
+                    return;
+                }
+                specs[name] = ExtractFontSpec(font);
+                order.Add(name);
+            }
             foreach (var fallback in GetArray(font.Fields, "m_FallbackFontAssetTable"))
             {
                 Visit(Require(game.Dereference(font, fallback), "a fallback font"));
@@ -56,13 +70,13 @@ internal sealed class TextMeshFontExtractor(
         foreach (var pointer in GetArray(settings.Fields, "m_fallbackFontAssets"))
         {
             GameAsset font = Require(game.Dereference(settings, pointer), "a global fallback font");
-            if (!font.Name.StartsWith(ExcludedFallbackPrefix, StringComparison.Ordinal))
+            if (!SkipFont(font.Name))
             {
                 globalFallbacks.Add(font.Name);
-                Visit(font);
             }
+            Visit(font);
         }
-        var bundledFonts = new List<JsonObject>();
+        var additionalFonts = new List<JsonObject>();
         foreach (var (path, asset) in game.Resources)
         {
             if (
@@ -80,18 +94,19 @@ internal sealed class TextMeshFontExtractor(
                 );
             if (
                 !specs.ContainsKey(font.Name)
-                && bundledFonts.All(spec => (string?)spec["name"] != font.Name)
+                && additionalFonts.All(spec => (string?)spec["name"] != font.Name)
             )
             {
-                bundledFonts.Add(ExtractFontSpec(font));
+                additionalFonts.Add(ExtractFontSpec(font));
             }
         }
         yield return ("terminal", order[0]);
         yield return (
             "bundled",
-            new JsonArray(bundledFonts.Select(spec => (JsonNode?)spec).ToArray())
+            new JsonArray(additionalFonts.Select(spec => (JsonNode?)spec).ToArray())
         );
         yield return ("globalFallbacks", globalFallbacks);
+        yield return ("unavailableCharacterRanges", ToCharacterRanges(unavailableCharacters));
         yield return (
             "missingGlyphCharacter",
             ExtractNumber(settings.Fields["m_missingGlyphCharacter"])!
@@ -102,7 +117,38 @@ internal sealed class TextMeshFontExtractor(
         );
     }
 
-    private JsonObject ExtractFontSpec(GameAsset font)
+    internal static bool SkipFont(string name) =>
+        name.StartsWith(CjkFallbackPrefix, StringComparison.Ordinal) && name != FirstCjkFont;
+
+    internal static JsonArray ToCharacterRanges(IEnumerable<uint> characters)
+    {
+        var ranges = new JsonArray();
+        uint first = 0;
+        uint last = 0;
+        bool hasRange = false;
+
+        foreach (uint character in characters.Order().Distinct())
+        {
+            if (hasRange && last != uint.MaxValue && character == last + 1)
+            {
+                last = character;
+                continue;
+            }
+            if (hasRange)
+            {
+                ranges.Add(new JsonArray((JsonNode?)first, (JsonNode?)last));
+            }
+            first = last = character;
+            hasRange = true;
+        }
+        if (hasRange)
+        {
+            ranges.Add(new JsonArray((JsonNode?)first, (JsonNode?)last));
+        }
+        return ranges;
+    }
+
+    internal JsonObject ExtractFontSpec(GameAsset font, bool hasAtlases = true)
     {
         AssetTypeValueField tree = font.Fields;
         AssetTypeValueField face = tree["m_FaceInfo"];
@@ -219,14 +265,14 @@ internal sealed class TextMeshFontExtractor(
             ),
             ["fallbacks"] = new JsonArray(
                 GetArray(tree, "m_FallbackFontAssetTable")
-                    .Select(pointer =>
-                        (JsonNode?)Require(game.Dereference(font, pointer), "a fallback font").Name
-                    )
+                    .Select(pointer => Require(game.Dereference(font, pointer), "a fallback font"))
+                    .Where(fallback => !SkipFont(fallback.Name))
+                    .Select(fallback => (JsonNode?)fallback.Name)
                     .ToArray()
             ),
             ["characters"] = characters,
             ["kerning"] = kerning,
-            ["atlases"] = ExtractAtlases(font),
+            ["atlases"] = hasAtlases ? ExtractAtlases(font) : new JsonArray(),
         };
     }
 

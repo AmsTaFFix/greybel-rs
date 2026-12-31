@@ -28,6 +28,8 @@ vocabulary!(Keyword {
     Include => "#include",
     ImportWithComment => "//import",
     IncludeWithComment => "//include",
+    IncludeOnce => "#include_once",
+    IncludeOnceWithComment => "//include_once",
     Debugger => "debugger",
     Line => "#line",
     Filename => "#filename",

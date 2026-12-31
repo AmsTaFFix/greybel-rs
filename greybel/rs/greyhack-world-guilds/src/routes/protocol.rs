@@ -1,5 +1,3 @@
-//! Conversions of guild and admin restore failures.
-
 pub(crate) use greyhack_world_core::routes::conversions::IntoProtocol;
 use greyhack_world_programs::protocol::AdminFailure;
 
@@ -26,7 +24,7 @@ impl IntoProtocol for crate::AdminRestoreFailure {
             crate::AdminRestoreFailure::UnknownGuild(name) => AdminFailure::UnknownGuild(name),
             crate::AdminRestoreFailure::InvalidCompany => AdminFailure::InvalidCompany,
             crate::AdminRestoreFailure::UnknownCompany => AdminFailure::UnknownCompany,
-            crate::AdminRestoreFailure::NotGuildCompany => AdminFailure::NotGuildCompany,
+            crate::AdminRestoreFailure::NonGuildCompany => AdminFailure::NotGuildCompany,
             crate::AdminRestoreFailure::OverLimit => AdminFailure::AdminRestoreLimit,
         }
     }

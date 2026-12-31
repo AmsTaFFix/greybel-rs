@@ -1,2 +1,6 @@
 [project]
 kind = "library"
+
+[tasks.wasm]
+suite = "integration"
+run = "cargo test -p greyhack-world --target wasm32-unknown-unknown --test web"

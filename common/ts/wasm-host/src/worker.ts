@@ -1,4 +1,3 @@
-/** Worker message key used by the host to supply crate WebAssembly: `{ [WASM_KEY]: source }`. */
 export const WASM_KEY = 'wasm-host:wasm';
 
 export type WasmSource = string | URL | BufferSource | WebAssembly.Module;

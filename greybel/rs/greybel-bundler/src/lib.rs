@@ -1,18 +1,24 @@
+mod assets;
 mod build;
-mod deployment;
+mod bundle;
 mod destination;
 mod error;
+mod game_text;
 mod installer;
 mod options;
 mod output;
+mod pack;
 mod scripts;
+mod split;
 mod transform;
 
+pub use assets::{AssetBundle, AssetError, AssetFile, AssetSelection};
 pub use build::Build;
-pub use deployment::{Deployment, DeploymentFile};
+pub use bundle::{BundleLayout, BundleModule};
 pub use destination::Destination;
 pub use error::{BuildError, Result};
 pub use installer::{Installer, InstallerScript};
-pub use options::{AutoCompile, BuildOptions};
+pub use options::{AutoCompile, BuildOptions, SplitOptions};
 pub use output::{BuildOutput, OutputFile};
+pub use pack::{PackBundle, PackEntry, PackError, PackModule, PackOverlay, PackSelection};
 pub use transform::transform;

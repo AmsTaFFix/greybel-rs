@@ -2,7 +2,6 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
-/// Initial `BaseFileSystem` filesystem tree shared by new computers.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct FileSystemLayout {
     #[serde(rename = "ageMinutes", default = "default_age_minutes")]
@@ -42,7 +41,6 @@ pub struct FileLayout {
     pub binary: bool,
     #[serde(rename = "contenido")]
     pub content: String,
-    /// Numeric `Fichero.TypeFile` value: 0 is generic, 1 script, 2 system log, 3 library, and so on.
     #[serde(rename = "typeFile")]
     pub file_type: u8,
 }

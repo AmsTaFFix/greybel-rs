@@ -1,6 +1,3 @@
-//! Intrinsics added or modified by Grey Hack, plus language-level [`API`].
-//! Unmodified intrinsics come from `greybel_ms_intrinsics`.
-
 pub mod collections;
 pub mod math;
 pub mod strings;
@@ -19,7 +16,6 @@ use strings::{
 };
 use system::{hash, print, range, r#typeof, wait};
 
-/// Grey Hack globals and collection methods.
 pub const API: Api = Api::new()
     .set_globals(natives![
         ms_math::abs,

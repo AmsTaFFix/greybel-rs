@@ -1,12 +1,15 @@
 use std::rc::Rc;
 
-use duplex_core::{Error, ErrorCode};
-use duplex_test_support::local::run_local;
+use duplex_client_driver_worker::{ClientWorker, MemoryPair};
+use duplex_core::ErrorCode;
+use duplex_provider_driver_worker::ProviderWorker;
+use duplex_scheduler::{ManualClock, TokioScheduler};
+use duplex_transport::{Error, TransportOptions};
 use futures_util::FutureExt;
-use greyhack_world::{DatabaseOpen, PlayerOptions, World};
+use greybel_test_support::local::run_local;
+use greyhack_world::{PlayerOptions, World, WorldDatabase};
 use greyhack_world_core::Database;
 use greyhack_world_operations::WorldServer;
-use scheduler::ManualClock;
 
 use crate::support::program::{
     ClientEnd, EconomyFailure, EndProgram, EndReason, Failure, FileContent, FileGetContent,
@@ -14,59 +17,53 @@ use crate::support::program::{
     Outcome, PrintLine, ProgramEnd, ProgramPrint, ReleaseObjects, ScriptFailure, StartProgram,
     SubWalletMining,
 };
-use crate::support::server::{launch, metaxploit, notes, sub_wallets};
+use crate::support::server::{create_notes, create_sub_wallets, include_metaxploit, launch};
 use crate::support::{
-    Notice, connect, end_process, player, process, server, server_with_ether, settle,
+    Notice, Runtime, connect, create_server, create_server_with_ether, end_process, find_process,
+    player_name, settle,
 };
 
-/// Tests that program operations mutate the server world and are visible to a second runtime.
 #[test]
 fn should_share_the_world_between_two_runtimes() {
     run_local(async {
-        // Arrange
-        let server = server();
-        let (first, second) = (connect(&server), connect(&server));
+        let server = create_server();
+        let (first_runtime, second_runtime) = (connect(&server), connect(&server));
         let (writer, reader) = (
-            first.start("/bin/writer").await,
-            second.start("/bin/reader").await,
+            first_runtime.start("/bin/writer").await,
+            second_runtime.start("/bin/reader").await,
         );
 
-        // Act
-        let written = first
+        let write_outcome = first_runtime
             .channel
             .send(&FileSetContent {
                 program: writer.program,
-                file: notes(&first, &writer).await,
+                file: create_notes(&first_runtime, &writer).await,
                 content: "hello".into(),
             })
             .expect("the change is sent")
             .await;
-        let read = second
+        let read_result = second_runtime
             .channel
             .send(&FileGetContent {
                 program: reader.program,
-                file: notes(&second, &reader).await,
+                file: create_notes(&second_runtime, &reader).await,
             })
             .expect("the read is sent")
             .await;
 
-        // Assert
-        assert_eq!(written, Ok(Outcome::True));
-        assert_eq!(read, Ok(FileContent::Content("hello".to_owned())));
+        assert_eq!(write_outcome, Ok(Outcome::True));
+        assert_eq!(read_result, Ok(FileContent::Content("hello".to_owned())));
     });
 }
 
-/// Tests connection-local object lookup and message dropping for unknown or wrong-class object IDs.
 #[test]
 fn should_drop_an_operation_on_an_object_the_connection_does_not_hold() {
     run_local(async {
-        // Arrange
-        let server = server();
+        let server = create_server();
         let runtime = connect(&server);
         let session = runtime.start("/bin/tool").await;
 
-        // Act
-        let unknown = runtime
+        let unknown_read_result = runtime
             .channel
             .send(&FileGetContent {
                 program: session.program,
@@ -83,8 +80,10 @@ fn should_drop_an_operation_on_an_object_the_connection_does_not_hold() {
             .expect("the read is sent")
             .await;
 
-        // Assert
-        assert_eq!(unknown, Err(Error::Rejection(ErrorCode::DroppedMessage)));
+        assert_eq!(
+            unknown_read_result,
+            Err(Error::Rejection(ErrorCode::DroppedMessage))
+        );
         assert_eq!(
             shell_as_file,
             Err(Error::Rejection(ErrorCode::DroppedMessage))
@@ -92,17 +91,14 @@ fn should_drop_an_operation_on_an_object_the_connection_does_not_hold() {
     });
 }
 
-/// Tests that released object IDs no longer resolve on the server.
 #[test]
 fn should_forget_the_objects_a_program_released() {
     run_local(async {
-        // Arrange
-        let server = server();
+        let server = create_server();
         let runtime = connect(&server);
         let session = runtime.start("/bin/tool").await;
-        let file = notes(&runtime, &session).await;
+        let file = create_notes(&runtime, &session).await;
 
-        // Act
         runtime
             .channel
             .send(&ReleaseObjects {
@@ -110,7 +106,7 @@ fn should_forget_the_objects_a_program_released() {
             })
             .expect("the release is sent");
 
-        let read = runtime
+        let read_result = runtime
             .channel
             .send(&FileGetContent {
                 program: session.program,
@@ -119,32 +115,30 @@ fn should_forget_the_objects_a_program_released() {
             .expect("the read is sent")
             .await;
 
-        // Assert
-        assert_eq!(read, Err(Error::Rejection(ErrorCode::DroppedMessage)));
+        assert_eq!(
+            read_result,
+            Err(Error::Rejection(ErrorCode::DroppedMessage))
+        );
     });
 }
 
-/// Tests that a started program remains a player-computer process until it ends.
 #[test]
 fn should_run_a_started_program_as_a_process() {
     run_local(async {
-        // Arrange
-        let server = server();
+        let server = create_server();
         let runtime = connect(&server);
-        let user = player();
+        let user = player_name();
 
-        // Act
         let session = runtime.start("/bin/tool").await;
 
-        // Assert
         assert_eq!(session.user, user);
         assert_eq!(session.home, format!("/home/{user}"));
         assert_eq!(
-            process(&server, "tool").map(|process| process.user),
+            find_process(&server, "tool").map(|process| process.user),
             Some(user.clone())
         );
 
-        let written = runtime
+        let end_outcome = runtime
             .channel
             .send(&EndProgram {
                 program: session.program,
@@ -153,27 +147,23 @@ fn should_run_a_started_program_as_a_process() {
             .expect("the end is sent")
             .await;
 
-        assert_eq!(written, Ok(false));
-        assert_eq!(process(&server, "tool"), None);
+        assert_eq!(end_outcome, Ok(false));
+        assert_eq!(find_process(&server, "tool"), None);
     });
 }
 
-/// Tests that ending a program's process tells it why it ended.
 #[test]
 fn should_end_a_program_whose_process_ended() {
     run_local(async {
-        // Arrange
-        let server = server();
+        let server = create_server();
         let runtime = connect(&server);
         let session = runtime.start("/bin/tool").await;
 
-        // Act
         end_process(&server, "tool").await;
         settle().await;
 
-        // Assert
         assert_eq!(
-            runtime.ended(),
+            runtime.program_ends(),
             [ProgramEnd {
                 program: session.program,
                 reason: EndReason::Closed,
@@ -182,39 +172,56 @@ fn should_end_a_program_whose_process_ended() {
     });
 }
 
-/// Tests that disconnecting a runtime ends its programs.
 #[test]
 fn should_end_the_programs_of_a_runtime_that_disconnects() {
     run_local(async {
-        // Arrange
-        let server = server();
+        let server = create_server();
         let runtime = connect(&server);
 
         runtime.start("/bin/tool").await;
 
-        // Act
         drop(runtime);
         settle().await;
 
-        // Assert
-        assert_eq!(process(&server, "tool"), None);
+        assert_eq!(find_process(&server, "tool"), None);
     });
 }
 
-/// A refused launch queues its typed output before responding without a program value.
+#[test]
+fn should_release_the_transport_of_a_runtime_that_disconnects() {
+    run_local(async {
+        let server = create_server();
+        let (program, transport) =
+            MemoryPair::new(TokioScheduler::new(), ClientWorker, ProviderWorker)
+                .prepare(TransportOptions::default(), TransportOptions::default());
+
+        server
+            .attach(transport.transport())
+            .expect("the game server listens");
+
+        let transport = transport.start().expect("the server's end starts");
+        let transport_handle = transport.downgrade();
+        let runtime = Runtime::connect(program.start().expect("the program's end starts"));
+
+        drop(transport);
+        runtime.start("/bin/tool").await;
+        drop(runtime);
+        settle().await;
+
+        assert!(transport_handle.upgrade().is_none());
+    });
+}
+
 #[test]
 fn should_print_why_a_launch_is_refused_before_its_response() {
     run_local(async {
-        // Arrange
-        let server = server();
+        let server = create_server();
         let runtime = connect(&server);
         let session = runtime.start("/bin/tool").await;
 
-        // Act
         let outcome = launch(&runtime, &session, "/bin/missing").await;
         let notices = runtime.notices.borrow().clone();
 
-        // Assert
         assert_eq!(outcome, LaunchOutcome::Refusal);
         assert_eq!(
             notices,
@@ -228,12 +235,10 @@ fn should_print_why_a_launch_is_refused_before_its_response() {
     });
 }
 
-/// Tests that a program another program launched ends with it: its process too.
 #[test]
 fn should_end_the_programs_an_ended_program_launched() {
     run_local(async {
-        // Arrange
-        let server = server();
+        let server = create_server();
         let runtime = connect(&server);
         let parent = runtime.start("/bin/tool").await;
         let LaunchOutcome::Program { session: child, .. } =
@@ -242,13 +247,11 @@ fn should_end_the_programs_an_ended_program_launched() {
             panic!("the launch starts /bin/airmon");
         };
 
-        // Act
         end_process(&server, "tool").await;
         settle().await;
 
-        // Assert
         assert_eq!(
-            runtime.ended(),
+            runtime.program_ends(),
             [
                 ProgramEnd {
                     program: parent.program,
@@ -260,16 +263,14 @@ fn should_end_the_programs_an_ended_program_launched() {
                 },
             ]
         );
-        assert!(process(&server, "airmon").is_none());
+        assert!(find_process(&server, "airmon").is_none());
     });
 }
 
-/// Tests that a runtime ending a program also ends the programs it launched, telling the runtime.
 #[test]
 fn should_end_the_children_of_a_program_its_runtime_ended() {
     run_local(async {
-        // Arrange
-        let server = server();
+        let server = create_server();
         let runtime = connect(&server);
         let parent = runtime.start("/bin/tool").await;
         let LaunchOutcome::Program { session: child, .. } =
@@ -278,7 +279,6 @@ fn should_end_the_children_of_a_program_its_runtime_ended() {
             panic!("the launch starts /bin/airmon");
         };
 
-        // Act
         runtime
             .channel
             .send(&EndProgram {
@@ -290,41 +290,37 @@ fn should_end_the_children_of_a_program_its_runtime_ended() {
             .expect("the game server responds");
         settle().await;
 
-        // Assert
         assert_eq!(
-            runtime.ended(),
+            runtime.program_ends(),
             [ProgramEnd {
                 program: child.program,
                 reason: EndReason::ParentEnd,
             }]
         );
-        assert!(process(&server, "airmon").is_none());
+        assert!(find_process(&server, "airmon").is_none());
     });
 }
 
-/// Tests that an operation of a program that ended fails, and that its end may be sent again.
 #[test]
 fn should_fail_the_operations_of_an_ended_program() {
     run_local(async {
-        // Arrange
-        let server = server();
+        let server = create_server();
         let runtime = connect(&server);
         let session = runtime.start("/bin/tool").await;
-        let file = notes(&runtime, &session).await;
-        let end = EndProgram {
+        let file = create_notes(&runtime, &session).await;
+        let end_message = EndProgram {
             program: session.program,
             reason: ClientEnd::Finished,
         };
 
         runtime
             .channel
-            .send(&end)
+            .send(&end_message)
             .expect("the end is sent")
             .await
             .expect("the game server responds");
 
-        // Act
-        let read = runtime
+        let read_result = runtime
             .channel
             .send(&FileGetContent {
                 program: session.program,
@@ -332,28 +328,31 @@ fn should_fail_the_operations_of_an_ended_program() {
             })
             .expect("the read is sent")
             .await;
-        let again = runtime.channel.send(&end).expect("the end is sent").await;
+        let repeat_end = runtime
+            .channel
+            .send(&end_message)
+            .expect("the end is sent")
+            .await;
 
-        // Assert
-        assert_eq!(read, Err(Error::Failure(ScriptFailure::ProgramEnded)));
-        assert_eq!(again, Ok(false));
+        assert_eq!(
+            read_result,
+            Err(Error::Failure(ScriptFailure::ProgramEnded))
+        );
+        assert_eq!(repeat_end, Ok(false));
     });
 }
 
-/// Tests that a program the game server ended acknowledges its end without a second notification.
 #[test]
 fn should_accept_the_acknowledgement_of_a_program_the_game_server_ended() {
     run_local(async {
-        // Arrange
-        let server = server();
+        let server = create_server();
         let runtime = connect(&server);
         let session = runtime.start("/bin/tool").await;
 
         end_process(&server, "tool").await;
         settle().await;
 
-        // Act
-        let acknowledged = runtime
+        let acknowledge_outcome = runtime
             .channel
             .send(&EndProgram {
                 program: session.program,
@@ -362,25 +361,23 @@ fn should_accept_the_acknowledgement_of_a_program_the_game_server_ended() {
             .expect("the end is sent")
             .await;
 
-        // Assert
-        assert_eq!(acknowledged, Ok(false));
-        assert_eq!(runtime.ended().len(), 1);
+        assert_eq!(acknowledge_outcome, Ok(false));
+        assert_eq!(runtime.program_ends().len(), 1);
     });
 }
 
-/// Tests that acknowledging the end of a program the game server ended also acknowledges the programs it launched,
-/// which the runtime ends without acknowledging each: the connection has no programs left, so the world is saved.
 #[test]
 fn should_acknowledge_the_ended_programs_an_acknowledged_program_launched() {
     run_local(async {
-        // Arrange
-        let database = Database::in_memory().await.expect("the database opens");
+        let database = Database::open_in_memory()
+            .await
+            .expect("the database opens");
         let server = WorldServer::with_database(
             World::new(&PlayerOptions::default())
                 .await
                 .expect("the world generates"),
             database,
-            Rc::new(ManualClock::constant()),
+            Rc::new(ManualClock::new_constant()),
         )
         .await
         .expect("the world is written");
@@ -391,13 +388,12 @@ fn should_acknowledge_the_ended_programs_an_acknowledged_program_launched() {
         else {
             panic!("the launch starts /bin/airmon");
         };
-        let file = notes(&runtime, &child).await;
+        let file = create_notes(&runtime, &child).await;
 
         end_process(&server, "tool").await;
         settle().await;
 
-        // Act
-        let acknowledged = runtime
+        let acknowledge_outcome = runtime
             .channel
             .send(&EndProgram {
                 program: parent.program,
@@ -405,7 +401,7 @@ fn should_acknowledge_the_ended_programs_an_acknowledged_program_launched() {
             })
             .expect("the end is sent")
             .await;
-        let read = runtime
+        let read_result = runtime
             .channel
             .send(&FileGetContent {
                 program: child.program,
@@ -414,21 +410,21 @@ fn should_acknowledge_the_ended_programs_an_acknowledged_program_launched() {
             .expect("the read is sent")
             .await;
 
-        // Assert
-        assert_eq!(acknowledged, Ok(true));
-        assert_eq!(read, Err(Error::Failure(ScriptFailure::ProgramEnded)));
+        assert_eq!(acknowledge_outcome, Ok(true));
+        assert_eq!(
+            read_result,
+            Err(Error::Failure(ScriptFailure::ProgramEnded))
+        );
     });
 }
 
-/// Tests that a program whose process ends stops waiting on its work: its sniffer ends, failing the operation.
 #[test]
 fn should_stop_the_work_of_a_program_whose_process_ended() {
     run_local(async {
-        // Arrange
-        let server = server();
+        let server = create_server();
         let runtime = connect(&server);
         let session = runtime.start("/bin/tool").await;
-        let metaxploit = metaxploit(&runtime, &session).await;
+        let metaxploit = include_metaxploit(&runtime, &session).await;
         let sniffer = runtime
             .channel
             .send(&MetaxploitSniffer {
@@ -441,10 +437,8 @@ fn should_stop_the_work_of_a_program_whose_process_ended() {
 
         settle().await;
 
-        // Act
         end_process(&server, "tool").await;
 
-        // Assert
         assert_eq!(
             sniffer.await,
             Err(Error::Failure(ScriptFailure::ProgramEnded))
@@ -452,16 +446,13 @@ fn should_stop_the_work_of_a_program_whose_process_ended() {
     });
 }
 
-/// A program tree mines once at a time (`HelperScript`'s one mining process per terminal): a program launched by a
-/// mining program is refused, while a program of another tree mines.
 #[test]
 fn should_refuse_a_second_mining_process_of_one_program_tree() {
     run_local(async {
-        // Arrange
-        let server = server_with_ether();
+        let server = create_server_with_ether();
         let runtime = connect(&server);
         let miner = runtime.start("/bin/miner").await;
-        let [alice, bob, carol] = sub_wallets(&runtime, &miner, &["alice", "bob", "carol"])
+        let [alice, bob, carol] = create_sub_wallets(&runtime, &miner, &["alice", "bob", "carol"])
             .await
             .try_into()
             .expect("three sub-wallets");
@@ -470,8 +461,8 @@ fn should_refuse_a_second_mining_process_of_one_program_tree() {
         else {
             panic!("ls launches");
         };
-        let other = runtime.start("/bin/other").await;
-        let mut mining = runtime
+        let other_session = runtime.start("/bin/other").await;
+        let mut mine_request = runtime
             .channel
             .send(&SubWalletMining {
                 program: miner.program,
@@ -481,7 +472,6 @@ fn should_refuse_a_second_mining_process_of_one_program_tree() {
 
         settle().await;
 
-        // Act
         let refusal = runtime
             .channel
             .send(&SubWalletMining {
@@ -489,17 +479,16 @@ fn should_refuse_a_second_mining_process_of_one_program_tree() {
                 sub_wallet: bob,
             })
             .expect("the mining is sent");
-        let mut other_mining = runtime
+        let mut other_mine_request = runtime
             .channel
             .send(&SubWalletMining {
-                program: other.program,
+                program: other_session.program,
                 sub_wallet: carol,
             })
             .expect("the mining is sent");
 
         settle().await;
 
-        // Assert
         assert_eq!(
             refusal.now_or_never(),
             Some(Ok(Outcome::Failure(Failure::Economy(
@@ -507,27 +496,23 @@ fn should_refuse_a_second_mining_process_of_one_program_tree() {
             ))))
         );
         assert!(
-            (&mut other_mining).now_or_never().is_none(),
+            (&mut other_mine_request).now_or_never().is_none(),
             "another tree's mining waits for its round"
         );
         assert!(
-            (&mut mining).now_or_never().is_none(),
+            (&mut mine_request).now_or_never().is_none(),
             "the first mining waits for its round"
         );
     });
 }
 
-/// Tests that the third strike deletes the player's computer, which ends the player's programs, and that no program
-/// starts without one afterwards (`Database.GameOver`).
 #[test]
 fn should_end_the_programs_and_refuse_new_ones_when_the_game_is_over() {
     run_local(async {
-        // Arrange
-        let server = server();
+        let server = create_server();
         let runtime = connect(&server);
         let session = runtime.start("/bin/tool").await;
 
-        // Act
         server
             .change_world(async |world| {
                 let computer = world.handle.player();
@@ -550,25 +535,24 @@ fn should_end_the_programs_and_refuse_new_ones_when_the_game_is_over() {
             .await;
         settle().await;
 
-        let refused = runtime
+        let refused_start = runtime
             .channel
             .send(&StartProgram {
-                user: player().into(),
+                user: player_name().into(),
                 path: Some("/bin/again".into()),
                 safe_terminal: false,
             })
             .expect("the program start is sent")
             .await;
 
-        // Assert
         assert_eq!(
-            runtime.ended(),
+            runtime.program_ends(),
             [ProgramEnd {
                 program: session.program,
                 reason: EndReason::ComputerRemoval,
             }]
         );
-        assert!(refused.is_err());
+        assert!(refused_start.is_err());
         assert!(!server.world().await.has_player());
     });
 }

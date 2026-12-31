@@ -1,6 +1,6 @@
-using Duplex;
 using GreyHackMessageHook;
 using GreyHackMessageHook.Protocol;
+using Typeport.Duplex;
 
 namespace GreyHackTestSupport.Proxy;
 

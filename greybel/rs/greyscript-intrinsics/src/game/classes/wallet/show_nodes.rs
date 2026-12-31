@@ -1,19 +1,18 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::wallet_id;
+use super::find_wallet_id;
 use crate::error::IntrinsicError;
-use crate::game::classes::blockchain::figure;
+use crate::game::classes::blockchain::create_figure_value;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::WalletShowNodes;
 
-/// Returns the number of pending mining jobs for a wallet and coin.
 #[native(method)]
 pub fn show_nodes(
     vm: &mut Vm,
     this: &Value,
     #[name = "coinName"] coin: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let (Some(id), Some(coin)) = (wallet_id(vm, this), coin.as_str()) else {
+    let (Some(id), Some(coin)) = (find_wallet_id(vm, this), coin.as_str()) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = WalletShowNodes {
@@ -25,6 +24,6 @@ pub fn show_nodes(
     Ok(respond(
         vm,
         server(vm)?.send_wallet_show_nodes(&message),
-        |_, nodes| figure("show_nodes", nodes),
+        |_, nodes| create_figure_value("show_nodes", nodes),
     ))
 }

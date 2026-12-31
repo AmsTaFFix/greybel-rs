@@ -1,6 +1,3 @@
-//! Sandbox/test-only `get_greybel_util()` intrinsics for world construction and inspection; absent from Grey Hack.
-//! Networks and computers use `adminNetwork` (`admin.network`) and `adminComputer` (`network.computer`) objects.
-
 use greybel_interpreter::{Native, Value, Vm};
 
 use crate::game::client::object;
@@ -100,11 +97,13 @@ pub(crate) fn create(vm: &mut Vm) -> Value {
 }
 
 pub(crate) fn is_admin(vm: &Vm, this: &Value, method: &str) -> bool {
-    matches!(object::this(vm, this, method), Some(GameObject::Admin))
+    matches!(
+        object::find_method_object(vm, this, method),
+        Some(GameObject::Admin)
+    )
 }
 
-/// Converts a world value to a script number, with 53 bits of an integer like Grey Hack's doubles.
 #[allow(clippy::cast_precision_loss)]
-fn number(value: u64) -> f64 {
+fn to_number(value: u64) -> f64 {
     value as f64
 }

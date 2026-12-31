@@ -20,12 +20,13 @@ public readonly struct WindowPidContainer
 
     public static WindowPidContainer None => default;
 
-    public static WindowPidContainer FromPid(int pid) => new WindowPidContainer(pid, null, null);
+    public static WindowPidContainer CreateFromPid(int pid) =>
+        new WindowPidContainer(pid, null, null);
 
-    public static WindowPidContainer FromPids(int[]? pids) =>
+    public static WindowPidContainer CreateFromPids(int[]? pids) =>
         new WindowPidContainer(null, pids ?? new int[0], null);
 
-    public static WindowPidContainer FromPayload(byte[]? payload) =>
+    public static WindowPidContainer CreateFromPayload(byte[]? payload) =>
         new WindowPidContainer(null, null, payload ?? new byte[0]);
 
     public int[] ToArray()

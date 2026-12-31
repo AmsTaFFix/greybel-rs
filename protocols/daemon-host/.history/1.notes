@@ -1,0 +1,13 @@
+# 1.0
+
++ core core
++ protocol protocol
++ protocol settings protocol
++ peer provider
++ peer client
++ struct HostCredentials
++ enum HostRefusal
++ struct DaemonDescription
++ struct TaskSummary
++ struct UpdateResult
++ union UpdateFailure

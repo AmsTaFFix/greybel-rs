@@ -10,10 +10,8 @@ pub fn format_columns(#[name = "output_str"] output: &Value) -> String {
     }
 }
 
-/// Implements `ScriptsUtil.FormatColumnas`: split words on single spaces and pad each column to its widest word plus two spaces.
-/// Rich-text tags do not count toward word width.
 fn format_columns_text(text: &str) -> String {
-    let width = |word: &str| mono_string::utf16::len(&without_tags(word));
+    let width = |word: &str| mono_string::utf16::len(&strip_tags(word));
     let text = text.replace("\\n", "\n");
     let rows: Vec<Vec<&str>> = text
         .split('\n')
@@ -46,8 +44,7 @@ fn format_columns_text(text: &str) -> String {
     out.trim_end().to_owned()
 }
 
-/// Removes rich-text tags from `word` like `Regex.Replace(word, "<.*?>", "")`: each `<` through the next `>`.
-fn without_tags(word: &str) -> String {
+fn strip_tags(word: &str) -> String {
     let mut out = String::new();
     let mut remainder = word;
 

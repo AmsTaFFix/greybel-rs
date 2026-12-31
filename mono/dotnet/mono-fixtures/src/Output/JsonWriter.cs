@@ -4,7 +4,7 @@ internal sealed class JsonWriter
 {
     private readonly StringBuilder _text = new();
 
-    private readonly Stack<bool> _containsItems = new();
+    private readonly Stack<bool> _containerItemFlags = new();
 
     public void WriteStartObject(string? name = null) => WriteStart(name, '{');
 
@@ -38,10 +38,10 @@ internal sealed class JsonWriter
 
     public void Save(string path)
     {
-        if (_containsItems.Count > 0)
+        if (_containerItemFlags.Count > 0)
         {
             throw new InvalidOperationException(
-                $"{path}: {_containsItems.Count} objects or arrays are not closed"
+                $"{path}: {_containerItemFlags.Count} objects or arrays are not closed"
             );
         }
         OutputFile.WriteText(path, _text.Append('\n').ToString());
@@ -51,25 +51,25 @@ internal sealed class JsonWriter
     {
         WriteItemStart(name);
         _text.Append(bracket);
-        _containsItems.Push(false);
+        _containerItemFlags.Push(false);
     }
 
     private void WriteEnd(char bracket)
     {
-        _containsItems.Pop();
+        _containerItemFlags.Pop();
         WriteLineStart();
         _text.Append(bracket);
     }
 
     private void WriteItemStart(string? name)
     {
-        if (_containsItems.Count > 0)
+        if (_containerItemFlags.Count > 0)
         {
-            if (_containsItems.Pop())
+            if (_containerItemFlags.Pop())
             {
                 _text.Append(',');
             }
-            _containsItems.Push(true);
+            _containerItemFlags.Push(true);
             WriteLineStart();
         }
         if (name != null)
@@ -78,5 +78,5 @@ internal sealed class JsonWriter
         }
     }
 
-    private void WriteLineStart() => _text.Append('\n').Append(' ', 2 * _containsItems.Count);
+    private void WriteLineStart() => _text.Append('\n').Append(' ', 2 * _containerItemFlags.Count);
 }

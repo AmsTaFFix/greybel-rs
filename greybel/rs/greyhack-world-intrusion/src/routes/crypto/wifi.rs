@@ -1,5 +1,3 @@
-//! Monitor mode, capture, and key recovery (`CryptoIntrinsics.airmon`, `aireplay`, `aircrack`).
-
 use greyhack_world_core::Access;
 use greyhack_world_router::{Call, RouteContext};
 
@@ -8,7 +6,6 @@ use crate::routes::protocol::{
 };
 use crate::routes::{OperationError, Result};
 
-/// Sets monitor mode on `device` to `start`.
 pub(super) async fn airmon(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     access: &Access,
@@ -28,8 +25,6 @@ pub(super) async fn airmon(
     )
 }
 
-/// Captures Wi-Fi ACKs for `bssid`/`essid` and writes `file.cap` under `folder`. Returns startup or save
-/// failures.
 pub(super) async fn aireplay(
     ctx: &RouteContext<
         '_,
@@ -52,8 +47,8 @@ pub(super) async fn aireplay(
         {
             None => Capture::Null,
             Some(Err(failure)) => Capture::Failure(failure.into_protocol()),
-            Some(Ok(run)) => {
-                let save_failure = run
+            Some(Ok(capture_run)) => {
+                let save_failure = capture_run
                     .save_failure
                     .map(|failure| {
                         <Failure as greyhack_world_core::routes::conversions::TryProtocolFrom<
@@ -63,12 +58,17 @@ pub(super) async fn aireplay(
                     })
                     .transpose()?;
 
-                ctx.print(call, PrintLine::CaptureHandshake { bssid: run.bssid });
+                ctx.print(
+                    call,
+                    PrintLine::CaptureHandshake {
+                        bssid: capture_run.bssid,
+                    },
+                );
                 ctx.print(
                     call,
                     PrintLine::CaptureProgress {
-                        packets: run.count.packets,
-                        acks: run.count.acks,
+                        packets: capture_run.count.packets,
+                        acks: capture_run.count.acks,
                     },
                 );
 
@@ -82,7 +82,6 @@ pub(super) async fn aireplay(
     )
 }
 
-/// Recovers a Wi-Fi password from `path`, returning capture or lookup failures.
 pub(super) async fn aircrack(
     ctx: &RouteContext<
         '_,

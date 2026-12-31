@@ -3,15 +3,15 @@ use greyhack_behaviour::NetworkKind;
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_libraries::ReverseShell;
 
-use crate::support::network::{SERVICE_SEED, first_remote_service};
+use crate::support::network::{SERVICE_SEED, find_first_remote_service};
 use crate::support::rshell::{prepare_rshell, prepare_rshell_service};
 use crate::support::scripts::{run_code_in, run_on_host};
-use crate::support::{read_computer, save_copy, world_options};
+use crate::support::{create_world_options, read_computer, save_copy};
 
 #[test]
 fn should_check_rshell_service_after_losing_the_host_init_file() {
-    let world = block_on(World::generate(&world_options(SERVICE_SEED, 1))).expect("a world");
-    let target = first_remote_service(&world);
+    let world = block_on(World::generate(&create_world_options(SERVICE_SEED, 1))).expect("a world");
+    let target = find_first_remote_service(&world);
     let code = format!(
         "remote = get_shell.connect_service(\"{}\", {}, \"{}\", \"{}\"); remote.host_computer.File(\"/lib/init.so\").delete; print include_lib(\"/lib/metaxploit.so\").rshell_server",
         target.address, target.port, target.user, target.password
@@ -27,7 +27,7 @@ fn should_check_rshell_service_after_losing_the_host_init_file() {
 fn should_register_a_reverse_shell_and_return_it_from_the_server() {
     let mut world = block_on(World::new(&PlayerOptions::default())).expect("a world");
     let (player, _) = prepare_rshell(&mut world);
-    let public_ip = block_on(world.modules.core.networks.topology.public_ip(player)).unwrap();
+    let public_ip = block_on(world.modules.core.networks.topology.read_public_ip(player)).unwrap();
     let code = format!(
         "meta = include_lib(\"/lib/metaxploit.so\")\nprint meta.rshell_client(\"{public_ip}\", 1222, \"client\")\nshells = meta.rshell_server\nprint shells.len\nprint typeof(shells[0])"
     );
@@ -42,7 +42,7 @@ fn should_register_a_reverse_shell_and_return_it_from_the_server() {
 fn should_give_each_client_process_its_own_shell() {
     let mut world = block_on(World::new(&PlayerOptions::default())).expect("a world");
     let (player, _) = prepare_rshell(&mut world);
-    let public_ip = block_on(world.modules.core.networks.topology.public_ip(player)).unwrap();
+    let public_ip = block_on(world.modules.core.networks.topology.read_public_ip(player)).unwrap();
     let code = format!(
         "meta = include_lib(\"/lib/metaxploit.so\")\nmeta.rshell_client(\"{public_ip}\", 1222, \"one\")\nmeta.rshell_client(\"{public_ip}\", 1222, \"two\")\nshells = meta.rshell_server\nprint shells.len\nprint shells[0] == shells[1]\nprint meta.rshell_server[0] == shells[0]"
     );
@@ -53,12 +53,11 @@ fn should_give_each_client_process_its_own_shell() {
     assert_eq!(output, "2\n0\n1");
 }
 
-/// Their computers are one object: the game's `AddComputer` compares the access, not the shell's process.
 #[test]
 fn should_give_the_shells_of_one_client_computer_one_host_computer() {
     let mut world = block_on(World::new(&PlayerOptions::default())).expect("a world");
     let (player, _) = prepare_rshell(&mut world);
-    let public_ip = block_on(world.modules.core.networks.topology.public_ip(player)).unwrap();
+    let public_ip = block_on(world.modules.core.networks.topology.read_public_ip(player)).unwrap();
     let code = format!(
         "meta = include_lib(\"/lib/metaxploit.so\")\nmeta.rshell_client(\"{public_ip}\", 1222, \"one\")\nmeta.rshell_client(\"{public_ip}\", 1222, \"two\")\nshells = meta.rshell_server\nprint shells[0].host_computer == shells[1].host_computer\nprint shells[0].host_computer.public_ip == \"{public_ip}\""
     );
@@ -78,7 +77,6 @@ fn should_drop_a_reverse_shell_whose_computer_rebooted_after_it() {
     block_on(world.modules.core.computers.processes.reboot(player, false)).unwrap();
     block_on(world.tick(10 * 60)).unwrap();
 
-    // A shell made before the reboot whose client process runs again.
     let pid = block_on(
         world
             .modules
@@ -160,9 +158,9 @@ async fn should_preserve_reverse_shells_when_saving_and_loading() {
 
     let database = save_copy(&mut world).await;
 
-    let restored = World::load(&database).await.unwrap();
+    let restored_world = World::load(&database).await.unwrap();
 
-    let shells = restored
+    let shells = restored_world
         .modules
         .libraries
         .metaxploit
@@ -179,7 +177,7 @@ async fn should_preserve_reverse_shells_when_saving_and_loading() {
 fn should_refuse_the_seventeenth_reverse_shell_on_a_port() {
     let mut world = block_on(World::new(&PlayerOptions::default())).expect("a world");
     let (player, _) = prepare_rshell(&mut world);
-    let public_ip = block_on(world.modules.core.networks.topology.public_ip(player)).unwrap();
+    let public_ip = block_on(world.modules.core.networks.topology.read_public_ip(player)).unwrap();
     let code = format!(
         "mx = include_lib(\"/lib/metaxploit.so\")\nfor i in range(1, 17)\nprint mx.rshell_client(\"{public_ip}\", 1222, \"client\")\nend for\nprint mx.rshell_server.len"
     );
@@ -200,7 +198,7 @@ fn should_refuse_the_seventeenth_reverse_shell_on_a_port() {
 fn should_remove_all_or_selected_reverse_shells_after_validating_the_list() {
     let mut world = block_on(World::new(&PlayerOptions::default())).expect("a world");
     let (player, _) = prepare_rshell(&mut world);
-    let public_ip = block_on(world.modules.core.networks.topology.public_ip(player)).unwrap();
+    let public_ip = block_on(world.modules.core.networks.topology.read_public_ip(player)).unwrap();
     let code = format!(
         r#"mx = include_lib("/lib/metaxploit.so")
 print mx.rshell_remove
@@ -312,9 +310,9 @@ fn should_refuse_reverse_shell_removal_without_internet_or_on_a_ctf_network() {
 #[tokio::test]
 async fn should_prune_reverse_shells_for_missing_computers_processes_and_disabled_networks() {
     for condition in ["computer", "process", "network"] {
-        let mut world = World::generate(&world_options(9, 1)).await.unwrap();
+        let mut world = World::generate(&create_world_options(9, 1)).await.unwrap();
         let (player, router) = prepare_rshell(&mut world);
-        let remote = first_remote_service(&world).computer;
+        let remote = find_first_remote_service(&world).computer;
         let pid = world
             .modules
             .core
@@ -360,7 +358,7 @@ async fn should_prune_reverse_shells_for_missing_computers_processes_and_disable
                     .unwrap();
             }
             "network" => {
-                let address = first_remote_service(&world).address;
+                let address = find_first_remote_service(&world).address;
 
                 world
                     .modules

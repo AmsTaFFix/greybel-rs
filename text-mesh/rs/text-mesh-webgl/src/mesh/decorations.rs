@@ -42,7 +42,7 @@ struct Highlight {
     color: Color,
 }
 
-/// Underline glyph TMP draws underlines, strikethroughs and highlights with: the primary font's own `_`.
+/// TMP draws underlines, strikethroughs and highlights with the primary font's `_` glyph.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct UnderlineGlyph {
     metrics: GlyphMetrics,
@@ -55,7 +55,7 @@ struct UnderlineGlyph {
 }
 
 impl UnderlineGlyph {
-    fn of(font: &FontAsset) -> Option<Self> {
+    fn from_font(font: &FontAsset) -> Option<Self> {
         let metrics = font.glyph('_')?;
         let rect = font.rect('_')?;
         let (atlas_width, atlas_height) = font.atlas.map_or((1.0, 1.0), |atlas| {
@@ -74,8 +74,7 @@ impl UnderlineGlyph {
     }
 }
 
-/// Tracks underline, strikethrough, and highlight geometry during TMP's second pass in mesh space.
-pub(crate) struct DecorationManager<'a> {
+pub(crate) struct DecorationMeshBuilder<'a> {
     fonts: &'a FontSet,
     font_color: Color,
     characters: &'a [Character],
@@ -88,7 +87,7 @@ pub(crate) struct DecorationManager<'a> {
     vertices: Vec<Vertex>,
 }
 
-impl<'a> DecorationManager<'a> {
+impl<'a> DecorationMeshBuilder<'a> {
     const LARGE_NEGATIVE: f32 = -32767.0;
     const LARGE_POSITIVE: f32 = 32767.0;
 
@@ -105,7 +104,7 @@ impl<'a> DecorationManager<'a> {
             characters,
             lines,
             offset,
-            glyph: UnderlineGlyph::of(fonts.font(fonts.primary)),
+            glyph: UnderlineGlyph::from_font(fonts.font(fonts.primary)),
             underline: Underline {
                 active: false,
                 start: Point::default(),
@@ -139,14 +138,13 @@ impl<'a> DecorationManager<'a> {
         self.vertices
     }
 
-    /// Processes character `index` after quad generation; `x_scale` is the latest visible glyph's signed scale.
-    pub(crate) fn character(&mut self, index: usize, x_scale: f32) {
-        self.underline(index, x_scale);
-        self.strikethrough(index, x_scale);
-        self.highlight(index);
+    pub(crate) fn process_character(&mut self, index: usize, x_scale: f32) {
+        self.process_underline(index, x_scale);
+        self.process_strikethrough(index, x_scale);
+        self.process_highlight(index);
     }
 
-    fn underline(&mut self, index: usize, x_scale: f32) {
+    fn process_underline(&mut self, index: usize, x_scale: f32) {
         let character = self.characters[index];
         let line = self.lines[character.line];
         let count = self.characters.len();
@@ -226,7 +224,7 @@ impl<'a> DecorationManager<'a> {
     fn end_underline(&mut self) {
         let underline = self.underline;
 
-        self.underline_mesh(
+        self.push_underline_mesh(
             underline.start,
             underline.end,
             [
@@ -243,7 +241,7 @@ impl<'a> DecorationManager<'a> {
         self.underline.baseline = Self::LARGE_POSITIVE;
     }
 
-    fn strikethrough(&mut self, index: usize, x_scale: f32) {
+    fn process_strikethrough(&mut self, index: usize, x_scale: f32) {
         let character = self.characters[index];
         let line = self.lines[character.line];
         let count = self.characters.len();
@@ -294,7 +292,7 @@ impl<'a> DecorationManager<'a> {
             self.end_strikethrough(end, offset, x_scale);
         } else if next.is_some_and(|next| {
             next.point_size != self.strikethrough.point_size
-                || !Self::approximately(next.baseline, self.strikethrough.baseline)
+                || !Self::is_approximately_equal(next.baseline, self.strikethrough.baseline)
         }) {
             let end = if index > line.last_visible {
                 self.characters[line.last_visible]
@@ -314,7 +312,7 @@ impl<'a> DecorationManager<'a> {
         let end = Point::new(end.top_right.x, end.baseline + offset * scale);
 
         self.strikethrough.active = false;
-        self.underline_mesh(
+        self.push_underline_mesh(
             strikethrough.start,
             end,
             [scale, scale, scale],
@@ -323,7 +321,7 @@ impl<'a> DecorationManager<'a> {
         );
     }
 
-    fn highlight(&mut self, index: usize) {
+    fn process_highlight(&mut self, index: usize) {
         let character = self.characters[index];
         let line = self.lines[character.line];
         let count = self.characters.len();
@@ -369,7 +367,7 @@ impl<'a> DecorationManager<'a> {
             highlight.start = Point::new(previous.end.x, character.descender);
             highlight.end = Point::new(character.top_right.x, character.ascender);
             highlight.color = color;
-            self.highlight_mesh(previous.start, previous.end, previous.color);
+            self.push_highlight_mesh(previous.start, previous.end, previous.color);
         }
 
         if count == 1 || index == line.last || index >= line.last_visible {
@@ -381,10 +379,10 @@ impl<'a> DecorationManager<'a> {
         let highlight = self.highlight;
 
         self.highlight.active = false;
-        self.highlight_mesh(highlight.start, highlight.end, highlight.color);
+        self.push_highlight_mesh(highlight.start, highlight.end, highlight.color);
     }
 
-    fn underline_mesh(
+    fn push_underline_mesh(
         &mut self,
         mut start: Point,
         mut end: Point,
@@ -475,7 +473,7 @@ impl<'a> DecorationManager<'a> {
             }));
     }
 
-    fn highlight_mesh(&mut self, start: Point, end: Point, color: Color) {
+    fn push_highlight_mesh(&mut self, start: Point, end: Point, color: Color) {
         let Some(glyph) = self.glyph else {
             return;
         };
@@ -509,7 +507,7 @@ impl<'a> DecorationManager<'a> {
         }
     }
 
-    fn approximately(a: f32, b: f32) -> bool {
+    fn is_approximately_equal(a: f32, b: f32) -> bool {
         (b - 0.0001) < a && a < (b + 0.0001)
     }
 }

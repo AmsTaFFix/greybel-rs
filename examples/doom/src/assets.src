@@ -1,0 +1,71 @@
+// The game's data files. The committed set is converted from Freedoom; the
+// `wad` profile of greybel.json sets WAD and uses the set that
+// tools/import-wad.ts converted from the player's own WAD.
+
+#if WAD
+#import pack from "art-wad/pack.src"
+DATA_FOLDER = #envar ASSET_FOLDER + "assets-wad/"
+#else
+#import pack from "art/pack.src"
+DATA_FOLDER = #envar ASSET_FOLDER + "assets/"
+#endif
+
+// The packed images (build.pack) and the palette they use.
+export PACK = pack
+
+export read = function(name: string): string
+	file = get_shell.host_computer.File(DATA_FOLDER + name)
+	if file == null then exit("<color=#ff4040>Missing data file " + DATA_FOLDER + name + ". Start the game from its build, which installs its data.</color>")
+	return file.get_content
+end function
+
+// A text that tools/import-wad.ts split into files name.0.txt, name.1.txt
+// and so on, each under Grey Hack's 160,000 characters per file.
+export read_parts = function(name: string): string
+	parts = []
+	computer = get_shell.host_computer
+	while true
+		file = computer.File(DATA_FOLDER + name + "." + parts.len + ".txt")
+		if file == null then break
+		parts.push(file.get_content)
+	end while
+	if parts.len == 0 then return read(name + ".0.txt")
+	return parts.join("")
+end function
+
+// Doom's palettes (PLAYPAL: 0 normal, 1 to 8 pain, 9 to 12 pickups, 13 the
+// radiation suit), each with the transparent colour at 256, and its light
+// tables (COLORMAP: 0 brightest to 31 darkest), each a list of 256 indexes.
+export load_colors = function(): map
+	palettes = []
+	light_tables = []
+	for row in read("colors.txt").split(char(10))
+		if row.len < 2 then continue
+		if row[0] == "P" then
+			palettes.push(row[2:].split(" ") + ["00000000"])
+		else
+			table = []
+			for index in row[2:].split(" ")
+				table.push(index.to_int)
+			end for
+			light_tables.push(table)
+		end if
+	end for
+	return {"palettes": palettes, "light_tables": light_tables}
+end function
+
+// Which picture shows each sprite frame from each side:
+// table[sprite][frame][rotation] = [picture, is_mirrored, rotation], rotation
+// 0 for a frame that looks the same from every side, else 1 (front) to 8.
+export load_sprite_table = function(): map
+	table = {}
+	for row in read("sprites.txt").split(char(10))
+		if row.len < 2 then continue
+		fields = row.split(" ")
+		if not table.hasIndex(fields[0]) then table[fields[0]] = {}
+		frames = table[fields[0]]
+		if not frames.hasIndex(fields[1]) then frames[fields[1]] = {}
+		frames[fields[1]][fields[2].to_int] = [fields[3], fields[4] == "1", fields[2].to_int]
+	end for
+	return table
+end function

@@ -33,7 +33,7 @@ internal sealed class LayoutReader(ValueTypeCatalog types, ICollection<string> w
             if (method.DeclaringType.FullName != FieldTypeReader.MessageType)
             {
                 handler ??=
-                    GameAssembly.IsGameDeclared(method) && !IsWrapper(invocation) ? method : null;
+                    GameAssembly.IsDeclaredInGame(method) && !IsWrapper(invocation) ? method : null;
                 continue;
             }
             if (method.Name != FieldTypeReader.ParameterReader || method.TypeArguments.Count != 1)
@@ -173,7 +173,7 @@ internal sealed class LayoutReader(ValueTypeCatalog types, ICollection<string> w
                 {
                     index++;
                 }
-                if (!GameAssembly.IsGameDeclared(method))
+                if (!GameAssembly.IsDeclaredInGame(method))
                 {
                     warnings.Add(
                         $"{where}: value passed to {method.DeclaringType.FullName}.{method.Name}"

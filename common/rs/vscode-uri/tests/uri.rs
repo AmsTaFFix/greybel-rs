@@ -1,32 +1,39 @@
-//! Port of vscode-uri 3.2.0's `uri.test.ts`. Unlike VS Code's IPC form, `Uri` serializes to its URI string here.
-
-use support::{assert_components, change, from, parse};
+use support::{assert_components, create_change, create_uri, parse};
 use vscode_uri::{Uri, UriChange};
 
 use crate::support;
 
 #[test]
+fn should_treat_file_uris_differing_in_the_drive_letter_case_as_equal() {
+    let upper = Uri::file("C:/win/path");
+    let lower = Uri::parse("file:///c%3A/win/path").expect("a file uri");
+    let table: std::collections::HashSet<Uri> = [upper.clone()].into();
+
+    assert!(upper == lower && table.contains(&lower));
+}
+
+#[test]
 fn should_print_a_file_uri_with_an_encoded_drive_letter() {
     let paths = ["c:/win/path", "C:/win/path", "c:/win/path/", "/c:/win/path"];
-    let [lower, upper, trailing, slashed] = paths.map(|path| Uri::file(path).to_string());
+    let [lower, upper, trailing, leading_slash] = paths.map(|path| Uri::file(path).to_string());
 
     assert_eq!(lower, "file:///c%3A/win/path");
     assert_eq!(upper, "file:///c%3A/win/path");
     assert_eq!(trailing, "file:///c%3A/win/path/");
-    assert_eq!(slashed, "file:///c%3A/win/path");
+    assert_eq!(leading_slash, "file:///c%3A/win/path");
 }
 
 #[test]
 fn should_treat_backslashes_as_separators_only_on_windows() {
     let paths = ["c:\\win\\path", "c:\\win/path"];
-    let [backslashes, mixed] = paths.map(|path| Uri::file(path).to_string());
+    let [backslashes, mixed_separators] = paths.map(|path| Uri::file(path).to_string());
 
     if cfg!(windows) {
         assert_eq!(backslashes, "file:///c%3A/win/path");
-        assert_eq!(mixed, "file:///c%3A/win/path");
+        assert_eq!(mixed_separators, "file:///c%3A/win/path");
     } else {
         assert_eq!(backslashes, "file:///c%3A%5Cwin%5Cpath");
-        assert_eq!(mixed, "file:///c%3A%5Cwin/path");
+        assert_eq!(mixed_separators, "file:///c%3A%5Cwin/path");
     }
 }
 
@@ -43,27 +50,27 @@ fn should_give_the_fs_path_of_a_drive_letter_file() {
     ];
     let [
         backslashes,
-        mixed,
+        mixed_separators,
         slashes,
         trailing,
         upper,
-        slashed,
+        leading_slash,
         relative,
     ] = paths.map(|path| Uri::file(path).fs_path());
 
     if cfg!(windows) {
         assert_eq!(backslashes, "c:\\win\\path");
-        assert_eq!(mixed, "c:\\win\\path");
+        assert_eq!(mixed_separators, "c:\\win\\path");
         assert_eq!(slashes, "c:\\win\\path");
         assert_eq!(trailing, "c:\\win\\path\\");
         assert_eq!(upper, "c:\\win\\path");
-        assert_eq!(slashed, "c:\\win\\path");
+        assert_eq!(leading_slash, "c:\\win\\path");
         assert_eq!(relative, "\\.\\c\\win\\path");
     } else {
         assert_eq!(slashes, "c:/win/path");
         assert_eq!(trailing, "c:/win/path/");
         assert_eq!(upper, "c:/win/path");
-        assert_eq!(slashed, "c:/win/path");
+        assert_eq!(leading_slash, "c:/win/path");
         assert_eq!(relative, "/./c/win/path");
     }
 }
@@ -84,12 +91,12 @@ fn should_give_a_root_fs_path_when_the_path_is_in_the_authority() {
 #[test]
 fn should_print_http_uris() {
     let uris = [
-        from("http", "www.msft.com", "/my/path", "", ""),
-        from("http", "www.MSFT.com", "/my/path", "", ""),
-        from("http", "", "my/path", "", ""),
-        from("http", "", "/my/path", "", ""),
-        from("http", "a-test-site.com", "/", "test=true", ""),
-        from("http", "a-test-site.com", "/", "", "test=true"),
+        create_uri("http", "www.msft.com", "/my/path", "", ""),
+        create_uri("http", "www.MSFT.com", "/my/path", "", ""),
+        create_uri("http", "", "my/path", "", ""),
+        create_uri("http", "", "/my/path", "", ""),
+        create_uri("http", "a-test-site.com", "/", "test=true", ""),
+        create_uri("http", "a-test-site.com", "/", "", "test=true"),
     ];
     let [lower, upper, relative, absolute, query, fragment] = uris.map(|uri| uri.to_string());
 
@@ -104,9 +111,9 @@ fn should_print_http_uris() {
 #[test]
 fn should_print_http_uris_unencoded() {
     let uris = [
-        from("http", "a-test-site.com", "/", "test=true", ""),
-        from("http", "a-test-site.com", "/", "", "test=true"),
-        from("http", "", "/api/files/test.me", "t=1234", ""),
+        create_uri("http", "a-test-site.com", "/", "test=true", ""),
+        create_uri("http", "a-test-site.com", "/", "", "test=true"),
+        create_uri("http", "", "/api/files/test.me", "t=1234", ""),
     ];
     let [query, fragment, no_authority] = uris.map(|uri| uri.to_unencoded_string());
 
@@ -134,9 +141,9 @@ fn should_decode_a_file_uri_with_an_umlaut_and_a_hash() {
 fn should_parse_the_encoded_and_unencoded_form_alike() {
     let value = parse("file://shares/pröjects/c%23/#l12");
     let forms = [value.to_unencoded_string(), value.to_string()];
-    let [unencoded, encoded] = forms.map(|form| parse(&form));
+    let [unencoded_uri, encoded_uri] = forms.map(|form| parse(&form));
 
-    assert_eq!(unencoded, encoded);
+    assert_eq!(unencoded_uri, encoded_uri);
 }
 
 #[test]
@@ -144,7 +151,7 @@ fn should_keep_a_uri_unchanged_without_changes() {
     let uri = parse("foo:bar/path");
     let changes = [
         UriChange::default(),
-        change(Some("foo"), None, Some("bar/path")),
+        create_change(Some("foo"), None, Some("bar/path")),
     ];
     let [empty, same] = changes.map(|change| uri.with(change).expect("valid"));
 
@@ -155,12 +162,12 @@ fn should_keep_a_uri_unchanged_without_changes() {
 #[test]
 fn should_change_the_scheme_of_a_uri() {
     let uri = parse("before:some/file/path");
-    let changed = uri
-        .with(change(Some("after"), None, None))
+    let changed_uri_string = uri
+        .with(create_change(Some("after"), None, None))
         .expect("valid")
         .to_string();
 
-    assert_eq!(changed, "after:some/file/path");
+    assert_eq!(changed_uri_string, "after:some/file/path");
 }
 
 #[test]
@@ -175,7 +182,7 @@ fn should_print_a_changed_uri_for_every_scheme() {
     let outcomes: Vec<_> = cases
         .iter()
         .map(|(scheme, _)| {
-            from("s", "", "", "", "")
+            create_uri("s", "", "", "", "")
                 .with(UriChange {
                     scheme: Some((*scheme).to_owned()),
                     authority: Some(String::new()),
@@ -187,29 +194,29 @@ fn should_print_a_changed_uri_for_every_scheme() {
         })
         .collect();
 
-    for ((_, expected), changed) in cases.iter().zip(&outcomes) {
-        assert_eq!(changed.to_string(), *expected);
+    for ((_, expected), changed_uri) in cases.iter().zip(&outcomes) {
+        assert_eq!(changed_uri.to_string(), *expected);
     }
 }
 
 #[test]
 fn should_remove_components_set_to_empty() {
-    let added = parse("scheme:/path")
-        .with(change(None, Some("authority"), None))
+    let added_authority_uri = parse("scheme:/path")
+        .with(create_change(None, Some("authority"), None))
         .expect("valid");
     let cases = [
         (parse("scheme://authority/path"), Some(""), None),
-        (added.clone(), Some(""), None),
-        (added, None, Some("")),
+        (added_authority_uri.clone(), Some(""), None),
+        (added_authority_uri, None, Some("")),
         (parse("scheme:/path"), Some(""), None),
     ];
     let [
         removed_authority,
         removed_added_authority,
         removed_path,
-        nothing_to_remove,
+        unchanged_uri_string,
     ] = cases.map(|(uri, authority, path)| {
-        uri.with(change(None, authority, path))
+        uri.with(create_change(None, authority, path))
             .expect("valid")
             .to_string()
     });
@@ -217,17 +224,17 @@ fn should_remove_components_set_to_empty() {
     assert_eq!(removed_authority, "scheme:/path");
     assert_eq!(removed_added_authority, "scheme:/path");
     assert_eq!(removed_path, "scheme://authority");
-    assert_eq!(nothing_to_remove, "scheme:/path");
+    assert_eq!(unchanged_uri_string, "scheme:/path");
 }
 
 #[test]
 fn should_reject_invalid_changes() {
     let uri = parse("foo:bar/path");
     let changes = [
-        change(Some("fai:l"), None, None),
-        change(Some("fäil"), None, None),
-        change(None, Some("fail"), None),
-        change(None, None, Some("//fail")),
+        create_change(Some("fai:l"), None, None),
+        create_change(Some("fäil"), None, None),
+        create_change(None, Some("fail"), None),
+        create_change(None, None, Some("//fail")),
     ];
     let [colon, umlaut, relative_path, double_slash] = changes.map(|change| uri.with(change));
 
@@ -414,8 +421,8 @@ fn should_start_a_file_path_with_a_slash() {
 
 #[test]
 fn should_keep_the_leading_slash_after_a_reparse() {
-    let printed = Uri::file("a.file").to_string();
-    let value = parse(&printed);
+    let uri_string = Uri::file("a.file").to_string();
+    let value = parse(&uri_string);
 
     assert_components(&value, ["file", "", "/a.file", "", ""]);
     assert_eq!(value.to_string(), "file:///a.file");
@@ -424,17 +431,17 @@ fn should_keep_the_leading_slash_after_a_reparse() {
 #[test]
 fn should_print_a_uri_of_only_scheme_and_query() {
     let uri = parse("stuff:?qüery");
-    let printed = uri.to_string();
+    let uri_string = uri.to_string();
 
-    assert_eq!(printed, "stuff:?q%C3%BCery");
+    assert_eq!(uri_string, "stuff:?q%C3%BCery");
 }
 
 #[test]
 fn should_print_percent_escapes_in_upper_case() {
     let uri = parse("file://sh%c3%a4res/path");
-    let printed = uri.to_string();
+    let uri_string = uri.to_string();
 
-    assert_eq!(printed, "file://sh%C3%A4res/path");
+    assert_eq!(uri_string, "file://sh%C3%A4res/path");
 }
 
 #[test]
@@ -452,10 +459,10 @@ fn should_print_a_windows_drive_letter_in_lower_case() {
 #[test]
 fn should_escape_all_the_bits_when_printing() {
     let value = Uri::file("/Users/jrieken/Code/_samples/18500/Mödel + Other Thîngß/model.js");
-    let printed = value.to_string();
+    let uri_string = value.to_string();
 
     assert_eq!(
-        printed,
+        uri_string,
         "file:///Users/jrieken/Code/_samples/18500/M%C3%B6del%20%2B%20Other%20Th%C3%AEng%C3%9F/model.js"
     );
 }
@@ -464,7 +471,7 @@ fn should_escape_all_the_bits_when_printing() {
 fn should_not_encode_the_port_when_printing() {
     let uris = [
         parse("http://localhost:8080/far"),
-        from("http", "löcalhost:8080", "/far", "", ""),
+        create_uri("http", "löcalhost:8080", "/far", "", ""),
     ];
     let [ascii, international] = uris.map(|uri| uri.to_string());
 
@@ -482,18 +489,18 @@ fn should_keep_user_information_in_the_authority() {
     ];
     let outcomes = values.map(|value| parse(value).to_string());
 
-    for (value, printed) in values.iter().zip(&outcomes) {
-        assert_eq!(printed, value);
+    for (value, uri_string) in values.iter().zip(&outcomes) {
+        assert_eq!(uri_string, value);
     }
 }
 
 #[test]
 fn should_encode_international_user_information() {
-    let uri = from("http", "föö:bör@löcalhost:8080", "/far", "", "");
-    let printed = uri.to_string();
+    let uri = create_uri("http", "föö:bör@löcalhost:8080", "/far", "", "");
+    let uri_string = uri.to_string();
 
     assert_eq!(
-        printed,
+        uri_string,
         "http://f%C3%B6%C3%B6:b%C3%B6r@l%C3%B6calhost:8080/far"
     );
 }
@@ -595,9 +602,12 @@ fn should_keep_an_http_query_after_a_reparse() {
 #[test]
 fn should_keep_an_encoded_hash_in_an_unencoded_query() {
     let uri = parse("https://twitter.com/search?src=typd&q=%23tag");
-    let unencoded = uri.to_unencoded_string();
+    let unencoded_string = uri.to_unencoded_string();
 
-    assert_eq!(unencoded, "https://twitter.com/search?src=typd&q=%23tag");
+    assert_eq!(
+        unencoded_string,
+        "https://twitter.com/search?src=typd&q=%23tag"
+    );
 }
 
 #[test]
@@ -623,10 +633,10 @@ fn should_parse_a_relative_file_uri_as_absolute() {
 #[test]
 fn should_keep_a_relative_file_uri_absolute_after_a_reparse() {
     let uri = parse("file:foo/bar").to_string();
-    let again = parse(&uri);
+    let reparsed_uri = parse(&uri);
 
-    assert_eq!(again.path(), "/foo/bar");
-    assert_eq!(again.authority(), "");
+    assert_eq!(reparsed_uri.path(), "/foo/bar");
+    assert_eq!(reparsed_uri.authority(), "");
 }
 
 #[test]
@@ -637,8 +647,8 @@ fn should_keep_a_query_after_a_hash_in_an_http_url() {
     ];
     let outcomes = inputs.map(|input| parse(input).to_unencoded_string());
 
-    for (input, unencoded) in inputs.iter().zip(&outcomes) {
-        assert_eq!(unencoded, input);
+    for (input, unencoded_string) in inputs.iter().zip(&outcomes) {
+        assert_eq!(unencoded_string, input);
     }
 }
 
@@ -647,14 +657,14 @@ fn should_round_trip_malformed_percent_escapes_in_a_file_path() {
     let paths = ["/foo/%A0.txt", "/foo/%2e.txt"];
     let outcomes = paths.map(|path| {
         let uri = Uri::file(path);
-        let again = parse(&uri.to_string());
+        let reparsed_uri = parse(&uri.to_string());
 
-        (uri, again)
+        (uri, reparsed_uri)
     });
 
-    for (uri, again) in &outcomes {
-        assert_eq!(uri.scheme(), again.scheme());
-        assert_eq!(uri.path(), again.path());
+    for (uri, reparsed_uri) in &outcomes {
+        assert_eq!(uri.scheme(), reparsed_uri.scheme());
+        assert_eq!(uri.path(), reparsed_uri.path());
     }
 }
 
@@ -679,9 +689,9 @@ fn should_serialize_as_its_string() {
 fn should_deserialize_from_its_string() {
     let uri = Uri::parse("file:///c:/My%20Project/main.src").expect("parses");
     let json = serde_json::to_string(&uri).expect("serializes");
-    let back: Uri = serde_json::from_str(&json).expect("deserializes");
+    let deserialized_uri: Uri = serde_json::from_str(&json).expect("deserializes");
 
-    assert_eq!(back, uri);
+    assert_eq!(deserialized_uri, uri);
 }
 
 #[test]

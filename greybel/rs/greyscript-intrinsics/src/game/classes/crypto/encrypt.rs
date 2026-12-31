@@ -1,13 +1,11 @@
 use greybel_interpreter::{NativeFuture, Value, Vm, native};
 
-use super::{FileKey, file_key};
+use super::{FileKey, parse_file_key};
 use crate::error::IntrinsicError;
 use crate::game::client::check::proceed;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::CryptoEncrypt;
 
-/// Encrypts `filePath` using `password`.
-/// Returns `true` on success or Grey Hack's failure message.
 #[native(method)]
 pub fn encrypt(
     vm: &mut Vm,
@@ -19,7 +17,7 @@ pub fn encrypt(
         access,
         path,
         password,
-    } = proceed!(file_key(vm, this, "encrypt", path, password));
+    } = proceed!(parse_file_key(vm, this, "encrypt", path, password));
 
     let message = CryptoEncrypt {
         program: program(vm)?,
@@ -31,6 +29,6 @@ pub fn encrypt(
     Ok(respond(
         vm,
         server(vm)?.send_crypto_encrypt(&message),
-        |_, outcome| outcome.response("encrypt"),
+        |_, outcome| outcome.into_value("encrypt"),
     ))
 }

@@ -2,32 +2,31 @@ use greyhack_world_guilds::CrownShieldFailure;
 use greyhack_world_libraries::ExploitLog;
 
 use crate::support::guilds_records::{
-    ADDRESS, LIBRARY_PATH, UNSEC_VALUE, crown, guild, has_crown, install, world_with_companies,
+    ADDRESS, LIBRARY_PATH, UNSEC_VALUE, create_crown_guild, create_guild,
+    create_world_with_companies, has_crown, install_weakness,
 };
 
 #[tokio::test]
 async fn should_protect_the_network_a_guild_hired_crownshield_for() {
-    // Arrange
-    let (mut world, addresses) = world_with_companies(2).await;
+    let (mut world, addresses) = create_world_with_companies(2).await;
 
-    crown(&mut world, "Owls", "owls-bank", &addresses[0]).await;
+    create_crown_guild(&mut world, "Owls", "owls-bank", &addresses[0]).await;
 
-    // Act
-    let before = world
+    let is_protected_before_hire = world
         .modules
         .guilds
         .guilds
-        .is_crown_shield_protected(&addresses[1])
+        .has_crown_shield(&addresses[1])
         .await
         .unwrap();
-    let hired = world
+    let hire_result = world
         .modules
         .guilds
         .guilds
         .hire_crown_shield("Owls", &addresses[1])
         .await
         .unwrap();
-    let again = world
+    let second_hire = world
         .modules
         .guilds
         .guilds
@@ -35,15 +34,14 @@ async fn should_protect_the_network_a_guild_hired_crownshield_for() {
         .await
         .unwrap();
 
-    // Assert
-    assert!(!before);
-    assert_eq!(hired, Ok(()));
+    assert!(!is_protected_before_hire);
+    assert_eq!(hire_result, Ok(()));
     assert!(
         world
             .modules
             .guilds
             .guilds
-            .is_crown_shield_protected(&addresses[1])
+            .has_crown_shield(&addresses[1])
             .await
             .unwrap()
     );
@@ -52,36 +50,34 @@ async fn should_protect_the_network_a_guild_hired_crownshield_for() {
             .modules
             .guilds
             .guilds
-            .is_crown_shield_protected(&addresses[0])
+            .has_crown_shield(&addresses[0])
             .await
             .unwrap()
     );
-    assert_eq!(again, Err(CrownShieldFailure::AlreadyActive));
+    assert_eq!(second_hire, Err(CrownShieldFailure::AlreadyActive));
 }
 
 #[tokio::test]
 async fn should_refuse_crownshield_without_the_crown_or_for_a_bad_address() {
-    // Arrange
-    let (mut world, addresses) = world_with_companies(1).await;
+    let (mut world, addresses) = create_world_with_companies(1).await;
 
-    guild(&mut world, "Owls", "owls-bank", true).await;
+    create_guild(&mut world, "Owls", "owls-bank", true).await;
 
-    // Act
-    let without = world
+    let hire_without_crown = world
         .modules
         .guilds
         .guilds
         .hire_crown_shield("Owls", &addresses[0])
         .await
         .unwrap();
-    let lan = world
+    let lan_hire_result = world
         .modules
         .guilds
         .guilds
         .hire_crown_shield("Owls", "192.168.0.1")
         .await
         .unwrap();
-    let unknown = world
+    let unknown_guild_result = world
         .modules
         .guilds
         .guilds
@@ -89,21 +85,19 @@ async fn should_refuse_crownshield_without_the_crown_or_for_a_bad_address() {
         .await
         .unwrap();
 
-    // Assert
-    assert_eq!(without, Err(CrownShieldFailure::NoCrown));
-    assert_eq!(lan, Err(CrownShieldFailure::InvalidAddress));
+    assert_eq!(hire_without_crown, Err(CrownShieldFailure::NoCrown));
+    assert_eq!(lan_hire_result, Err(CrownShieldFailure::InvalidAddress));
     assert_eq!(
-        unknown,
+        unknown_guild_result,
         Err(CrownShieldFailure::UnknownGuild("Nobody".to_owned()))
     );
 }
 
 #[tokio::test]
 async fn should_end_crownshield_when_the_guild_loses_the_crown() {
-    // Arrange
-    let (mut world, addresses) = world_with_companies(2).await;
+    let (mut world, addresses) = create_world_with_companies(2).await;
 
-    crown(&mut world, "Owls", "owls-bank", &addresses[0]).await;
+    create_crown_guild(&mut world, "Owls", "owls-bank", &addresses[0]).await;
     world
         .modules
         .guilds
@@ -113,7 +107,6 @@ async fn should_end_crownshield_when_the_guild_loses_the_crown() {
         .unwrap()
         .unwrap();
 
-    // Act
     world
         .modules
         .guilds
@@ -123,14 +116,13 @@ async fn should_end_crownshield_when_the_guild_loses_the_crown() {
         .unwrap();
     world.tick(60).await.unwrap();
 
-    // Assert
     assert!(!has_crown(&world, "Owls").await);
     assert!(
         !world
             .modules
             .guilds
             .guilds
-            .is_crown_shield_protected(&addresses[1])
+            .has_crown_shield(&addresses[1])
             .await
             .unwrap()
     );
@@ -149,22 +141,20 @@ async fn should_end_crownshield_when_the_guild_loses_the_crown() {
 
 #[tokio::test]
 async fn should_restart_a_network_that_gets_crownshield() {
-    // Arrange
-    let (mut world, addresses) = world_with_companies(2).await;
+    let (mut world, addresses) = create_world_with_companies(2).await;
 
-    crown(&mut world, "Owls", "owls-bank", &addresses[0]).await;
+    create_crown_guild(&mut world, "Owls", "owls-bank", &addresses[0]).await;
 
     let router = world
         .modules
         .core
         .networks
         .routers
-        .router_at(&addresses[1])
+        .find_router_at(&addresses[1])
         .await
         .unwrap()
         .unwrap();
 
-    // Act
     world
         .modules
         .guilds
@@ -174,38 +164,36 @@ async fn should_restart_a_network_that_gets_crownshield() {
         .unwrap()
         .unwrap();
 
-    // Assert
-    let row = world
+    let computer_row = world
         .modules
         .core
         .networks
         .topology
-        .computer(router.id.computer())
+        .find_computer(router.id.computer())
         .await
         .unwrap()
         .unwrap();
 
-    assert!(row.is_rebooting(world.handle.time_seconds()));
+    assert!(computer_row.is_rebooting(world.handle.time_seconds()));
 }
 
 #[tokio::test]
 async fn should_interrupt_an_overflow_against_a_crownshield_network() {
-    // Arrange
-    let (mut world, addresses) = world_with_companies(1).await;
+    let (mut world, addresses) = create_world_with_companies(1).await;
     let computer = world.handle.player();
-    let home = world
+    let home_ip = world
         .modules
         .core
         .networks
         .topology
-        .public_ip(computer)
+        .read_public_ip(computer)
         .await
         .unwrap();
 
-    crown(&mut world, "Owls", "owls-bank", &addresses[0]).await;
-    install(&world, computer).await;
+    create_crown_guild(&mut world, "Owls", "owls-bank", &addresses[0]).await;
+    install_weakness(&world, computer).await;
 
-    let free = world
+    let unshielded_report = world
         .modules
         .libraries
         .overflows
@@ -217,20 +205,19 @@ async fn should_interrupt_an_overflow_against_a_crownshield_network() {
         .modules
         .guilds
         .guilds
-        .hire_crown_shield("Owls", &home)
+        .hire_crown_shield("Owls", &home_ip)
         .await
         .unwrap()
         .unwrap();
 
-    // Act
-    let protected = world
+    let shielded_report = world
         .modules
         .libraries
         .overflows
         .overflow_file(computer, LIBRARY_PATH, ADDRESS, UNSEC_VALUE, "")
         .await
         .unwrap();
-    let missing = world
+    let missing_weakness_report = world
         .modules
         .libraries
         .overflows
@@ -238,8 +225,7 @@ async fn should_interrupt_an_overflow_against_a_crownshield_network() {
         .await
         .unwrap();
 
-    // Assert
-    assert_ne!(free.log, ExploitLog::CrownShield);
-    assert_eq!(protected.log, ExploitLog::CrownShield);
-    assert_eq!(missing.log, ExploitLog::MissingWeakness);
+    assert_ne!(unshielded_report.log, ExploitLog::CrownShield);
+    assert_eq!(shielded_report.log, ExploitLog::CrownShield);
+    assert_eq!(missing_weakness_report.log, ExploitLog::MissingWeakness);
 }

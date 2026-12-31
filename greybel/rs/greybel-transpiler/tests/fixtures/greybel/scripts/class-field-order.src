@@ -1,0 +1,45 @@
+class Base
+	kind = "base"
+	constructor(x)
+		self.x = x
+	end function
+end class
+class Child extends Base
+	kind = "child"
+	constructor(x)
+		self.early = x
+		super.constructor(x)
+		self.late = self.kind
+	end function
+end class
+class Plain extends Base
+	kind = "plain"
+	constructor(x)
+		self.x = x + 1
+	end function
+end class
+class Inherit extends Base
+	static label = "inherit"
+end class
+class Middle extends Base
+	kind = "middle"
+	depth = 2
+	constructor(x)
+		super.constructor x
+	end function
+end class
+class Leaf extends Middle
+	kind = "leaf"
+	constructor()
+		super.constructor
+	end function
+end class
+Stray = class extends Child
+	kind = "stray"
+	constructor(x)
+		super.constructor(x)
+		return
+	end function
+end class
+print [Child.create(1).kind, Child.create(1).late, Plain.create(1).kind, Inherit.create(1).kind, Middle.create(1).kind, Leaf.create.kind, Leaf.create.depth, Stray.create(1).kind]
+print [Child.create(1).classID, Leaf.create.classID, Inherit.create(1).classID, Stray.create(1).hasIndex("classID")]

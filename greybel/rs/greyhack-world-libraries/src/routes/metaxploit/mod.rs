@@ -1,5 +1,3 @@
-//! Library scans, net sessions, reverse shells, and packet sniffing (`MetaExploitIntrinsics`).
-
 use greyhack_world_core::routes::{OperationError, require_connection};
 use greyhack_world_core::{Access, AccessHandle, AccessKind, ReverseShellHandle, WorldError};
 use greyhack_world_programs::RouteError;
@@ -200,14 +198,15 @@ fn register_metaxploit_server<
                 .objects(call.tree)
                 .metaxploit(message.metaxploit)?
                 .access;
-            // `MetaExploitIntrinsics.rshell_server` checks only the player's computer, not every terminal in the chain.
+
+            // Checks only the player's computer, not the terminal chain.
             require_connection(world, &[]).await?;
 
             let origin = world
                 .module::<greyhack_world_core::CoreModule>()
                 .networks
                 .topology
-                .public_ip(access.computer)
+                .read_public_ip(access.computer)
                 .await?;
 
             Ok(

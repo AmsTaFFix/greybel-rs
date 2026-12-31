@@ -1,13 +1,13 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::sub_wallet;
+use super::find_sub_wallet;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::SubWalletSetInfo;
 
 #[native(method)]
 pub fn set_info(vm: &mut Vm, this: &Value, info: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let (Some(info), Some(sub_wallet)) = (info.as_str(), sub_wallet(vm, this)) else {
+    let (Some(info), Some(sub_wallet)) = (info.as_str(), find_sub_wallet(vm, this)) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = SubWalletSetInfo {

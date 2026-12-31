@@ -1,5 +1,6 @@
 use text_mesh_font::{FontSet, GlyphAdjustment};
 
+use crate::layout::LineCause;
 use crate::settings::TextSettings;
 use crate::text_layout::cursor::{Cursor, WrapState};
 use crate::text_layout::line_break::LineBreak;
@@ -7,7 +8,7 @@ use crate::text_layout::metrics::ElementMetrics;
 use crate::text_layout::records::{CharacterInfo, EffectTransform, Extents, LineInfo, Point};
 use crate::text_layout::source::{Source, Token};
 use crate::text_layout::tags::TagContext;
-use crate::text_layout::{mono_sum, unicode};
+use crate::text_layout::{add_with_mono_precision, unicode};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct GeneratedText {
@@ -44,7 +45,7 @@ pub(crate) struct Generator<'a> {
     width_of_text_area: f32,
     is_start_of_new_line: bool,
     is_first_word_of_line: bool,
-    is_soft_hyphen_ignored: bool,
+    suppress_soft_hyphen: bool,
     last_soft_line_break: isize,
     max_visible_descender: f32,
     mesh: Extents,
@@ -82,7 +83,7 @@ impl<'a> Generator<'a> {
             width_of_text_area: margin_width + 0.0001,
             is_start_of_new_line: true,
             is_first_word_of_line: true,
-            is_soft_hyphen_ignored: false,
+            suppress_soft_hyphen: false,
             last_soft_line_break: 0,
             max_visible_descender: 0.0,
             mesh: Extents::EMPTY,
@@ -96,8 +97,8 @@ impl<'a> Generator<'a> {
 
         while self.index < tokens.len() as isize {
             match tokens[self.index as usize] {
-                Token::Element(element) => self.element(element),
-                Token::Position(x) => self.cursor.tags.position(x, self.margin_width),
+                Token::Element(element) => self.process_element(element),
+                Token::Position(x) => self.cursor.tags.set_position(x, self.margin_width),
                 Token::Space(width) => self.cursor.tags.add_space(width),
                 Token::Layout(change) => {
                     let context = TagContext {
@@ -128,7 +129,6 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Computes TMP `lineOffsetDelta` for the next line using Mono-compatible double-precision evaluation before float storage.
     fn line_offset_delta(&self, ascender: f32, spacing: f64) -> f32 {
         (0.0 - f64::from(self.cursor.max_line_descender)
             + f64::from(ascender)
@@ -147,7 +147,7 @@ impl<'a> Generator<'a> {
         tags.character_spacing = 0.0;
     }
 
-    fn element(&mut self, element_index: usize) {
+    fn process_element(&mut self, element_index: usize) {
         let element = self.source.elements[element_index];
         let style = element.style;
         let total = self.source.elements.len();
@@ -192,7 +192,7 @@ impl<'a> Generator<'a> {
             character.scale = unmodified_scale;
         }
 
-        let advance = self.advance(count);
+        let advance = self.calculate_advance(count);
         let mono_spacing = self.cursor.tags.mono_spacing;
         let mut mono_advance = 0.0;
 
@@ -361,7 +361,7 @@ impl<'a> Generator<'a> {
                 && code != unicode::ZERO_WIDTH_SPACE
                 && code != unicode::SOFT_HYPHEN
                 && code != unicode::END_OF_TEXT)
-            || (code == unicode::SOFT_HYPHEN && !self.is_soft_hyphen_ignored)
+            || (code == unicode::SOFT_HYPHEN && !self.suppress_soft_hyphen)
             || is_sprite
         {
             visible = true;
@@ -524,7 +524,7 @@ impl<'a> Generator<'a> {
         self.character_count += 1;
     }
 
-    fn advance(&self, count: usize) -> Advance {
+    fn calculate_advance(&self, count: usize) -> Advance {
         let adjustment = if self.settings.kerning {
             self.source.kerning(self.fonts, count)
         } else {
@@ -544,9 +544,9 @@ impl<'a> Generator<'a> {
             self.cursor.is_driven_line_spacing = true;
         }
 
-        self.is_soft_hyphen_ignored = false;
+        self.suppress_soft_hyphen = false;
         if self.characters[self.character_count].character == unicode::SOFT_HYPHEN {
-            self.is_soft_hyphen_ignored = true;
+            self.suppress_soft_hyphen = true;
 
             return;
         }
@@ -614,11 +614,12 @@ impl<'a> Generator<'a> {
         self.cursor.line_visible_character_count = 0;
         self.cursor.line_number += 1;
         self.ensure_line();
+        self.lines[self.cursor.line_number].cause = LineCause::Wrap;
 
         let line_spacing = f64::from(self.settings.line_spacing) * f64::from(self.em_scale);
 
         if let Some(line_height) = self.cursor.tags.line_height {
-            self.cursor.line_offset = mono_sum(
+            self.cursor.line_offset = add_with_mono_precision(
                 self.cursor.line_offset,
                 f64::from(line_height) + line_spacing,
             );
@@ -719,6 +720,7 @@ impl<'a> Generator<'a> {
         self.cursor.first_character_of_line = count + 1;
         self.cursor.line_visible_character_count = 0;
         self.ensure_line();
+        self.lines[self.cursor.line_number].cause = LineCause::Explicit;
 
         let last_visible_ascender = self.characters[count].adjusted_ascender;
         let paragraph = if code == unicode::LF || code == unicode::PARAGRAPH_SEPARATOR {
@@ -731,7 +733,7 @@ impl<'a> Generator<'a> {
 
         if let Some(line_height) = self.cursor.tags.line_height {
             self.cursor.line_offset =
-                mono_sum(self.cursor.line_offset, f64::from(line_height) + spacing);
+                add_with_mono_precision(self.cursor.line_offset, f64::from(line_height) + spacing);
             self.cursor.is_driven_line_spacing = true;
         } else {
             let delta = self.line_offset_delta(last_visible_ascender, spacing);
@@ -757,13 +759,13 @@ impl<'a> Generator<'a> {
         is_first_character_of_line: bool,
     ) {
         let count = self.character_count as isize;
-        let non_breaking = self.cursor.tags.non_breaking;
+        let no_break = self.cursor.tags.no_break;
 
         if (is_white_space
             || code == unicode::ZERO_WIDTH_SPACE
             || code == unicode::HYPHEN
             || code == unicode::SOFT_HYPHEN)
-            && !non_breaking
+            && !no_break
             && !matches!(
                 code,
                 unicode::NO_BREAK_SPACE
@@ -776,16 +778,14 @@ impl<'a> Generator<'a> {
             self.word_wrap = self.save(self.index, count);
             self.is_first_word_of_line = false;
             self.soft_line_break.index = -1;
-        } else if !non_breaking && LineBreak::is_east_asian(code) {
-            let is_leading = LineBreak::is_leading(code);
+        } else if !no_break && LineBreak::is_east_asian(code) {
+            let is_prefix = LineBreak::is_prefix(code);
             let total = self.source.elements.len();
-            let is_next_following = (self.character_count + 1) < total
-                && LineBreak::is_following(
-                    self.source.elements[self.character_count + 1].unicode(),
-                );
+            let is_next_suffix = (self.character_count + 1) < total
+                && LineBreak::is_suffix(self.source.elements[self.character_count + 1].unicode());
 
-            if !is_leading {
-                if !is_next_following {
+            if !is_prefix {
+                if !is_next_suffix {
                     self.word_wrap = self.save(self.index, count);
                     self.is_first_word_of_line = false;
                 }
@@ -805,7 +805,7 @@ impl<'a> Generator<'a> {
                 self.word_wrap = self.save(self.index, count);
             }
         } else if self.is_first_word_of_line {
-            if is_white_space || (code == unicode::SOFT_HYPHEN && !self.is_soft_hyphen_ignored) {
+            if is_white_space || (code == unicode::SOFT_HYPHEN && !self.suppress_soft_hyphen) {
                 self.soft_line_break = self.save(self.index, count);
             }
 
@@ -845,3 +845,7 @@ impl<'a> Generator<'a> {
         state.index
     }
 }
+
+#[cfg(test)]
+#[path = "tests/generator.rs"]
+mod tests;

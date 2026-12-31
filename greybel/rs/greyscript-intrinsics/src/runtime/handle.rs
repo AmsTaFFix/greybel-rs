@@ -1,16 +1,12 @@
-//! Reference-counted handles to server-side script objects.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use crate::protocol::ObjectId;
 
-/// Server-object IDs queued for release before the next operation.
 #[derive(Default)]
 struct ReleaseQueue(RefCell<Vec<ObjectId>>);
 
-/// Reference-counted server-side script object; dropping the last handle queues its release.
 #[derive(Clone)]
 pub(crate) struct Handle(Rc<HandleState>);
 
@@ -20,7 +16,6 @@ struct HandleState {
 }
 
 impl Handle {
-    /// Returns the ID assigned by the game server.
     #[must_use]
     pub(crate) fn id(&self) -> ObjectId {
         self.0.id
@@ -42,7 +37,6 @@ impl Drop for HandleState {
     }
 }
 
-/// Live handles shared by all values representing the same server object, and the releases queued for dropped ones.
 #[derive(Default)]
 pub(super) struct HandleTable {
     live: RefCell<HashMap<u32, Weak<HandleState>>>,
@@ -50,13 +44,10 @@ pub(super) struct HandleTable {
 }
 
 impl HandleTable {
-    /// Removes and returns the object IDs queued for release.
     pub(super) fn take_releases(&self) -> Vec<ObjectId> {
         std::mem::take(&mut *self.releases.0.borrow_mut())
     }
 
-    /// Returns the live handle for server object `id`, or creates one if none exists.
-    /// Reuses handles returned repeatedly by the game server (`HelperScript.AddShell` and similar APIs) and cancels any queued release for `id`.
     pub(super) fn object(&self, id: ObjectId) -> Handle {
         let mut live = self.live.borrow_mut();
 

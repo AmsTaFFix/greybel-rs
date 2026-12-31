@@ -1,0 +1,16 @@
+{
+  "id": "greybel-lsp",
+  "name": "Greybel",
+  "url": "https://github.com/ayecue/greybel-rs/blob/main/ide-setups/README.md",
+  "programArgs": {
+    "default": "greybel-lsp --stdio"
+  },
+  "fileTypeMappings": [
+    {
+      "fileType": {
+        "patterns": ["*.src"]
+      },
+      "languageId": "greyscript"
+    }
+  ]
+}

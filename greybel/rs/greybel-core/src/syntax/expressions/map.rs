@@ -4,7 +4,7 @@ use crate::ast::{AstNode, DumpContext, NodeFieldContainer, NodeId, NodeKind, Nod
 use crate::dialect::SyntaxFeatures;
 use crate::error::ParseResult;
 use crate::lexer::{Punct, TokenKind};
-use crate::parser::{Expect, ExprContext, Parser, PrefixRule, Trigger, groups};
+use crate::parser::{Expectation, ExprContext, Parser, PrefixRule, Trigger, groups};
 
 #[derive(Debug, Clone, Default, PartialEq, NodeFieldContainer)]
 pub struct Map {
@@ -34,7 +34,6 @@ pub struct MapEntry {
     pub key: NodeId,
     #[child]
     pub value: NodeId,
-    /// `{name}` for `{"name": name}`: `key` is a string literal over the name, `value` the identifier.
     pub shorthand: bool,
 }
 
@@ -56,7 +55,7 @@ impl AstNode for MapEntry {
 }
 
 const MAP: CollectionLiteral = CollectionLiteral {
-    close: Punct::RBrace,
+    closing_punct: Punct::RBrace,
     separators: groups::MAP_SEPARATOR,
 };
 
@@ -85,7 +84,7 @@ impl PrefixRule for MapRule {
                 let name = parser.alloc(
                     Literal {
                         value: LiteralValue::String(TextSpan::new(span)),
-                        negated: false,
+                        has_negation: false,
                     },
                     span,
                 );
@@ -98,7 +97,7 @@ impl PrefixRule for MapRule {
                 .into());
             }
 
-            parser.require(Expect::SliceOperator, None)?;
+            parser.require(Expectation::SliceOperator, None)?;
             parser.consume_noop()?;
 
             let value = parser.parse_expr(Some(entry))?;

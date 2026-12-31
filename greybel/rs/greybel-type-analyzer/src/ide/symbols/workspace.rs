@@ -2,6 +2,7 @@ use greybel_documents::Uri;
 
 use super::{DocumentSymbol, SymbolKind};
 use crate::ide::Location;
+use crate::sidx::FileIndex;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceSymbol {
@@ -20,7 +21,7 @@ impl WorkspaceSymbol {
         results: &mut Vec<Self>,
     ) {
         for symbol in symbols {
-            if query.matches(&symbol.name) {
+            if query.is_match(&symbol.name) {
                 results.push(Self {
                     name: symbol.name.clone(),
                     kind: symbol.kind,
@@ -33,6 +34,27 @@ impl WorkspaceSymbol {
             }
 
             Self::collect(uri, symbol.children, Some(&symbol.name), query, results);
+        }
+    }
+
+    pub(super) fn collect_index(
+        uri: &Uri,
+        file_index: &FileIndex,
+        query: &SymbolQuery,
+        results: &mut Vec<Self>,
+    ) {
+        for symbol in file_index.symbols() {
+            if query.is_match(&symbol.name) {
+                results.push(Self {
+                    name: symbol.name.to_string(),
+                    kind: symbol.kind,
+                    location: Location {
+                        uri: uri.clone(),
+                        range: symbol.selection_range,
+                    },
+                    container: file_index.container(symbol).map(str::to_owned),
+                });
+            }
         }
     }
 }
@@ -48,7 +70,7 @@ impl SymbolQuery {
         }
     }
 
-    fn matches(&self, name: &str) -> bool {
+    fn is_match(&self, name: &str) -> bool {
         let mut query_chars = self.characters.iter().peekable();
 
         for c in name.chars().flat_map(char::to_lowercase) {

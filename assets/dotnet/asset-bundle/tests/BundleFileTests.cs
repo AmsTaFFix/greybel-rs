@@ -11,7 +11,7 @@ public class BundleFileTests
 
         var files = BundleFile.Read(bundle);
 
-        Assert.Equal(Fixtures.AsHex(Fixtures.Files), Fixtures.AsHex(files));
+        Assert.Equal(Fixtures.ToHex(Fixtures.Files), Fixtures.ToHex(files));
     }
 
     [Fact]
@@ -21,7 +21,7 @@ public class BundleFileTests
 
         var files = BundleFile.Read(bundle);
 
-        Assert.Equal(Fixtures.AsHex(Fixtures.Files), Fixtures.AsHex(files));
+        Assert.Equal(Fixtures.ToHex(Fixtures.Files), Fixtures.ToHex(files));
     }
 
     [Fact]

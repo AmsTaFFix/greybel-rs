@@ -1,5 +1,3 @@
-//! Shared helpers for world-effects integration tests.
-
 pub mod effects;
 pub mod scheduler;
 
@@ -19,7 +17,6 @@ pub struct State {
     pub output: Vec<String>,
 }
 
-/// Database and observable state shared with test routine instances.
 #[derive(Clone)]
 pub struct Host {
     pub _database: Database,
@@ -33,7 +30,6 @@ impl Host {
     }
 }
 
-/// Greets with a text; the lowest priority value, so it runs first.
 pub struct Greeting {
     state: Rc<RefCell<State>>,
     conn: Connection,
@@ -69,7 +65,7 @@ impl Routine for Greeting {
         execute(
             conn,
             "INSERT INTO routine_greetings (routine_id, text) VALUES (?1, ?2)",
-            params![id.get().cast_signed(), data.as_str()],
+            params![id.value().cast_signed(), data.as_str()],
         )
         .await?;
 
@@ -80,18 +76,20 @@ impl Routine for Greeting {
         Ok(fetch_value(
             conn,
             "SELECT text FROM routine_greetings WHERE routine_id = ?1",
-            params![id.get().cast_signed()],
+            params![id.value().cast_signed()],
         )
         .await?)
     }
 
     async fn run(&self, _id: RoutineId, data: String) -> RoutineResult<()> {
-        let queued = fetch_value::<i64>(&self.conn, "SELECT COUNT(*) FROM routines", ())
+        let queued_count = fetch_value::<i64>(&self.conn, "SELECT COUNT(*) FROM routines", ())
             .await?
             .unwrap_or_default();
         let mut state = self.state.borrow_mut();
 
-        state.log.push(format!("greet {data} with {queued} queued"));
+        state
+            .log
+            .push(format!("greet {data} with {queued_count} queued"));
         state.output.push(data.clone());
         drop(state);
         if data == "fail" {
@@ -102,7 +100,6 @@ impl Routine for Greeting {
     }
 }
 
-/// Counts with a higher priority value.
 pub struct Counter {
     state: Rc<RefCell<State>>,
 }
@@ -128,7 +125,7 @@ impl Routine for Counter {
         execute(
             conn,
             "INSERT INTO routine_counters (routine_id, amount) VALUES (?1, ?2)",
-            params![id.get().cast_signed(), *data],
+            params![id.value().cast_signed(), *data],
         )
         .await?;
 
@@ -139,7 +136,7 @@ impl Routine for Counter {
         Ok(fetch_value(
             conn,
             "SELECT amount FROM routine_counters WHERE routine_id = ?1",
-            params![id.get().cast_signed()],
+            params![id.value().cast_signed()],
         )
         .await?)
     }
@@ -156,7 +153,7 @@ impl Routine for Counter {
 
 pub type TestScheduler = Scheduler;
 
-pub fn scheduler(host: &Host) -> TestScheduler {
+pub fn create_scheduler(host: &Host) -> TestScheduler {
     Scheduler::new()
         .with(Rc::new(Greeting::new(host)))
         .with(Rc::new(Counter {
@@ -164,15 +161,15 @@ pub fn scheduler(host: &Host) -> TestScheduler {
         }))
 }
 
-pub fn schema() -> Schema {
+pub fn create_schema() -> Schema {
     Schema::new()
         .with(QUEUE_TABLES)
         .with(Greeting::tables())
         .with(Counter::tables())
 }
 
-pub async fn host() -> Host {
-    let database = Database::in_memory(&schema()).await.unwrap();
+pub async fn create_host() -> Host {
+    let database = Database::in_memory(&create_schema()).await.unwrap();
     let conn = database.connection().clone();
 
     Host {

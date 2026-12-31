@@ -1,6 +1,6 @@
 import type { StreamParser, StringStream } from '@codemirror/language';
 
-import { CodeTokenizer, NAME } from './code-tokenizer.js';
+import { CodeTokenizer, NAME_PATTERN } from './code-tokenizer.js';
 
 /** Same as greybel-lsp's `Markup::SIGNATURE_LANGUAGE`. */
 export const SIGNATURE_LANGUAGE = 'greyscript-signature';
@@ -21,23 +21,22 @@ const PRIMITIVE_TYPES = new Set([
 export interface SignatureState {
   /** Innermost last; `parameters` marks a parameter list. */
   brackets: string[];
-  /** Bracket depth where the current default value started. */
   defaultDepth: number | undefined;
   isParameterListNext: boolean;
   isParameterNext: boolean;
 }
 
 /**
- * Tokenizes hover signatures as greyscript-textmate's signature grammar does. Its members are arrow functions since
- * `StreamLanguage` calls them unbound.
+ * Matches greyscript-textmate's signature grammar. Members are arrow functions because `StreamLanguage` calls them
+ * unbound.
  */
 export class SignatureTokenizer implements StreamParser<SignatureState> {
   readonly name = SIGNATURE_LANGUAGE;
 
-  readonly #code: CodeTokenizer;
+  readonly #codeTokenizer: CodeTokenizer;
 
-  constructor(code: CodeTokenizer) {
-    this.#code = code;
+  constructor(codeTokenizer: CodeTokenizer) {
+    this.#codeTokenizer = codeTokenizer;
   }
 
   readonly startState = (): SignatureState => ({
@@ -55,11 +54,11 @@ export class SignatureTokenizer implements StreamParser<SignatureState> {
     if (state.defaultDepth !== undefined) return this.#readDefaultToken(stream, state);
 
     if (stream.column() === 0 && stream.match(/^type(?=\s)/)) return 'keyword';
-    if (stream.column() === 0 && stream.match(NAME)) {
+    if (stream.column() === 0 && stream.match(NAME_PATTERN)) {
       return stream.match(/^:\s+function\b/, false) ? 'variableName.function.definition' : 'variableName.definition';
     }
 
-    const literal = this.#code.readLiteral(stream);
+    const literal = this.#codeTokenizer.readLiteral(stream);
 
     if (literal !== undefined) return literal;
     if (stream.match(/^\(declared(?=:)/)) {
@@ -69,9 +68,9 @@ export class SignatureTokenizer implements StreamParser<SignatureState> {
     }
 
     const isParameterList = state.brackets.at(-1) === 'parameters';
-    const name = stream.match(NAME) as RegExpMatchArray | null;
+    const nameMatch = stream.match(NAME_PATTERN) as RegExpMatchArray | null;
 
-    if (name !== null) return this.#classifyName(stream, state, name[0]);
+    if (nameMatch !== null) return this.#classifyName(stream, state, nameMatch[0]);
 
     const char = stream.next() ?? '';
     const isParameterListStart = char === '(' && state.isParameterListNext;
@@ -123,6 +122,6 @@ export class SignatureTokenizer implements StreamParser<SignatureState> {
       return 'punctuation';
     }
 
-    return this.#code.token(stream);
+    return this.#codeTokenizer.token(stream);
   }
 }

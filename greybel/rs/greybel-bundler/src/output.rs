@@ -1,6 +1,8 @@
 use greybel_documents::Uri;
+use greybel_source_map::SourceMap;
 
 use crate::destination::Destination;
+use crate::game_text::{CharacterCount, GameText};
 use crate::options::AutoCompile;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -8,6 +10,23 @@ pub struct OutputFile {
     pub source: Uri,
     pub path: String,
     pub code: String,
+    pub source_map: SourceMap,
+}
+
+impl OutputFile {
+    #[must_use]
+    pub fn size_violation(&self) -> Option<String> {
+        let length = GameText(&self.code).len();
+
+        (length > BuildOutput::GAME_FILE_LIMIT).then(|| {
+            format!(
+                "{} has {} characters; Grey Hack saves at most {} per file.",
+                self.path,
+                CharacterCount(length),
+                CharacterCount(BuildOutput::GAME_FILE_LIMIT)
+            )
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,28 +36,21 @@ pub struct BuildOutput {
     pub entries: Vec<String>,
     pub destination: Destination,
     pub auto_compile: Option<AutoCompile>,
+    pub split_parts: usize,
 }
 
 impl BuildOutput {
-    /// Characters Grey Hack saves per file (`OS.MAX_CHARS_FILE`), counted in UTF-16 units like its C# strings.
+    /// Grey Hack's `OS.MAX_CHARS_FILE`, in UTF-16 units.
     pub const GAME_FILE_LIMIT: usize = 160_000;
-
-    /// The first file longer than `GAME_FILE_LIMIT`, with its length in UTF-16 units.
-    #[must_use]
-    pub fn find_oversized_file(&self) -> Option<(&OutputFile, usize)> {
-        self.files.iter().find_map(|file| {
-            let length = file.code.encode_utf16().count();
-
-            (length > Self::GAME_FILE_LIMIT).then_some((file, length))
-        })
-    }
+    pub const GAME_IMPORT_LIMIT: usize = 4_000_000;
 
     #[must_use]
     pub fn file(&self, path: &str) -> Option<&OutputFile> {
         self.files.iter().find(|file| file.path == path)
     }
 
-    pub(crate) fn upload_directory(&self) -> &str {
+    #[must_use]
+    pub fn upload_directory(&self) -> &str {
         if self.auto_compile.is_some() {
             &self.destination.resources
         } else {

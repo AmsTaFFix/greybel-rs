@@ -1,5 +1,3 @@
-//! Captured Wi-Fi data and network packets.
-
 mod capture;
 mod sniffer;
 

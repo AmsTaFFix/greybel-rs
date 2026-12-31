@@ -1,0 +1,169 @@
+{
+  "type": "widget",
+  "extends": "map",
+  "classID": "widget",
+  "definitions": {
+    "set_text": {
+      "id": "set_text",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "text",
+          "type": "string"
+        }
+      ],
+      "returnVariations": [
+        1,
+        "set_text: Invalid arguments"
+      ],
+      "returns": [
+        "number",
+        "string",
+        "null"
+      ]
+    },
+    "set_value": {
+      "id": "set_value",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "value",
+          "types": [
+            "string",
+            "number"
+          ]
+        }
+      ],
+      "returnVariations": [
+        1
+      ],
+      "returns": [
+        "number",
+        "null"
+      ]
+    },
+    "set_items": {
+      "id": "set_items",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "items",
+          "type": {
+            "type": "list",
+            "valueType": "string"
+          }
+        }
+      ],
+      "returnVariations": [
+        1,
+        "set_items: Invalid arguments"
+      ],
+      "returns": [
+        "number",
+        "string",
+        "null"
+      ]
+    },
+    "set_enabled": {
+      "id": "set_enabled",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "enabled",
+          "type": "number"
+        }
+      ],
+      "returnVariations": [
+        1,
+        "set_enabled: Invalid arguments"
+      ],
+      "returns": [
+        "number",
+        "string",
+        "null"
+      ]
+    },
+    "set_visible": {
+      "id": "set_visible",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "visible",
+          "type": "number"
+        }
+      ],
+      "returnVariations": [
+        1,
+        "set_visible: Invalid arguments"
+      ],
+      "returns": [
+        "number",
+        "string",
+        "null"
+      ]
+    },
+    "set_color": {
+      "id": "set_color",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "color",
+          "type": "string"
+        }
+      ],
+      "returnVariations": [
+        1,
+        "set_color: Invalid arguments"
+      ],
+      "returns": [
+        "number",
+        "string",
+        "null"
+      ]
+    },
+    "get_value": {
+      "id": "get_value",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "returns": [
+        "string",
+        "number",
+        "null"
+      ]
+    },
+    "remove": {
+      "id": "remove_widget",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "returnVariations": [
+        1
+      ],
+      "returns": [
+        "number",
+        "null"
+      ]
+    }
+  }
+}

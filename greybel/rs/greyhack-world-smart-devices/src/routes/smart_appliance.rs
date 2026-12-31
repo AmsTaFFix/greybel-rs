@@ -1,5 +1,3 @@
-//! Operations on smart appliances (`SmartApplianceIntrinsics`).
-
 use greyhack_world_router::RouteTable;
 
 use crate::objects::ObjectTableExt;

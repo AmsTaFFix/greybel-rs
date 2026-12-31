@@ -1,11 +1,8 @@
-//! Queries of economy-owned routine data.
-
 use greyhack_world_core::{CoinId, Database, Result};
 use greyhack_world_effects::RoutineId;
 use greyhack_world_storage::sql::fetch_value;
 use turso::params;
 
-/// Queries of economy routine rows.
 pub(crate) struct RoutineRepository {
     db: Database,
 }

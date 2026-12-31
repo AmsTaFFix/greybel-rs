@@ -15,7 +15,6 @@ end function
 run
 helper(3)";
 
-/// `(name, call site starts)` of each call.
 pub fn summary(calls: Vec<CallHierarchyCall>) -> Vec<(String, Vec<(u32, u32)>)> {
     calls
         .into_iter()
@@ -31,27 +30,25 @@ pub fn summary(calls: Vec<CallHierarchyCall>) -> Vec<(String, Vec<(u32, u32)>)> 
         .collect()
 }
 
-pub fn incoming(position: Position) -> Vec<(String, Vec<(u32, u32)>)> {
+pub fn incoming_calls(position: Position) -> Vec<(String, Vec<(u32, u32)>)> {
     let workspace = with_document(Dialect::Greybel, SOURCE);
 
     summary(Analyzer::new(&workspace).incoming_calls(&uri(PATH), position))
 }
 
-/// Callers of the function at `position` in `source`.
 pub fn list_callers_in(source: &str, position: Position) -> Vec<(String, Vec<(u32, u32)>)> {
     let workspace = with_document(Dialect::Greybel, source);
 
     summary(Analyzer::new(&workspace).incoming_calls(&uri(PATH), position))
 }
 
-pub fn outgoing(position: Position) -> Vec<(String, Vec<(u32, u32)>)> {
+pub fn outgoing_calls(position: Position) -> Vec<(String, Vec<(u32, u32)>)> {
     let workspace = with_document(Dialect::Greybel, SOURCE);
 
     summary(Analyzer::new(&workspace).outgoing_calls(&uri(PATH), position))
 }
 
-/// `(name, selection start)` of the items at `position`.
-pub fn prepared(position: Position) -> Vec<(String, (u32, u32))> {
+pub fn prepared_items(position: Position) -> Vec<(String, (u32, u32))> {
     let workspace = with_document(Dialect::Greybel, SOURCE);
 
     Analyzer::new(&workspace)

@@ -16,6 +16,8 @@ enum TypePayloadError {
     Name { name: String },
     #[error("`{field}` does not apply to `{ty}`")]
     Field { field: &'static str, ty: String },
+    #[error("a union needs at least two types")]
+    Union,
 }
 
 impl Serialize for TypeMeta {
@@ -39,6 +41,7 @@ impl Serialize for TypeMeta {
 
                 object.end()
             }
+            Self::Union(variants) => variants.serialize(serializer),
         }
     }
 }
@@ -52,10 +55,14 @@ impl<'de> Deserialize<'de> for TypeMeta {
 }
 
 #[derive(serde::Deserialize)]
-#[serde(untagged, expecting = "a type name or a type object")]
+#[serde(
+    untagged,
+    expecting = "a type name, a type object or a list of them for a union"
+)]
 enum TypePayload {
     Name(String),
     Object(TypeObject),
+    Union(Vec<TypePayload>),
 }
 
 #[derive(serde::Deserialize)]
@@ -76,6 +83,14 @@ impl TypePayload {
                 });
             }
             Self::Object(object) => object,
+            Self::Union(variants) if variants.len() < 2 => return Err(TypePayloadError::Union),
+            Self::Union(variants) => {
+                return variants
+                    .into_iter()
+                    .map(Self::into_meta)
+                    .collect::<Result<_, _>>()
+                    .map(TypeMeta::Union);
+            }
         };
 
         if !parser::is_name(&object.r#type) {
@@ -86,7 +101,7 @@ impl TypePayload {
 
         let content = |payload: Option<Box<Self>>| -> Result<Box<TypeMeta>, TypePayloadError> {
             payload
-                .map_or_else(|| Ok(TypeMeta::any()), |payload| payload.into_meta())
+                .map_or_else(|| Ok(TypeMeta::new_any()), |payload| payload.into_meta())
                 .map(Box::new)
         };
         let base = BaseType::from_name(&object.r#type);

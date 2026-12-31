@@ -1,5 +1,3 @@
-//! Shared request builders and settings for builder tests.
-
 use std::collections::BTreeMap;
 
 use super::editor::{Build, TranspileMode, TranspileSettings};
@@ -10,13 +8,12 @@ pub fn settings(mode: TranspileMode) -> TranspileSettings {
         obfuscation: false,
         strict_mode: false,
         variables: BTreeMap::new(),
-        excluded_names: Vec::new(),
-        disabled_syntax: None,
+        name_exclusions: Vec::new(),
+        syntax_exclusions: None,
         multiline_strings: None,
     }
 }
 
-/// Default source extensions that imports may omit: `src`, `gs`, and `ms`.
 pub const EXTENSIONS: [&str; 3] = ["src", "gs", "ms"];
 
 pub fn build(
@@ -42,5 +39,8 @@ pub fn build(
         auto_compile: None,
         installer_length,
         deploy_port,
+        split: None,
+        assets: None,
+        pack: None,
     }
 }

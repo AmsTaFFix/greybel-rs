@@ -1,34 +1,36 @@
-//! metaxploit: libraries, net sessions, overflows and their requirements, reverse shells and sniffers.
-
-use greybel_test_support::game::Game;
+use greybel_test_support::game::headless::Game;
 use greyhack_behaviour::{Requirement, Reward};
 use greyhack_test_support_client::protocol::test_support::LanNodeKind;
 
 use crate::support::game::{
-    dual_service_network, join_fixture, join_network, router_ssh_network,
-    router_ssh_network_of_kind, setup_player, ssh_network, ssh_network_of_kind, test_client,
+    connect_test_client, create_dual_service_network, create_router_ssh_network,
+    create_router_ssh_network_with_kind, create_ssh_network, create_ssh_network_with_kind,
+    join_fixture, join_network, setup_player,
 };
 use crate::support::metaxploit::{
-    computer_library, fixture_reply_weakness, fixture_weakness, overflow_script, player_libraries,
-    router_libraries, router_library, weakness,
+    build_fixture_weakness, build_overflow_script, collect_player_libraries,
+    collect_router_libraries, find_computer_library, find_router_library, find_weakness,
+    resolve_fixture_reply_weakness,
 };
-use crate::support::mirror::library;
+use crate::support::mirror::parse_library;
 use crate::support::parity::{
-    assert_succeeded, compare_in, compare_in_any_user, compare_in_real_time, compare_labeled,
-    compare_pair_in, compare_pair_labeled, game_outcomes, snapshot_outcomes, without_users,
+    assert_success, collect_game_outcomes, collect_snapshot_outcomes, compare_in_any_user,
+    compare_in_real_time, compare_in_snapshot, compare_pair_in_snapshot, compare_pair_with_label,
+    compare_with_label, without_users,
 };
 use crate::support::remote::{
-    fixture_account, rshell_server_network, rshell_server_network_at, script_string,
+    build_fixture_account, create_rshell_server_network, create_rshell_server_network_at,
+    format_script_string,
 };
 
-/// The libraries of the mirrored network, including the game-installed metaxploit, scanned and reached as in the game.
 #[tokio::test]
 async fn should_match_intrinsics_for_metaxploit_library_discovery() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
     client.install_library("", "crypto.so", 0).await.unwrap();
+
     let snapshot = client.network_state().await.unwrap();
     let player = snapshot
         .nodes
@@ -50,9 +52,9 @@ async fn should_match_intrinsics_for_metaxploit_library_discovery() {
 
     for file in player.files.iter().filter(|file| {
         matches!(file.path.as_str(), "/lib/metaxploit.so" | "/lib/crypto.so")
-            && library(&file.content).is_some()
+            && parse_library(&file.content).is_some()
     }) {
-        let library = library(&file.content).unwrap();
+        let library = parse_library(&file.content).unwrap();
         let zone = &library.zones[0];
         let script = format!(
             "mx = include_lib(\"/lib/metaxploit.so\"); lib = mx.load(\"{}\"); print [typeof(lib), lib.lib_name, lib.version]; print mx.scan(lib); print mx.scan_address(lib, \"{}\"); print mx.scan_address(lib, \"0xBAD\")",
@@ -63,49 +65,48 @@ async fn should_match_intrinsics_for_metaxploit_library_discovery() {
     }
 
     let scripts: Vec<&str> = scripts.iter().map(String::as_str).collect();
-    let expected = snapshot_outcomes(&scripts, &user, &snapshot);
+    let expected_outcomes = collect_snapshot_outcomes(&scripts, &user, &snapshot);
 
-    let actual = game_outcomes(&client, &scripts).await;
+    let actual_outcomes = collect_game_outcomes(&client, &scripts).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
     client.shutdown();
 }
 
-/// `net_use` on routers, LAN services and public forwarded ports of the mirrored network.
 #[tokio::test]
 async fn should_match_intrinsics_for_metaxploit_net_use() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = ssh_network(&client).await;
-    let account = fixture_account(&network, "ssh", "ssh", true);
-    let forwarded = account.port;
+    let network = create_ssh_network(&client).await;
+    let account = build_fixture_account(&network, "ssh", "ssh", true);
+    let forwarded_port = account.port;
     let snapshot = join_fixture(&client, &network).await;
     let mut targets = snapshot
         .nodes
         .iter()
         .filter_map(|node| match &node.node {
-            LanNodeKind::Router(router) => library(&router.kernel_content)
+            LanNodeKind::Router(router) => parse_library(&router.kernel_content)
                 .is_some()
                 .then(|| (node.local_ip.clone(), 0)),
             LanNodeKind::Computer(computer) => computer
                 .ports
                 .iter()
-                .filter(|port| !port.closed)
+                .filter(|port| !port.is_closed)
                 .find(|port| {
                     let path = format!("/lib/lib{}.so", port.service);
 
                     computer
                         .files
                         .iter()
-                        .any(|file| file.path == path && library(&file.content).is_some())
+                        .any(|file| file.path == path && parse_library(&file.content).is_some())
                 })
                 .map(|port| (node.local_ip.clone(), port.number)),
             LanNodeKind::Hub => None,
         })
         .collect::<Vec<_>>();
 
-    targets.push((snapshot.public_ip.clone(), forwarded));
+    targets.push((snapshot.public_ip.clone(), forwarded_port));
 
     let targets = targets
         .iter()
@@ -125,19 +126,18 @@ async fn should_match_intrinsics_for_metaxploit_net_use() {
         format!("mx = include_lib(\"/lib/metaxploit.so\"); print mx.net_use(\"bad\", 22); print mx.net_use(\"{computer_ip}\", 9999); print mx.net_use(\"10.0.0.1\", 22); print mx.net_use(\"{}\", 9999)", snapshot.public_ip),
     ];
     let scripts: Vec<&str> = scripts.iter().map(String::as_str).collect();
-    let expected = snapshot_outcomes(&scripts, &user, &snapshot);
+    let expected_outcomes = collect_snapshot_outcomes(&scripts, &user, &snapshot);
 
-    let actual = game_outcomes(&client, &scripts).await;
+    let actual_outcomes = collect_game_outcomes(&client, &scripts).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
     client.shutdown();
 }
 
-/// Wrong argument and receiver types across MetaExploit methods, plus offline rshell listing.
 #[tokio::test]
 async fn should_match_intrinsics_for_metaxploit_argument_errors() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let snapshot = client.network_state().await.unwrap();
     let scripts = vec![
@@ -146,25 +146,24 @@ async fn should_match_intrinsics_for_metaxploit_argument_errors() {
         "get_shell.host_computer.File(\"/lib/init.so\").delete; print include_lib(\"/lib/metaxploit.so\").rshell_server".to_owned(),
     ];
 
-    compare_labeled(&client, &user, &snapshot, "argument-errors", &scripts).await;
+    compare_with_label(&client, &user, &snapshot, "argument-errors", &scripts).await;
     client.shutdown();
 }
 
-/// Every MetaExploit method with a pending-SSH guard throws before touching its other arguments.
 #[tokio::test]
 async fn should_match_intrinsics_for_metaxploit_ssh_guards() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = dual_service_network(&client).await;
-    let account = fixture_account(&network, "dual", "ssh", true);
+    let network = create_dual_service_network(&client).await;
+    let account = build_fixture_account(&network, "dual", "ssh", true);
     let address = network.public_ip.clone();
     let port = account.port;
     let password = account.root_password;
     let snapshot = join_fixture(&client, &network).await;
-    let connect =
+    let connect_script =
         format!("get_shell.connect_service(\"{address}\", {port}, \"root\", \"{password}\")");
-    let config = script_string(
+    let config = format_script_string(
         "{\"encryption_enabled\":true,\"path_enc\":\"/server/conf/encode.src\",\"path_dec\":\"/server/conf/decode.bin\"}",
     );
 
@@ -175,14 +174,14 @@ async fn should_match_intrinsics_for_metaxploit_ssh_guards() {
         "scan(null)",
         "scan_address(null, \"0x0\")",
     ] {
-        let encode = script_string(&format!(
+        let encode_script = format_script_string(&format!(
             "Encode = function(password)\n  print include_lib(\"/lib/metaxploit.so\").{method}\n  return \"enc_\" + password\nend function"
         ));
         let script = format!(
-            "remote = {connect}; pc = remote.host_computer; pc.touch(\"/server/conf\", \"encode.src\"); pc.File(\"/server/conf/encode.src\").set_content({encode}); pc.File(\"/server/conf/sshd.conf\").set_content({config}); print {connect}"
+            "remote = {connect_script}; pc = remote.host_computer; pc.touch(\"/server/conf\", \"encode.src\"); pc.File(\"/server/conf/encode.src\").set_content({encode_script}); pc.File(\"/server/conf/sshd.conf\").set_content({config}); print {connect_script}"
         );
 
-        compare_labeled(
+        compare_with_label(
             &client,
             &user,
             &snapshot,
@@ -195,41 +194,40 @@ async fn should_match_intrinsics_for_metaxploit_ssh_guards() {
     client.shutdown();
 }
 
-/// A newest service library scanned by the oldest metaxploit warns and has no supported weakness details.
 #[tokio::test]
 async fn should_match_intrinsics_for_scanning_with_an_old_metaxploit() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let installed = client
+    let install_reply = client
         .install_fixture_library(
             "",
             "libssh.so",
-            vec![fixture_weakness(Reward::Shell, &[], "guest", "")],
+            vec![build_fixture_weakness(Reward::Shell, &[], "guest", "")],
             true,
         )
         .await
         .unwrap();
     let snapshot = client.network_state().await.unwrap();
-    let (_, content) = player_libraries(&snapshot)
+    let (_, content) = collect_player_libraries(&snapshot)
         .into_iter()
         .find(|(path, _)| path == "/lib/libssh.so")
         .unwrap();
-    let (address, weakness) = fixture_reply_weakness(&content, &installed.weaknesses[0]);
+    let (address, weakness) =
+        resolve_fixture_reply_weakness(&content, &install_reply.weaknesses[0]);
     let scripts = vec![format!(
         "mx = include_lib(\"/lib/metaxploit.so\"); lib = mx.load(\"/lib/libssh.so\"); print mx.scan(lib); print mx.scan_address(lib, \"{address}\"); print mx.scan_address(lib, \"{}\")",
         weakness.unsec_value
     )];
 
-    compare_labeled(&client, &user, &snapshot, "old-metaxploit", &scripts).await;
+    compare_with_label(&client, &user, &snapshot, "old-metaxploit", &scripts).await;
     client.shutdown();
 }
 
-/// `net_use` validates each service library in place, without an administrator restoring it.
 #[tokio::test]
 async fn should_match_intrinsics_for_net_use_library_faults() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
 
     for state in ["missing", "invalid", "unexpected", "malformed"] {
         let user = setup_player(&client).await;
@@ -258,7 +256,7 @@ async fn should_match_intrinsics_for_net_use_library_faults() {
             )
             .await
             .unwrap();
-        let account = fixture_account(&network, "ssh", "ssh", true);
+        let account = build_fixture_account(&network, "ssh", "ssh", true);
 
         join_network(&client, &network.public_ip).await;
 
@@ -271,7 +269,7 @@ async fn should_match_intrinsics_for_net_use_library_faults() {
             account.address, account.port
         );
 
-        compare_labeled(
+        compare_with_label(
             &client,
             &user,
             &snapshot,
@@ -284,11 +282,10 @@ async fn should_match_intrinsics_for_net_use_library_faults() {
     client.shutdown();
 }
 
-/// Router availability, firewall status, closed public ports, and missing or symlinked kernels.
 #[tokio::test]
 async fn should_match_intrinsics_for_net_use_topology_faults() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
 
     for fixture in [
         "startup_error",
@@ -296,20 +293,26 @@ async fn should_match_intrinsics_for_net_use_topology_faults() {
         "closed_ports",
         "missing_kernel",
         "symlink_kernel",
+        "linked_kernel",
+        "linked_foreign_kernel",
+        "renamed_kernel",
     ] {
         let user = setup_player(&client).await;
-        let network = ssh_network_of_kind(&client, "RentServer").await;
-        let account = fixture_account(&network, "ssh", "ssh", true);
-        let main = network.main_local_ip.clone();
+        let network = create_ssh_network_with_kind(&client, "RentServer").await;
+        let account = build_fixture_account(&network, "ssh", "ssh", true);
+        let main_router_ip = network.main_local_ip.clone();
 
         join_fixture(&client, &network).await;
-        client.configure_computer(&main, fixture).await.unwrap();
+        client
+            .configure_computer(&main_router_ip, fixture)
+            .await
+            .unwrap();
 
         let snapshot = client.network_state().await.unwrap();
 
         assert!(snapshot.admin.is_none(), "net_use-topology:{fixture}");
 
-        let port = if fixture == "missing_kernel" || fixture == "symlink_kernel" {
+        let port = if fixture.ends_with("_kernel") {
             0
         } else {
             account.port
@@ -323,7 +326,7 @@ async fn should_match_intrinsics_for_net_use_topology_faults() {
             "mx = include_lib(\"/lib/metaxploit.so\"); print mx.net_use(\"{target}\", {port}); print mx.net_use(\"240.0.0.1\", 22); print mx.net_use(\"10.0.0.1\", 0)"
         );
 
-        compare_labeled(
+        compare_with_label(
             &client,
             &user,
             &snapshot,
@@ -336,25 +339,24 @@ async fn should_match_intrinsics_for_net_use_topology_faults() {
     client.shutdown();
 }
 
-/// Local overflow rewards, requirement failures, password payloads and missing vulnerabilities.
 #[tokio::test]
 async fn should_match_intrinsics_for_local_overflows() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let mut requested = vec![
-        fixture_weakness(Reward::Shell, &[], "normal_user", ""),
-        fixture_weakness(Reward::Computer, &[], "", ""),
-        fixture_weakness(Reward::RandomFolder, &[], "", ""),
-        fixture_weakness(Reward::ChangePass, &[], "", ""),
-        fixture_weakness(Reward::RandomFolder, &[], "", "/definitely/missing"),
-        fixture_weakness(Reward::ChangePass, &[], "guest", ""),
-        fixture_weakness(Reward::ChangePass, &[], "", ""),
-        fixture_weakness(Reward::ChangePass, &[], "", ""),
-        fixture_weakness(Reward::ChangePass, &[], "", ""),
+    let mut requested_weaknesses = vec![
+        build_fixture_weakness(Reward::Shell, &[], "normal_user", ""),
+        build_fixture_weakness(Reward::Computer, &[], "", ""),
+        build_fixture_weakness(Reward::RandomFolder, &[], "", ""),
+        build_fixture_weakness(Reward::ChangePass, &[], "", ""),
+        build_fixture_weakness(Reward::RandomFolder, &[], "", "/definitely/missing"),
+        build_fixture_weakness(Reward::ChangePass, &[], "guest", ""),
+        build_fixture_weakness(Reward::ChangePass, &[], "", ""),
+        build_fixture_weakness(Reward::ChangePass, &[], "", ""),
+        build_fixture_weakness(Reward::ChangePass, &[], "", ""),
     ];
 
-    requested.extend(
+    requested_weaknesses.extend(
         [
             Requirement::Library,
             Requirement::NumberUsersRegister,
@@ -364,15 +366,15 @@ async fn should_match_intrinsics_for_local_overflows() {
             Requirement::PathExist,
         ]
         .into_iter()
-        .map(|requirement| fixture_weakness(Reward::Shell, &[requirement], "", "")),
+        .map(|requirement| build_fixture_weakness(Reward::Shell, &[requirement], "", "")),
     );
 
-    let installed = client
-        .install_fixture_library("", "metaxploit.so", requested, false)
+    let install_reply = client
+        .install_fixture_library("", "metaxploit.so", requested_weaknesses, false)
         .await
         .unwrap();
     let snapshot = client.network_state().await.unwrap();
-    let (_, library) = player_libraries(&snapshot)
+    let (_, library) = collect_player_libraries(&snapshot)
         .into_iter()
         .find(|(path, _)| path == "/lib/metaxploit.so")
         .unwrap();
@@ -381,8 +383,8 @@ async fn should_match_intrinsics_for_local_overflows() {
             .to_owned(),
     ];
 
-    for (index, fixture) in installed.weaknesses.iter().enumerate() {
-        let (address, weakness) = fixture_reply_weakness(&library, fixture);
+    for (index, fixture) in install_reply.weaknesses.iter().enumerate() {
+        let (address, weakness) = resolve_fixture_reply_weakness(&library, fixture);
         let args = match index {
             4 | 6 => "",
             7 => "bad pass",
@@ -390,7 +392,7 @@ async fn should_match_intrinsics_for_local_overflows() {
             _ => "newpass123",
         };
 
-        scripts.push(overflow_script(
+        scripts.push(build_overflow_script(
             "/lib/metaxploit.so",
             None,
             address,
@@ -399,15 +401,17 @@ async fn should_match_intrinsics_for_local_overflows() {
         ));
     }
 
-    let (address, weakness) = fixture_reply_weakness(&library, &installed.weaknesses[0]);
-    let outside = overflow_script("/home/test/outside.so", None, address, weakness, "");
-    let linked = overflow_script("/lib/linked.so", None, address, weakness, "");
+    let (address, weakness) =
+        resolve_fixture_reply_weakness(&library, &install_reply.weaknesses[0]);
+    let outside_script =
+        build_overflow_script("/home/test/outside.so", None, address, weakness, "");
+    let linked_script = build_overflow_script("/lib/linked.so", None, address, weakness, "");
 
     scripts.push(format!(
-        "pc = get_shell.host_computer; pc.File(\"/lib/metaxploit.so\").copy(home_dir, \"outside.so\"); {outside}"
+        "pc = get_shell.host_computer; pc.File(\"/lib/metaxploit.so\").copy(home_dir, \"outside.so\"); {outside_script}"
     ));
     scripts.push(format!(
-        "pc = get_shell.host_computer; pc.File(\"/lib/metaxploit.so\").copy(home_dir, \"linked.so\"); pc.File(home_dir + \"/linked.so\").symlink(\"/lib\", \"linked.so\"); {linked}"
+        "pc = get_shell.host_computer; pc.File(\"/lib/metaxploit.so\").copy(home_dir, \"linked.so\"); pc.File(home_dir + \"/linked.so\").symlink(\"/lib\", \"linked.so\"); {linked_script}"
     ));
 
     assert_eq!(
@@ -417,57 +421,56 @@ async fn should_match_intrinsics_for_local_overflows() {
     );
 
     let scripts: Vec<&str> = scripts.iter().map(String::as_str).collect();
-    let expected = snapshot_outcomes(&scripts, &user, &snapshot);
+    let expected_outcomes = collect_snapshot_outcomes(&scripts, &user, &snapshot);
 
-    let actual = game_outcomes(&client, &scripts).await;
+    let actual_outcomes = collect_game_outcomes(&client, &scripts).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
     client.shutdown();
 }
 
-/// A firewall reward loaded from a computer cannot target that computer as a router.
 #[tokio::test]
 async fn should_match_intrinsics_for_a_firewall_reward_on_a_computer() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let requested = vec![fixture_weakness(Reward::FirewallDisable, &[], "", "")];
-    let installed = client
-        .install_fixture_library("", "kernel_router.so", requested, false)
+    let requested_weaknesses = vec![build_fixture_weakness(Reward::FirewallDisable, &[], "", "")];
+    let install_reply = client
+        .install_fixture_library("", "kernel_router.so", requested_weaknesses, false)
         .await
         .unwrap();
     let snapshot = client.network_state().await.unwrap();
-    let (_, library) = player_libraries(&snapshot)
+    let (_, library) = collect_player_libraries(&snapshot)
         .into_iter()
         .find(|(path, _)| path == "/lib/kernel_router.so")
         .unwrap();
-    let (address, weakness) = fixture_reply_weakness(&library, &installed.weaknesses[0]);
-    let script = overflow_script("/lib/kernel_router.so", None, address, weakness, "");
+    let (address, weakness) =
+        resolve_fixture_reply_weakness(&library, &install_reply.weaknesses[0]);
+    let script = build_overflow_script("/lib/kernel_router.so", None, address, weakness, "");
 
-    compare_in(&client, &user, &snapshot, &[script]).await;
+    compare_in_snapshot(&client, &user, &snapshot, &[script]).await;
     client.shutdown();
 }
 
-/// Service-library overflow requirements reached through `net_use`.
 #[tokio::test]
 async fn should_match_intrinsics_for_remote_overflows() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = ssh_network(&client).await;
-    let account = fixture_account(&network, "ssh", "ssh", false);
+    let network = create_ssh_network(&client).await;
+    let account = build_fixture_account(&network, "ssh", "ssh", false);
     let ssh_ip = account.address;
     let ssh_port = account.port;
 
     join_fixture(&client, &network).await;
 
-    let mut requested = vec![
-        fixture_weakness(Reward::Shell, &[], "guest", ""),
-        fixture_weakness(Reward::Computer, &[], "guest", ""),
-        fixture_weakness(Reward::RandomFolder, &[], "guest", ""),
+    let mut requested_weaknesses = vec![
+        build_fixture_weakness(Reward::Shell, &[], "guest", ""),
+        build_fixture_weakness(Reward::Computer, &[], "guest", ""),
+        build_fixture_weakness(Reward::RandomFolder, &[], "guest", ""),
     ];
 
-    requested.extend(
+    requested_weaknesses.extend(
         [
             Requirement::Library,
             Requirement::NumberUsersRegister,
@@ -478,26 +481,26 @@ async fn should_match_intrinsics_for_remote_overflows() {
             Requirement::PathExist,
         ]
         .into_iter()
-        .map(|requirement| fixture_weakness(Reward::Shell, &[requirement], "guest", "")),
+        .map(|requirement| build_fixture_weakness(Reward::Shell, &[requirement], "guest", "")),
     );
 
-    let installed = client
-        .install_fixture_library(&ssh_ip, "libssh.so", requested, false)
+    let install_reply = client
+        .install_fixture_library(&ssh_ip, "libssh.so", requested_weaknesses, false)
         .await
         .unwrap();
     let snapshot = client.network_state().await.unwrap();
-    let library = computer_library(&snapshot, &ssh_ip, "libssh.so");
-    let scripts: Vec<String> = installed
+    let library = find_computer_library(&snapshot, &ssh_ip, "libssh.so");
+    let scripts: Vec<String> = install_reply
         .weaknesses
         .iter()
         .map(|fixture| {
-            let (address, weakness) = fixture_reply_weakness(&library, fixture);
+            let (address, weakness) = resolve_fixture_reply_weakness(&library, fixture);
 
-            overflow_script("", Some((&ssh_ip, ssh_port)), address, weakness, "")
+            build_overflow_script("", Some((&ssh_ip, ssh_port)), address, weakness, "")
         })
         .collect();
 
-    assert!(installed.weaknesses.iter().any(|weakness| {
+    assert!(install_reply.weaknesses.iter().any(|weakness| {
         weakness
             .requirements
             .contains(&u8::try_from(Requirement::PortForward.code()).unwrap())
@@ -508,43 +511,47 @@ async fn should_match_intrinsics_for_remote_overflows() {
     client.shutdown();
 }
 
-/// A remote router exploit is refused before its reward when the router firewall blocks it.
 #[tokio::test]
 async fn should_match_intrinsics_for_a_remote_router_firewall() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = router_ssh_network(&client, false).await;
-    let initial = join_fixture(&client, &network).await;
-    let main = initial.nodes[0].local_ip.clone();
+    let network = create_router_ssh_network(&client, false).await;
+    let initial_snapshot = join_fixture(&client, &network).await;
+    let main_router_ip = initial_snapshot.nodes[0].local_ip.clone();
 
     client
-        .configure_computer(&main, "firewall_deny")
+        .configure_computer(&main_router_ip, "firewall_deny")
         .await
         .unwrap();
 
-    let requested = vec![fixture_weakness(Reward::Shell, &[], "guest", "")];
-    let installed = client
-        .install_fixture_library(&main, "kernel_router.so", requested, false)
+    let requested_weaknesses = vec![build_fixture_weakness(Reward::Shell, &[], "guest", "")];
+    let install_reply = client
+        .install_fixture_library(
+            &main_router_ip,
+            "kernel_router.so",
+            requested_weaknesses,
+            false,
+        )
         .await
         .unwrap();
     let snapshot = client.network_state().await.unwrap();
-    let library = router_library(&snapshot, &main);
-    let (address, weakness) = fixture_reply_weakness(&library, &installed.weaknesses[0]);
-    let script = overflow_script("", Some((&main, 0)), address, weakness, "");
+    let library = find_router_library(&snapshot, &main_router_ip);
+    let (address, weakness) =
+        resolve_fixture_reply_weakness(&library, &install_reply.weaknesses[0]);
+    let script = build_overflow_script("", Some((&main_router_ip, 0)), address, weakness, "");
 
-    compare_in(&client, &user, &snapshot, &[script]).await;
+    compare_in_snapshot(&client, &user, &snapshot, &[script]).await;
     client.shutdown();
 }
 
-/// Shell and router Computer rewards cannot select a normal user on a root-only computer.
 #[tokio::test]
 async fn should_match_intrinsics_for_overflows_without_normal_users() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = ssh_network_of_kind(&client, "RentServer").await;
-    let account = fixture_account(&network, "ssh", "ssh", false);
+    let network = create_ssh_network_with_kind(&client, "RentServer").await;
+    let account = build_fixture_account(&network, "ssh", "ssh", false);
 
     join_fixture(&client, &network).await;
     client
@@ -552,18 +559,24 @@ async fn should_match_intrinsics_for_overflows_without_normal_users() {
         .await
         .unwrap();
 
-    let requested = vec![fixture_weakness(Reward::Shell, &[], "normal_user", "")];
-    let installed = client
-        .install_fixture_library(&account.address, "libssh.so", requested, false)
+    let requested_weaknesses = vec![build_fixture_weakness(
+        Reward::Shell,
+        &[],
+        "normal_user",
+        "",
+    )];
+    let install_reply = client
+        .install_fixture_library(&account.address, "libssh.so", requested_weaknesses, false)
         .await
         .unwrap();
     let snapshot = client.network_state().await.unwrap();
 
     assert!(snapshot.admin.is_none(), "root-only-shell");
 
-    let library = computer_library(&snapshot, &account.address, "libssh.so");
-    let (address, weakness) = fixture_reply_weakness(&library, &installed.weaknesses[0]);
-    let script = overflow_script(
+    let library = find_computer_library(&snapshot, &account.address, "libssh.so");
+    let (address, weakness) =
+        resolve_fixture_reply_weakness(&library, &install_reply.weaknesses[0]);
+    let script = build_overflow_script(
         "",
         Some((&account.address, account.port)),
         address,
@@ -571,67 +584,83 @@ async fn should_match_intrinsics_for_overflows_without_normal_users() {
         "",
     );
 
-    compare_in(&client, &user, &snapshot, &[script]).await;
+    compare_in_snapshot(&client, &user, &snapshot, &[script]).await;
 
-    let network = router_ssh_network_of_kind(&client, "RentServer", false).await;
-    let account = fixture_account(&network, "ssh", "ssh", false);
-    let initial = join_fixture(&client, &network).await;
-    let main = initial.nodes[0].local_ip.clone();
+    let network = create_router_ssh_network_with_kind(&client, "RentServer", false).await;
+    let account = build_fixture_account(&network, "ssh", "ssh", false);
+    let initial_snapshot = join_fixture(&client, &network).await;
+    let main_router_ip = initial_snapshot.nodes[0].local_ip.clone();
 
     client
         .configure_computer(&account.address, "root_only")
         .await
         .unwrap();
 
-    let requested = vec![fixture_weakness(Reward::Computer, &[], "normal_user", "")];
-    let installed = client
-        .install_fixture_library(&main, "kernel_router.so", requested, false)
+    let requested_weaknesses = vec![build_fixture_weakness(
+        Reward::Computer,
+        &[],
+        "normal_user",
+        "",
+    )];
+    let install_reply = client
+        .install_fixture_library(
+            &main_router_ip,
+            "kernel_router.so",
+            requested_weaknesses,
+            false,
+        )
         .await
         .unwrap();
     let snapshot = client.network_state().await.unwrap();
 
     assert!(snapshot.admin.is_none(), "root-only-router-computer");
 
-    let library = router_library(&snapshot, &main);
-    let (address, weakness) = fixture_reply_weakness(&library, &installed.weaknesses[0]);
-    let script = overflow_script("", Some((&main, 0)), address, weakness, &account.address);
+    let library = find_router_library(&snapshot, &main_router_ip);
+    let (address, weakness) =
+        resolve_fixture_reply_weakness(&library, &install_reply.weaknesses[0]);
+    let script = build_overflow_script(
+        "",
+        Some((&main_router_ip, 0)),
+        address,
+        weakness,
+        &account.address,
+    );
 
-    compare_in(&client, &user, &snapshot, &[script]).await;
+    compare_in_snapshot(&client, &user, &snapshot, &[script]).await;
     client.shutdown();
 }
 
-/// Router shell and computer rewards, subnet and gateway requirements, and firewall disabling on a switch.
 #[tokio::test]
 async fn should_match_intrinsics_for_router_overflows() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = router_ssh_network(&client, true).await;
-    let account = fixture_account(&network, "ssh", "ssh", false);
+    let network = create_router_ssh_network(&client, true).await;
+    let account = build_fixture_account(&network, "ssh", "ssh", false);
     let ssh_ip = account.address;
-    let initial = join_fixture(&client, &network).await;
-    let routers: Vec<String> = initial
+    let initial_snapshot = join_fixture(&client, &network).await;
+    let routers: Vec<String> = initial_snapshot
         .nodes
         .iter()
         .filter(|node| matches!(node.node, LanNodeKind::Router(_)))
         .map(|node| node.local_ip.clone())
         .collect();
-    let requested = vec![
-        fixture_weakness(Reward::Shell, &[], "guest", ""),
-        fixture_weakness(Reward::Computer, &[], "guest", ""),
-        fixture_weakness(Reward::FirewallDisable, &[], "guest", ""),
-        fixture_weakness(Reward::RandomFolder, &[Requirement::LocalNetwork], "", ""),
-        fixture_weakness(Reward::RandomFolder, &[Requirement::ConnGateway], "", ""),
+    let requested_weaknesses = vec![
+        build_fixture_weakness(Reward::Shell, &[], "guest", ""),
+        build_fixture_weakness(Reward::Computer, &[], "guest", ""),
+        build_fixture_weakness(Reward::FirewallDisable, &[], "guest", ""),
+        build_fixture_weakness(Reward::RandomFolder, &[Requirement::LocalNetwork], "", ""),
+        build_fixture_weakness(Reward::RandomFolder, &[Requirement::ConnGateway], "", ""),
     ];
-    let installed = client
-        .install_fixture_library(&routers[0], "kernel_router.so", requested, false)
+    let install_reply = client
+        .install_fixture_library(&routers[0], "kernel_router.so", requested_weaknesses, false)
         .await
         .unwrap();
 
     // Use the same content at this version on every router so each net session dumps the requested zones.
     for router in routers.iter().skip(1) {
         client
-            .write_router_kernel(router, &installed.content)
+            .write_router_kernel(router, &install_reply.content)
             .await
             .unwrap();
     }
@@ -639,14 +668,14 @@ async fn should_match_intrinsics_for_router_overflows() {
     let snapshot = client.network_state().await.unwrap();
     let mut scripts = Vec::new();
     let mut firewall_scripts = Vec::new();
-    let mut firewall = false;
+    let mut has_firewall_script = false;
 
     for ip in &routers {
-        let library = router_library(&snapshot, ip);
+        let library = find_router_library(&snapshot, ip);
 
-        for fixture in &installed.weaknesses {
-            let (address, weakness) = fixture_reply_weakness(&library, fixture);
-            let script = overflow_script(
+        for fixture in &install_reply.weaknesses {
+            let (address, weakness) = resolve_fixture_reply_weakness(&library, fixture);
+            let script = build_overflow_script(
                 "",
                 Some((ip, 0)),
                 address,
@@ -659,8 +688,8 @@ async fn should_match_intrinsics_for_router_overflows() {
             );
 
             if weakness.reward == Reward::FirewallDisable {
-                if !firewall {
-                    firewall = true;
+                if !has_firewall_script {
+                    has_firewall_script = true;
                     firewall_scripts.push(format!(
                         "{script}; print get_router(\"{ip}\").firewall_rules"
                     ));
@@ -671,12 +700,12 @@ async fn should_match_intrinsics_for_router_overflows() {
         }
     }
 
-    let computer_library = router_library(&snapshot, &routers[0]);
+    let computer_library = find_router_library(&snapshot, &routers[0]);
     let (computer_address, computer_weakness) =
-        fixture_reply_weakness(&computer_library, &installed.weaknesses[1]);
+        resolve_fixture_reply_weakness(&computer_library, &install_reply.weaknesses[1]);
 
     for argument in ["", "bad", "10.0.0.1"] {
-        scripts.push(overflow_script(
+        scripts.push(build_overflow_script(
             "",
             Some((&routers[0], 0)),
             computer_address,
@@ -687,74 +716,72 @@ async fn should_match_intrinsics_for_router_overflows() {
 
     scripts.extend(firewall_scripts);
     assert!(routers.len() >= 3);
-    assert!(firewall, "the fixture covers firewall disabling");
+    assert!(has_firewall_script, "the fixture covers firewall disabling");
     assert!(scripts.len() >= 2, "the fixture covers router rewards");
 
     let scripts: Vec<&str> = scripts.iter().map(String::as_str).collect();
-    let expected = without_users(snapshot_outcomes(&scripts, &user, &snapshot));
+    let expected_outcomes = without_users(collect_snapshot_outcomes(&scripts, &user, &snapshot));
 
-    let actual = without_users(game_outcomes(&client, &scripts).await);
+    let actual_outcomes = without_users(collect_game_outcomes(&client, &scripts).await);
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
     client.shutdown();
 }
 
-/// Router requirements selected from kernel versions the game generated, restoring each original kernel afterwards.
 #[tokio::test]
 async fn should_match_intrinsics_for_router_requirements() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
-    let network = router_ssh_network(&client, false).await;
-    let account = fixture_account(&network, "ssh", "ssh", false);
+    let network = create_router_ssh_network(&client, false).await;
+    let account = build_fixture_account(&network, "ssh", "ssh", false);
     let ssh_ip = account.address;
-    let initial = join_fixture(&client, &network).await;
-    let main = initial.nodes[0].local_ip.clone();
-    let lan = router_libraries(&initial)
+    let initial_snapshot = join_fixture(&client, &network).await;
+    let main_router_ip = initial_snapshot.nodes[0].local_ip.clone();
+    let lan_router_ip = collect_router_libraries(&initial_snapshot)
         .into_iter()
         .map(|(ip, _)| ip)
-        .find(|ip| ip != &main)
+        .find(|ip| ip != &main_router_ip)
         .expect("a LAN router with a kernel library");
 
     // The main router is in the player's subnet, the LAN router isn't.
     for (router, requirement) in [
-        (main.as_str(), Requirement::ConnGateway),
-        (main.as_str(), Requirement::LocalNetwork),
-        (lan.as_str(), Requirement::LocalNetwork),
+        (main_router_ip.as_str(), Requirement::ConnGateway),
+        (main_router_ip.as_str(), Requirement::LocalNetwork),
+        (lan_router_ip.as_str(), Requirement::LocalNetwork),
     ] {
-        let original = client
+        let original_reply = client
             .set_router_kernel_requirement(router, u8::try_from(requirement.code()).unwrap())
             .await
             .unwrap();
         let snapshot = client.network_state().await.unwrap();
-        let kernel = router_library(&snapshot, router);
-        let (address, weakness) = weakness(&kernel, |weakness| {
+        let kernel = find_router_library(&snapshot, router);
+        let (address, weakness) = find_weakness(&kernel, |weakness| {
             weakness.requirements.contains(&requirement)
         })
         .unwrap_or_else(|| panic!("missing {requirement:?} in {kernel:?}"));
-        let script = overflow_script("", Some((router, 0)), address, weakness, &ssh_ip);
+        let script = build_overflow_script("", Some((router, 0)), address, weakness, &ssh_ip);
         // A computer reward of a `normal_user` weakness names a user the game draws at random.
-        let expected = without_users(snapshot_outcomes(&[&script], &user, &snapshot));
+        let expected_outcomes =
+            without_users(collect_snapshot_outcomes(&[&script], &user, &snapshot));
 
-        let actual = without_users(game_outcomes(&client, &[&script]).await);
+        let actual_outcomes = without_users(collect_game_outcomes(&client, &[&script]).await);
 
         client
-            .write_router_kernel(router, &original.original)
+            .write_router_kernel(router, &original_reply.original)
             .await
             .unwrap();
-        assert_eq!(actual, expected, "{requirement:?}");
+        assert_eq!(actual_outcomes, expected_outcomes, "{requirement:?}");
     }
 
     client.shutdown();
 }
 
-/// Reverse-shell validation, the missing service and forward failures, then a client a launched program connects, which
-/// the launching program's rshell server lists.
 #[tokio::test]
 async fn should_match_intrinsics_for_reverse_shells() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let network = client.spawn_network("RentServer").await.unwrap();
 
@@ -768,15 +795,15 @@ async fn should_match_intrinsics_for_reverse_shells() {
         .await
         .unwrap();
 
-    let before = client.network_state().await.unwrap();
+    let before_snapshot = client.network_state().await.unwrap();
 
     client
-        .allow_firewall(&before.nodes[0].local_ip)
+        .allow_firewall(&before_snapshot.nodes[0].local_ip)
         .await
         .unwrap();
 
-    let before = client.network_state().await.unwrap();
-    let public_ip = before.public_ip.clone();
+    let before_snapshot = client.network_state().await.unwrap();
+    let public_ip = before_snapshot.public_ip.clone();
     let failures = format!(
         r#"mx = include_lib("/lib/metaxploit.so")
 print mx.rshell_client("bad", 1222, "client")
@@ -790,25 +817,27 @@ print mx.rshell_remove(1)
 print mx.rshell_server"#
     );
 
-    compare_in(&client, &user, &before, &[failures]).await;
+    compare_in_snapshot(&client, &user, &before_snapshot, &[failures]).await;
 
-    let install = format!(
+    let install_script = format!(
         "root = get_shell(\"root\", \"test\"); pc = root.host_computer; pc.touch(\"/root\", \"rshell-install.src\"); pc.File(\"/root/rshell-install.src\").set_content({}); print root.build(\"/root/rshell-install.src\", \"/root\"); print root.launch(\"/root/rshell-install\")",
-        script_string("rshell = include_lib(\"/lib/librshell.so\"); print rshell.install_service")
+        format_script_string(
+            "rshell = include_lib(\"/lib/librshell.so\"); print rshell.install_service"
+        )
     );
 
-    compare_in(&client, &user, &before, &[install]).await;
+    compare_in_snapshot(&client, &user, &before_snapshot, &[install_script]).await;
 
-    let installed = client.network_state().await.unwrap();
+    let installed_snapshot = client.network_state().await.unwrap();
     let no_forward = r#"mx = include_lib("/lib/metaxploit.so")
 print mx.rshell_server
 print mx.rshell_remove
 print mx.rshell_remove(1)"#
         .to_owned();
 
-    compare_in(&client, &user, &installed, &[no_forward]).await;
+    compare_in_snapshot(&client, &user, &installed_snapshot, &[no_forward]).await;
 
-    let local_ip = installed
+    let local_ip = installed_snapshot
         .nodes
         .iter()
         .find_map(|node| match &node.node {
@@ -840,12 +869,12 @@ for i in range(0, 499)
 end for
 print shells.len
 if shells.len > 0 then print typeof(shells[0])"#,
-        script_string(&child)
+        format_script_string(&child)
     );
 
     let outcomes = compare_in_real_time(&client, &user, &snapshot, &[script]).await;
 
-    assert_succeeded(&outcomes);
+    assert_success(&outcomes);
     assert!(
         outcomes[0]
             .output
@@ -856,20 +885,17 @@ if shells.len > 0 then print typeof(shells[0])"#,
     client.shutdown();
 }
 
-/// A client another program connects while the server's program waits is in the server's list: both read the router's
-/// reverse shells as the game saved them (`MetaExploitIntrinsics.rshell_client`, `RouterConfigOS.AddReverseShell`,
-/// `MetaExploitIntrinsics.rshell_server`).
 #[tokio::test]
 async fn should_match_intrinsics_for_a_reverse_shell_from_another_program() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let snapshot = rshell_server_network(&client, "RentServer").await;
+    let snapshot = create_rshell_server_network(&client, "RentServer").await;
     let server = r#"mx = include_lib("/lib/metaxploit.so")
 print "before " + mx.rshell_server.len
 wait(2)
 print "after " + mx.rshell_server.len"#;
-    let connecting = format!(
+    let connecting_script = format!(
         r#"wait(0.5)
 mx = include_lib("/lib/metaxploit.so")
 print mx.rshell_client("{}", 1222, "client")
@@ -877,19 +903,16 @@ wait(4)"#,
         snapshot.public_ip
     );
 
-    compare_pair_in(&client, &user, &snapshot, [server, &connecting]).await;
+    compare_pair_in_snapshot(&client, &user, &snapshot, [server, &connecting_script]).await;
     client.shutdown();
 }
 
-/// Sixteen clients fit on one port; the seventeenth is refused. Removal validates lists, removes selected and all
-/// shells, and listing after a client process ends prunes its registration (`RouterConfigOS`,
-/// `MetaExploitIntrinsics.rshell_remove`).
 #[tokio::test]
 async fn should_match_intrinsics_for_reverse_shell_limits_removal_and_pruning() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let snapshot = rshell_server_network(&client, "RentServer").await;
+    let snapshot = create_rshell_server_network(&client, "RentServer").await;
     let script = format!(
         r#"mx = include_lib("/lib/metaxploit.so")
 print mx.rshell_remove
@@ -932,83 +955,80 @@ print mx.rshell_remove"#,
         snapshot.public_ip, snapshot.public_ip
     );
 
-    compare_in(&client, &user, &snapshot, &[script]).await;
+    compare_in_snapshot(&client, &user, &snapshot, &[script]).await;
     client.shutdown();
 }
 
-/// A CTF rshell service refuses listing, removal, and new clients with its network error.
 #[tokio::test]
 async fn should_match_intrinsics_for_reverse_shell_removal_on_a_ctf_network() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let network = client.spawn_ctf_network().await.unwrap();
-    let snapshot = rshell_server_network_at(&client, &network.public_ip).await;
+    let snapshot = create_rshell_server_network_at(&client, &network.public_ip).await;
     let script = format!(
         "mx = include_lib(\"/lib/metaxploit.so\"); print mx.rshell_server; print mx.rshell_remove(1); print mx.rshell_client(\"{}\", 1222, \"client\")",
         network.public_ip
     );
 
-    compare_labeled(&client, &user, &snapshot, "rshell-ctf", &[script]).await;
+    compare_with_label(&client, &user, &snapshot, "rshell-ctf", &[script]).await;
     client.shutdown();
 }
 
-/// Pending SSH encryption rejects rshell removal before any world or service lookup.
 #[tokio::test]
 async fn should_match_intrinsics_for_reverse_shell_removal_during_ssh_encryption() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = dual_service_network(&client).await;
-    let account = fixture_account(&network, "dual", "ssh", true);
+    let network = create_dual_service_network(&client).await;
+    let account = build_fixture_account(&network, "dual", "ssh", true);
     let address = network.public_ip.clone();
     let port = account.port;
     let password = account.root_password;
     let snapshot = join_fixture(&client, &network).await;
-    let connect =
+    let connect_script =
         format!("get_shell.connect_service(\"{address}\", {port}, \"root\", \"{password}\")");
-    let encode = script_string(
+    let encode_script = format_script_string(
         "Encode = function(password)\n  print include_lib(\"/lib/metaxploit.so\").rshell_remove\n  return \"enc_\" + password\nend function",
     );
-    let config = script_string(
+    let config = format_script_string(
         "{\"encryption_enabled\":true,\"path_enc\":\"/server/conf/encode.src\",\"path_dec\":\"/server/conf/decode.bin\"}",
     );
     let script = format!(
-        "remote = {connect}; pc = remote.host_computer; pc.touch(\"/server/conf\", \"encode.src\"); pc.File(\"/server/conf/encode.src\").set_content({encode}); pc.File(\"/server/conf/sshd.conf\").set_content({config}); print {connect}"
+        "remote = {connect_script}; pc = remote.host_computer; pc.touch(\"/server/conf\", \"encode.src\"); pc.File(\"/server/conf/encode.src\").set_content({encode_script}); pc.File(\"/server/conf/sshd.conf\").set_content({config}); print {connect_script}"
     );
 
-    compare_in(&client, &user, &snapshot, &[script]).await;
+    compare_in_snapshot(&client, &user, &snapshot, &[script]).await;
     client.shutdown();
 }
 
-/// A sniffer waits in one context while another logs in to SSH, capturing the login and saving its encoder.
 #[tokio::test]
 async fn should_match_intrinsics_for_a_concurrent_sniffer() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
 
     for fixture in ["save", "home_readonly"] {
         let user = setup_player(&client).await;
-        let network = ssh_network_of_kind(&client, "RentServer").await;
-        let account = fixture_account(&network, "ssh", "ssh", false);
+        let network = create_ssh_network_with_kind(&client, "RentServer").await;
+        let account = build_fixture_account(&network, "ssh", "ssh", false);
 
         join_fixture(&client, &network).await;
 
-        let connect = format!(
+        let connect_script = format!(
             "get_shell.connect_service(\"{}\", {}, \"root\", \"{}\")",
             account.address, account.port, account.root_password
         );
-        let encode = script_string(
+        let encode_script = format_script_string(
             "Encode = function(password)\n  return \"enc_\" + password\nend function",
         );
-        let config = script_string(
+        let config = format_script_string(
             "{\"encryption_enabled\":true,\"path_enc\":\"/server/conf/encode.src\",\"path_dec\":\"/server/conf/decode.bin\"}",
         );
         let setup = format!(
-            "remote = {connect}; pc = remote.host_computer; pc.touch(\"/server/conf\", \"encode.src\"); pc.File(\"/server/conf/encode.src\").set_content({encode}); pc.File(\"/server/conf/sshd.conf\").set_content({config}); print {connect}"
+            "remote = {connect_script}; pc = remote.host_computer; pc.touch(\"/server/conf\", \"encode.src\"); pc.File(\"/server/conf/encode.src\").set_content({encode_script}); pc.File(\"/server/conf/sshd.conf\").set_content({config}); print {connect_script}"
         );
 
-        assert_succeeded(&game_outcomes(&client, &[&setup]).await);
+        assert_success(&collect_game_outcomes(&client, &[&setup]).await);
 
         if fixture == "home_readonly" {
             client
@@ -1018,22 +1038,22 @@ async fn should_match_intrinsics_for_a_concurrent_sniffer() {
         }
 
         let snapshot = client.network_state().await.unwrap();
-        let sniffing = r#"mx = include_lib("/lib/metaxploit.so")
+        let sniffing_script = r#"mx = include_lib("/lib/metaxploit.so")
 print mx.sniffer(0)
 f = get_shell.host_computer.File(home_dir + "/encode.src")
 print f == null
 if f != null then print f.get_content"#;
-        let login = format!(
+        let login_script = format!(
             "wait(0.2); print typeof(get_shell.connect_service(\"{}\", {}, \"root\", \"{}\"))",
             account.address, account.port, account.root_password
         );
 
-        compare_pair_labeled(
+        compare_pair_with_label(
             &client,
             &user,
             &snapshot,
             &format!("sniffer-encoder:{fixture}"),
-            [sniffing, &login],
+            [sniffing_script, &login_script],
         )
         .await;
     }

@@ -1,19 +1,15 @@
-//! What the LAN device parity test reads of generated networks in the game and in Greybel.
-
 use greybel_test_support::future::block_on;
-use greyhack_behaviour::{DeviceKind, NetworkKind, WorldSeed, kind_for_ip};
+use greyhack_behaviour::{DeviceKind, NetworkKind, WorldSeed, derive_kind_for_ip};
 use greyhack_test_support_client::TestClient;
 use greyhack_test_support_client::protocol::test_support::{LanNodeKind, NetworkSnapshot};
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_creation::NetworkOptions;
-use greyhack_world_missions::request_for;
+use greyhack_world_missions::find_mission_request;
 
-use super::game::{empty_network, join_fixture};
+use super::game::{create_empty_network, join_fixture};
 
-/// Networks generated for each kind of network.
-pub const NETWORKS: usize = 6;
+pub const NETWORK_COUNT: usize = 6;
 
-/// The game's network kinds and the Greybel kinds they are.
 pub const KINDS: [(&str, NetworkKind); 5] = [
     ("Supermercados", NetworkKind::Supermarket),
     ("Bancos", NetworkKind::Bank),
@@ -22,16 +18,15 @@ pub const KINDS: [(&str, NetworkKind); 5] = [
     ("Particulares", NetworkKind::Residential),
 ];
 
-/// The cameras, fridges and microwaves of one network.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct Gadgets {
+pub struct GadgetCounts {
     cameras: u32,
     fridges: u32,
     microwaves: u32,
 }
 
-impl Gadgets {
-    pub fn of<'a>(kinds: impl Iterator<Item = &'a str>) -> Self {
+impl GadgetCounts {
+    pub fn from_kinds<'a>(kinds: impl Iterator<Item = &'a str>) -> Self {
         let mut gadgets = Self::default();
 
         for kind in kinds {
@@ -46,73 +41,64 @@ impl Gadgets {
         gadgets
     }
 
-    pub fn any(&self) -> bool {
+    pub fn has_gadgets(&self) -> bool {
         self.cameras + self.fridges + self.microwaves > 0
     }
 }
 
-/// What the rule fixes for the networks of one kind (`GetRandomTypeDevice`, `NetworkLan.PostGeneration`).
 #[derive(Debug, PartialEq, Eq)]
-pub struct Rules {
-    /// No network has more than six cameras.
+pub struct RuleReport {
     cameras_within_limit: bool,
-    /// No network has a second fridge or a second microwave.
     appliances_within_limit: bool,
-    /// Every network with a fridge or a microwave has a camera.
-    appliances_have_a_camera: bool,
-    /// No network has a camera, a fridge or a microwave.
+    appliances_with_camera: bool,
     no_gadgets: bool,
 }
 
-impl Rules {
-    pub fn of(networks: &[Gadgets]) -> Self {
+impl RuleReport {
+    pub fn evaluate(networks: &[GadgetCounts]) -> Self {
         Self {
             cameras_within_limit: networks.iter().all(|network| network.cameras <= 6),
             appliances_within_limit: networks
                 .iter()
                 .all(|network| network.fridges <= 1 && network.microwaves <= 1),
-            appliances_have_a_camera: networks
+            appliances_with_camera: networks
                 .iter()
                 .all(|network| network.fridges + network.microwaves == 0 || network.cameras > 0),
-            no_gadgets: networks.iter().all(|network| !network.any()),
+            no_gadgets: networks.iter().all(|network| !network.has_gadgets()),
         }
     }
 }
 
-/// The gadgets of exactly six fresh no-mission networks the fixture builder spawns for `kind`.
-pub async fn game_networks(client: &TestClient, kind: &str) -> Vec<Gadgets> {
+pub async fn collect_game_networks(client: &TestClient, kind: &str) -> Vec<GadgetCounts> {
     let mut networks = Vec::new();
 
-    for _ in 0..NETWORKS {
-        let network = empty_network(client, kind).await;
+    for _ in 0..NETWORK_COUNT {
+        let network = create_empty_network(client, kind).await;
         let snapshot = join_fixture(client, &network).await;
 
         assert_eq!(snapshot.kind, kind);
-        networks.push(game_gadgets(&snapshot));
+        networks.push(count_game_gadgets(&snapshot));
     }
 
     networks
 }
 
-pub fn game_gadgets(snapshot: &NetworkSnapshot) -> Gadgets {
-    Gadgets::of(snapshot.nodes.iter().filter_map(|node| match &node.node {
+pub fn count_game_gadgets(snapshot: &NetworkSnapshot) -> GadgetCounts {
+    GadgetCounts::from_kinds(snapshot.nodes.iter().filter_map(|node| match &node.node {
         LanNodeKind::Computer(computer) => Some(computer.kind.as_ref()),
         _ => None,
     }))
 }
 
-/// Whether the mission of the network at `address` gives it another kind, whether or not a zero-day mission is open
-/// (`NetworkLan.NetworkLan`, `ZeroDaySystem.IsRumorTime`).
-fn mission_changes_the_kind(seed: &WorldSeed, address: &str) -> bool {
+fn has_mission_kind_override(seed: &WorldSeed, address: &str) -> bool {
     [false, true].into_iter().any(|open| {
-        request_for(seed, address, open)
+        find_mission_request(seed, address, open)
             .and_then(|request| request.network_kind())
             .is_some()
     })
 }
 
-/// The gadgets of the networks Greybel generates for `kind`, without those a mission gives another kind.
-pub fn greybel_networks(kind: NetworkKind) -> Vec<Gadgets> {
+pub fn generate_greybel_networks(kind: NetworkKind) -> Vec<GadgetCounts> {
     std::thread::scope(|scope| {
         scope
             .spawn(|| {
@@ -122,11 +108,13 @@ pub fn greybel_networks(kind: NetworkKind) -> Vec<Gadgets> {
                         .expect("a world");
                     let addresses: Vec<String> = (1..=u16::MAX)
                         .map(|n| format!("8.8.{}.{}", n >> 8, n & 0xff))
-                        .filter(|address| kind_for_ip(&world.handle.world_seed(), address) == kind)
                         .filter(|address| {
-                            !mission_changes_the_kind(&world.handle.world_seed(), address)
+                            derive_kind_for_ip(&world.handle.world_seed(), address) == kind
                         })
-                        .take(NETWORKS)
+                        .filter(|address| {
+                            !has_mission_kind_override(&world.handle.world_seed(), address)
+                        })
+                        .take(NETWORK_COUNT)
                         .collect();
                     let mut networks = Vec::new();
 
@@ -147,7 +135,7 @@ pub fn greybel_networks(kind: NetworkKind) -> Vec<Gadgets> {
                             .core
                             .networks
                             .routers
-                            .router_at(&address)
+                            .find_router_at(&address)
                             .await
                             .expect("the router is read")
                             .expect("the network has a router");
@@ -156,12 +144,12 @@ pub fn greybel_networks(kind: NetworkKind) -> Vec<Gadgets> {
                             .core
                             .networks
                             .lan
-                            .lan(router.network)
+                            .build_lan(router.network)
                             .await
                             .expect("the LAN is read")
                             .expect("the network has a LAN");
 
-                        networks.push(Gadgets::of(lan.nodes().filter_map(
+                        networks.push(GadgetCounts::from_kinds(lan.nodes().filter_map(
                             |(_, node)| match node.kind {
                                 DeviceKind::Camera => Some("CAMERA"),
                                 DeviceKind::Fridge => Some("FRIDGE"),

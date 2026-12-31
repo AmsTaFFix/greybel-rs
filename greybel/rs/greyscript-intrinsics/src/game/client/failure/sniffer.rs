@@ -1,11 +1,8 @@
-//! Grey Hack text for packets captured by `sniffer`.
-
 use std::fmt::Write as _;
 
 use crate::protocol::{FileFailure, SniffedPacket};
 
-/// Formats a captured packet for `sniffer` (`HelperScript.GetPendingSniffers`).
-pub(in crate::game) fn sniffed_text(packet: &SniffedPacket) -> String {
+pub(in crate::game) fn format_sniffed_packet(packet: &SniffedPacket) -> String {
     let mut text = format!(
         "Incoming data captured.\n\n<b>Source:</b> {}\n<b>Destination:</b> {}\n<b>Protocol:</b> {}\n<b>USER:</b> {}\n<b>PASSWORD:</b> {}\n",
         packet.source, packet.destination, packet.protocol, packet.user, packet.password

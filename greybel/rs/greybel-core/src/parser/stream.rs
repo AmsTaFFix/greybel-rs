@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::state::{
     BlockSnapshot, BlockStack, ChunkDataSnapshot, ChunkDataStack, CommentAttachment,
     ParseErrorStorage, ScopeStack, ScopeStackSnapshot,
@@ -17,11 +19,11 @@ pub struct ParseStream {
     pub(crate) diagnostics: ParseErrorStorage,
     pub(crate) root: Option<NodeId>,
     pub(crate) refused_operator: Option<u32>,
-    pub(crate) line_continues: bool,
+    pub(crate) has_line_continuation: bool,
     pub(crate) expression_depth: usize,
-    pub(crate) over_depth_span: Option<Span>,
-    pub(crate) statement: Option<u32>,
-    pub(crate) expands_values: bool,
+    pub(crate) depth_limit_span: Option<Span>,
+    pub(crate) statement_start: Option<u32>,
+    pub(crate) has_value_expansions: bool,
     pub(crate) type_syntax: TypeSyntax,
 }
 
@@ -42,15 +44,15 @@ impl Default for ParseStream {
 impl ParseStream {
     #[must_use]
     pub fn new() -> Self {
-        Self::with(TokenStream::new(), ParseErrorStorage::default())
+        Self::from_parts(TokenStream::new(), ParseErrorStorage::default())
     }
 
     #[must_use]
     pub fn new_unsafe() -> Self {
-        Self::with(TokenStream::new_unsafe(), ParseErrorStorage::new_unsafe())
+        Self::from_parts(TokenStream::new_unsafe(), ParseErrorStorage::new_unsafe())
     }
 
-    fn with(tokens: TokenStream, diagnostics: ParseErrorStorage) -> Self {
+    fn from_parts(tokens: TokenStream, diagnostics: ParseErrorStorage) -> Self {
         Self {
             tokens,
             nodes: NodeStore::default(),
@@ -61,12 +63,12 @@ impl ParseStream {
             diagnostics,
             root: None,
             refused_operator: None,
-            line_continues: false,
-            expands_values: false,
+            has_line_continuation: false,
+            has_value_expansions: false,
             type_syntax: TypeSyntax::default(),
             expression_depth: 0,
-            over_depth_span: None,
-            statement: None,
+            depth_limit_span: None,
+            statement_start: None,
         }
     }
 
@@ -119,24 +121,27 @@ impl ParseStream {
         self.scopes.restore(snapshot.scopes, &mut self.nodes);
         self.blocks.restore(snapshot.blocks);
         self.refused_operator = snapshot.refused_operator;
-        self.line_continues = false;
-        self.over_depth_span = None;
+        self.has_line_continuation = false;
+        self.depth_limit_span = None;
     }
 
-    pub(crate) fn into_ast(self, lexer: &Lexer<'_>) -> Ast {
+    pub(crate) fn into_ast(self, lexer: &Lexer<'_>, source: Option<Arc<str>>) -> Ast {
         let root = self.root.expect("chunk was parsed");
         let chunk_data = self.chunk_data.into_base();
         let mut nodes = self.nodes;
-        let expansions = if self.expands_values {
-            ValueExpansions::of(&mut nodes, root)
+        let expansions = if self.has_value_expansions {
+            ValueExpansions::from_root(&mut nodes, root)
         } else {
             ValueExpansions::default()
         };
+
+        nodes.shrink_to_fit();
+
         let mut ast = Ast::new(
             nodes,
             root,
             chunk_data,
-            lexer.source().into(),
+            source.unwrap_or_else(|| lexer.source().into()),
             lexer.shared_lines(),
         );
 

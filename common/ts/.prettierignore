@@ -6,6 +6,5 @@
 **/.vscode-test-web/
 **/*.generated.*
 **/src/crates/
-# Copies of axialcode's packages, kept as they are there.
 emitter/
 handle-error/

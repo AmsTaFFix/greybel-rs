@@ -1,6 +1,5 @@
-//! The missions the game authors (`MissionGen.missions`, read from the `MissionHidden`, `MissionKarma`,
-//! `MissionKarmaBlack`, `MissionKarmaWhite` and `MissionZeroDay` texts) and the copy of one the game makes for a
-//! group of networks (`MissionConfig.Mission(Mission, Random)`).
+//! Grey Hack `MissionGen.missions` (the `MissionHidden`, `MissionKarma`, `MissionKarmaBlack`, `MissionKarmaWhite`
+//! and `MissionZeroDay` texts) and `MissionConfig.Mission(Mission, Random)`.
 
 mod raw;
 
@@ -11,16 +10,14 @@ use greyhack_world_assets::MissionList;
 use mono_random::Random;
 
 use crate::model::{Mission, PreGenNpc};
-use crate::tags::{next_first_name, next_word};
+use crate::tags::{generate_first_name, generate_word};
 
-/// The authored missions of one kind of mission.
 pub struct MissionCatalog {
     missions: Vec<Mission>,
 }
 
 impl MissionCatalog {
-    /// The missions of `kind` as the game's lists contain them; `None` for the kinds that are not in the lists.
-    pub fn of(kind: MissionKind) -> Option<&'static Self> {
+    pub fn find(kind: MissionKind) -> Option<&'static Self> {
         static SECRET: LazyLock<MissionCatalog> =
             LazyLock::new(|| MissionCatalog::read(MissionList::Secret, MissionKind::Secret));
         static GREY: LazyLock<MissionCatalog> =
@@ -62,8 +59,7 @@ impl MissionCatalog {
         self.missions.is_empty()
     }
 
-    /// `MissionGen.GetMission` before `SplitMission`: a copy of mission `index` with NPCs drawn from `random`
-    /// (`MissionConfig.Mission(Mission, Random)`); `None` where the list has no such mission.
+    /// Grey Hack `MissionGen.GetMission` before `SplitMission` (`MissionConfig.Mission(Mission, Random)`).
     pub fn instantiate(&self, index: usize, random: &mut Random) -> Option<Mission> {
         let template = self.missions.get(index)?;
         let mut mission = Mission {
@@ -71,15 +67,15 @@ impl MissionCatalog {
             ..template.clone()
         };
 
-        for original in &template.pre_gen_npcs {
-            let mut npc = draw_npc(original, random);
+        for template_npc in &template.pre_gen_npcs {
+            let mut npc = draw_npc(template_npc, random);
 
             while mission
                 .pre_gen_npcs
                 .iter()
-                .any(|other| other.surname == npc.surname)
+                .any(|existing_npc| existing_npc.surname == npc.surname)
             {
-                npc.surname = next_word(Word::Surname, random);
+                npc.surname = generate_word(Word::Surname, random);
             }
 
             mission.pre_gen_npcs.push(npc);
@@ -89,13 +85,13 @@ impl MissionCatalog {
     }
 }
 
-/// `PreGenNpc.PreGenNpc(Random, PreGenNpc)`: a first name, a surname, and a password where the NPC forces one.
+/// Grey Hack `PreGenNpc.PreGenNpc(Random, PreGenNpc)`.
 fn draw_npc(original: &PreGenNpc, random: &mut Random) -> PreGenNpc {
-    let name = next_first_name(random);
-    let surname = next_word(Word::Surname, random);
+    let name = generate_first_name(random);
+    let surname = generate_word(Word::Surname, random);
     let forced_pass = original
         .is_forced_pass
-        .then(|| next_word(Word::Password, random));
+        .then(|| generate_word(Word::Password, random));
 
     PreGenNpc {
         name,

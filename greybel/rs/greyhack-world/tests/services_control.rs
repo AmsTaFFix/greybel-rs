@@ -10,7 +10,7 @@ async fn should_reject_http_install_start_and_stop_on_a_router() {
         .core
         .networks
         .topology
-        .router_of(world.handle.player())
+        .find_router_of(world.handle.player())
         .await
         .unwrap()
         .unwrap();

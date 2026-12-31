@@ -1,0 +1,11 @@
+use core 2.0;
+
+protocol Workbench = "greybel-workbench" {
+    provider Editor {
+        message OpenDocument {
+            content: string(..=60KiB),
+        }
+    }
+
+    client Page {}
+}

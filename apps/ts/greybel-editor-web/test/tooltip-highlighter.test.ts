@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TooltipHighlighter } from '../src/editor/tooltip/highlighter.js';
 
-const tooltips = new TooltipHighlighter();
+const tooltipHighlighter = new TooltipHighlighter();
 
 const highlighter = tagHighlighter([
   { tag: tags.definition(tags.variableName), class: 'definition' },
@@ -21,7 +21,7 @@ const highlighter = tagHighlighter([
 ]);
 
 function getTokens(name: string, text: string): string[] {
-  const language = tooltips.findLanguage(name);
+  const language = tooltipHighlighter.findLanguage(name);
 
   if (language === null) throw new Error(`no language ${name}`);
 
@@ -91,6 +91,6 @@ describe('the highlighting of tooltips', () => {
       '"a":string',
       '// b:comment'
     ]);
-    expect(tooltips.findLanguage('json')).toBeNull();
+    expect(tooltipHighlighter.findLanguage('json')).toBeNull();
   });
 });

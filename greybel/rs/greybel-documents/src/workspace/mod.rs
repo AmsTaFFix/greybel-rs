@@ -4,7 +4,10 @@ mod resolver;
 use std::sync::Arc;
 
 use check::Check;
+use greybel_core::{Dialect, ParserOptions, SyntaxFeatures};
+use greybel_library::Library;
 pub use resolver::{DependencyResolver, Resolution};
+use rustc_hash::FxHashMap;
 use salsa::Setter;
 use vscode_uri::Uri;
 
@@ -17,6 +20,8 @@ use crate::store::{Db, DocumentDatabase, Project, SourceFile, SourceFileTable};
 pub struct Workspace<DB = DocumentDatabase> {
     db: DB,
     project: Project,
+    projects: Vec<(DocumentOptions, Project)>,
+    file_projects: FxHashMap<Uri, Project>,
     files: SourceFileTable,
 }
 
@@ -34,6 +39,8 @@ impl<DB: Db> Workspace<DB> {
         Self {
             db,
             project,
+            projects: Vec::new(),
+            file_projects: FxHashMap::default(),
             files: SourceFileTable::default(),
         }
     }
@@ -41,6 +48,10 @@ impl<DB: Db> Workspace<DB> {
     #[must_use]
     pub fn db(&self) -> &DB {
         &self.db
+    }
+
+    pub fn db_mut(&mut self) -> &mut DB {
+        &mut self.db
     }
 
     #[must_use]
@@ -56,6 +67,75 @@ impl<DB: Db> Workspace<DB> {
     pub fn set_options(&mut self, options: DocumentOptions) {
         if *self.options() != options {
             self.project.set_options(&mut self.db).to(options);
+
+            let modules: Vec<Uri> = self
+                .file_projects
+                .keys()
+                .filter(|uri| Library::is_module(uri))
+                .cloned()
+                .collect();
+
+            for uri in modules {
+                self.set_file_options(&uri, self.options().clone());
+            }
+        }
+    }
+
+    /// `greybel:` modules are Greybel source with every syntax feature, whatever the project allows its own files.
+    fn create_library_options(options: DocumentOptions) -> DocumentOptions {
+        DocumentOptions {
+            parser: ParserOptions {
+                dialect: Dialect::Greybel,
+                strict_mode: false,
+                syntax_features: SyntaxFeatures::ALL,
+                ..options.parser
+            },
+            ..options
+        }
+    }
+
+    pub fn set_file_options(&mut self, uri: &Uri, options: DocumentOptions) {
+        let options = if Library::is_module(uri) {
+            Self::create_library_options(options)
+        } else {
+            options
+        };
+
+        if let Some(file) = self.file(uri)
+            && file.project(&self.db).options(&self.db) == &options
+        {
+            self.file_projects
+                .insert(uri.clone(), *file.project(&self.db));
+
+            return;
+        }
+
+        let project_match = self
+            .projects
+            .iter()
+            .find(|(project_options, _)| project_options == &options)
+            .map(|(_, project)| *project);
+        let project = if options == *self.options() {
+            self.project
+        } else if let Some(project) = project_match {
+            project
+        } else {
+            let project = Project::new(&self.db, options.clone());
+
+            self.projects.push((options, project));
+
+            project
+        };
+
+        self.file_projects.insert(uri.clone(), project);
+        if let Some(file) = self.file(uri) {
+            file.set_project(&mut self.db).to(project);
+        }
+    }
+
+    pub fn clear_links(&mut self) {
+        for file in self.files.iter() {
+            file.set_links(&mut self.db).to(FxHashMap::default());
         }
     }
 
@@ -141,7 +221,13 @@ impl<DB: Db> Workspace<DB> {
     }
 
     fn store(&mut self, uri: &Uri, text: Option<Arc<str>>) -> SourceFile {
-        self.files.store(&mut self.db, self.project, uri, text)
+        if Library::is_module(uri) && !self.file_projects.contains_key(uri) {
+            self.set_file_options(uri, self.options().clone());
+        }
+
+        let project = self.file_projects.get(uri).copied().unwrap_or(self.project);
+
+        self.files.store(&mut self.db, project, uri, text)
     }
 
     fn link(&mut self, origin: SourceFile, target: &str, file: SourceFile) {

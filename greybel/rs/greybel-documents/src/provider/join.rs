@@ -23,18 +23,18 @@ impl<F: Future> Future for JoinAll<F> {
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
         let this = &mut *self;
-        let mut pending = false;
+        let mut has_pending_futures = false;
 
         for (future, output) in this.futures.iter_mut().zip(&mut this.outputs) {
             if output.is_none() {
                 match future.as_mut().poll(context) {
                     Poll::Ready(value) => *output = Some(value),
-                    Poll::Pending => pending = true,
+                    Poll::Pending => has_pending_futures = true,
                 }
             }
         }
 
-        if pending {
+        if has_pending_futures {
             return Poll::Pending;
         }
 

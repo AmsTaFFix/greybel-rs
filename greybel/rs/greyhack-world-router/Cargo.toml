@@ -13,16 +13,11 @@ doctest = false
 
 [dependencies]
 duplex-core.workspace = true
+duplex-channel.workspace = true
 greyhack-world-effects.workspace = true
 greyhack-world-programs.workspace = true
-
-[dev-dependencies]
-duplex-ts.workspace = true
-greybel-test-support.workspace = true
+typecast-binary.workspace = true
+typecast-core.workspace = true
 
 [lints]
 workspace = true
-
-[[test]]
-name = "main"
-path = "tests/main.rs"

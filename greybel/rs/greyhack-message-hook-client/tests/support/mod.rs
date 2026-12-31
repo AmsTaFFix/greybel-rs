@@ -1,96 +1,38 @@
-//! Shared mock-plugin, proxy, and live-game fixtures for integration tests.
-
 #![allow(dead_code)]
 
 pub mod game;
 pub mod host;
+pub mod older_hook;
 
 use std::borrow::Cow;
-use std::sync::Arc;
 use std::time::Duration;
 
-use duplex_core::{Bytes, Channel, ChannelOptions, FieldAccess, Message, Metadata, ValueRef};
-use duplex_driver_stdio::StreamDriver;
-use duplex_test_support::local::run_local;
+use duplex_core::Message;
+pub use greybel_test_support::game::message_hook::{Handler, MockMessageHook, Reply};
 use greyhack_message_hook_client::protocol::provider::{
-    AddResourceToBuildRpc, AddScriptToBuildRpc, AddedResourceToBuildRpc, AddedScriptToBuildRpc,
-    BuildFinishedRpc, ContextBreakpointRpc, ContextStepRpc, CreateBuildRpc, CreateContextRpc,
-    CreatedBuildRpc, CreatedContextRpc, DisposeBuildRpc, DisposedBuildRpc, FinishedContextRpc,
-    MessageHook, MessageHookNotification, PerformBuildRpc, PrintSentClientRpc,
-    RoutersCercanosClientRpc, StatusRpc,
+    ContextBreakpointRpc, ContextCompletionRpc, ContextCreationRpc, ContextStepRpc,
+    CreateContextRpc, DeployCompletionRpc, DeployInputRpc, DeployProgressRpc, DeployPromptRpc,
+    DeploySessionRpc, DisposeDeploySessionRpc, MessageHook, MessageHookNotification,
+    PrintSentClientRpc, RoutersCercanosClientRpc, StatusRpc,
 };
 use greyhack_message_hook_client::{
-    Build, BuildState, Client, ClientOptions, Context, ContextOptions, GreybelNotification,
-    Payload, ScriptType, StepMode,
+    Client, ClientOptions, Context, ContextOptions, GreybelNotification, Payload, StepMode,
 };
-use tokio::net::TcpListener;
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::mpsc::UnboundedReceiver;
+use typedef_core::{Bytes, FieldAccess, Metadata, ValueRef};
 
 pub const PID: i32 = 4242;
 
-/// Closure that sends a mock-plugin message on the provider channel.
-pub type Reply = Box<dyn FnOnce(&Channel<MessageHook, StreamDriver>)>;
-
-pub type Handler = Arc<dyn Fn(&MessageHookNotification) -> Vec<Reply> + Send + Sync>;
-
-/// Wraps `message` as a mock-plugin reply closure.
-pub fn reply<M: Message<Sender = MessageHook> + 'static>(message: M) -> Reply {
-    Box::new(move |channel| {
-        channel.send(&message).unwrap();
-    })
-}
-
-/// Starts a single-client provider on its own thread. Sends handler replies for every received message, forwards
-/// received messages to the returned stream, and closes after `close_after` messages or channel closure.
-pub fn mock_server(
+pub fn start_mock_server(
     handler: Handler,
     close_after: Option<usize>,
 ) -> (u16, UnboundedReceiver<MessageHookNotification>) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let hook = MockMessageHook::start(handler, close_after);
 
-    listener.set_nonblocking(true).unwrap();
-
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = unbounded_channel();
-
-    std::thread::spawn(move || {
-        run_local(async move {
-            let listener = TcpListener::from_std(listener).unwrap();
-            let (socket, _) = listener.accept().await.unwrap();
-            let transport = StreamDriver::tcp(socket).unwrap();
-            let channel =
-                Channel::<MessageHook, StreamDriver>::new(&transport, ChannelOptions::default());
-            let (closing, mut closed) = unbounded_channel::<()>();
-            let seen = std::rc::Rc::new(std::cell::Cell::new(0));
-
-            MessageHookNotification::attach(&channel, {
-                let channel = channel.clone();
-
-                move |request| {
-                    for reply in handler(&request) {
-                        reply(&channel);
-                    }
-
-                    let _ = tx.send(request);
-
-                    seen.set(seen.get() + 1);
-                    if close_after == Some(seen.get()) {
-                        let _ = closing.send(());
-                    }
-                }
-            });
-
-            tokio::select! {
-                _ = closed.recv() => {}
-                _ = channel.close_event() => {}
-            }
-        });
-    });
-
-    (port, rx)
+    (hook.port, hook.messages)
 }
 
-pub fn options(port: u16) -> ClientOptions {
+pub fn create_options(port: u16) -> ClientOptions {
     ClientOptions {
         connect_attempts: 1,
         retry_delay: Duration::from_millis(10),
@@ -99,30 +41,29 @@ pub fn options(port: u16) -> ClientOptions {
     }
 }
 
-/// Starts a mock server with `handler` and connects a client, returning the client and received-message stream.
-pub async fn connected(
+pub async fn connect(
     handler: Handler,
     close_after: Option<usize>,
 ) -> (Client, UnboundedReceiver<MessageHookNotification>) {
-    let (port, rx) = mock_server(handler, close_after);
-    let client = Client::connect(options(port)).await.unwrap();
+    let (port, rx) = start_mock_server(handler, close_after);
+    let client = Client::connect(create_options(port)).await.unwrap();
 
     (client, rx)
 }
 
-/// Connects a client to a mock server, creates a context with [`context_options`], and returns the client, context,
-/// and received-message stream.
-pub async fn connected_context(
+pub async fn connect_context(
     handler: Handler,
 ) -> (Client, Context, UnboundedReceiver<MessageHookNotification>) {
-    let (client, rx) = connected(handler, None).await;
-    let context = client.create_context(context_options()).await.unwrap();
+    let (client, rx) = connect(handler, None).await;
+    let context = client
+        .create_context(create_context_options())
+        .await
+        .unwrap();
 
     (client, context, rx)
 }
 
-/// Receives and returns exactly `count` messages from `rx`.
-pub async fn received<T>(rx: &mut UnboundedReceiver<T>, count: usize) -> Vec<T> {
+pub async fn receive_messages<T>(rx: &mut UnboundedReceiver<T>, count: usize) -> Vec<T> {
     let mut requests = Vec::with_capacity(count);
 
     for _ in 0..count {
@@ -132,23 +73,25 @@ pub async fn received<T>(rx: &mut UnboundedReceiver<T>, count: usize) -> Vec<T> 
     requests
 }
 
-/// Read-side fixture abstraction over provider notifications or proxy game JSON.
-pub trait Incoming {
-    /// Returns whether this is protocol message `T`.
+pub trait IncomingMessage {
     fn is<T: Metadata>(&self) -> bool;
 
-    /// Returns text field `name` when this is protocol message `T`, or `None` otherwise.
     fn text<T: Metadata>(&self, name: &str) -> Option<Cow<'static, str>>;
+
+    fn bytes<T: Metadata>(&self, name: &str) -> Bytes;
 }
 
-/// Write-side fixture abstraction creating a provider-channel [`Reply`] or proxy game JSON.
-pub trait Outgoing {
-    fn message<M>(message: M) -> Self
+pub trait OutgoingMessage {
+    fn create_message<M>(message: M) -> Self
     where
-        M: Message<Sender = MessageHook> + Metadata + FieldAccess + 'static;
+        M: Message<Sender = MessageHook>
+            + duplex_channel::OutboundMessage<typecast_binary::Binary>
+            + Metadata
+            + FieldAccess
+            + 'static;
 }
 
-impl Incoming for MessageHookNotification {
+impl IncomingMessage for MessageHookNotification {
     fn is<T: Metadata>(&self) -> bool {
         self.tags() == T::TAGS
     }
@@ -158,24 +101,34 @@ impl Incoming for MessageHookNotification {
             return None;
         }
 
-        match self.field(name) {
+        match self.find_field(name) {
             Some(ValueRef::Text(text)) => Some(text.to_owned().into()),
             value => panic!("expected the text field {name}, got {value:?}"),
         }
     }
-}
 
-impl Outgoing for Reply {
-    fn message<M>(message: M) -> Self
-    where
-        M: Message<Sender = MessageHook> + Metadata + FieldAccess + 'static,
-    {
-        reply(message)
+    fn bytes<T: Metadata>(&self, name: &str) -> Bytes {
+        match self.find_field(name) {
+            Some(ValueRef::Bytes(bytes)) => Bytes(bytes.to_vec()),
+            value => panic!("expected the bytes field {name}, got {value:?}"),
+        }
     }
 }
 
-/// Returns a multiplayer status with a player client, plugin version 1.2.3, and game version 0.9.
-pub fn status_rpc() -> StatusRpc<'static> {
+impl OutgoingMessage for Reply {
+    fn create_message<M>(message: M) -> Self
+    where
+        M: Message<Sender = MessageHook>
+            + duplex_channel::OutboundMessage<typecast_binary::Binary>
+            + Metadata
+            + FieldAccess
+            + 'static,
+    {
+        MockMessageHook::create_reply(message)
+    }
+}
+
+pub fn create_status_rpc() -> StatusRpc<'static> {
     StatusRpc {
         status: true,
         has_player_client: true,
@@ -185,39 +138,51 @@ pub fn status_rpc() -> StatusRpc<'static> {
     }
 }
 
-pub fn status() -> Reply {
-    reply(status_rpc())
+pub fn create_status() -> Reply {
+    MockMessageHook::create_reply(create_status_rpc())
 }
 
-/// Generates successful responses for build creation, resource/script addition, execution, and disposal.
-pub fn build_replies<I: Incoming, O: Outgoing>(request: &I) -> Vec<O> {
-    if let Some(build_id) = request.text::<CreateBuildRpc>("build_id") {
-        return vec![O::message(CreatedBuildRpc { build_id })];
+pub fn create_deploy_replies<I: IncomingMessage, O: OutgoingMessage>(request: &I) -> Vec<O> {
+    if let Some(session_id) = request.text::<DeploySessionRpc>("session_id") {
+        return vec![
+            O::create_message(DeployProgressRpc {
+                session_id: session_id.clone(),
+                line: Bytes::from_text("started"),
+            }),
+            O::create_message(DeployPromptRpc {
+                session_id,
+                line: Bytes::from_text("ready"),
+            }),
+        ];
     }
 
-    if let Some(build_id) = request.text::<AddResourceToBuildRpc>("build_id") {
-        return vec![O::message(AddedResourceToBuildRpc { build_id })];
+    if let Some(session_id) = request.text::<DeployInputRpc>("session_id") {
+        let input = request.bytes::<DeployInputRpc>("input").decode_text();
+
+        if input.is_empty() {
+            return vec![O::create_message(DeployCompletionRpc {
+                session_id,
+                error_message: "".into(),
+                output: Bytes::from_text("done"),
+            })];
+        }
+
+        return vec![
+            O::create_message(DeployProgressRpc {
+                session_id: session_id.clone(),
+                line: Bytes::from_text(format!("ran {input}").as_str()),
+            }),
+            O::create_message(DeployPromptRpc {
+                session_id,
+                line: Bytes::from_text(format!("after {input}").as_str()),
+            }),
+        ];
     }
 
-    if let Some(build_id) = request.text::<AddScriptToBuildRpc>("build_id") {
-        return vec![O::message(AddedScriptToBuildRpc { build_id })];
-    }
-
-    if let Some(build_id) = request.text::<PerformBuildRpc>("build_id") {
-        return vec![O::message(BuildFinishedRpc {
-            build_id,
-            state: BuildState::Complete.into(),
-            error_message: "".into(),
-            output: Bytes::from_text("built"),
-        })];
-    }
-
-    if let Some(build_id) = request.text::<DisposeBuildRpc>("build_id") {
-        return vec![O::message(DisposedBuildRpc {
-            build_id,
-            dispose_success: true,
-            state: BuildState::Complete.into(),
-            error_message: "".into(),
+    if let Some(session_id) = request.text::<DisposeDeploySessionRpc>("session_id") {
+        return vec![O::create_message(DeployCompletionRpc {
+            session_id,
+            error_message: "The deploy session was stopped".into(),
             output: Bytes::default(),
         })];
     }
@@ -225,47 +190,19 @@ pub fn build_replies<I: Incoming, O: Outgoing>(request: &I) -> Vec<O> {
     Vec::new()
 }
 
-/// Emits an unrelated `CreatedBuild` for `other` before normal build replies, testing build-ID filtering.
-pub fn build_handler(request: &MessageHookNotification) -> Vec<Reply> {
-    let mut replies = Vec::new();
-
-    if request.is::<CreateBuildRpc>() {
-        replies.push(reply(CreatedBuildRpc {
-            build_id: "other".into(),
-        }));
-    }
-
-    replies.extend(build_replies(request));
-
-    replies
+pub fn handle_deploy(request: &MessageHookNotification) -> Vec<Reply> {
+    create_deploy_replies(request)
 }
 
-pub async fn create_build(client: &Client) -> Build {
-    client
-        .create_build("/root/dest", "/root/res", true)
-        .await
-        .unwrap()
-}
-
-/// Creates a build with one resource and one post-build script.
-pub async fn prepared_build(client: &Client) -> Build {
-    let build = create_build(client).await;
-
-    build.add_resource("lib/a.src", "print 1").await.unwrap();
-    build.add_script(ScriptType::Post, "post").await.unwrap();
-
-    build
-}
-
-/// Returns `CreatedContext` and a print notification in the same batch, testing buffering before `events()` is called.
-pub fn eager_context_handler(request: &MessageHookNotification) -> Vec<Reply> {
+pub fn handle_eager_context(request: &MessageHookNotification) -> Vec<Reply> {
     match request {
         MessageHookNotification::CreateContextRpc(r) => vec![
-            reply(CreatedContextRpc {
+            MockMessageHook::create_reply(ContextCreationRpc {
                 context_id: r.context_id.clone(),
                 terminal_pid: PID,
+                streaming_modes: None,
             }),
-            reply(PrintSentClientRpc {
+            MockMessageHook::create_reply(PrintSentClientRpc {
                 zip_output: Bytes::from_text("at once"),
                 replace_text: false,
                 window_pid: PID,
@@ -275,20 +212,19 @@ pub fn eager_context_handler(request: &MessageHookNotification) -> Vec<Reply> {
     }
 }
 
-/// Expected event names collected by [`run_line`] from [`context_replies`].
 pub const CONTEXT_STEP_EVENTS: [&str; 4] = [
     "PrintSentClientRpc",
     "ContextBreakpointRpc",
     "RoutersCercanosClientRpc",
-    "FinishedContextRpc",
+    "ContextCompletionRpc",
 ];
 
-/// Replies to context creation, or to a step with print, unrelated print, breakpoint, router list, and finish events.
-pub fn context_replies<I: Incoming, O: Outgoing>(request: &I) -> Vec<O> {
+pub fn create_context_replies<I: IncomingMessage, O: OutgoingMessage>(request: &I) -> Vec<O> {
     if let Some(context_id) = request.text::<CreateContextRpc>("context_id") {
-        return vec![O::message(CreatedContextRpc {
+        return vec![O::create_message(ContextCreationRpc {
             context_id,
             terminal_pid: PID,
+            streaming_modes: None,
         })];
     }
 
@@ -297,17 +233,17 @@ pub fn context_replies<I: Incoming, O: Outgoing>(request: &I) -> Vec<O> {
     };
 
     vec![
-        O::message(PrintSentClientRpc {
+        O::create_message(PrintSentClientRpc {
             zip_output: Bytes::from_text("hello"),
             replace_text: false,
             window_pid: PID,
         }),
-        O::message(PrintSentClientRpc {
+        O::create_message(PrintSentClientRpc {
             zip_output: Bytes::from_text("not mine"),
             replace_text: false,
             window_pid: 1,
         }),
-        O::message(ContextBreakpointRpc {
+        O::create_message(ContextBreakpointRpc {
             context_id: context_id.clone(),
             filepath: "/a.src".into(),
             line_num: 3,
@@ -315,10 +251,11 @@ pub fn context_replies<I: Incoming, O: Outgoing>(request: &I) -> Vec<O> {
             globals: Bytes::default(),
             breakpoint: true,
         }),
-        O::message(RoutersCercanosClientRpc {
-            zip_helper_routers: Bytes::from_json(&serde_json::json!([
-                { "bssid": "AA", "essid": "net", "distancia": 0.1 }
-            ])),
+        O::create_message(RoutersCercanosClientRpc {
+            zip_helper_routers: Bytes::from_text(
+                &serde_json::json!([{ "bssid": "AA", "essid": "net", "distancia": 0.1 }])
+                    .to_string(),
+            ),
             terminal_pid: PID,
             is_lan: false,
             orig_public_ip: "".into(),
@@ -326,18 +263,19 @@ pub fn context_replies<I: Incoming, O: Outgoing>(request: &I) -> Vec<O> {
             essid: "net".into(),
             max_acks: 9000,
         }),
-        O::message(FinishedContextRpc {
+        O::create_message(ContextCompletionRpc {
             context_id,
-            failed: false,
+            is_failed: false,
+            covered_microseconds: None,
         }),
     ]
 }
 
-pub fn context_handler(request: &MessageHookNotification) -> Vec<Reply> {
-    context_replies(request)
+pub fn handle_context(request: &MessageHookNotification) -> Vec<Reply> {
+    create_context_replies(request)
 }
 
-pub fn context_options() -> ContextOptions {
+pub fn create_context_options() -> ContextOptions {
     let mut options = ContextOptions::new("print 1", "/a.src", "/");
 
     options.params = vec!["a".to_owned()];
@@ -345,7 +283,6 @@ pub fn context_options() -> ContextOptions {
     options
 }
 
-/// Steps into the next line and collects event names through context completion.
 pub async fn run_line(context: &Context) -> Vec<&'static str> {
     let mut events = context.events();
 
@@ -353,10 +290,10 @@ pub async fn run_line(context: &Context) -> Vec<&'static str> {
 
     let mut names = Vec::new();
 
-    while let Some(notification) = events.next().await {
+    while let Some(notification) = events.receive().await {
         names.push(notification.name());
 
-        if matches!(notification, GreybelNotification::FinishedContextRpc(_)) {
+        if matches!(notification, GreybelNotification::ContextCompletionRpc(_)) {
             break;
         }
     }

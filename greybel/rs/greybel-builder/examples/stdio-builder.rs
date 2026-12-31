@@ -1,19 +1,14 @@
-//! Serves one builder session over stdin/stdout, for the TypeScript `greybel-builder` package's tests: what the app
-//! `greybel-builder-stdio` serves.
+use std::process::ExitCode;
 
-use duplex_driver_stdio::StreamDriver;
-use greybel_builder::Builder;
-use tokio::task::LocalSet;
+use clap::Parser;
+use greybel_builder::BuilderProgram;
 
-fn main() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("Tokio's runtime builds");
+#[derive(Parser)]
+struct ExampleBuilder {
+    #[command(flatten)]
+    program: BuilderProgram,
+}
 
-    LocalSet::new().block_on(&runtime, async {
-        let transport = StreamDriver::stdio();
-
-        Builder::new(&transport).serve().await;
-    });
+fn main() -> ExitCode {
+    ExampleBuilder::parse().program.run()
 }

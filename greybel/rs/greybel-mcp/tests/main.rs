@@ -1,8 +1,23 @@
 mod api;
+mod api_library;
+mod benchmark;
+mod breakpoints;
 mod build;
 mod check;
 mod code;
+mod example;
+#[cfg(feature = "game-tests")]
+mod game;
+mod guide;
+mod import;
+mod project;
 mod run;
+mod session;
+mod setup;
+mod skills;
+mod source_position;
 mod support;
 mod tools;
 mod transform;
+mod window;
+mod world;

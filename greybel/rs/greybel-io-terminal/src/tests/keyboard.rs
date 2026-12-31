@@ -2,7 +2,7 @@
 mod support;
 
 use crossterm::event::ModifierKeyCode;
-use support::{event, key};
+use support::{create_event, map_key};
 
 use super::*;
 
@@ -17,7 +17,7 @@ fn should_read_presses_as_keys() {
         KeyCode::Modifier(ModifierKeyCode::LeftSuper),
         KeyCode::CapsLock,
     ];
-    let [char, up, back_tab, f7, right_alt, left_super, caps_lock] = codes.map(key);
+    let [char, up, back_tab, f7, right_alt, left_super, caps_lock] = codes.map(map_key);
 
     assert_eq!(char, Some(Key::Char('a')));
     assert_eq!(up, Some(Key::Up));
@@ -30,24 +30,24 @@ fn should_read_presses_as_keys() {
 
 #[test]
 fn should_skip_releases() {
-    let release = event(
+    let release = create_event(
         KeyCode::Char('a'),
         KeyModifiers::NONE,
         KeyEventKind::Release,
     );
-    let pressed = press(release);
+    let press = Press::from_event(release);
 
-    assert!(pressed.is_none());
+    assert!(press.is_none());
 }
 
 #[test]
 fn should_interrupt_on_ctrl_c() {
-    let ctrl_c = event(
+    let ctrl_c = create_event(
         KeyCode::Char('c'),
         KeyModifiers::CONTROL,
         KeyEventKind::Press,
     );
-    let pressed = press(ctrl_c);
+    let press = Press::from_event(ctrl_c);
 
-    assert!(matches!(pressed, Some(Press::Interrupt)));
+    assert!(matches!(press, Some(Press::Interrupt)));
 }

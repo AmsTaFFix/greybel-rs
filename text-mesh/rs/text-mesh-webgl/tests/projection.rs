@@ -8,9 +8,9 @@ fn should_map_the_frame_corners_to_the_clip_space_corners() {
         pixel_ratio: 2.0,
     };
     let m = projection.matrix();
-    let clip = |x: f32, y: f32| [m[0] * x + m[4] * y + m[12], m[1] * x + m[5] * y + m[13]];
+    let to_clip_space = |x: f32, y: f32| [m[0] * x + m[4] * y + m[12], m[1] * x + m[5] * y + m[13]];
 
-    let corners = [clip(0.0, 0.0), clip(200.0, 50.0)];
+    let corners = [to_clip_space(0.0, 0.0), to_clip_space(200.0, 50.0)];
 
     assert_eq!(corners, [[-1.0, 1.0], [1.0, -1.0]]);
 }

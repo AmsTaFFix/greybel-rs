@@ -1,12 +1,9 @@
-//! Persistent `world_meta` state: seed, random generator, clock, and player.
-
 use greyhack_world_storage::sql::{FromRow, RowView, execute, fetch_opt};
 use turso::params;
 
 use super::Database;
 use crate::{ComputerId, PersonId, Result};
 
-/// Database representation of `world_meta`.
 pub struct WorldMeta {
     pub seed: u64,
     pub rng_state: u64,
@@ -31,7 +28,6 @@ impl FromRow for WorldMeta {
     }
 }
 
-/// Queries of the tables owned by this area.
 pub(crate) struct WorldMetaRepository {
     db: Database,
 }
@@ -41,8 +37,7 @@ impl WorldMetaRepository {
         Self { db }
     }
 
-    /// Returns the world metadata row, or `None` if the database contains no world.
-    pub async fn world_meta(&self) -> Result<Option<WorldMeta>> {
+    pub async fn find_world_meta(&self) -> Result<Option<WorldMeta>> {
         Ok(fetch_opt(
             &self.db.connection(),
             "SELECT seed, rng_state, player_computer_id, player_person_id, elapsed_seconds, clock_carry, \
@@ -52,7 +47,6 @@ impl WorldMetaRepository {
         .await?)
     }
 
-    /// Updates the world metadata row.
     pub async fn save_world_meta(&self, meta: &WorldMeta) -> Result<()> {
         execute(
             &self.db.connection(),

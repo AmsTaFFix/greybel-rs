@@ -1,8 +1,8 @@
-//! Grey Hack-compatible domain resolution (`IpGenerator.UniqueNameToIP`).
+//! Grey Hack `IpGenerator.UniqueNameToIP`.
 
 use std::rc::Rc;
 
-use greyhack_behaviour::{WEB_PREFIX, unique_name_to_ip};
+use greyhack_behaviour::{WEB_PREFIX, decode_unique_name};
 use greyhack_world_modules::Dep;
 
 use crate::storage::RouterRepository;
@@ -10,12 +10,7 @@ use crate::systems::{Dns as DnsService, RouterService};
 use crate::{Contact, Result, WorldRef};
 
 impl DnsService {
-    /// Resolves web `domain`, prepending `www.` if absent (`IpGenerator.UniqueNameToIP`). Uses a
-    /// registered network address, then an address encoded by the domain, or `None`.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database lookup error.
+    /// Prepends `www.`; registered address first, then domain-encoded (`IpGenerator.UniqueNameToIP`).
     pub async fn resolve_domain(&self, domain: &str) -> Result<Option<String>> {
         let address = if domain.starts_with(WEB_PREFIX) {
             domain.to_owned()
@@ -23,31 +18,25 @@ impl DnsService {
             format!("{WEB_PREFIX}{domain}")
         };
 
-        // Network web addresses are `www.` plus the domain (`ServerMap.RouterNode.GetDomain`).
+        // Grey Hack `ServerMap.RouterNode.GetDomain`.
         Ok(self
             .routers
-            .lookup(&address[WEB_PREFIX.len()..])
+            .resolve_domain(&address[WEB_PREFIX.len()..])
             .await?
-            .or_else(|| unique_name_to_ip(&self.world.world_seed(), &address)))
+            .or_else(|| decode_unique_name(&self.world.world_seed(), &address)))
     }
 
-    /// Returns `whois` domain and administrative contact for `public_ip`, or `None` without a
-    /// network.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn whois(&self, public_ip: &str) -> Result<Option<(String, Option<Contact>)>> {
+    pub async fn query_whois(&self, public_ip: &str) -> Result<Option<(String, Option<Contact>)>> {
         let router = match self
             .network_generation
-            .router_or_generate(&self.world, public_ip)
+            .find_or_generate_router(&self.world, public_ip)
             .await?
         {
-            Some(router) => self.router_rows.router(router).await?,
+            Some(router) => self.router_rows.find_router(router).await?,
             None => None,
         };
 
-        // `whois` displays `www.` plus the domain (`ServerMap.RouterNode.GetWebAddress`).
+        // Grey Hack `ServerMap.RouterNode.GetWebAddress`.
         Ok(router.map(|router| {
             let address = if router.domain.is_empty() {
                 router.domain
@@ -60,7 +49,6 @@ impl DnsService {
     }
 }
 
-/// Domain-name and contact lookup.
 pub struct Dns {
     pub(crate) world: WorldRef,
     pub(crate) router_rows: Rc<RouterRepository>,
@@ -75,9 +63,9 @@ impl Dns {
     ) -> Self {
         Self {
             world: registry.world::<WorldRef>().clone(),
-            network_generation: registry.get(),
+            network_generation: registry.request(),
             router_rows,
-            routers: registry.get(),
+            routers: registry.request(),
         }
     }
 }

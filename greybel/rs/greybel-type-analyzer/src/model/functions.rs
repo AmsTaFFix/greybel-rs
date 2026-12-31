@@ -86,14 +86,10 @@ impl SemanticModel {
 
     pub(crate) fn insert_signature(
         &mut self,
-        parameters: Vec<(String, TypeId)>,
+        parameters: Vec<DeclaredParameter>,
         return_type: TypeId,
     ) -> DeclaredId {
-        let key = (
-            parameters.iter().map(|(name, _)| name.clone()).collect(),
-            parameters.iter().map(|&(_, ty)| ty).collect(),
-            return_type,
-        );
+        let key = (parameters.clone(), return_type);
 
         if let Some(&id) = self.signature_ids.get(&key) {
             return id;
@@ -101,14 +97,7 @@ impl SemanticModel {
 
         let id = self.add_declared_function(DeclaredFunction {
             name: String::new(),
-            parameters: parameters
-                .into_iter()
-                .map(|(name, ty)| DeclaredParameter {
-                    name,
-                    ty,
-                    description: None,
-                })
-                .collect(),
+            parameters,
             return_type,
             mutated_parameter: None,
             generic_source: None,

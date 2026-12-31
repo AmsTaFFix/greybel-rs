@@ -111,12 +111,12 @@ impl<T: Lexeme> LexemeTable<T> {
 #[derive(Debug, Clone)]
 pub(crate) struct CompoundStart {
     pub(crate) first: Keyword,
-    pub(crate) alone: bool,
+    pub(crate) is_standalone: bool,
     pub(crate) endings: Vec<(&'static str, Keyword)>,
 }
 
 impl CompoundStart {
-    pub(crate) fn keyword_for(&self, second: &str) -> Option<Keyword> {
+    pub(crate) fn find_keyword(&self, second: &str) -> Option<Keyword> {
         self.endings
             .iter()
             .find(|(text, _)| *text == second)
@@ -147,7 +147,7 @@ impl CompoundKeywordTable {
                     starts.push(CompoundStart {
                         first: Keyword::parse(first)
                             .expect("the first word of a compound keyword is a keyword"),
-                        alone: keywords().any(|k| k.as_str() == first),
+                        is_standalone: keywords().any(|k| k.as_str() == first),
                         endings: Vec::new(),
                     });
 
@@ -155,7 +155,7 @@ impl CompoundKeywordTable {
                 }
             };
 
-            if starts[index].keyword_for(second).is_none() {
+            if starts[index].find_keyword(second).is_none() {
                 starts[index].endings.push((second, keyword));
             }
         }

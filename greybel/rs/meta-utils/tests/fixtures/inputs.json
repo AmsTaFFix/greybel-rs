@@ -95,6 +95,21 @@
           }
         }
       }
+    },
+    [
+      "string",
+      "number"
+    ],
+    [
+      "string"
+    ],
+    {
+      "type": "map",
+      "keyType": "string",
+      "valueType": [
+        "string",
+        "number"
+      ]
     }
   ]
 }

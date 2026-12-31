@@ -40,11 +40,11 @@ fn should_have_a_definition_for_every_service() {
                 | ServiceId::Students
                 | ServiceId::BankAccount
         );
-        let expected = if sql { None } else { Some(*service) };
+        let expected_service = if sql { None } else { Some(*service) };
 
         assert_eq!(
             ServiceId::from_name(&service.library()),
-            expected,
+            expected_service,
             "library of {} does not parse back",
             service.name()
         );

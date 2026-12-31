@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-use super::defaults::yes;
+use super::defaults::default_true;
 
 /// `MissionConfig.ChatLogPathSpec`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -13,7 +13,7 @@ pub struct ChatLogPathSpec {
 impl Default for ChatLogPathSpec {
     fn default() -> Self {
         Self {
-            random_path: yes(),
+            random_path: default_true(),
             path: String::new(),
         }
     }

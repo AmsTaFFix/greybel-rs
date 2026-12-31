@@ -3,44 +3,44 @@ use crate::support::type_expr::round_trip;
 #[test]
 fn should_parse_names_generics_and_unions() {
     let name = "string";
-    let spaced = " map< string , list<shell> > | null ";
+    let spaced_text = " map< string , list<shell> > | null ";
     let union = "list<string>|list<number>";
 
     let name = round_trip(name);
-    let spaced = round_trip(spaced);
+    let spaced_text = round_trip(spaced_text);
     let union = round_trip(union);
 
     assert_eq!(name.as_deref(), Some("string"));
-    assert_eq!(spaced.as_deref(), Some("map<string,list<shell>>|null"));
+    assert_eq!(spaced_text.as_deref(), Some("map<string,list<shell>>|null"));
     assert_eq!(union.as_deref(), Some("list<string>|list<number>"));
 }
 
 #[test]
 fn should_reject_malformed_type_expressions() {
-    let unclosed = "list<";
+    let unclosed_expr = "list<";
     let two_names = "a b";
     let empty = "";
-    let nested = "list<".repeat(100_000);
+    let nested_expr = "list<".repeat(100_000);
 
-    let unclosed = round_trip(unclosed);
+    let unclosed_expr = round_trip(unclosed_expr);
     let two_names = round_trip(two_names);
     let empty = round_trip(empty);
-    let nested = round_trip(&nested);
+    let nested_expr = round_trip(&nested_expr);
 
-    assert_eq!(unclosed, None);
+    assert_eq!(unclosed_expr, None);
     assert_eq!(two_names, None);
     assert_eq!(empty, None);
-    assert_eq!(nested, None);
+    assert_eq!(nested_expr, None);
 }
 
 #[test]
 fn should_parse_function_types() {
     let arrow = "(value: number, string) => string|null";
-    let written = "function(value: number): list<string>";
+    let function_form = "function(value: number): list<string>";
     let bare = "function()";
 
     let arrow = round_trip(arrow);
-    let written = round_trip(written);
+    let function_form = round_trip(function_form);
     let bare = round_trip(bare);
 
     assert_eq!(
@@ -48,10 +48,20 @@ fn should_parse_function_types() {
         Some("function(value: number, string): string|null")
     );
     assert_eq!(
-        written.as_deref(),
+        function_form.as_deref(),
         Some("function(value: number): list<string>")
     );
     assert_eq!(bare.as_deref(), Some("function()"));
+}
+
+#[test]
+fn should_parse_optional_function_type_parameters() {
+    let arrow = round_trip("(item: string, count?: number) => null");
+
+    assert_eq!(
+        arrow.as_deref(),
+        Some("function(item: string, count?: number): null")
+    );
 }
 
 #[test]

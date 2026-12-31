@@ -32,7 +32,6 @@ pub(crate) struct SecondService {
 
 impl SecondService {
     pub(crate) fn call(&self) -> u32 {
-        // Resolve the reverse dependency before using the stateless base value.
         let _ = &*self.other;
 
         FirstService::base() + 21

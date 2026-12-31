@@ -1,5 +1,3 @@
-//! Scanning libraries for weaknesses (`MetaExploitIntrinsics.scan`).
-
 use std::cmp::Ordering;
 
 use greyhack_behaviour::compare_versions;
@@ -7,25 +5,18 @@ use greyhack_world_core::{ComputerId, Result};
 
 use crate::{Library, Metaxploit, Weakness};
 
-/// Weak addresses a `scan` lists (`MetaExploitIntrinsics.scan`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibraryScan {
-    /// Addresses with a weakness the metaxploit version can see.
     pub addresses: Vec<String>,
-    /// Whether a zone that may contain weaknesses could not be scanned.
     pub hidden_zones: bool,
 }
 
-/// Weaknesses a `scan_address` finds (`MetaExploitIntrinsics.scan_address`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ZoneScan {
-    /// Whether the library has a zone at the address.
     pub zone_exists: bool,
-    /// Weaknesses the metaxploit version can see.
     pub weaknesses: Vec<Weakness>,
 }
 
-/// Methods of [`Library`] for exploits metaxploit scan.
 impl Library {
     pub fn has_weaknesses_at(&self, address: &str) -> bool {
         self.zones
@@ -51,7 +42,6 @@ impl Library {
     }
 }
 
-/// Methods of [`World`] for exploits metaxploit scan.
 impl Metaxploit {
     pub async fn scan_library(
         &self,
@@ -93,7 +83,7 @@ impl Metaxploit {
         computer: ComputerId,
         path: &str,
     ) -> Result<Option<String>> {
-        let Some(node) = self.files.lookup.file(computer, path, true).await? else {
+        let Some(node) = self.files.lookup.find_file(computer, path, true).await? else {
             return Ok(None);
         };
 

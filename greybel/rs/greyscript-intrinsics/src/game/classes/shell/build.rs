@@ -1,7 +1,4 @@
-//! `build` compiles source into an executable binary.
-//! The game server validates files and inlines imports, the program compiles the result, and the server writes the binary.
-
-use duplex_core::Error;
+use duplex_transport::Error;
 use greybel_core::ErrorKind;
 use greybel_documents::DocumentError;
 use greybel_interpreter::{
@@ -10,7 +7,7 @@ use greybel_interpreter::{
 };
 
 use crate::error::IntrinsicError;
-use crate::game::client::failure::failure_text;
+use crate::game::client::failure::format_failure;
 use crate::game::client::server::{raise, server};
 use crate::game::game;
 use crate::protocol::{BuildSource, ShellBuild, ShellWriteBinary};
@@ -25,7 +22,7 @@ static PARAMS: &[NativeParam] = &[
 pub static NATIVE: Native = Native::from_async_fn(None, PARAMS, true, call);
 
 fn call(vm: &mut Vm, args: &ArgContainer) -> NativeFuture {
-    let Some(access) = super::shell(vm, args.self_value(), "build") else {
+    let Some(access) = super::find_shell(vm, args.self_value(), "build") else {
         return NativeOutput::ready("build: Invalid arguments");
     };
     let (Some(source_path), Some(folder), Some(allow)) = (
@@ -64,7 +61,7 @@ fn call(vm: &mut Vm, args: &ArgContainer) -> NativeFuture {
             |error| NativeOutput::new(Err::<Value, _>(IntrinsicError::GameServer(error)));
         let source = match request {
             Ok(response) => response.await,
-            Err(error) => return unreachable(error.with_failure()),
+            Err(error) => return unreachable(error.cast_failure()),
         };
         let (source, name, source_map) = match source {
             Ok(BuildSource::Code {
@@ -73,7 +70,7 @@ fn call(vm: &mut Vm, args: &ArgContainer) -> NativeFuture {
                 source_map,
             }) => (source, name, source_map),
             Ok(BuildSource::Failure(failure)) => {
-                return NativeOutput::new(failure_text("build", &failure).map(Value::from));
+                return NativeOutput::new(format_failure("build", &failure).map(Value::from));
             }
             Err(Error::Failure(failure)) => {
                 return NativeOutput::new(Err::<Value, _>(raise("build", failure)));
@@ -82,7 +79,7 @@ fn call(vm: &mut Vm, args: &ArgContainer) -> NativeFuture {
         };
 
         if let Err(error) = runner.compile_check(&source_path, source.clone()).await {
-            return NativeOutput::new(Value::from(compile_failure(&error)));
+            return NativeOutput::new(Value::from(format_compile_failure(&error)));
         }
 
         let write = ShellWriteBinary {
@@ -96,7 +93,7 @@ fn call(vm: &mut Vm, args: &ArgContainer) -> NativeFuture {
         };
         let result = match server.send_shell_write_binary(&write) {
             Ok(response) => response.await,
-            Err(error) => return unreachable(error.with_failure()),
+            Err(error) => return unreachable(error.cast_failure()),
         };
 
         match result {
@@ -106,9 +103,7 @@ fn call(vm: &mut Vm, args: &ArgContainer) -> NativeFuture {
     })
 }
 
-/// Formats `error` as Grey Hack's `build` result: `<color=red>Compiler Error: <message> [line <n>]</color>` plus a line break.
-/// MiniScript lexer failures use `Lexer Error`; line numbers come from MiniScript's parser.
-fn compile_failure(error: &InterpreterError) -> String {
+fn format_compile_failure(error: &InterpreterError) -> String {
     let description = match error {
         InterpreterError::Documents(DocumentError::Parse { error, .. }) => {
             let kind = match error.diagnostic.reported_kind() {

@@ -1,0 +1,86 @@
+// Doom for Grey Hack: the first map of the converted WAD, played in the
+// terminal. With Greybel's terminal extension the terminal draws the map
+// itself as a greybel:scene Level; Grey Hack's own terminal gets a frame of
+// rich text instead. A window of options comes first, and a save file
+// stores the options and the best time on each skill.
+
+#include type "view.src"
+#include type "save.src"
+#import greybel from "greybel:util"
+#import term from "greybel:terminal"
+#import assets from "assets.src"
+#import {GameMap} from "map.src"
+#import {Game} from "game.src"
+#import {SceneView} from "scene_view.src"
+#import {TextView} from "text_view.src"
+#import {ExtensionControls, TerminalControls} from "input.src"
+#import {play} from "play.src"
+#import options from "options.src"
+#import save from "save.src"
+
+// Starts the renderer the settings choose. Rich text is used without the
+// extension, even when the saved renderer is "scene", and when the scene
+// renderer fails to start.
+start_view = function(game_map: GameMap, renderer: string, has_extension: number): View
+	colors = assets.load_colors
+	sprite_table = assets.load_sprite_table
+	if renderer == "scene" and has_extension then
+		view = SceneView.create(game_map, colors, sprite_table)
+		failure = view.start
+		if failure == null then return view
+		print("The scene renderer is unavailable (" + failure + "); drawing with rich text.")
+	end if
+	// the rich-text frame needs a maximised terminal; a player without the
+	// extension maximises it by hand
+	if has_extension then term.maximize
+	view = TextView.create(game_map, colors, sprite_table)
+	view.start
+	return view
+end function
+
+// The level's statistics, and on reaching the exit the best time, which a
+// new record replaces in the save file.
+report = function(game: Game, settings: Settings, outcome: string)
+	seconds = game.leveltime / 35
+	summary = game.map.name + " on " + options.SKILLS[settings.skill] + ": kills " + game.kills + "/" + game.total_kills + ", items " + game.items + "/" + game.total_items + ", secrets " + game.secrets + "/" + game.total_secrets + ", time " + save.format_time(seconds) + "."
+	if outcome != "finished" then
+		print(summary)
+		return
+	end if
+	best_times = settings.best_times
+	if not best_times.hasIndex(settings.skill) or seconds < best_times[settings.skill] then
+		best_times[settings.skill] = seconds
+		summary += " A new best time!"
+		save.store(settings)
+	else
+		summary += " Best time " + save.format_time(best_times[settings.skill]) + "."
+	end if
+	print("<b>You reached the exit.</b> " + summary)
+end function
+
+main = function()
+	has_extension = greybel.init
+	settings = options.prompt(save.load, has_extension)
+	if settings == null then return
+	failure = save.store(settings)
+	if failure != null then print("The options weren't saved: " + failure)
+	print("Loading the map...")
+	game_map = GameMap.create(assets.read_parts("map"))
+	view = start_view(game_map, settings.renderer, has_extension)
+	controls = TerminalControls.create
+	if has_extension then controls = ExtensionControls.create
+	// Rich text needs a higher tic cap because its frames take longer.
+	max_tics = 4
+	if view isa TextView then max_tics = 8
+	while true
+		game = Game.create(game_map, settings.skill, settings.turn_speed)
+		view.begin(game)
+		outcome = play(game, view, controls, max_tics)
+		if outcome != "restart" then break
+	end while
+	view.close
+	clear_screen
+	report(game, settings, outcome)
+end function
+
+main

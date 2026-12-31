@@ -1,5 +1,3 @@
-//! Snapshot tests for `tests/fixtures/greyscript/`; run `INSTA_UPDATE=always cargo test` to update them.
-
 use greybel_core::{Dialect, ParserOptions};
 
 use crate::support::snapshot::{render_invalid, render_valid};

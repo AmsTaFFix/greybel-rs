@@ -1,5 +1,3 @@
-//! Wallet operations (`WalletIntrinsics`) with per-call wallet lookup.
-
 use greyhack_world_core::ObjectTableExt as _;
 use greyhack_world_router::RouteTable;
 
@@ -12,8 +10,12 @@ use crate::routes::protocol::{
 
 mod balances;
 mod orders;
-use self::balances::{balance, coins, global_coins, pin, reset_password, show_nodes};
-use self::orders::{buy_coin, cancel_pending_trade, global_offers, pending_trade, sell_coin};
+use self::balances::{
+    list_coins, list_global_coins, read_balance, read_pin, reset_password, show_nodes,
+};
+use self::orders::{
+    buy_coin, cancel_pending_trade, list_global_offers, read_pending_trade, sell_coin,
+};
 
 pub(crate) fn register<
     W: greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId> + 'static,
@@ -36,7 +38,7 @@ fn register_wallet_balances<
                     message: WalletListCoins| {
             let world = &*ctx.modules;
 
-            coins(world, ctx.trees.objects(call.tree).wallet(message.wallet)?).await
+            list_coins(world, ctx.trees.objects(call.tree).wallet(message.wallet)?).await
         },
     );
     routes.read::<_, _, W, greyhack_world_core::WorldError>(
@@ -45,7 +47,7 @@ fn register_wallet_balances<
                     message: WalletGetBalance<'static>| {
             let world = &*ctx.modules;
 
-            balance(
+            read_balance(
                 world,
                 ctx.trees.objects(call.tree).wallet(message.wallet)?,
                 &message.coin,
@@ -61,7 +63,7 @@ fn register_wallet_balances<
 
             ctx.trees.objects(call.tree).wallet(message.wallet)?;
 
-            global_coins(world).await
+            list_global_coins(world).await
         },
     );
     routes.read::<_, _, W, greyhack_world_core::WorldError>(
@@ -84,7 +86,7 @@ fn register_wallet_balances<
                     message: WalletGetPin| {
             let world = &*ctx.modules;
 
-            pin(world, ctx.trees.objects(call.tree).wallet(message.wallet)?).await
+            read_pin(world, ctx.trees.objects(call.tree).wallet(message.wallet)?).await
         },
     );
 }
@@ -134,7 +136,7 @@ fn register_wallet_market<
                     message: WalletGetPendingTrade<'static>| {
             let world = &*ctx.modules;
 
-            pending_trade(
+            read_pending_trade(
                 world,
                 ctx.trees.objects(call.tree).wallet(message.wallet)?,
                 &message.coin,
@@ -164,7 +166,7 @@ fn register_wallet_market<
 
             ctx.trees.objects(call.tree).wallet(message.wallet)?;
 
-            global_offers(world, &message.coin).await
+            list_global_offers(world, &message.coin).await
         },
     );
 }

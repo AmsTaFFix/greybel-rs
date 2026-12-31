@@ -1,0 +1,15 @@
+# 1.0
+
++ core core
++ protocol protocol
++ protocol settings protocol
++ peer provider
++ peer client
++ struct TranspileSettings
++ enum MultilineStringStyle
++ union TranspileMode
++ struct AutoCompile
++ struct BuildResult
++ struct BuiltFile
++ union BuildFailure
++ struct SourceLocation

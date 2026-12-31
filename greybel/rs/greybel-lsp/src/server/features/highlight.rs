@@ -10,7 +10,7 @@ impl Server {
         &mut self,
         params: lsp::SemanticTokensParams,
     ) -> Result<Option<lsp::SemanticTokens>> {
-        let uri = Self::requested_uri(&params.text_document.uri)?;
+        let uri = Self::parse_uri(&params.text_document.uri)?;
         let Some(file) = self.workspace.file(&uri) else {
             return Ok(None);
         };
@@ -19,9 +19,8 @@ impl Server {
             return Ok(None);
         };
 
-        Ok(Some(to_lsp::semantic_tokens(SemanticTokens::of(
-            ast,
-            self.dialect,
-        ))))
+        Ok(Some(to_lsp::create_semantic_tokens(
+            SemanticTokens::encode(ast, self.dialect),
+        )))
     }
 }

@@ -22,13 +22,13 @@ const RESERVED_NAMES: &[&str] = &[
 pub struct Minification {
     variables: NameTable,
     literals: LiteralTable,
-    natives: NativeAliasTable,
+    native_alias_table: NativeAliasTable,
 }
 
 impl Minification {
     #[must_use]
     pub fn analyze(asts: &[&Ast], options: &TranspileOptions) -> Self {
-        let forbidden = RESERVED_NAMES
+        let forbidden_names = RESERVED_NAMES
             .iter()
             .copied()
             .chain(KEYWORDS.iter().map(|keyword| keyword.as_str()))
@@ -37,13 +37,13 @@ impl Minification {
             .chain(options.native_functions.iter().map(String::as_str));
         let names: Vec<&str> = asts
             .iter()
-            .flat_map(|ast| Self::variable_names(ast))
+            .flat_map(|ast| Self::collect_variable_names(ast))
             .collect();
         let mut variables = NameTable::with_capacity(
-            Charset::variables(options.obfuscation).chars(),
+            Charset::build_variable_charset(options.obfuscation).chars(),
             RUNTIME_NAMES.len() + names.len(),
         )
-        .forbid(forbidden);
+        .forbid(forbidden_names);
 
         for name in RUNTIME_NAMES.iter().copied().chain(names) {
             variables.insert(name);
@@ -62,8 +62,8 @@ impl Minification {
 
         variables.insert(multiline_string_helper(options));
 
-        let natives = if options.aliases_natives() {
-            NativeAliasTable::of(
+        let native_alias_table = if options.aliases_natives() {
+            NativeAliasTable::from_asts(
                 asts,
                 &options.native_functions,
                 &options.excluded_names,
@@ -76,22 +76,22 @@ impl Minification {
         Self {
             variables,
             literals,
-            natives,
+            native_alias_table,
         }
     }
 
     #[must_use]
     pub fn rename<'a>(&'a self, name: &'a str) -> &'a str {
-        self.variables.get(name).unwrap_or(name)
+        self.variables.alias(name).unwrap_or(name)
     }
 
     #[must_use]
     pub fn native_alias(&self, name: &str) -> Option<&str> {
-        self.natives.alias(name)
+        self.native_alias_table.alias(name)
     }
 
     pub fn native_aliases(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.natives.entries()
+        self.native_alias_table.entries()
     }
 
     #[must_use]
@@ -106,7 +106,7 @@ impl Minification {
         self.literals.hoisted_entries(line_breaks)
     }
 
-    fn variable_names(ast: &Ast) -> impl Iterator<Item = &str> {
+    fn collect_variable_names(ast: &Ast) -> impl Iterator<Item = &str> {
         let scopes = std::iter::once(ast.scope()).chain(ast.scopes.iter().filter_map(|&scope| {
             ast.kind(scope)
                 .as_node()

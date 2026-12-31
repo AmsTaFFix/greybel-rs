@@ -1,21 +1,14 @@
-//! File and folder creation by scripts (`PlayerUtils.CrearArchivo`, `PlayerUtils.CrearCarpeta`).
-
 use greyhack_behaviour::{
-    FileData, MAX_FILES, MAX_FILES_PER_FOLDER, PermissionSet, check_file_name, check_folder_name,
-    file_size_mb, path,
+    FileData, MAX_FILES, MAX_FILES_PER_FOLDER, PermissionSet, calculate_file_size_mb,
+    check_file_name, check_folder_name, path,
 };
 
 use super::failure::ScriptFileFailure;
-use crate::systems::ScriptFileService as ScriptFilesService;
+use crate::systems::ScriptFileService;
 use crate::{ComputerId, FileFailure, NodeDraft, Result};
 
-impl ScriptFilesService {
-    /// Creates file `name` with `data` under `folder_path` as `user` with `PlayerUtils.CrearArchivo`
-    /// rules.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error; creation failures are in the inner result.
+impl ScriptFileService {
+    /// Grey Hack `PlayerUtils.CrearArchivo`.
     pub async fn create_file_in(
         &self,
         computer: ComputerId,
@@ -24,7 +17,7 @@ impl ScriptFilesService {
         name: &str,
         data: FileData,
     ) -> Result<Result<(), ScriptFileFailure>> {
-        if self.sizes.file_count(computer).await? > MAX_FILES {
+        if self.sizes.count_files(computer).await? > MAX_FILES {
             return Ok(Err(FileFailure::TooManyFiles.into()));
         }
 
@@ -32,12 +25,12 @@ impl ScriptFilesService {
             return Ok(Err(FileFailure::InvalidPath.into()));
         }
 
-        let Some(folder) = self.lookup.folder(computer, folder_path, true).await? else {
+        let Some(folder) = self.lookup.find_folder(computer, folder_path, true).await? else {
             return Ok(Err(
                 FileFailure::MissingFolder(folder_path.to_owned()).into()
             ));
         };
-        let account = self.users.user(computer, user).await?;
+        let account = self.users.find_user(computer, user).await?;
 
         if !self
             .permissions
@@ -50,27 +43,24 @@ impl ScriptFilesService {
             }));
         }
 
-        if file_size_mb(data.size) > self.sizes.available_storage_mb(computer).await? {
+        if calculate_file_size_mb(data.size)
+            > self.sizes.calculate_available_storage_mb(computer).await?
+        {
             return Ok(Err(FileFailure::DiskFull.into()));
         }
 
-        if self.lookup.children(&folder).await?.len() > MAX_FILES_PER_FOLDER {
+        if self.lookup.list_children(&folder).await?.len() > MAX_FILES_PER_FOLDER {
             return Ok(Err(FileFailure::FolderFull.into()));
         }
 
-        let node = NodeDraft::file(name, user, PermissionSet::default_for(false), data);
+        let node = NodeDraft::new_file(name, user, PermissionSet::from_folder_flag(false), data);
 
         self.changes.add_node(&folder, &node).await?;
 
         Ok(Ok(()))
     }
 
-    /// Creates an empty text file `name` under `folder` as `user` (`ComputerIntrinsics.touch`).
-    /// Returns `None` if `computer` no longer exists.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error; failures are in the inner result.
+    /// Grey Hack `ComputerIntrinsics.touch`.
     pub async fn touch_file(
         &self,
         computer: ComputerId,
@@ -78,7 +68,7 @@ impl ScriptFilesService {
         folder: &str,
         name: &str,
     ) -> Result<Option<Result<(), ScriptFileFailure>>> {
-        if self.computer_rows.computer(computer).await?.is_none() {
+        if self.computer_rows.find_computer(computer).await?.is_none() {
             return Ok(None);
         }
 
@@ -88,25 +78,20 @@ impl ScriptFilesService {
 
         if self
             .lookup
-            .entry(computer, &path::join(folder, name), true)
+            .find_entry(computer, &path::join(folder, name), true)
             .await?
             .is_some()
         {
-            return Ok(Some(Err(ScriptFileFailure::Exists(name.to_owned()))));
+            return Ok(Some(Err(ScriptFileFailure::ExistingEntry(name.to_owned()))));
         }
 
         Ok(Some(
-            self.create_file_in(computer, user, folder, name, FileData::text(""))
+            self.create_file_in(computer, user, folder, name, FileData::from_text(""))
                 .await?,
         ))
     }
 
-    /// Creates user-owned directory `name` under `folder_path` as `user`, or a symlink to `symlink`
-    /// when it is nonempty.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error; creation failures are in the inner result.
+    /// A nonempty `symlink` creates a symlink instead.
     pub async fn create_folder_in(
         &self,
         computer: ComputerId,
@@ -123,12 +108,12 @@ impl ScriptFilesService {
             return Ok(Err(refusal.into()));
         }
 
-        let Some(folder) = self.lookup.folder(computer, folder_path, true).await? else {
+        let Some(folder) = self.lookup.find_folder(computer, folder_path, true).await? else {
             return Ok(Err(
                 FileFailure::MissingFolder(folder_path.to_owned()).into()
             ));
         };
-        let account = self.users.user(computer, user).await?;
+        let account = self.users.find_user(computer, user).await?;
 
         if !self
             .permissions
@@ -142,18 +127,18 @@ impl ScriptFilesService {
 
         if self
             .lookup
-            .entry(computer, &new_path, true)
+            .find_entry(computer, &new_path, true)
             .await?
             .is_some()
         {
-            return Ok(Err(ScriptFileFailure::Exists(name.to_owned())));
+            return Ok(Err(ScriptFileFailure::ExistingEntry(name.to_owned())));
         }
 
-        if self.sizes.file_count(computer).await? > MAX_FILES {
+        if self.sizes.count_files(computer).await? > MAX_FILES {
             return Ok(Err(ScriptFileFailure::TooManyFolders));
         }
 
-        if self.lookup.children(&folder).await?.len() > MAX_FILES_PER_FOLDER {
+        if self.lookup.list_children(&folder).await?.len() > MAX_FILES_PER_FOLDER {
             return Ok(Err(FileFailure::FolderFull.into()));
         }
 
@@ -161,7 +146,7 @@ impl ScriptFilesService {
             return Ok(Err(ScriptFileFailure::TooManySubfolders));
         }
 
-        let mut node = NodeDraft::folder(name, user, PermissionSet::default_for(true));
+        let mut node = NodeDraft::new_folder(name, user, PermissionSet::from_folder_flag(true));
 
         symlink.clone_into(&mut node.symlink);
         self.changes.add_node(&folder, &node).await?;
@@ -169,12 +154,7 @@ impl ScriptFilesService {
         Ok(Ok(()))
     }
 
-    /// Creates a directory `name` under `folder` as `user` (`ComputerIntrinsics.create_folder`).
-    /// Returns `None` if `computer` no longer exists.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error; failures are in the inner result.
+    /// Grey Hack `ComputerIntrinsics.create_folder`.
     pub async fn create_folder(
         &self,
         computer: ComputerId,
@@ -182,7 +162,7 @@ impl ScriptFilesService {
         folder: &str,
         name: &str,
     ) -> Result<Option<Result<(), ScriptFileFailure>>> {
-        if self.computer_rows.computer(computer).await?.is_none() {
+        if self.computer_rows.find_computer(computer).await?.is_none() {
             return Ok(None);
         }
 

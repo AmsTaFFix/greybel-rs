@@ -1,10 +1,10 @@
 use text_mesh_webgl::*;
 
-use crate::support::uniforms::{font_set, material};
+use crate::support::uniforms::{create_font_set, create_material};
 
 #[test]
 fn should_derive_scale_ratio_a_like_update_shader_ratios() {
-    let material = material(6.0);
+    let material = create_material(6.0);
 
     let uniforms = SdfUniforms::from_material(&material);
 
@@ -16,9 +16,9 @@ fn should_derive_scale_ratio_a_like_update_shader_ratios() {
 
 #[test]
 fn should_take_the_gradient_scale_of_the_fallback_font() {
-    let fonts = font_set();
+    let fonts = create_font_set();
 
-    let uniforms = SdfUniforms::of(
+    let uniforms = SdfUniforms::from_mesh_material(
         &fonts,
         MeshMaterial::Fallback {
             source: 0,
@@ -32,9 +32,9 @@ fn should_take_the_gradient_scale_of_the_fallback_font() {
 
 #[test]
 fn should_have_no_distance_field_uniforms_for_sprites() {
-    let fonts = font_set();
+    let fonts = create_font_set();
 
-    let uniforms = SdfUniforms::of(&fonts, MeshMaterial::Sprites);
+    let uniforms = SdfUniforms::from_mesh_material(&fonts, MeshMaterial::Sprites);
 
     assert_eq!(uniforms, None);
 }

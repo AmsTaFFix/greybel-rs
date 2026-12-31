@@ -1,5 +1,3 @@
-//! Dotted addresses as four numbers.
-
 pub(super) fn parse(address: &str) -> [u32; 4] {
     let mut parts = [0; 4];
 
@@ -10,8 +8,8 @@ pub(super) fn parse(address: &str) -> [u32; 4] {
     parts
 }
 
-/// `IP.NextIP(count)`: adds `count` to the final octet without wrapping.
-pub(super) const fn next_address(mut address: [u32; 4], count: u32) -> [u32; 4] {
+/// Adds `count` to the final octet without wrapping.
+pub(super) const fn advance_address(mut address: [u32; 4], count: u32) -> [u32; 4] {
     address[3] += count;
 
     address

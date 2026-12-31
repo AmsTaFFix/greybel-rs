@@ -1,24 +1,20 @@
-//! CTF events and their accounts.
+use greybel_test_support::game::headless::Game;
 
-use greybel_test_support::game::Game;
+use crate::support::game::{connect_test_client, create_smtp_network, join_fixture, setup_player};
+use crate::support::parity::{collect_snapshot_outcomes, compare_in_snapshot, compare_with_label};
+use crate::support::remote::format_script_string;
 
-use crate::support::game::{join_fixture, setup_player, smtp_network, test_client};
-use crate::support::parity::{compare_in, compare_labeled, snapshot_outcomes};
-use crate::support::remote::script_string;
-
-/// A CTF event created and accepted through the game's mission RPCs: credential failures, all event reads, one
-/// completion, and changing the creator's password on both the account and event.
 #[tokio::test]
 async fn should_match_intrinsics_for_ctf_events() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let suffix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
     let event_name = format!("ParityMission{suffix}");
-    let network = smtp_network(&client).await;
+    let network = create_smtp_network(&client).await;
 
     join_fixture(&client, &network).await;
     client
@@ -30,8 +26,8 @@ async fn should_match_intrinsics_for_ctf_events() {
 
     let snapshot = client.network_state().await.unwrap();
     let ctf = snapshot.ctf.as_ref().expect("the CTF fixture");
-    let event = script_string(&ctf.name);
-    let creator = script_string(&ctf.user);
+    let event = format_script_string(&ctf.name);
+    let creator = format_script_string(&ctf.user);
     let script = format!(
         r#"print get_ctf({creator}, "badpass", {event})
 print get_ctf({creator}, "oldpass", "MissingMission")
@@ -53,40 +49,39 @@ print get_ctf({creator}, "oldpass", {event})
 print typeof(get_ctf({creator}, "newpass2", {event}))"#
     );
 
-    compare_in(&client, &user, &snapshot, &[script]).await;
+    compare_in_snapshot(&client, &user, &snapshot, &[script]).await;
 
-    // `rate_ctf_event` is Greybel's admin-only intrinsic, not a game intrinsic. Exercise the game's own
-    // `CTF_Event.AddScore` path through the bridge and compare both results with the intrinsic.
-    let completed = client.network_state().await.unwrap();
+    // The game has no `rate_ctf_event` intrinsic, so use `CTF_Event.AddScore` through the bridge.
+    let completed_snapshot = client.network_state().await.unwrap();
     let rating = format!(
-        r#"admin = get_greybel_util()
+        r#"admin = __get_internal_greybel()
 print admin.rate_ctf_event({event}, 5, 4)
 print admin.rate_ctf_event({event}, 5, 4)"#
     );
-    let expected = snapshot_outcomes(&[rating.as_str()], &user, &completed).remove(0);
+    let expected_outcome =
+        collect_snapshot_outcomes(&[rating.as_str()], &user, &completed_snapshot).remove(0);
 
-    assert!(!expected.failed, "{expected:?}");
+    assert!(!expected_outcome.is_failure, "{expected_outcome:?}");
 
-    let mut actual = Vec::new();
+    let mut actual_outputs = Vec::new();
 
     for _ in 0..2 {
-        actual.push(client.rate_ctf(&ctf.name, 5, 4).await.unwrap().output);
+        actual_outputs.push(client.rate_ctf(&ctf.name, 5, 4).await.unwrap().output);
     }
 
-    assert_eq!(actual.join("\n"), expected.output.unwrap());
+    assert_eq!(actual_outputs.join("\n"), expected_outcome.output.unwrap());
     client.shutdown();
 }
 
-/// Admin is a Greybel utility, not a library the game or Greybel can include.
 #[tokio::test]
 async fn should_treat_admin_so_as_an_unknown_library() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let snapshot = client.network_state().await.unwrap();
     let script = "print include_lib(\"admin.so\"); print include_lib(\"/lib/admin.so\")";
 
-    compare_labeled(
+    compare_with_label(
         &client,
         &user,
         &snapshot,
@@ -96,11 +91,10 @@ async fn should_treat_admin_so_as_an_unknown_library() {
     .await;
 }
 
-/// Password validation happens before the game reports that this player has no CTF account.
 #[tokio::test]
 async fn should_match_intrinsics_for_ctf_password_failures_without_an_account() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let snapshot = client.network_state().await.unwrap();
     let scripts = [r#"print reset_ctf_password(null)
@@ -110,6 +104,6 @@ print reset_ctf_password("newpass")
 print reset_ctf_password("")"#
         .to_owned()];
 
-    compare_in(&client, &user, &snapshot, &scripts).await;
+    compare_in_snapshot(&client, &user, &snapshot, &scripts).await;
     client.shutdown();
 }

@@ -1,5 +1,3 @@
-//! Persons: records and the account owner of a computer.
-
 use greyhack_behaviour::NetworkAdmin;
 use greyhack_world_core::{ComputerId, NetworkId, Person, PersonId, Result, WorldRef};
 use greyhack_world_economy::Bank;
@@ -7,7 +5,6 @@ use greyhack_world_modules::Dep;
 
 use crate::{Mail, NetworkCreation, Npc};
 
-/// NPC people, accounts, phones, and network administrators.
 pub struct NpcService {
     pub(crate) world: WorldRef,
     pub(crate) npcs: std::rc::Rc<crate::storage::NpcRepository>,
@@ -46,42 +43,34 @@ impl NpcService {
         }
     }
 
-    /// Returns a base person identity.
     pub async fn person(&self, id: PersonId) -> Result<Option<Person>> {
-        self.computers.person(id).await
+        self.computers.find_person(id).await
     }
 
-    /// Saves a base person identity.
     pub async fn save_person(&self, person: &Person) -> Result<()> {
         self.computers.save_person(person).await
     }
 
-    /// Returns the person who owns an account on `computer`.
     pub async fn person_on(&self, computer: ComputerId) -> Result<Option<PersonId>> {
-        self.computers.person_on(computer).await
+        self.computers.find_person_on(computer).await
     }
 
-    /// Writes the NPC job, schedule, and work-performance fields.
     pub async fn save_npc_job(&self, npc: &Npc) -> Result<()> {
         self.npcs.save_npc_job(npc).await
     }
 
-    /// Returns the NPCs whose computers belong to `network`.
     pub async fn npcs_in(&self, network: NetworkId) -> Result<Vec<Npc>> {
         self.npcs.npcs_in(network).await
     }
 
-    /// Returns the administrator record of `network`, if any.
     pub async fn network_admin(&self, network: NetworkId) -> Result<Option<NetworkAdmin>> {
         self.network_admins.network_admin(network).await
     }
 
-    /// Returns the person administering `network`, if any.
     pub async fn network_admin_person(&self, network: NetworkId) -> Result<Option<PersonId>> {
         self.network_admins.network_admin_person(network).await
     }
 
-    /// Sets the administrator record and optional person assigned to `network`.
     pub async fn set_network_admin(
         &self,
         network: NetworkId,
@@ -95,7 +84,7 @@ impl NpcService {
 }
 
 impl greyhack_world_core::NpcState for NpcService {
-    fn npc_state<'a>(
+    fn find_npc_state<'a>(
         &'a self,
         world: &'a WorldRef,
         lookup: greyhack_world_core::NpcLookup<'a>,
@@ -120,7 +109,7 @@ impl greyhack_world_core::NpcState for NpcService {
 }
 
 impl greyhack_world_core::NetworkAdminLookup for NpcService {
-    fn network_admin_person<'a>(
+    fn find_network_admin_person<'a>(
         &'a self,
         _: &'a WorldRef,
         network: NetworkId,

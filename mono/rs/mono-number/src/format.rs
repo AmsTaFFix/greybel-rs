@@ -3,7 +3,7 @@ use std::fmt::Write;
 use thiserror::Error;
 
 use crate::buffer::NumberBuffer;
-use crate::info::{INVARIANT, NumberFormatInfo};
+use crate::info::{INVARIANT_INFO, NumberFormatInfo};
 
 const FLOAT_PRECISION: i32 = 7;
 const DOUBLE_PRECISION: i32 = 15;
@@ -54,38 +54,38 @@ impl Format {
         }
     }
 
-    pub fn f64(&self, value: f64) -> Result<String, FormatError> {
-        let mut out = String::new();
+    pub fn format_f64(&self, value: f64) -> Result<String, FormatError> {
+        let mut output = String::new();
 
-        self.write_f64(&mut out, value)?;
+        self.write_f64(&mut output, value)?;
 
-        Ok(out)
+        Ok(output)
     }
 
-    pub fn f32(&self, value: f32) -> Result<String, FormatError> {
-        let mut out = String::new();
+    pub fn format_f32(&self, value: f32) -> Result<String, FormatError> {
+        let mut output = String::new();
 
-        self.write_f32(&mut out, value)?;
+        self.write_f32(&mut output, value)?;
 
-        Ok(out)
+        Ok(output)
     }
 
-    pub fn write_f64(&self, out: &mut String, value: f64) -> Result<(), FormatError> {
-        let info = &INVARIANT;
+    pub fn write_f64(&self, output: &mut String, value: f64) -> Result<(), FormatError> {
+        let info = &INVARIANT_INFO;
         let mut precision = DOUBLE_PRECISION;
 
         match self.specifier {
             'R' | 'r' => {
                 let mut number = NumberBuffer::from_f64(value, DOUBLE_PRECISION);
 
-                if let Some(symbol) = special_symbol(&number, info) {
-                    out.push_str(symbol);
+                if let Some(symbol) = find_special_symbol(&number, info) {
+                    output.push_str(symbol);
                 } else if number.to_f64() == value {
-                    number_to_string(out, &mut number, 'G', DOUBLE_PRECISION, info)?;
+                    number_to_string(output, &mut number, 'G', DOUBLE_PRECISION, info)?;
                 } else {
                     let mut number = NumberBuffer::from_f64(value, DOUBLE_ROUND_TRIP_PRECISION);
 
-                    number_to_string(out, &mut number, 'G', DOUBLE_ROUND_TRIP_PRECISION, info)?;
+                    number_to_string(output, &mut number, 'G', DOUBLE_ROUND_TRIP_PRECISION, info)?;
                 }
 
                 return Ok(());
@@ -97,26 +97,26 @@ impl Format {
 
         let mut number = NumberBuffer::from_f64(value, precision);
 
-        self.write(out, &mut number, info)
+        self.write(output, &mut number, info)
     }
 
-    pub fn write_f32(&self, out: &mut String, value: f32) -> Result<(), FormatError> {
-        let info = &INVARIANT;
+    pub fn write_f32(&self, output: &mut String, value: f32) -> Result<(), FormatError> {
+        let info = &INVARIANT_INFO;
         let mut precision = FLOAT_PRECISION;
 
         match self.specifier {
             'R' | 'r' => {
                 let mut number = NumberBuffer::from_f64(f64::from(value), FLOAT_PRECISION);
 
-                if let Some(symbol) = special_symbol(&number, info) {
-                    out.push_str(symbol);
+                if let Some(symbol) = find_special_symbol(&number, info) {
+                    output.push_str(symbol);
                 } else if number.to_f64() as f32 == value {
-                    number_to_string(out, &mut number, 'G', FLOAT_PRECISION, info)?;
+                    number_to_string(output, &mut number, 'G', FLOAT_PRECISION, info)?;
                 } else {
                     let mut number =
                         NumberBuffer::from_f64(f64::from(value), FLOAT_ROUND_TRIP_PRECISION);
 
-                    number_to_string(out, &mut number, 'G', FLOAT_ROUND_TRIP_PRECISION, info)?;
+                    number_to_string(output, &mut number, 'G', FLOAT_ROUND_TRIP_PRECISION, info)?;
                 }
 
                 return Ok(());
@@ -128,21 +128,21 @@ impl Format {
 
         let mut number = NumberBuffer::from_f64(f64::from(value), precision);
 
-        self.write(out, &mut number, info)
+        self.write(output, &mut number, info)
     }
 
     fn write(
         &self,
-        out: &mut String,
+        output: &mut String,
         number: &mut NumberBuffer,
         info: &NumberFormatInfo,
     ) -> Result<(), FormatError> {
-        if let Some(symbol) = special_symbol(number, info) {
-            out.push_str(symbol);
+        if let Some(symbol) = find_special_symbol(number, info) {
+            output.push_str(symbol);
         } else if self.specifier == '\0' {
-            number_to_string_format(out, number, &self.custom, info);
+            number_to_string_format(output, number, &self.custom, info);
         } else {
-            number_to_string(out, number, self.specifier, self.digits, info)?;
+            number_to_string(output, number, self.specifier, self.digits, info)?;
         }
 
         Ok(())
@@ -150,14 +150,14 @@ impl Format {
 }
 
 pub fn format_f64(value: f64, format: &str) -> Result<String, FormatError> {
-    Format::new(format).f64(value)
+    Format::new(format).format_f64(value)
 }
 
 pub fn format_f32(value: f32, format: &str) -> Result<String, FormatError> {
-    Format::new(format).f32(value)
+    Format::new(format).format_f32(value)
 }
 
-fn special_symbol(number: &NumberBuffer, info: &NumberFormatInfo) -> Option<&'static str> {
+fn find_special_symbol(number: &NumberBuffer, info: &NumberFormatInfo) -> Option<&'static str> {
     if number.is_nan() {
         Some(info.nan_symbol)
     } else if number.is_infinity() {
@@ -172,48 +172,50 @@ fn special_symbol(number: &NumberBuffer, info: &NumberFormatInfo) -> Option<&'st
 }
 
 fn parse_specifier(format: &[char]) -> (char, i32) {
-    if let Some(&c) = format.first()
-        && c.is_ascii_alphabetic()
+    if let Some(&specifier) = format.first()
+        && specifier.is_ascii_alphabetic()
     {
-        let digit = |index: usize| format[index].to_digit(10).map(|digit| digit as i32);
+        let read_digit = |index: usize| format[index].to_digit(10).map(|digit| digit as i32);
 
         match format.len() {
-            1 => return (c, -1),
+            1 => return (specifier, -1),
             2 => {
-                if let Some(digit) = digit(1) {
-                    return (c, digit);
+                if let Some(digit) = read_digit(1) {
+                    return (specifier, digit);
                 }
             }
             3 => {
-                if let (Some(tens), Some(ones)) = (digit(1), digit(2)) {
-                    return (c, tens * 10 + ones);
+                if let (Some(tens), Some(ones)) = (read_digit(1), read_digit(2)) {
+                    return (specifier, tens * 10 + ones);
                 }
             }
             _ => {}
         }
 
-        let mut n = 0;
+        let mut digits = 0;
         let mut index = 1;
 
-        while index < format.len() && n < 10 {
-            let Some(digit) = digit(index) else { break };
+        while index < format.len() && digits < 10 {
+            let Some(digit) = read_digit(index) else {
+                break;
+            };
 
-            n = n * 10 + digit;
+            digits = digits * 10 + digit;
             index += 1;
         }
 
         if index == format.len() || format[index] == '\0' {
-            return (c, n);
+            return (specifier, digits);
         }
     }
 
-    let standard = format.first().is_none_or(|&c| c == '\0');
+    let is_standard = format.first().is_none_or(|&character| character == '\0');
 
-    (if standard { 'G' } else { '\0' }, -1)
+    (if is_standard { 'G' } else { '\0' }, -1)
 }
 
-fn push_digit(out: &mut String, number: &NumberBuffer, cursor: &mut usize) {
-    out.push(next_digit(number, cursor).unwrap_or('0'));
+fn push_digit(output: &mut String, number: &NumberBuffer, cursor: &mut usize) {
+    output.push(next_digit(number, cursor).unwrap_or('0'));
 }
 
 fn next_digit(number: &NumberBuffer, cursor: &mut usize) -> Option<char> {
@@ -227,7 +229,7 @@ fn next_digit(number: &NumberBuffer, cursor: &mut usize) -> Option<char> {
 }
 
 fn number_to_string(
-    out: &mut String,
+    output: &mut String,
     number: &mut NumberBuffer,
     format: char,
     mut max_digits: i32,
@@ -247,7 +249,7 @@ fn number_to_string(
             }
 
             round_number(number, number.scale + max_digits);
-            format_currency(out, number, min_digits, max_digits, info);
+            format_currency(output, number, min_digits, max_digits, info);
         }
         'F' | 'f' => {
             if max_digits < 0 {
@@ -257,11 +259,11 @@ fn number_to_string(
             min_digits = max_digits;
             round_number(number, number.scale + max_digits);
             if number.sign {
-                out.push_str(info.negative_sign);
+                output.push_str(info.negative_sign);
             }
 
             format_fixed_point(
-                out,
+                output,
                 number,
                 min_digits,
                 max_digits,
@@ -277,7 +279,7 @@ fn number_to_string(
 
             min_digits = max_digits;
             round_number(number, number.scale + max_digits);
-            format_number(out, number, min_digits, max_digits, info);
+            format_number(output, number, min_digits, max_digits, info);
         }
         'E' | 'e' => {
             if max_digits < 0 {
@@ -288,10 +290,10 @@ fn number_to_string(
             max_digits += 1;
             round_number(number, max_digits);
             if number.sign {
-                out.push_str(info.negative_sign);
+                output.push_str(info.negative_sign);
             }
 
-            format_scientific(out, number, min_digits, max_digits, info, format);
+            format_scientific(output, number, min_digits, max_digits, info, format);
         }
         'G' | 'g' => {
             if max_digits < 1 {
@@ -301,12 +303,20 @@ fn number_to_string(
             min_digits = max_digits;
             round_number(number, max_digits);
             if number.sign {
-                out.push_str(info.negative_sign);
+                output.push_str(info.negative_sign);
             }
 
-            let exponent = if format == 'G' { 'E' } else { 'e' };
+            let exponent_char = if format == 'G' { 'E' } else { 'e' };
 
-            format_general(out, number, min_digits, max_digits, info, exponent, false);
+            format_general(
+                output,
+                number,
+                min_digits,
+                max_digits,
+                info,
+                exponent_char,
+                false,
+            );
         }
         'P' | 'p' => {
             if max_digits < 0 {
@@ -316,7 +326,7 @@ fn number_to_string(
             min_digits = max_digits;
             number.scale += 2;
             round_number(number, number.scale + max_digits);
-            format_percent(out, number, min_digits, max_digits, info);
+            format_percent(output, number, min_digits, max_digits, info);
         }
         _ => return Err(FormatError),
     }
@@ -326,52 +336,52 @@ fn number_to_string(
 
 #[allow(clippy::too_many_lines)]
 fn number_to_string_format(
-    out: &mut String,
+    output: &mut String,
     number: &mut NumberBuffer,
     format: &[char],
     info: &NumberFormatInfo,
 ) {
-    let len = format.len();
+    let length = format.len();
     let mut digit_count;
-    let mut decimal_pos;
+    let mut decimal_position;
     let mut first_digit;
     let mut last_digit;
-    let mut scientific;
-    let mut thousand_pos;
+    let mut is_scientific;
+    let mut thousand_position;
     let mut thousand_count = 0;
-    let mut thousand_seps;
-    let mut scale_adjust;
+    let mut has_thousand_separators;
+    let mut scale_adjustment;
 
-    let initial = if number.digit(0) == 0 {
+    let initial_section = if number.digit(0) == 0 {
         2
     } else if number.sign {
         1
     } else {
         0
     };
-    let mut section = find_section(format, initial);
+    let mut section_start = find_section(format, initial_section);
 
     loop {
         digit_count = 0;
-        decimal_pos = -1;
+        decimal_position = -1;
         first_digit = NO_DIGIT;
         last_digit = 0;
-        scientific = false;
-        thousand_pos = -1;
-        thousand_seps = false;
-        scale_adjust = 0;
+        is_scientific = false;
+        thousand_position = -1;
+        has_thousand_separators = false;
+        scale_adjustment = 0;
 
-        let mut src = section;
+        let mut format_index = section_start;
 
-        while src < len {
-            let ch = format[src];
+        while format_index < length {
+            let character = format[format_index];
 
-            src += 1;
-            if ch == '\0' || ch == ';' {
+            format_index += 1;
+            if character == '\0' || character == ';' {
                 break;
             }
 
-            match ch {
+            match character {
                 '#' => digit_count += 1,
                 '0' => {
                     if first_digit == NO_DIGIT {
@@ -382,78 +392,79 @@ fn number_to_string_format(
                     last_digit = digit_count;
                 }
                 '.' => {
-                    if decimal_pos < 0 {
-                        decimal_pos = digit_count;
+                    if decimal_position < 0 {
+                        decimal_position = digit_count;
                     }
                 }
                 ',' => {
-                    if digit_count > 0 && decimal_pos < 0 {
-                        if thousand_pos >= 0 {
-                            if thousand_pos == digit_count {
+                    if digit_count > 0 && decimal_position < 0 {
+                        if thousand_position >= 0 {
+                            if thousand_position == digit_count {
                                 thousand_count += 1;
                                 continue;
                             }
 
-                            thousand_seps = true;
+                            has_thousand_separators = true;
                         }
 
-                        thousand_pos = digit_count;
+                        thousand_position = digit_count;
                         thousand_count = 1;
                     }
                 }
-                '%' => scale_adjust += 2,
-                '\u{2030}' => scale_adjust += 3,
-                '\'' | '"' => skip_quote_span(format, &mut src, ch),
+                '%' => scale_adjustment += 2,
+                '\u{2030}' => scale_adjustment += 3,
+                '\'' | '"' => skip_quote_span(format, &mut format_index, character),
                 '\\' => {
-                    if src < len && format[src] != '\0' {
-                        src += 1;
+                    if format_index < length && format[format_index] != '\0' {
+                        format_index += 1;
                     }
                 }
                 'E' | 'e' => {
-                    let at = |index: usize| format.get(index).copied();
+                    let read_char = |index: usize| format.get(index).copied();
 
-                    if at(src) == Some('0')
-                        || (matches!(at(src), Some('+' | '-')) && at(src + 1) == Some('0'))
+                    if read_char(format_index) == Some('0')
+                        || (matches!(read_char(format_index), Some('+' | '-'))
+                            && read_char(format_index + 1) == Some('0'))
                     {
-                        src += 1;
-                        while at(src) == Some('0') {
-                            src += 1;
+                        format_index += 1;
+                        while read_char(format_index) == Some('0') {
+                            format_index += 1;
                         }
 
-                        scientific = true;
+                        is_scientific = true;
                     }
                 }
                 _ => {}
             }
         }
 
-        if decimal_pos < 0 {
-            decimal_pos = digit_count;
+        if decimal_position < 0 {
+            decimal_position = digit_count;
         }
 
-        if thousand_pos >= 0 {
-            if thousand_pos == decimal_pos {
-                scale_adjust -= thousand_count * 3;
+        if thousand_position >= 0 {
+            if thousand_position == decimal_position {
+                scale_adjustment -= thousand_count * 3;
             } else {
-                thousand_seps = true;
+                has_thousand_separators = true;
             }
         }
 
         if number.digit(0) != 0 {
-            number.scale += scale_adjust;
+            number.scale += scale_adjustment;
 
-            let pos = if scientific {
+            let round_position = if is_scientific {
                 digit_count
             } else {
-                number.scale + digit_count - decimal_pos
+                number.scale + digit_count - decimal_position
             };
 
-            round_number(number, pos);
+            round_number(number, round_position);
             if number.digit(0) == 0 {
-                let zero = find_section(format, 2);
+                let zero_section_start = find_section(format, 2);
 
-                if zero != section {
-                    section = zero;
+                if zero_section_start != section_start {
+                    section_start = zero_section_start;
                     continue;
                 }
             }
@@ -465,35 +476,38 @@ fn number_to_string_format(
         break;
     }
 
-    first_digit = if first_digit < decimal_pos {
-        decimal_pos - first_digit
+    first_digit = if first_digit < decimal_position {
+        decimal_position - first_digit
     } else {
         0
     };
-    last_digit = if last_digit > decimal_pos {
-        decimal_pos - last_digit
+    last_digit = if last_digit > decimal_position {
+        decimal_position - last_digit
     } else {
         0
     };
 
-    let (mut dig_pos, mut adjust) = if scientific {
-        (decimal_pos, 0)
+    let (mut digit_position, mut scale_offset) = if is_scientific {
+        (decimal_position, 0)
     } else {
-        (number.scale.max(decimal_pos), number.scale - decimal_pos)
+        (
+            number.scale.max(decimal_position),
+            number.scale - decimal_position,
+        )
     };
-    let mut src = section;
+    let mut format_index = section_start;
 
     let mut separators: Vec<i32> = Vec::new();
 
-    if thousand_seps && !info.number_group_separator.is_empty() {
+    if has_thousand_separators && !info.number_group_separator.is_empty() {
         let groups = info.number_group_sizes;
         let mut group_index = 0;
         let mut group_total = groups.first().copied().unwrap_or(0);
         let mut group_size = group_total;
-        let total_digits = dig_pos + adjust.min(0);
-        let num_digits = first_digit.max(total_digits);
+        let total_digits = digit_position + scale_offset.min(0);
+        let integer_digit_count = first_digit.max(total_digits);
 
-        while num_digits > group_total {
+        while integer_digit_count > group_total {
             if group_size == 0 {
                 break;
             }
@@ -508,144 +522,157 @@ fn number_to_string_format(
         }
     }
 
-    let separator_after = |separators: &mut Vec<i32>, out: &mut String, dig_pos: i32| {
-        if thousand_seps && dig_pos > 1 && separators.last().is_some_and(|&at| dig_pos == at + 1) {
-            out.push_str(info.number_group_separator);
-            separators.pop();
-        }
-    };
+    let push_group_separator =
+        |separators: &mut Vec<i32>, output: &mut String, digit_position: i32| {
+            if has_thousand_separators
+                && digit_position > 1
+                && separators
+                    .last()
+                    .is_some_and(|&separator_position| digit_position == separator_position + 1)
+            {
+                output.push_str(info.number_group_separator);
+                separators.pop();
+            }
+        };
 
-    if number.sign && section == 0 {
-        out.push_str(info.negative_sign);
+    if number.sign && section_start == 0 {
+        output.push_str(info.negative_sign);
     }
 
-    let mut decimal_written = false;
+    let mut has_decimal_separator = false;
     let mut cursor = 0;
 
-    while src < len {
-        let ch = format[src];
+    while format_index < length {
+        let character = format[format_index];
 
-        src += 1;
-        if ch == '\0' || ch == ';' {
+        format_index += 1;
+        if character == '\0' || character == ';' {
             break;
         }
 
-        if adjust > 0 && matches!(ch, '#' | '0' | '.') {
-            while adjust > 0 {
-                push_digit(out, number, &mut cursor);
-                separator_after(&mut separators, out, dig_pos);
-                dig_pos -= 1;
-                adjust -= 1;
+        if scale_offset > 0 && matches!(character, '#' | '0' | '.') {
+            while scale_offset > 0 {
+                push_digit(output, number, &mut cursor);
+                push_group_separator(&mut separators, output, digit_position);
+                digit_position -= 1;
+                scale_offset -= 1;
             }
         }
 
-        match ch {
+        match character {
             '#' | '0' => {
-                let digit = if adjust < 0 {
-                    adjust += 1;
+                let digit = if scale_offset < 0 {
+                    scale_offset += 1;
 
-                    (dig_pos <= first_digit).then_some('0')
+                    (digit_position <= first_digit).then_some('0')
                 } else {
-                    next_digit(number, &mut cursor).or((dig_pos > last_digit).then_some('0'))
+                    next_digit(number, &mut cursor).or((digit_position > last_digit).then_some('0'))
                 };
 
                 if let Some(digit) = digit {
-                    out.push(digit);
-                    separator_after(&mut separators, out, dig_pos);
+                    output.push(digit);
+                    push_group_separator(&mut separators, output, digit_position);
                 }
 
-                dig_pos -= 1;
+                digit_position -= 1;
             }
             '.' => {
-                if dig_pos != 0 || decimal_written {
+                if digit_position != 0 || has_decimal_separator {
                     continue;
                 }
 
-                if last_digit < 0 || (decimal_pos < digit_count && number.digit(cursor) != 0) {
-                    out.push_str(info.number_decimal_separator);
-                    decimal_written = true;
+                if last_digit < 0 || (decimal_position < digit_count && number.digit(cursor) != 0) {
+                    output.push_str(info.number_decimal_separator);
+                    has_decimal_separator = true;
                 }
             }
-            '\u{2030}' => out.push_str(info.per_mille_symbol),
-            '%' => out.push_str(info.percent_symbol),
+            '\u{2030}' => output.push_str(info.per_mille_symbol),
+            '%' => output.push_str(info.percent_symbol),
             ',' => {}
             '\'' | '"' => {
-                while src < len && format[src] != '\0' && format[src] != ch {
-                    out.push(format[src]);
-                    src += 1;
+                while format_index < length
+                    && format[format_index] != '\0'
+                    && format[format_index] != character
+                {
+                    output.push(format[format_index]);
+                    format_index += 1;
                 }
 
-                if src < len && format[src] != '\0' {
-                    src += 1;
+                if format_index < length && format[format_index] != '\0' {
+                    format_index += 1;
                 }
             }
             '\\' => {
-                if src < len && format[src] != '\0' {
-                    out.push(format[src]);
-                    src += 1;
+                if format_index < length && format[format_index] != '\0' {
+                    output.push(format[format_index]);
+                    format_index += 1;
                 }
             }
             'E' | 'e' => {
-                let at = |index: usize| format.get(index).copied();
+                let read_char = |index: usize| format.get(index).copied();
 
-                if scientific {
-                    let mut positive_sign = false;
-                    let mut zeros = 0;
+                if is_scientific {
+                    let mut has_positive_sign = false;
+                    let mut zero_count = 0;
 
-                    if at(src) == Some('0') {
-                        zeros += 1;
-                    } else if at(src) == Some('+') && at(src + 1) == Some('0') {
-                        positive_sign = true;
-                    } else if !(at(src) == Some('-') && at(src + 1) == Some('0')) {
-                        out.push(ch);
+                    if read_char(format_index) == Some('0') {
+                        zero_count += 1;
+                    } else if read_char(format_index) == Some('+')
+                        && read_char(format_index + 1) == Some('0')
+                    {
+                        has_positive_sign = true;
+                    } else if !(read_char(format_index) == Some('-')
+                        && read_char(format_index + 1) == Some('0'))
+                    {
+                        output.push(character);
                         continue;
                     }
 
-                    src += 1;
-                    while at(src) == Some('0') {
-                        src += 1;
-                        zeros += 1;
+                    format_index += 1;
+                    while read_char(format_index) == Some('0') {
+                        format_index += 1;
+                        zero_count += 1;
                     }
 
                     let exponent = if number.digit(0) == 0 {
                         0
                     } else {
-                        number.scale - decimal_pos
+                        number.scale - decimal_position
                     };
 
                     format_exponent(
-                        out,
+                        output,
                         info,
                         exponent,
-                        ch,
-                        zeros.min(MAX_EXPONENT_DIGITS),
-                        positive_sign,
+                        character,
+                        zero_count.min(MAX_EXPONENT_DIGITS),
+                        has_positive_sign,
                     );
-                    scientific = false;
+                    is_scientific = false;
                 } else {
-                    out.push(ch);
-                    if let Some(sign @ ('+' | '-')) = at(src) {
-                        out.push(sign);
-                        src += 1;
+                    output.push(character);
+                    if let Some(sign @ ('+' | '-')) = read_char(format_index) {
+                        output.push(sign);
+                        format_index += 1;
                     }
 
-                    while at(src) == Some('0') {
-                        out.push('0');
-                        src += 1;
+                    while read_char(format_index) == Some('0') {
+                        output.push('0');
+                        format_index += 1;
                     }
                 }
             }
-            _ => out.push(ch),
+            _ => output.push(character),
         }
     }
 }
 
-fn skip_quote_span(format: &[char], src: &mut usize, quote: char) {
-    while *src < format.len() && format[*src] != '\0' {
-        let ch = format[*src];
+fn skip_quote_span(format: &[char], format_index: &mut usize, quote: char) {
+    while *format_index < format.len() && format[*format_index] != '\0' {
+        let character = format[*format_index];
 
-        *src += 1;
-        if ch == quote {
+        *format_index += 1;
+        if character == quote {
             break;
         }
     }
@@ -656,23 +683,23 @@ fn find_section(format: &[char], mut section: i32) -> usize {
         return 0;
     }
 
-    let len = format.len();
-    let mut src = 0;
+    let length = format.len();
+    let mut format_index = 0;
 
     loop {
-        if src >= len {
+        if format_index >= length {
             return 0;
         }
 
-        let ch = format[src];
+        let character = format[format_index];
 
-        src += 1;
+        format_index += 1;
 
-        match ch {
-            '\'' | '"' => skip_quote_span(format, &mut src, ch),
+        match character {
+            '\'' | '"' => skip_quote_span(format, &mut format_index, character),
             '\\' => {
-                if src < len && format[src] != '\0' {
-                    src += 1;
+                if format_index < length && format[format_index] != '\0' {
+                    format_index += 1;
                 }
             }
             ';' => {
@@ -681,8 +708,11 @@ fn find_section(format: &[char], mut section: i32) -> usize {
                     continue;
                 }
 
-                if src < len && format[src] != '\0' && format[src] != ';' {
-                    return src;
+                if format_index < length
+                    && format[format_index] != '\0'
+                    && format[format_index] != ';'
+                {
+                    return format_index;
                 }
 
                 return 0;
@@ -693,14 +723,14 @@ fn find_section(format: &[char], mut section: i32) -> usize {
     }
 }
 
-fn round_number(number: &mut NumberBuffer, pos: i32) {
+fn round_number(number: &mut NumberBuffer, position: i32) {
     let mut index = 0;
 
-    while (index as i32) < pos && number.digit(index) != 0 {
+    while (index as i32) < position && number.digit(index) != 0 {
         index += 1;
     }
 
-    if index as i32 == pos && number.digit(index) >= b'5' {
+    if index as i32 == position && number.digit(index) >= b'5' {
         while index > 0 && number.digit(index - 1) == b'9' {
             index -= 1;
         }
@@ -729,7 +759,7 @@ fn round_number(number: &mut NumberBuffer, pos: i32) {
 }
 
 fn format_currency(
-    out: &mut String,
+    output: &mut String,
     number: &NumberBuffer,
     min_digits: i32,
     max_digits: i32,
@@ -741,10 +771,10 @@ fn format_currency(
         POSITIVE_CURRENCY_FORMATS[info.currency_positive_pattern]
     };
 
-    for ch in pattern.chars() {
-        match ch {
+    for character in pattern.chars() {
+        match character {
             '#' => format_fixed_point(
-                out,
+                output,
                 number,
                 min_digits,
                 max_digits,
@@ -752,15 +782,15 @@ fn format_currency(
                 info.currency_decimal_separator,
                 info.currency_group_separator,
             ),
-            '-' => out.push_str(info.negative_sign),
-            '$' => out.push_str(info.currency_symbol),
-            _ => out.push(ch),
+            '-' => output.push_str(info.negative_sign),
+            '$' => output.push_str(info.currency_symbol),
+            _ => output.push(character),
         }
     }
 }
 
 fn format_fixed_point(
-    out: &mut String,
+    output: &mut String,
     number: &NumberBuffer,
     _min_digits: i32,
     mut max_digits: i32,
@@ -768,18 +798,18 @@ fn format_fixed_point(
     decimal_separator: &str,
     group_separator: &str,
 ) {
-    let mut dig_pos = number.scale;
+    let mut digit_position = number.scale;
     let mut cursor = 0;
 
-    if dig_pos > 0 {
+    if digit_position > 0 {
         if let Some(groups) = groups {
             let mut group_size = 0;
 
-            if let Some(&first) = groups.first() {
+            if let Some(&first_group_size) = groups.first() {
                 let mut group_index = 0;
-                let mut group_total = first;
+                let mut group_total = first_group_size;
 
-                while dig_pos > group_total {
+                while digit_position > group_total {
                     if groups[group_index] == 0 {
                         break;
                     }
@@ -791,17 +821,21 @@ fn format_fixed_point(
                     group_total += groups[group_index];
                 }
 
-                group_size = if group_total == 0 { 0 } else { first };
+                group_size = if group_total == 0 {
+                    0
+                } else {
+                    first_group_size
+                };
             }
 
-            let integer = usize::try_from(dig_pos).expect("positive");
-            let start = integer.min(number.len());
-            let mut digits_rev: Vec<char> = Vec::with_capacity(integer * 2);
+            let integer_digit_count = usize::try_from(digit_position).expect("positive");
+            let available_digit_count = integer_digit_count.min(number.len());
+            let mut reversed_digits: Vec<char> = Vec::with_capacity(integer_digit_count * 2);
             let mut group_index = 0;
             let mut digit_count = 0;
 
-            for index in (0..integer).rev() {
-                digits_rev.push(if index < start {
+            for index in (0..integer_digit_count).rev() {
+                reversed_digits.push(if index < available_digit_count {
                     char::from(number.digit(index))
                 } else {
                     '0'
@@ -809,7 +843,7 @@ fn format_fixed_point(
                 if group_size > 0 {
                     digit_count += 1;
                     if digit_count == group_size && index != 0 {
-                        digits_rev.extend(group_separator.chars().rev());
+                        reversed_digits.extend(group_separator.chars().rev());
                         if group_index + 1 < groups.len() {
                             group_index += 1;
                             group_size = groups[group_index];
@@ -820,39 +854,39 @@ fn format_fixed_point(
                 }
             }
 
-            out.extend(digits_rev.iter().rev());
-            cursor = start;
+            output.extend(reversed_digits.iter().rev());
+            cursor = available_digit_count;
         } else {
             loop {
-                push_digit(out, number, &mut cursor);
-                dig_pos -= 1;
-                if dig_pos <= 0 {
+                push_digit(output, number, &mut cursor);
+                digit_position -= 1;
+                if digit_position <= 0 {
                     break;
                 }
             }
         }
     } else {
-        out.push('0');
+        output.push('0');
     }
 
     if max_digits > 0 {
-        out.push_str(decimal_separator);
-        if dig_pos < 0 {
-            let zeros = (-dig_pos).min(max_digits);
+        output.push_str(decimal_separator);
+        if digit_position < 0 {
+            let zero_count = (-digit_position).min(max_digits);
 
-            out.extend(std::iter::repeat_n('0', zeros as usize));
-            max_digits -= zeros;
+            output.extend(std::iter::repeat_n('0', zero_count as usize));
+            max_digits -= zero_count;
         }
 
         while max_digits > 0 {
-            push_digit(out, number, &mut cursor);
+            push_digit(output, number, &mut cursor);
             max_digits -= 1;
         }
     }
 }
 
 fn format_number(
-    out: &mut String,
+    output: &mut String,
     number: &NumberBuffer,
     min_digits: i32,
     max_digits: i32,
@@ -864,10 +898,10 @@ fn format_number(
         POSITIVE_NUMBER_FORMAT
     };
 
-    for ch in pattern.chars() {
-        match ch {
+    for character in pattern.chars() {
+        match character {
             '#' => format_fixed_point(
-                out,
+                output,
                 number,
                 min_digits,
                 max_digits,
@@ -875,14 +909,14 @@ fn format_number(
                 info.number_decimal_separator,
                 info.number_group_separator,
             ),
-            '-' => out.push_str(info.negative_sign),
-            _ => out.push(ch),
+            '-' => output.push_str(info.negative_sign),
+            _ => output.push(character),
         }
     }
 }
 
 fn format_scientific(
-    out: &mut String,
+    output: &mut String,
     number: &NumberBuffer,
     _min_digits: i32,
     mut max_digits: i32,
@@ -891,9 +925,9 @@ fn format_scientific(
 ) {
     let mut cursor = 0;
 
-    push_digit(out, number, &mut cursor);
+    push_digit(output, number, &mut cursor);
     if max_digits != 1 {
-        out.push_str(info.number_decimal_separator);
+        output.push_str(info.number_decimal_separator);
     }
 
     loop {
@@ -902,7 +936,7 @@ fn format_scientific(
             break;
         }
 
-        push_digit(out, number, &mut cursor);
+        push_digit(output, number, &mut cursor);
     }
 
     let exponent = if number.digit(0) == 0 {
@@ -911,34 +945,34 @@ fn format_scientific(
         number.scale - 1
     };
 
-    format_exponent(out, info, exponent, exponent_char, 3, true);
+    format_exponent(output, info, exponent, exponent_char, 3, true);
 }
 
 fn format_exponent(
-    out: &mut String,
+    output: &mut String,
     info: &NumberFormatInfo,
     value: i32,
     exponent_char: char,
     min_digits: i32,
-    positive_sign: bool,
+    has_positive_sign: bool,
 ) {
-    out.push(exponent_char);
+    output.push(exponent_char);
     if value < 0 {
-        out.push_str(info.negative_sign);
-    } else if positive_sign {
-        out.push_str(info.positive_sign);
+        output.push_str(info.negative_sign);
+    } else if has_positive_sign {
+        output.push_str(info.positive_sign);
     }
 
     let magnitude = value.unsigned_abs();
 
     if magnitude != 0 || min_digits > 0 {
         let width = usize::try_from(min_digits.max(0)).expect("not negative");
-        let _ = write!(out, "{magnitude:0width$}");
+        let _ = write!(output, "{magnitude:0width$}");
     }
 }
 
 fn format_general(
-    out: &mut String,
+    output: &mut String,
     number: &NumberBuffer,
     _min_digits: i32,
     max_digits: i32,
@@ -946,47 +980,47 @@ fn format_general(
     exponent_char: char,
     suppress_scientific: bool,
 ) {
-    let mut dig_pos = number.scale;
-    let mut scientific = false;
+    let mut digit_position = number.scale;
+    let mut is_scientific = false;
 
-    if !suppress_scientific && (dig_pos > max_digits || dig_pos < -3) {
-        dig_pos = 1;
-        scientific = true;
+    if !suppress_scientific && (digit_position > max_digits || digit_position < -3) {
+        digit_position = 1;
+        is_scientific = true;
     }
 
     let mut cursor = 0;
 
-    if dig_pos > 0 {
+    if digit_position > 0 {
         loop {
-            push_digit(out, number, &mut cursor);
-            dig_pos -= 1;
-            if dig_pos <= 0 {
+            push_digit(output, number, &mut cursor);
+            digit_position -= 1;
+            if digit_position <= 0 {
                 break;
             }
         }
     } else {
-        out.push('0');
+        output.push('0');
     }
 
-    if number.digit(cursor) != 0 || dig_pos < 0 {
-        out.push_str(info.number_decimal_separator);
-        while dig_pos < 0 {
-            out.push('0');
-            dig_pos += 1;
+    if number.digit(cursor) != 0 || digit_position < 0 {
+        output.push_str(info.number_decimal_separator);
+        while digit_position < 0 {
+            output.push('0');
+            digit_position += 1;
         }
 
         while let Some(digit) = next_digit(number, &mut cursor) {
-            out.push(digit);
+            output.push(digit);
         }
     }
 
-    if scientific {
-        format_exponent(out, info, number.scale - 1, exponent_char, 2, true);
+    if is_scientific {
+        format_exponent(output, info, number.scale - 1, exponent_char, 2, true);
     }
 }
 
 fn format_percent(
-    out: &mut String,
+    output: &mut String,
     number: &NumberBuffer,
     min_digits: i32,
     max_digits: i32,
@@ -998,10 +1032,10 @@ fn format_percent(
         POSITIVE_PERCENT_FORMATS[info.percent_positive_pattern]
     };
 
-    for ch in pattern.chars() {
-        match ch {
+    for character in pattern.chars() {
+        match character {
             '#' => format_fixed_point(
-                out,
+                output,
                 number,
                 min_digits,
                 max_digits,
@@ -1009,9 +1043,9 @@ fn format_percent(
                 info.percent_decimal_separator,
                 info.percent_group_separator,
             ),
-            '-' => out.push_str(info.negative_sign),
-            '%' => out.push_str(info.percent_symbol),
-            _ => out.push(ch),
+            '-' => output.push_str(info.negative_sign),
+            '%' => output.push_str(info.percent_symbol),
+            _ => output.push(character),
         }
     }
 }

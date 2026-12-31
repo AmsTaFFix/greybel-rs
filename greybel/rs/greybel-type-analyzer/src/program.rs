@@ -7,7 +7,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::analysis::Analysis;
 use crate::api::Api;
-use crate::database::{Annotate, Db};
+use crate::database::{CommentSource, Db};
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::infer::{Document, Inference};
 use crate::model::DocumentIndex;
@@ -15,6 +15,12 @@ use crate::model::DocumentIndex;
 pub(crate) struct Program {
     documents: Vec<SourceFile>,
     index: FxHashMap<SourceFile, DocumentIndex>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RootKind {
+    Program,
+    Module,
 }
 
 impl Program {
@@ -43,7 +49,7 @@ impl Program {
         program
     }
 
-    pub(crate) fn analyze(self, db: &dyn Db) -> Option<Analysis> {
+    pub(crate) fn analyze(self, db: &dyn Db, root_kind: RootKind) -> Option<Analysis> {
         let api = Api::new(self.documents[0].project(db).options(db).parser.dialect);
         let documents = self
             .documents
@@ -61,13 +67,14 @@ impl Program {
                     .collect();
 
                 Some(Document {
+                    uri: document.uri(db).clone(),
                     ast: document.parse(db).ast()?,
                     comments: document.comments(db),
                     dependencies,
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        let mut analysis = Inference::run(documents, api);
+        let mut analysis = Inference::run(documents, api, root_kind);
 
         for (index, &document) in self.documents.iter().enumerate() {
             let index = DocumentIndex::try_from(index).expect("value fits the target integer type");
@@ -75,6 +82,10 @@ impl Program {
             analysis.add_diagnostics(index, Self::missing_import_diagnostics(db, document));
             analysis.add_diagnostics(index, self.cyclic_import_diagnostics(db, document));
             analysis.add_diagnostics(index, Self::ignored_import_code_diagnostics(db, document));
+
+            let ignores = &document.comments(db).ignores;
+
+            analysis.limit_diagnostics(index, |diagnostic| ignores.ignores(diagnostic));
         }
 
         analysis.set_documents(self.documents);
@@ -203,9 +214,9 @@ impl Program {
             .filter_map(|(start, _)| {
                 let start = u32::try_from(start).ok()?;
                 let end = start + u32::try_from(call.len()).ok()?;
-                let is_skipped = source[..start as usize].ends_with("//");
+                let is_in_comment = source[..start as usize].ends_with("//");
 
-                (!is_skipped && !statements.contains(&start)).then(|| {
+                (!is_in_comment && !statements.contains(&start)).then(|| {
                     Diagnostic::new(
                         DiagnosticKind::IgnoredImportCode,
                         ast.lines(),

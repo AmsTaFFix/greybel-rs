@@ -1,34 +1,46 @@
-import vscode, { ConfigurationTarget, ExtensionContext, StatusBarAlignment, Uri } from 'vscode';
+import { Project } from 'greybel-project';
+import vscode, { StatusBarAlignment, Uri } from 'vscode';
 
-import { ProjectReader } from '.';
+import { Feature } from '../feature';
+import { ProjectFailureReporter } from './failure-reporter';
+import type { ProjectReader } from './reader';
 
-const BASE = 'No profile';
+const NO_PROFILE = 'No profile';
 
-/** Status bar item for the active GreyScript document's build/run profile. */
-export class ProfilePicker {
+export class ProfilePicker extends Feature {
   readonly #projects: ProjectReader;
   readonly #item = vscode.window.createStatusBarItem('greybel.profile', StatusBarAlignment.Left);
+  #showCount = 0;
 
-  constructor(context: ExtensionContext, projects: ProjectReader) {
+  constructor(projects: ProjectReader) {
+    super();
     this.#projects = projects;
     this.#item.name = 'Greybel profile';
     this.#item.command = 'greybel.selectProfile';
     this.#item.tooltip = 'The greybel.json profile used by builds and runs';
 
-    context.subscriptions.push(
+    const watcher = vscode.workspace.createFileSystemWatcher(`**/${Project.FILE_NAME}`);
+
+    this.register(
       this.#item,
-      vscode.window.onDidChangeActiveTextEditor(() => this.#show()),
+      watcher,
+      watcher.onDidCreate(() => void this.#show()),
+      watcher.onDidChange(() => void this.#show()),
+      watcher.onDidDelete(() => void this.#show()),
+      projects.onDidChangeEntries(() => void this.#show()),
+      vscode.window.onDidChangeActiveTextEditor(() => void this.#show()),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (!event.affectsConfiguration('greybel.profile')) return;
-        this.#show();
+        void this.#show();
       }),
       vscode.commands.registerCommand('greybel.selectProfile', (uri?: Uri) => this.#selectProfile(uri))
     );
 
-    this.#show();
+    void this.#show();
   }
 
-  #show(): void {
+  async #show(): Promise<void> {
+    const showCount = ++this.#showCount;
     const document = vscode.window.activeTextEditor?.document;
 
     if (document?.languageId !== 'greyscript') {
@@ -37,16 +49,47 @@ export class ProfilePicker {
       return;
     }
 
-    this.#item.text = `$(versions) ${this.#projects.getProfile(document.uri) ?? BASE}`;
+    const profile = `$(versions) ${this.#projects.getProfile(document.uri) ?? NO_PROFILE}`;
+    const entry = await this.#readEntryName(document.uri);
+
+    if (showCount !== this.#showCount) return;
+
+    this.#item.text = entry === undefined ? profile : `$(file-code) ${entry} · ${profile}`;
+    this.#item.tooltip =
+      entry === undefined
+        ? 'The greybel.json profile used by builds and runs'
+        : 'The entry that runs, and the greybel.json profile used by builds and runs';
     this.#item.show();
   }
 
+  async #readEntryName(uri: Uri): Promise<string | undefined> {
+    try {
+      const { entries, runEntry } = await this.#projects.readEntryChoice(uri);
+
+      if (entries.length < 2 || runEntry === undefined) return undefined;
+
+      const { path } = Uri.parse(runEntry);
+
+      return path.slice(path.lastIndexOf('/') + 1);
+    } catch {
+      return undefined;
+    }
+  }
+
   async #selectProfile(uri?: Uri): Promise<void> {
-    const document = uri ?? vscode.window.activeTextEditor?.document.uri;
+    const documentUri = uri ?? vscode.window.activeTextEditor?.document.uri;
 
-    if (document === undefined) return;
+    if (documentUri === undefined) return;
 
-    const profiles = await this.#projects.getProfiles(document);
+    let profiles: string[];
+
+    try {
+      profiles = await this.#projects.getProfiles(documentUri);
+    } catch (error) {
+      ProjectFailureReporter.show("Couldn't select a profile", error);
+
+      return;
+    }
 
     if (profiles.length === 0) {
       void vscode.window.showInformationMessage("The project's greybel.json has no profiles.");
@@ -54,24 +97,13 @@ export class ProfilePicker {
       return;
     }
 
-    const choice = await vscode.window.showQuickPick([BASE, ...profiles], {
-      placeHolder: this.#projects.getProfile(document) ?? BASE,
+    const choice = await vscode.window.showQuickPick([NO_PROFILE, ...profiles], {
+      placeHolder: this.#projects.getProfile(documentUri) ?? NO_PROFILE,
       title: 'Profile used by builds and runs'
     });
 
     if (choice === undefined) return;
 
-    await this.#select(document, choice === BASE ? undefined : choice);
-  }
-
-  async #select(document: Uri, profile: string | undefined): Promise<void> {
-    const folder = vscode.workspace.getWorkspaceFolder(document);
-    const configuration = vscode.workspace.getConfiguration('greybel', document);
-
-    await configuration.update(
-      'profile',
-      profile,
-      folder === undefined ? ConfigurationTarget.Global : ConfigurationTarget.WorkspaceFolder
-    );
+    await this.#projects.writeProfile(documentUri, choice === NO_PROFILE ? undefined : choice);
   }
 }

@@ -1,23 +1,14 @@
-//! Saving the encoder a sniffer captured (`HelperScript.GetPendingSniffers`).
-
 use greyhack_behaviour::{FileData, PermissionSet, path};
 use greyhack_world_core::{ComputerId, FileFailure, NodeDraft, Result};
 
 use crate::{SnifferPacket, SnifferService};
 
-/// Why a sniffed encoder could not be saved (`HelperScript.GetPendingSniffers`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EncoderFailure {
-    /// The user cannot write the `encode.src` at `path`.
-    NoPermission {
-        /// Path of the encoder file.
-        path: String,
-    },
-    /// Another file failure.
+    NoPermission { path: String },
     File(FileFailure),
 }
 
-/// Methods of [`World`] for intrusion sniffer encoder.
 impl SnifferService {
     pub async fn save_packet_encoder(
         &self,
@@ -55,19 +46,28 @@ impl SnifferService {
             return Ok(Err(FileFailure::ComputerUnavailable));
         }
 
-        let Some(folder_node) = self.files.lookup.folder(computer, folder, true).await? else {
+        let Some(folder_node) = self
+            .files
+            .lookup
+            .find_folder(computer, folder, true)
+            .await?
+        else {
             return Ok(Err(FileFailure::MissingFolder(folder.to_owned())));
         };
         let path = path::join(folder, "encode.src");
 
-        if let Some(mut file) = self.files.lookup.file(computer, &path, true).await? {
+        if let Some(mut file) = self.files.lookup.find_file(computer, &path, true).await? {
             if !self
                 .files
                 .permissions
                 .has_node_permission(
                     &file,
                     greyhack_behaviour::Permission::Write,
-                    self.computers.users.user(computer, user).await?.as_ref(),
+                    self.computers
+                        .users
+                        .find_user(computer, user)
+                        .await?
+                        .as_ref(),
                 )
                 .await?
             {
@@ -88,11 +88,11 @@ impl SnifferService {
             .changes
             .add_node(
                 &folder_node,
-                &NodeDraft::file(
+                &NodeDraft::new_file(
                     "encode.src",
                     user,
-                    PermissionSet::default_for(false),
-                    FileData::text(source),
+                    PermissionSet::from_folder_flag(false),
+                    FileData::from_text(source),
                 ),
             )
             .await?;

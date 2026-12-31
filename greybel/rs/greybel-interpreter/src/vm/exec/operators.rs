@@ -13,7 +13,7 @@ use crate::value::{Closure, FunctionBody, Number, Param, Value};
 
 impl Vm {
     #[inline(never)]
-    pub(super) fn unary(&mut self, operator: UnaryOperator, discard: bool) {
+    pub(super) fn execute_unary(&mut self, operator: UnaryOperator, discard: bool) {
         let value = self.pop();
         let result = match operator {
             UnaryOperator::Not => match value {
@@ -25,7 +25,7 @@ impl Vm {
                 Value::Null => Value::Number(Number::ZERO),
                 _ => Value::Null,
             },
-            UnaryOperator::New => self.instance_of(value),
+            UnaryOperator::New => self.create_instance(value),
             UnaryOperator::MiniScriptNew => match value {
                 Value::Map(parent) => match self.scopes.types.kind_of(parent) {
                     Some(kind) if kind != ValueType::Map => {
@@ -33,7 +33,7 @@ impl Vm {
 
                         Value::Null
                     }
-                    _ => self.instance_of(Value::Map(parent)),
+                    _ => self.create_instance(Value::Map(parent)),
                 },
                 _ => {
                     self.raise(RuntimeError::from(RuntimeErrorKind::NewOfNonMap));
@@ -46,7 +46,7 @@ impl Vm {
         self.push_unless(discard, result);
     }
 
-    fn instance_of(&mut self, parent: Value) -> Value {
+    fn create_instance(&mut self, parent: Value) -> Value {
         let object = self.heap.add_map();
 
         object.set_key(&mut self.heap, &self.keys.isa, parent);
@@ -70,7 +70,7 @@ impl Vm {
     fn apply_operator(&mut self, operator: Operator, a: &Value, b: &Value) -> Value {
         match operator {
             Operator::Binary(operator) => self.apply_binary(operator, a, b),
-            Operator::Bitwise(operator) => a.bitwise(operator, b),
+            Operator::Bitwise(operator) => a.apply_bitwise(operator, b),
             Operator::Isa => match self.is_a(a, b) {
                 Ok(isa) => isa.into(),
                 Err(error) => {
@@ -85,21 +85,20 @@ impl Vm {
     }
 
     #[inline(never)]
-    pub(super) fn slice(&mut self) {
+    pub(super) fn execute_slice(&mut self) {
         let end = self.pop();
         let start = self.pop();
         let value = match self.pop() {
             Value::List(id) => {
                 let items = id.items(&self.heap);
-                let range = IndexResolver::new(items.len()).slice(&start, &end);
+                let range = IndexResolver::new(items.len()).resolve_slice(&start, &end);
                 let items = items[range].to_vec();
 
                 Value::List(self.heap.add_list(items))
             }
             Value::String(string) => {
-                let encoding = self.heap.string_encoding();
-                let units = string.units(encoding);
-                let range = IndexResolver::new(units.len()).slice(&start, &end);
+                let units = self.heap.text_units(&string);
+                let range = IndexResolver::new(units.len()).resolve_slice(&start, &end);
 
                 Value::String(units.slice(range))
             }
@@ -109,7 +108,7 @@ impl Vm {
         self.stack.push(value);
     }
 
-    pub(super) fn binary(&mut self, operator: Operator, right: Option<&Value>) {
+    pub(super) fn execute_binary(&mut self, operator: Operator, right: Option<&Value>) {
         let result = match right {
             Some(right) => {
                 let a = self.pop();
@@ -127,14 +126,14 @@ impl Vm {
         self.stack.push(result);
     }
 
-    pub(super) fn slot_binary(
+    pub(super) fn execute_slot_binary(
         &mut self,
         operator: Operator,
         left: &Operand,
         right: &Operand,
         to: Destination,
     ) {
-        match self.evaluate(Produce, operator, left, right) {
+        match self.evaluate(ValueOutcome, operator, left, right) {
             Some(result) => self.put(to, result),
             None => self.fall_back(),
         }
@@ -166,7 +165,7 @@ impl Vm {
                 if let (Value::Number(x), Value::Number(y), Operator::Binary(operator)) =
                     (a, b, operator)
                 {
-                    return Some(outcome.numbers(operator, *x, *y));
+                    return Some(outcome.evaluate_numbers(operator, *x, *y));
                 }
 
                 let a = a.clone();
@@ -179,7 +178,7 @@ impl Vm {
                 if let (Value::Number(x), Value::Number(y), Operator::Binary(operator)) =
                     (a, b, operator)
                 {
-                    return Some(outcome.numbers(operator, *x, *y));
+                    return Some(outcome.evaluate_numbers(operator, *x, *y));
                 }
 
                 let (a, b) = (a.clone(), b.clone());
@@ -212,14 +211,14 @@ impl Vm {
         Some(outcome.operate(self, operator, &a, &b))
     }
 
-    pub(super) fn variable_binary(
+    pub(super) fn execute_variable_binary(
         &mut self,
         operator: Operator,
         left: &VariableOperand,
         right: &VariableOperand,
         to: &VariableDestination,
     ) {
-        match self.evaluate_variables(Produce, operator, left, right) {
+        match self.evaluate_variables(ValueOutcome, operator, left, right) {
             Some(result) => self.put_variable(to, result),
             None => self.fall_back(),
         }
@@ -240,7 +239,7 @@ impl Vm {
                 if let (Value::Number(x), Value::Number(y), Operator::Binary(operator)) =
                     (a, b, operator)
                 {
-                    return Some(outcome.numbers(operator, *x, *y));
+                    return Some(outcome.evaluate_numbers(operator, *x, *y));
                 }
 
                 let a = a.clone();
@@ -253,7 +252,7 @@ impl Vm {
                 if let (Value::Number(x), Value::Number(y), Operator::Binary(operator)) =
                     (a, b, operator)
                 {
-                    return Some(outcome.numbers(operator, *x, *y));
+                    return Some(outcome.evaluate_numbers(operator, *x, *y));
                 }
 
                 let (a, b) = (a.clone(), b.clone());
@@ -357,18 +356,18 @@ impl Vm {
 pub(super) trait Outcome: Copy {
     type Output;
 
-    fn numbers(self, operator: BinaryOp, x: Number, y: Number) -> Self::Output;
+    fn evaluate_numbers(self, operator: BinaryOp, x: Number, y: Number) -> Self::Output;
     fn operate(self, vm: &mut Vm, operator: Operator, a: &Value, b: &Value) -> Self::Output;
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Produce;
+pub(super) struct ValueOutcome;
 
-impl Outcome for Produce {
+impl Outcome for ValueOutcome {
     type Output = Value;
 
     #[inline(always)]
-    fn numbers(self, operator: BinaryOp, x: Number, y: Number) -> Value {
+    fn evaluate_numbers(self, operator: BinaryOp, x: Number, y: Number) -> Value {
         Value::apply_numbers(operator, x, y)
     }
 
@@ -385,7 +384,7 @@ impl Outcome for Branch {
     type Output = bool;
 
     #[inline(always)]
-    fn numbers(self, operator: BinaryOp, x: Number, y: Number) -> bool {
+    fn evaluate_numbers(self, operator: BinaryOp, x: Number, y: Number) -> bool {
         match Value::compare_numbers(operator, x, y) {
             Some(truth) => self.0.matches_bool(truth),
             None => {
@@ -399,11 +398,11 @@ impl Outcome for Branch {
     #[inline(always)]
     fn operate(self, vm: &mut Vm, operator: Operator, a: &Value, b: &Value) -> bool {
         if let (Operator::Binary(operator), Value::Number(x), Value::Number(y)) = (operator, a, b) {
-            return self.numbers(operator, *x, *y);
+            return self.evaluate_numbers(operator, *x, *y);
         }
 
         let result = vm.operate(operator, a, b);
 
-        Truthy::matches_number(vm.condition(&result), self.0)
+        Truthy::matches_number(vm.evaluate_condition(&result), self.0)
     }
 }

@@ -8,7 +8,6 @@ export interface ValueRow {
   readonly name: string;
   readonly value: string;
   readonly typeName: string;
-  /** Greater than 0 for lists and maps whose items can be listed. */
   readonly reference: number;
 }
 
@@ -16,31 +15,27 @@ export interface ValueNodeConfiguration {
   readonly session: RuntimeSession;
   readonly debug: DebugState;
   readonly row: ValueRow;
-  /** Identifies the node in `debug.openPaths`. */
   readonly path: string;
-  /** False while the program runs or once `row` belongs to an earlier stop. */
   readonly isCurrent: boolean;
-  /** The scope, list or map containing the row; undefined when the value can't be changed. */
   readonly parentReference?: number;
 }
 
-/** A value with its type, expandable when it is a list or map, and editable by double-click when it has a parent. */
 export function ValueNode({ session, debug, row, path, isCurrent, parentReference }: ValueNodeConfiguration) {
-  const [current, setCurrent] = useState(row);
+  const [currentRow, setCurrentRow] = useState(row);
   const [isOpen, setOpen] = useState(() => debug.openPaths.has(path));
   const [children, setChildren] = useState<readonly Variable[]>([]);
   const [draft, setDraft] = useState<string>();
   const [problem, setProblem] = useState<string>();
-  const isExpandable = current.reference > 0;
+  const isExpandable = currentRow.reference > 0;
 
-  useEffect(() => setCurrent(row), [row]);
+  useEffect(() => setCurrentRow(row), [row]);
 
   useEffect(() => {
     if (!isOpen || !isExpandable || !isCurrent) return;
 
     let isLatest = true;
 
-    session.getVariables(current.reference).then(
+    session.getVariables(currentRow.reference).then(
       (variables) => {
         if (!isLatest) return;
         setChildren(variables);
@@ -54,7 +49,7 @@ export function ValueNode({ session, debug, row, path, isCurrent, parentReferenc
     return () => {
       isLatest = false;
     };
-  }, [isOpen, isExpandable, isCurrent, current.reference, session]);
+  }, [isOpen, isExpandable, isCurrent, currentRow.reference, session]);
 
   const toggle = () => {
     if (!isExpandable) return;
@@ -66,9 +61,9 @@ export function ValueNode({ session, debug, row, path, isCurrent, parentReferenc
   const commit = async (value: string) => {
     if (parentReference === undefined) return;
     try {
-      const variable = await session.setVariable(parentReference, current.name, value);
+      const variable = await session.setVariable(parentReference, currentRow.name, value);
 
-      setCurrent(variable);
+      setCurrentRow(variable);
       setProblem(undefined);
     } catch (error) {
       setProblem(session.describeFailure(error));
@@ -91,17 +86,17 @@ export function ValueNode({ session, debug, row, path, isCurrent, parentReferenc
         >
           {getToggleSymbol(isExpandable, isOpen)}
         </button>
-        <span class="value-name">{current.name}</span>
+        <span class="value-name">{currentRow.name}</span>
         {draft === undefined ? (
           <span
             class="value-text"
             title={canEdit ? 'Double-click to change the value' : undefined}
             onDblClick={() => {
               if (!canEdit) return;
-              setDraft(current.value);
+              setDraft(currentRow.value);
             }}
           >
-            {current.value}
+            {currentRow.value}
           </span>
         ) : (
           <input
@@ -118,7 +113,7 @@ export function ValueNode({ session, debug, row, path, isCurrent, parentReferenc
             onBlur={() => setDraft(undefined)}
           />
         )}
-        <span class="value-type">{current.typeName}</span>
+        <span class="value-type">{currentRow.typeName}</span>
       </div>
       {problem !== undefined && <div class="value-problem">{problem}</div>}
       {isOpen && isExpandable && (
@@ -131,7 +126,7 @@ export function ValueNode({ session, debug, row, path, isCurrent, parentReferenc
               row={child}
               path={`${path}/${child.name}`}
               isCurrent={isCurrent}
-              parentReference={current.reference}
+              parentReference={currentRow.reference}
             />
           ))}
         </ul>

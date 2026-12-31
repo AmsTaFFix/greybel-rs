@@ -1,5 +1,3 @@
-//! Computer accounts: sessions, stored accounts, and what scripts do to them.
-
 use std::rc::Rc;
 
 use greyhack_world_modules::Dep;
@@ -13,7 +11,6 @@ pub mod npc_state;
 pub mod script_accounts;
 pub mod sessions;
 
-/// Computer users, groups, passwords, and sessions.
 pub struct UserService {
     pub(crate) world: WorldRef,
     pub(crate) computer_rows: Rc<ComputerRepository>,
@@ -33,9 +30,9 @@ impl UserService {
             world: registry.world::<WorldRef>().clone(),
             computer_rows,
             user_rows,
-            files: registry.get(),
-            network_admins: registry.get(),
-            npcs: registry.get(),
+            files: registry.request(),
+            network_admins: registry.request(),
+            npcs: registry.request(),
         }
     }
 }

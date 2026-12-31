@@ -5,7 +5,6 @@ use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminCreateProgram;
 
-/// Sandbox-only helper for writing executable source files.
 #[native(method)]
 pub fn create_program(
     vm: &mut Vm,

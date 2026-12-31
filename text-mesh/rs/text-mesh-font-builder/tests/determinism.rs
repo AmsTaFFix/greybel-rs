@@ -1,11 +1,9 @@
-//! The same font file and settings always build the same Rust source and byte-identical atlas PNGs.
-
 use crate::support::determinism::Output;
-use crate::support::recordings;
+use crate::support::read_recordings;
 
 #[test]
 fn should_build_identical_output_twice() {
-    let fonts: Vec<_> = recordings()
+    let fonts: Vec<_> = read_recordings()
         .into_iter()
         .filter(|recording| {
             ["FiraMono-Regular SDF", "Sarabun-Regular SDF"].contains(&recording.name.as_str())
@@ -16,8 +14,8 @@ fn should_build_identical_output_twice() {
         .iter()
         .map(|recording| {
             (
-                Output::of(&recording.build()),
-                Output::of(&recording.build()),
+                Output::from_font(&recording.build()),
+                Output::from_font(&recording.build()),
             )
         })
         .collect();

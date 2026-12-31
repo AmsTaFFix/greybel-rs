@@ -4,24 +4,24 @@ use greyhack_world::World;
 use greyhack_world_core::ComputerId;
 use greyhack_world_libraries::Library;
 
-use super::network::literal;
-use super::{library, read_routers, set_library, world_options};
+use super::network::format_literal;
+use super::{create_world_options, read_library, read_routers, set_library};
 
 pub struct Target {
     pub address: String,
     pub computer: ComputerId,
 }
 
-pub fn ssh_target(world: &World) -> Target {
+pub fn find_ssh_target(world: &World) -> Target {
     read_routers(world)
         .into_iter()
         .skip(1)
         .find_map(|router| {
-            block_on(world.modules.core.networks.topology.devices(router.id))
+            block_on(world.modules.core.networks.topology.list_devices(router.id))
                 .expect("the world reads")
                 .into_iter()
                 .find_map(|id| {
-                    block_on(world.modules.core.computers.processes.ports(id))
+                    block_on(world.modules.core.computers.processes.list_ports(id))
                         .expect("the world reads")
                         .iter()
                         .any(|port| port.service == ServiceId::Ssh)
@@ -34,9 +34,12 @@ pub fn ssh_target(world: &World) -> Target {
         .expect("a remote SSH target")
 }
 
-pub fn scan_world(metaxploit_version: &str, library_version: &str) -> (World, Target, String) {
-    let world = block_on(World::generate(&world_options(7, 3))).expect("a generated world");
-    let target = ssh_target(&world);
+pub fn create_scan_world(
+    metaxploit_version: &str,
+    library_version: &str,
+) -> (World, Target, String) {
+    let world = block_on(World::generate(&create_world_options(7, 3))).expect("a generated world");
+    let target = find_ssh_target(&world);
     let player = world.handle.player();
 
     set_library(
@@ -50,7 +53,7 @@ pub fn scan_world(metaxploit_version: &str, library_version: &str) -> (World, Ta
         },
     );
 
-    let source = library(&world, target.computer, "/lib/libssh.so");
+    let source = read_library(&world, target.computer, "/lib/libssh.so");
 
     set_library(
         &world,
@@ -63,9 +66,8 @@ pub fn scan_world(metaxploit_version: &str, library_version: &str) -> (World, Ta
         },
     );
 
-    // The library the player has now: one of that version already in the world keeps its own zones.
-    let installed = library(&world, player, "/lib/libssh.so");
-    let address = installed
+    let installed_library = read_library(&world, player, "/lib/libssh.so");
+    let address = installed_library
         .zones
         .iter()
         .find(|zone| !zone.hide)
@@ -75,7 +77,7 @@ pub fn scan_world(metaxploit_version: &str, library_version: &str) -> (World, Ta
 
     let code = format!(
         "meta = include_lib(\"/lib/metaxploit.so\")\nlib = meta.load(\"/lib/libssh.so\")\nprint meta.scan(lib).len\nprint meta.scan_address(lib, {})",
-        literal(&address)
+        format_literal(&address)
     );
 
     (world, target, code)

@@ -17,6 +17,10 @@ It can be called without parameters.
 It can be called without parameters.
 1
 NO_SUCH_KEY
+<b>Usage: repod [start|stop]</b>
+Example: repod start
+<b>Usage: rshelld [start|stop]</b>
+Example: rshelld start
 null
 test
 1

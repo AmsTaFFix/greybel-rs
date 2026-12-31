@@ -6,7 +6,6 @@ use serde_json::Value;
 
 use super::error::{PathContext, ReferenceError};
 
-/// Serializes `value` as fixture JSON with one-space indentation and a trailing newline.
 pub(super) fn write_json(value: &Value, path: &Path) -> Result<(), ReferenceError> {
     let mut text = Vec::new();
     let formatter = serde_json::ser::PrettyFormatter::with_indent(b" ");
@@ -15,7 +14,7 @@ pub(super) fn write_json(value: &Value, path: &Path) -> Result<(), ReferenceErro
     serde::Serialize::serialize(value, &mut serializer)?;
     text.push(b'\n');
 
-    fs::write(path, text).at(path)
+    fs::write(path, text).with_path(path)
 }
 
 pub(super) fn run_tool(command: &mut Command) -> Result<(), ReferenceError> {
@@ -36,21 +35,20 @@ pub(super) fn run_tool(command: &mut Command) -> Result<(), ReferenceError> {
 
 pub(super) fn replace_folder(folder: &Path) -> Result<(), ReferenceError> {
     if folder.exists() {
-        fs::remove_dir_all(folder).at(folder)?;
+        fs::remove_dir_all(folder).with_path(folder)?;
     }
 
-    fs::create_dir_all(folder).at(folder)
+    fs::create_dir_all(folder).with_path(folder)
 }
 
-/// Copies entries from `from` to `to` when their names satisfy `accepts`; accepted directories are copied in full.
 pub(super) fn copy_folder(
     from: &Path,
     to: &Path,
     accepts: &dyn Fn(&str) -> bool,
 ) -> Result<(), ReferenceError> {
-    fs::create_dir_all(to).at(to)?;
-    for entry in fs::read_dir(from).at(from)? {
-        let entry = entry.at(from)?;
+    fs::create_dir_all(to).with_path(to)?;
+    for entry in fs::read_dir(from).with_path(from)? {
+        let entry = entry.with_path(from)?;
         let name = entry.file_name();
 
         if !accepts(&name.to_string_lossy()) {
@@ -60,10 +58,10 @@ pub(super) fn copy_folder(
         let source = entry.path();
         let target = to.join(&name);
 
-        if entry.file_type().at(&source)?.is_dir() {
+        if entry.file_type().with_path(&source)?.is_dir() {
             copy_folder(&source, &target, &|_| true)?;
         } else {
-            fs::copy(&source, &target).at(&source)?;
+            fs::copy(&source, &target).with_path(&source)?;
         }
     }
 

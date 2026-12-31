@@ -1,12 +1,13 @@
-/** The reference's two tabs: the API's types and members, and the scripting guide. */
 export enum ReferenceTab {
   Api = 'api',
-  Guide = 'guide'
+  Guide = 'guide',
+  Libraries = 'libraries'
 }
 
 const TITLES: Record<ReferenceTab, string> = {
   [ReferenceTab.Api]: 'API reference',
-  [ReferenceTab.Guide]: 'Guide'
+  [ReferenceTab.Guide]: 'Guide',
+  [ReferenceTab.Libraries]: 'Greybel libraries'
 };
 
 export function Tabs({ tab, onSelect }: { tab: ReferenceTab; onSelect: (tab: ReferenceTab) => void }) {
@@ -29,7 +30,6 @@ export function Tabs({ tab, onSelect }: { tab: ReferenceTab; onSelect: (tab: Ref
   );
 }
 
-/** The tabs as the menu of a narrow page lists them, above the selected tab's contents. */
 export function TabChoices({ tab, onSelect }: { tab: ReferenceTab; onSelect: (tab: ReferenceTab) => void }) {
   return (
     <div class="tab-choices">

@@ -1,5 +1,3 @@
-//! Guild, company share and CrownShield storage.
-
 use greyhack_behaviour::AdminAbsence;
 use greyhack_world_core::{Database, NetworkId, Result};
 use greyhack_world_storage::sql;
@@ -26,8 +24,8 @@ impl FromRow for Guild {
             admin_restore_perks: row.get("admin_restore_perks")?,
             has_crown: row.get("has_crown")?,
             crown_shield_public_ip: row.get("crown_shield_public_ip")?,
-            player_member: row.get("player_member")?,
-            player_owner: row.get("player_owner")?,
+            is_player_member: row.get("player_member")?,
+            is_player_owner: row.get("player_owner")?,
         })
     }
 }
@@ -48,14 +46,12 @@ impl FromRow for GuildAbsence {
             record: AdminAbsence {
                 percent: row.get("percent")?,
                 recovery_day: row.get("recovery_day")?,
-                recovering: row.get("recovering")?,
+                is_in_recovery: row.get("recovering")?,
             },
         })
     }
 }
 
-/// Queries of [`Database`] for guilds.
-/// Queries of the tables owned by this area.
 pub(crate) struct GuildRepository {
     db: Database,
 }
@@ -76,14 +72,14 @@ impl GuildRepository {
                 draft.total_exp,
                 draft.investment_perks,
                 draft.admin_restore_perks,
-                draft.player_member
+                draft.is_player_member
             ],
         )
         .await?;
 
         let id = GuildId(u32::try_from(id).unwrap_or(u32::MAX));
 
-        if draft.player_owner {
+        if draft.is_player_owner {
             execute(
                 &self.db.connection(),
                 "INSERT INTO guild_player_owners (guild_id) VALUES (?1)",
@@ -113,7 +109,7 @@ impl GuildRepository {
         .await?)
     }
 
-    pub(crate) async fn guild_of_account(&self, bank_account: &str) -> Result<Option<Guild>> {
+    pub(crate) async fn guild_by_account(&self, bank_account: &str) -> Result<Option<Guild>> {
         Ok(fetch_opt(
             &self.db.connection(),
             &format!("SELECT {GUILD_COLUMNS} {GUILD_FROM} WHERE bank_account = ?1 ORDER BY id"),
@@ -126,12 +122,12 @@ impl GuildRepository {
         &self,
         guild: GuildId,
         total_exp: u32,
-        player_member: bool,
+        is_player_member: bool,
     ) -> Result<()> {
         execute(
             &self.db.connection(),
             "UPDATE guilds SET total_exp = ?2, player_member = ?3 WHERE id = ?1",
-            params![guild.0, total_exp, player_member],
+            params![guild.0, total_exp, is_player_member],
         )
         .await?;
 
@@ -188,7 +184,10 @@ impl GuildRepository {
             > 0)
     }
 
-    pub(crate) async fn guild_admin_restore_off(&self, guild: GuildId) -> Result<Vec<NetworkId>> {
+    pub(crate) async fn admin_restore_disabled_networks(
+        &self,
+        guild: GuildId,
+    ) -> Result<Vec<NetworkId>> {
         let rows = fetch_all::<sql::Scalar<u32>>(
             &self.db.connection(),
             "SELECT network_id FROM guild_admin_restore_disabled WHERE guild_id = ?1 \
@@ -207,11 +206,11 @@ impl GuildRepository {
         &self,
         guild: GuildId,
         network: NetworkId,
-        enabled: bool,
+        enabled_flag: bool,
     ) -> Result<()> {
         execute(
             &self.db.connection(),
-            if enabled {
+            if enabled_flag {
                 "DELETE FROM guild_admin_restore_disabled WHERE guild_id = ?1 AND network_id = ?2"
             } else {
                 "INSERT OR IGNORE INTO guild_admin_restore_disabled (guild_id, network_id) \
@@ -267,7 +266,7 @@ impl GuildRepository {
                 network.0,
                 record.percent,
                 record.recovery_day.map(u64::cast_signed),
-                record.recovering
+                record.is_in_recovery
             ],
         )
         .await?;
@@ -349,7 +348,7 @@ impl GuildRepository {
         Ok(())
     }
 
-    pub(crate) async fn company_ddos_until(&self, network: NetworkId) -> Result<u64> {
+    pub(crate) async fn company_ddos_deadline(&self, network: NetworkId) -> Result<u64> {
         Ok(fetch_value::<i64>(
             &self.db.connection(),
             "SELECT ddos_until FROM company_market WHERE network_id = ?1",
@@ -359,23 +358,23 @@ impl GuildRepository {
         .map_or(0, i64::cast_unsigned))
     }
 
-    pub(crate) async fn set_company_ddos_until(
+    pub(crate) async fn set_company_ddos_deadline(
         &self,
         network: NetworkId,
-        until: u64,
+        deadline: u64,
     ) -> Result<()> {
         execute(
             &self.db.connection(),
             "INSERT INTO company_market (network_id, ddos_until) VALUES (?1, ?2) \
              ON CONFLICT (network_id) DO UPDATE SET ddos_until = ?2",
-            params![network.0, until.cast_signed()],
+            params![network.0, deadline.cast_signed()],
         )
         .await?;
 
         Ok(())
     }
 
-    pub(crate) async fn is_crown_shield_protected(&self, public_ip: &str) -> Result<bool> {
+    pub(crate) async fn has_crown_shield(&self, public_ip: &str) -> Result<bool> {
         if public_ip.is_empty() {
             return Ok(false);
         }
@@ -430,7 +429,10 @@ impl GuildRepository {
         execute(
             &self.db.connection(),
             "INSERT OR REPLACE INTO crown_state (id, candidate, since) VALUES (0, ?1, ?2)",
-            params![state.candidate.as_str(), state.since.cast_signed()],
+            params![
+                state.candidate.as_str(),
+                state.candidacy_start.cast_signed()
+            ],
         )
         .await?;
 
@@ -444,7 +446,7 @@ impl FromRow for CrownRow {
     fn from_row(row: &RowView<'_>) -> turso::Result<Self> {
         Ok(Self(CrownState {
             candidate: row.get("candidate")?,
-            since: row.get("since")?,
+            candidacy_start: row.get("since")?,
         }))
     }
 }

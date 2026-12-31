@@ -1,0 +1,305 @@
+---
+source: greybel-transpiler/tests/greybel.rs
+expression: out
+input_file: greybel-transpiler/tests/fixtures/greybel/scripts/class-field-order.src
+---
+=== default
+Base={}
+Base.__classID="Base"
+Base.constructor=function(x)
+if self.__classID then self.classID=self.__classID
+self.kind="base"
+self.x=x
+return self
+end function
+Base.create=function(x)
+return (new self).constructor(@x)
+end function
+Child=new Base
+Child.__classID="Child"
+Child.constructor=function(x)
+if self.__classID then self.classID=self.__classID
+self.early=x
+super.constructor(x)
+self.kind="child"
+self.late=self.kind
+return self
+end function
+Child.create=function(x)
+return (new self).constructor(@x)
+end function
+Plain=new Base
+Plain.__classID="Plain"
+Plain.constructor=function(x)
+if self.__classID then self.classID=self.__classID
+self.kind="plain"
+self.x=x+1
+return self
+end function
+Plain.create=function(x)
+return (new self).constructor(@x)
+end function
+Inherit=new Base
+Inherit.__classID="Inherit"
+Inherit.label="inherit"
+Middle=new Base
+Middle.__classID="Middle"
+Middle.constructor=function(x)
+if self.__classID then self.classID=self.__classID
+super.constructor(x)
+self.kind="middle"
+self.depth=2
+return self
+end function
+Middle.create=function(x)
+return (new self).constructor(@x)
+end function
+Leaf=new Middle
+Leaf.__classID="Leaf"
+Leaf.constructor=function
+if self.__classID then self.classID=self.__classID
+super.constructor
+self.kind="leaf"
+return self
+end function
+Leaf.create=function
+return (new self).constructor
+end function
+Stray=new Child
+Stray.__classID=null
+Stray.constructor=function(x)
+if self.__classID then self.classID=self.__classID
+super.constructor(x)
+self.kind="stray"
+return self
+end function
+Stray.create=function(x)
+return (new self).constructor(@x)
+end function
+print([Child.create(1).kind,Child.create(1).late,Plain.create(1).kind,Inherit.create(1).kind,Middle.create(1).kind,Leaf.create.kind,Leaf.create.depth,Stray.create(1).kind])
+print([Child.create(1).classID,Leaf.create.classID,Inherit.create(1).classID,Stray.create(1).hasIndex("classID")])
+=== uglify
+globals.I=globals
+J={}
+J.__classID="Base"
+J.constructor=function(V)
+if self.__classID then self.classID=self.__classID
+self.kind="base"
+self.x=V
+return self
+end function
+J.create=function(V)
+return (new self).constructor(@V)
+end function
+K=new J
+K.__classID="Child"
+K.constructor=function(V)
+if self.__classID then self.classID=self.__classID
+self.early=V
+super.constructor(V)
+self.kind="child"
+self.late=self.kind
+return self
+end function
+K.create=function(V)
+return (new self).constructor(@V)
+end function
+L=new J
+L.__classID="Plain"
+L.constructor=function(V)
+if self.__classID then self.classID=self.__classID
+self.kind="plain"
+self.x=V+1
+return self
+end function
+L.create=function(V)
+return (new self).constructor(@V)
+end function
+M=new J
+M.__classID="Inherit"
+M.label="inherit"
+N=new J
+N.__classID="Middle"
+N.constructor=function(V)
+if self.__classID then self.classID=self.__classID
+super.constructor(V)
+self.kind="middle"
+self.depth=2
+return self
+end function
+N.create=function(V)
+return (new self).constructor(@V)
+end function
+O=new N
+O.__classID="Leaf"
+O.constructor=function
+if self.__classID then self.classID=self.__classID
+super.constructor
+self.kind="leaf"
+return self
+end function
+O.create=function
+return (new self).constructor
+end function
+P=new K
+P.__classID=null
+P.constructor=function(V)
+if self.__classID then self.classID=self.__classID
+super.constructor(V)
+self.kind="stray"
+return self
+end function
+P.create=function(V)
+return (new self).constructor(@V)
+end function
+print([K.create(1).kind,K.create(1).late,L.create(1).kind,M.create(1).kind,N.create(1).kind,O.create.kind,O.create.depth,P.create(1).kind])
+print([K.create(1).classID,O.create.classID,M.create(1).classID,P.create(1).hasIndex("classID")])
+=== beautify
+Base = {}
+Base.__classID = "Base"
+Base.constructor = function(x)
+	if self.__classID then self.classID = self.__classID
+	self.kind = "base"
+	self.x = x
+	return self
+end function
+Base.create = function(x)
+	return (new self).constructor(@x)
+end function
+Child = new Base
+Child.__classID = "Child"
+Child.constructor = function(x)
+	if self.__classID then self.classID = self.__classID
+	self.early = x
+	super.constructor x
+	self.kind = "child"
+	self.late = self.kind
+	return self
+end function
+Child.create = function(x)
+	return (new self).constructor(@x)
+end function
+Plain = new Base
+Plain.__classID = "Plain"
+Plain.constructor = function(x)
+	if self.__classID then self.classID = self.__classID
+	self.kind = "plain"
+	self.x = x + 1
+	return self
+end function
+Plain.create = function(x)
+	return (new self).constructor(@x)
+end function
+Inherit = new Base
+Inherit.__classID = "Inherit"
+Inherit.label = "inherit"
+Middle = new Base
+Middle.__classID = "Middle"
+Middle.constructor = function(x)
+	if self.__classID then self.classID = self.__classID
+	super.constructor x
+	self.kind = "middle"
+	self.depth = 2
+	return self
+end function
+Middle.create = function(x)
+	return (new self).constructor(@x)
+end function
+Leaf = new Middle
+Leaf.__classID = "Leaf"
+Leaf.constructor = function
+	if self.__classID then self.classID = self.__classID
+	super.constructor
+	self.kind = "leaf"
+	return self
+end function
+Leaf.create = function
+	return (new self).constructor
+end function
+Stray = new Child
+Stray.__classID = null
+Stray.constructor = function(x)
+	if self.__classID then self.classID = self.__classID
+	super.constructor x
+	self.kind = "stray"
+	return self
+end function
+Stray.create = function(x)
+	return (new self).constructor(@x)
+end function
+print [
+	Child.create(1).kind,
+	Child.create(1).late,
+	Plain.create(1).kind,
+	Inherit.create(1).kind,
+	Middle.create(1).kind,
+	Leaf.create.kind,
+	Leaf.create.depth,
+	Stray.create(1).kind,
+]
+print [
+	Child.create(1).classID,
+	Leaf.create.classID,
+	Inherit.create(1).classID,
+	Stray.create(1).hasIndex("classID"),
+]
+=== beautify, dev mode, keep parentheses, 10 spaces
+class Base
+          kind = "base"
+          constructor(x)
+                    self.x = x
+          end function
+end class
+class Child extends Base
+          kind = "child"
+          constructor(x)
+                    self.early = x
+                    super.constructor(x)
+                    self.late = self.kind
+          end function
+end class
+class Plain extends Base
+          kind = "plain"
+          constructor(x)
+                    self.x = x + 1
+          end function
+end class
+class Inherit extends Base
+          static label = "inherit"
+end class
+class Middle extends Base
+          kind = "middle"
+          depth = 2
+          constructor(x)
+                    super.constructor(x)
+          end function
+end class
+class Leaf extends Middle
+          kind = "leaf"
+          constructor()
+                    super.constructor
+          end function
+end class
+Stray = class extends Child
+          kind = "stray"
+          constructor(x)
+                    super.constructor(x)
+                    return
+          end function
+end class
+print([
+          Child.create(1).kind,
+          Child.create(1).late,
+          Plain.create(1).kind,
+          Inherit.create(1).kind,
+          Middle.create(1).kind,
+          Leaf.create.kind,
+          Leaf.create.depth,
+          Stray.create(1).kind,
+])
+print([
+          Child.create(1).classID,
+          Leaf.create.classID,
+          Inherit.create(1).classID,
+          Stray.create(1).hasIndex("classID"),
+])

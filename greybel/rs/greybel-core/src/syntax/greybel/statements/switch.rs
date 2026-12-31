@@ -4,7 +4,7 @@ use crate::ast::{AstNode, DumpContext, NodeFieldContainer, NodeId, NodeKind, Nod
 use crate::diagnostics::GreybelDiagnostic;
 use crate::error::ParseResult;
 use crate::lexer::{Keyword, Punct};
-use crate::parser::{Expect, KeywordStatement, Parser, PendingBlock};
+use crate::parser::{Expectation, KeywordStatement, Parser, PendingBlock};
 use crate::position::Span;
 use crate::syntax::greybel::operators::{Bitwise, BitwiseOp};
 use crate::syntax::{
@@ -90,7 +90,7 @@ impl Switch {
 
         let mut values = vec![parser.parse_expr(None)?];
 
-        while parser.consume(Expect::Punct(Punct::Comma))? {
+        while parser.consume(Expectation::Punct(Punct::Comma))? {
             values.push(parser.parse_expr(None)?);
         }
 
@@ -149,7 +149,7 @@ impl Switch {
     }
 
     fn require_clause_start(parser: &mut Parser<'_>, span: Span) -> ParseResult<()> {
-        let outside = parser
+        let is_outside_case = parser
             .stream
             .blocks
             .top_mut_as::<PendingSwitch>()
@@ -157,7 +157,7 @@ impl Switch {
                 switch.cases.is_empty() && switch.fallback.is_none() && !switch.body.is_empty()
             });
 
-        if outside {
+        if is_outside_case {
             return parser.raise_at(GreybelDiagnostic::StatementOutsideCase, span);
         }
 
@@ -252,7 +252,7 @@ impl PendingBlock for PendingSwitch {
             clauses.push(parser.alloc(
                 IfClause {
                     kind,
-                    shortcut: false,
+                    shorthand: false,
                     condition,
                     body,
                 },
@@ -274,7 +274,7 @@ impl PendingBlock for PendingSwitch {
         if let Some(body) = fallback {
             clauses.push(parser.alloc(
                 ElseClause {
-                    shortcut: false,
+                    shorthand: false,
                     body,
                 },
                 at,
@@ -286,7 +286,7 @@ impl PendingBlock for PendingSwitch {
 
             statements.push(parser.alloc(
                 If {
-                    shortcut: false,
+                    shorthand: false,
                     clauses,
                 },
                 at,
@@ -393,7 +393,7 @@ impl KeywordStatement for EndSwitchRule {
                 .top_mut_as::<PendingSwitch>()
                 .map(|block| block.node)
             else {
-                return parser.raise_without_starter(Keyword::EndSwitch.as_str());
+                return parser.raise_missing_starter(Keyword::EndSwitch.as_str());
             };
             let end = parser.prev().span();
 
@@ -408,6 +408,6 @@ impl KeywordStatement for EndSwitchRule {
 impl Parser<'_> {
     #[must_use]
     pub(crate) fn is_in_switch(&self) -> bool {
-        self.stream.blocks.top_is::<PendingSwitch>()
+        self.stream.blocks.is_top::<PendingSwitch>()
     }
 }

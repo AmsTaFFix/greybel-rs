@@ -13,9 +13,9 @@ pub enum IntrinsicError {
     #[error("code: empty string")]
     EmptyCode,
     #[error("insert: index argument required")]
-    InsertIndexMissing,
+    MissingInsertIndex,
     #[error("insert: number required for index argument")]
-    InsertIndexNotANumber,
+    NonNumericInsertIndex,
     #[error("insert called on invalid type")]
     InsertType,
     #[error("argument to 'remove' must not be null")]
@@ -33,7 +33,7 @@ pub enum IntrinsicError {
     #[error("range() error")]
     Range,
     #[error("list too large")]
-    ListTooLarge,
+    ListSizeLimit,
     #[error("Function does not accept floating point Not-a-Number values.")]
     NotANumber,
 }

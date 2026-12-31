@@ -1,9 +1,4 @@
-//! Writes an HTML comparison of Unity captures with this crate's WebGL, canvas, and markup output. WebGL uses the
-//! TypeScript package's `WebGlRenderer`; build its classic script first with `pnpm build` in
-//! `greybel/ts/greyhack-terminal-web`. The `measure` example measures the page's WebGL renderings against its Unity
-//! captures.
-//!
-//!     cargo run --release -p greyhack-terminal-web --example compare -- target/compare.html --unity
+//! Build the classic script with `pnpm build` in `greybel/ts/greyhack-terminal-web` first.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -28,11 +23,10 @@ use text_mesh_webgl::{MeshBuilder, Projection, SamplePattern, SdfUniforms, Sprit
 #[path = "../tests/support/meshes.rs"]
 mod support;
 
-use support::{fonts, game_setup, lay_out, reference, sprite_sheet};
+use support::{create_game_setup, create_reference, create_sprite_sheet, fonts, lay_out};
 
 const SAMPLE: &str = include_str!("sample.txt");
 const SCRIPT: &str = include_str!("compare.js");
-/// Loads the TypeScript package's built classic script containing `greyhackTerminalWeb.WebGlRenderer`.
 static RENDERER_SCRIPT: LazyLock<String> = LazyLock::new(|| {
     let script = Path::new(env!("GREYBEL_TS")).join("greyhack-terminal-web/dist/index.iife.js");
 
@@ -104,8 +98,6 @@ impl AtlasSource {
     }
 }
 
-/// Game fonts with atlases rebuilt by `text-mesh-font-builder` from game settings; metrics and materials remain
-/// unchanged.
 struct FontBuildSet {
     fonts: FontSet,
     atlases: Vec<Vec<AtlasImage>>,
@@ -124,7 +116,7 @@ impl FontBuildSet {
                 Some(built_font) => {
                     atlases.push(built_font.atlases);
 
-                    Self::with_atlas_of(font, &built_font.asset)
+                    Self::copy_atlas(font, &built_font.asset)
                 }
                 None => {
                     eprintln!("{}: not built, drawn without glyphs", font.name);
@@ -169,7 +161,7 @@ impl FontBuildSet {
         FontBuilder::new(file.data, settings).ok()?.build().ok()
     }
 
-    fn with_atlas_of(font: &FontAsset, atlas_source: &FontAsset) -> FontAsset {
+    fn copy_atlas(font: &FontAsset, atlas_source: &FontAsset) -> FontAsset {
         let glyphs: Vec<Glyph> = font
             .glyphs
             .iter()
@@ -203,18 +195,17 @@ struct ComparePage {
     sections: String,
     case_count: usize,
     cases: Vec<Value>,
-    /// Atlas images referenced by sampled meshes, keyed by atlas source, font, and index.
     atlases: BTreeMap<(&'static str, usize, u8), Value>,
 }
 
 impl ComparePage {
     fn new(options: &Options) -> Self {
-        let component = TERMINAL_THEME.component(&TEXT_ASSETS);
+        let component = TERMINAL_THEME.create_component(&TEXT_ASSETS);
 
         Self {
             fonts: fonts().clone(),
             built_fonts: FontBuildSet::new(),
-            sprites: sprite_sheet(),
+            sprites: create_sprite_sheet(),
             component,
             painter: CanvasPainter::new(&TERMINAL_TEXT.font_set),
             html: HtmlRenderer::new(component),
@@ -247,7 +238,7 @@ impl ComparePage {
                 "name": name,
                 "section": index,
                 "target": atlases.target(),
-                "frame": self.frame(width, height),
+                "frame": self.create_frame(width, height),
                 "meshes": meshes,
             }));
         }
@@ -293,7 +284,7 @@ impl ComparePage {
              <div class=\"label\">text-mesh-html</div><div class=\"terminal\" style=\"width:{width}px\">{markup}</div></section>",
             Self::escape(name),
             Self::escape(source),
-            Self::css(TERMINAL_THEME.background),
+            Self::format_css(TERMINAL_THEME.background),
             serde_json::to_string(&commands)
                 .expect("drawing commands serialize")
                 .replace("</", "<\\/"),
@@ -333,7 +324,8 @@ impl ComparePage {
             let font = mesh.material.font().map(|(font, atlas)| {
                 self.add_atlas(atlases, font, atlas);
 
-                let uniforms = SdfUniforms::of(self.font_set(atlases), mesh.material);
+                let uniforms =
+                    SdfUniforms::from_mesh_material(self.font_set(atlases), mesh.material);
 
                 json!({
                     "font": font,
@@ -364,8 +356,7 @@ impl ComparePage {
         meshes
     }
 
-    /// Builds the terminal protocol frame for a `width` × `height` CSS-pixel case.
-    fn frame(&self, width: f32, height: f32) -> Value {
+    fn create_frame(&self, width: f32, height: f32) -> Value {
         let projection = Projection {
             width,
             height,
@@ -387,11 +378,11 @@ impl ComparePage {
         })
     }
 
-    fn css(Color { r, g, b, .. }: Color) -> String {
+    fn format_css(Color { r, g, b, .. }: Color) -> String {
         format!("rgb({r},{g},{b})")
     }
 
-    fn font_faces() -> String {
+    fn create_font_faces() -> String {
         let mut faces = String::new();
 
         for font in FontFile::all() {
@@ -408,7 +399,7 @@ impl ComparePage {
         faces
     }
 
-    fn terminal_style() -> String {
+    fn create_terminal_style() -> String {
         let theme = *TERMINAL_THEME;
         let fallbacks = TERMINAL_TEXT
             .font_set
@@ -424,14 +415,13 @@ impl ComparePage {
              .line{{min-height:24px;display:flex;align-items:center}}.line>div{{flex:1;min-width:0}}\
              .sprite{{display:inline-block;width:0;overflow:visible}}\
              .sprite::before{{content:'';display:inline-block;width:.6em;height:1.15em;vertical-align:text-bottom;background:currentColor}}",
-            Self::css(theme.background),
-            Self::css(theme.text),
+            Self::format_css(theme.background),
+            Self::format_css(theme.text),
             theme.font_size,
             theme.cells.line_height,
         )
     }
 
-    /// Adds the selected atlas's top-down alpha pixels to the page, keyed by source, font, and index.
     fn add_atlas(&mut self, atlases: AtlasSource, font: usize, atlas: u8) {
         let key = (atlases.target(), font, atlas);
 
@@ -463,8 +453,7 @@ impl ComparePage {
         self.atlases.insert(key, value);
     }
 
-    /// Returns the game sprite sheet as top-down RGBA pixels for the comparison page.
-    fn sprite_sheet() -> Value {
+    fn create_sprite_sheet() -> Value {
         let sheet = TERMINAL_TEXT.sprite_sheet;
 
         json!({ "width": sheet.width, "height": sheet.height, "pixels": STANDARD.encode(sheet.rgba) })
@@ -489,7 +478,7 @@ impl ComparePage {
         }
 
         let data = json!({
-            "spriteSheet": Self::sprite_sheet(),
+            "spriteSheet": Self::create_sprite_sheet(),
             "atlases": atlases,
             "cases": self.cases,
         });
@@ -500,8 +489,8 @@ impl ComparePage {
              pre{{margin:0 0 4px;font:12px monospace;white-space:pre-wrap;word-break:break-all;color:#999}}\
              .label{{font:11px system-ui;color:#888;margin:6px 0 2px}}\
              img,canvas{{display:block;image-rendering:pixelated}}[hidden]{{display:none}}{}</style>",
-            Self::font_faces(),
-            Self::terminal_style(),
+            Self::create_font_faces(),
+            Self::create_terminal_style(),
         );
 
         page.push_str(&self.sections);
@@ -520,7 +509,7 @@ impl ComparePage {
 
 fn main() {
     let options = Options::parse(std::env::args().skip(1));
-    let reference = reference();
+    let reference = create_reference();
     let captures = reference.captures();
     let mut page = ComparePage::new(&options);
     let capture_folder = options.unity.then(|| {
@@ -529,7 +518,7 @@ fn main() {
                 #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 let width = options.width as u32;
 
-                reference.capture(&game_setup(), SAMPLE, width)
+                reference.capture(&create_game_setup(), SAMPLE, width)
             })
             .expect("the reference project captures the sample");
         let folder = std::env::temp_dir().join(format!("greyhack-samples-{}", std::process::id()));

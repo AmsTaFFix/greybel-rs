@@ -1,9 +1,8 @@
-//! Connecting to a service on a computer: its online check and the login handshake
-//! (`PlayerUtils.ConnectToService`, `Networking.CheckServiceOnline`).
+//! Grey Hack `PlayerUtils.ConnectToService`, `Networking.CheckServiceOnline`.
 
 use std::rc::Rc;
 
-use greyhack_behaviour::{FileKind, ServiceId, is_lan_ip, is_valid_ip, library_path};
+use greyhack_behaviour::{FileKind, ServiceId, is_lan_ip, is_valid_ip, to_library_path};
 use greyhack_world_modules::Dep;
 
 use super::reach::ReachFailure;
@@ -14,20 +13,14 @@ use crate::systems::{
 };
 use crate::{ComputerId, ConnectionFailure, Login, LoginFailure, Result, ServiceFailure, WorldRef};
 
-/// Owned login data published to packet-capture subscribers.
+/// Published to packet-capture subscribers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoginPacket {
-    /// Computer the login comes from.
     pub source: ComputerId,
-    /// Computer that was logged in to.
     pub destination: ComputerId,
-    /// Address the login connected to.
     pub address: String,
-    /// Port the login connected to.
     pub port: u16,
-    /// User of the login.
     pub user: String,
-    /// Password of the login.
     pub password: String,
 }
 
@@ -35,7 +28,6 @@ impl greyhack_world_effects::Event for LoginPacket {}
 
 struct ServiceLogin<'a> {
     from: ComputerId,
-    /// Computers running the script terminals.
     terminal_computers: &'a [ComputerId],
     address: &'a str,
     port: u16,
@@ -44,23 +36,20 @@ struct ServiceLogin<'a> {
     password: &'a str,
 }
 
-/// A service a connection needs online (`Networking.CheckServiceOnline`).
+/// Grey Hack `Networking.CheckServiceOnline`.
 #[derive(Clone, Copy)]
 pub struct ServiceCheck<'a> {
     pub target: ComputerId,
     pub service: ServiceId,
-    /// Public address of the connecting computer.
     pub source: &'a str,
     pub address: &'a str,
     pub port: u16,
-    /// Whether to reject connections a LAN firewall blocks.
+    /// Rejects connections a LAN firewall blocks.
     pub firewall: bool,
-    /// Computers running the script terminals.
     pub terminal_computers: &'a [ComputerId],
 }
 
-/// Service login result after reaching a computer, regardless of credential acceptance
-/// (`PlayerUtils.ConnectToService`).
+/// Retains the target regardless of credential acceptance (`PlayerUtils.ConnectToService`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceHandshake {
     pub target: ComputerId,
@@ -68,9 +57,7 @@ pub struct ServiceHandshake {
 }
 
 impl NetworkConnectService {
-    /// Checks whether `service` on `target` is available from public `source` through
-    /// `address:port` for terminals on `terminal_computers` (`Networking.CheckServiceOnline`). With
-    /// `firewall`, also rejects LAN-blocked connections.
+    /// Grey Hack `Networking.CheckServiceOnline`; `firewall` also rejects LAN-blocked connections.
     pub async fn check_service(&self, check: &ServiceCheck<'_>) -> Result<Option<ServiceFailure>> {
         let ServiceCheck {
             target,
@@ -97,7 +84,7 @@ impl NetworkConnectService {
 
         let Some(open_port) = self
             .computer_rows
-            .service_port(target, service)
+            .find_service_port(target, service)
             .await?
             .map(|open| open.number)
         else {
@@ -109,10 +96,10 @@ impl NetworkConnectService {
                 return Ok(Some(ServiceFailure::InvalidServicePort));
             }
         } else {
-            let forward = match self.topology.main_router_of(target).await? {
+            let forward = match self.topology.find_main_router_of(target).await? {
                 Some(router) => self
                     .router_rows
-                    .port_forward(router.id, port)
+                    .find_port_forward(router.id, port)
                     .await?
                     .map(|forward| forward.port.number),
                 None => None,
@@ -129,7 +116,7 @@ impl NetworkConnectService {
 
         let Some(file) = self
             .lookup
-            .file(target, &library_path(service.library()), true)
+            .find_file(target, &to_library_path(service.library()), true)
             .await?
         else {
             return Ok(Some(ServiceFailure::MissingLibrary(service)));
@@ -142,7 +129,7 @@ impl NetworkConnectService {
             return Ok(Some(ServiceFailure::InvalidLibrary(service)));
         }
 
-        let main_router = self.topology.main_router_of(target).await?;
+        let main_router = self.topology.find_main_router_of(target).await?;
 
         if let Some(router) = &main_router
             && !self.reach.is_available(router.id.computer()).await?
@@ -150,23 +137,23 @@ impl NetworkConnectService {
             return Ok(Some(ServiceFailure::MainRouterDown));
         }
 
-        if !self.startup.is_valid_library(&file).await? {
-            return Ok(Some(ServiceFailure::UnexpectedLibrary(
-                file.name().to_owned(),
-            )));
+        let library = service.library();
+
+        if !self.startup.is_valid_library(&file, &library).await? {
+            return Ok(Some(ServiceFailure::UnexpectedLibrary(library)));
         }
 
         if firewall
             && let Some(router) = main_router
             && let Some(failure) = self
                 .reach
-                .firewall_ping_status(router.network, source, address, port)
+                .check_firewall_ping_status(router.network, source, address, port)
                 .await?
         {
             return Ok(Some(ServiceFailure::Lan(failure)));
         }
 
-        // `Computer.IsOutGoingConnectionOk`: the target and every ancestor device must start.
+        // Grey Hack `Computer.IsOutGoingConnectionOk`.
         if !self.reach.is_reachable_through(target).await? {
             return Ok(Some(ServiceFailure::RemoteNetworkDown));
         }
@@ -174,12 +161,7 @@ impl NetworkConnectService {
         Ok(None)
     }
 
-    /// Authenticates a remote SSH or FTP login and records its plaintext packet
-    /// (`PlayerUtils.ConnectToService`, `PlayerUtils.ConnectService`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database lookup error.
+    /// Records the plaintext login packet (`PlayerUtils.ConnectToService`, `PlayerUtils.ConnectService`).
     #[allow(clippy::too_many_arguments)]
     pub async fn connect_service(
         &self,
@@ -217,13 +199,7 @@ impl NetworkConnectService {
         Ok(handshake.and_then(|handshake| handshake.result.map(|()| handshake.target)))
     }
 
-    /// Authenticates a service login without recording a packet. Retains reached computers after
-    /// startup, firewall, or password failure. Service-online failures return before encryption
-    /// (`PlayerUtils.ConnectToService`, `ShellIntrinsics.connect_service`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database lookup error.
+    /// No packet; retains reached computers on failure (`PlayerUtils.ConnectToService`, `ShellIntrinsics.connect_service`).
     #[allow(clippy::too_many_arguments)]
     pub async fn connect_service_handshake(
         &self,
@@ -278,7 +254,7 @@ impl NetworkConnectService {
                 }));
             }
         };
-        let source = self.topology.public_ip(from).await?;
+        let source = self.topology.read_public_ip(from).await?;
 
         if let Some(failure) = self
             .check_service(&ServiceCheck {
@@ -304,12 +280,7 @@ impl NetworkConnectService {
         Ok(Ok(ServiceHandshake { target, result }))
     }
 
-    /// Resolves a computer through `PlayerUtils.ConnectComputer`, preserving typed failures for
-    /// procedures such as repository updates.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database lookup error.
+    /// Grey Hack `PlayerUtils.ConnectComputer`.
     pub async fn connect_computer(
         &self,
         from: ComputerId,
@@ -320,7 +291,6 @@ impl NetworkConnectService {
     }
 }
 
-/// Service and computer connections.
 pub struct NetworkConnect {
     pub(crate) world: WorldRef,
     pub(crate) reach: Dep<NetworkReach>,
@@ -340,13 +310,13 @@ impl NetworkConnect {
     ) -> Self {
         Self {
             world: registry.world::<WorldRef>().clone(),
-            reach: registry.get(),
-            topology: registry.get(),
+            reach: registry.request(),
+            topology: registry.request(),
             computer_rows,
             router_rows,
-            lookup: registry.get(),
-            startup: registry.get(),
-            users: registry.get(),
+            lookup: registry.request(),
+            startup: registry.request(),
+            users: registry.request(),
         }
     }
 }

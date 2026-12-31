@@ -6,7 +6,6 @@ use crate::game::classes::router;
 use crate::game::client::server::{program, raise, server, settle};
 use crate::protocol::PlayerGetSwitch;
 
-/// Returns a router object representing a switch on the player's LAN.
 #[native]
 pub fn get_switch(vm: &mut Vm, address: &Value) -> Result<NativeFuture, IntrinsicError> {
     let Some(address) = address.as_str() else {

@@ -1,4 +1,12 @@
 {
+  "fieldTypes": [
+    {
+      "key": "System.Collections.Generic.Dictionary`2[[System.String],[System.Int32]]",
+      "clrType": "System.Collections.Generic.Dictionary`2[[System.String],[System.Int32]]",
+      "typeName": "Dictionary",
+      "type": "record<string,int32>"
+    }
+  ],
   "server": [
     {
       "name": "CreateContextRpc",
@@ -13,7 +21,28 @@
         { "name": "sourceMap", "fieldType": "System.Byte[]" },
         { "name": "strictMode", "fieldType": "System.Boolean" },
         { "name": "debugMode", "fieldType": "System.Boolean" },
-        { "name": "breakpoints", "fieldType": "System.Byte[]" }
+        { "name": "breakpoints", "fieldType": "System.Byte[]" },
+        { "name": "profile", "fieldType": "System.Boolean", "default": false },
+        {
+          "name": "profileLines",
+          "fieldType": "System.Boolean",
+          "doc": "Also times each source line, sending the result in `ContextProfileRpc.lines`.",
+          "default": false
+        },
+        {
+          "name": "captureWidth",
+          "fieldType": "System.Int32",
+          "doc": "Width of the terminal images to draw from the program's first output; 0 draws none until `TerminalFrameConfigRpc`, which misses a program that ends before it arrives.",
+          "default": 0
+        },
+        { "name": "captureHeight", "fieldType": "System.Int32", "default": 0 },
+        { "name": "captureFrames", "fieldType": "System.Boolean", "default": false },
+        {
+          "name": "hasTerminalExtension",
+          "fieldType": "System.Boolean",
+          "doc": "The hook answers the program's terminal-extension registration and runs its commands; false makes the terminal vanilla, as for a player without the hook.",
+          "default": true
+        }
       ]
     },
     {
@@ -78,72 +107,148 @@
       ]
     },
     {
-      "name": "CreateBuildRpc",
+      "name": "DeploySessionRpc",
       "id": 1100,
+      "doc": "Runs Greybel's deploy script in a terminal of the player's computer: the hook uploads and compiles `script`, runs it once Grey Hack confirms the compile, and relays each of its hidden `user_input` prompts as `DeployPromptRpc`. The session ends with `DeployCompletionRpc`.",
       "fields": [
-        { "name": "buildID", "fieldType": "System.String" },
-        { "name": "destination", "fieldType": "System.String" },
-        { "name": "resourceDestination", "fieldType": "System.String" },
-        { "name": "autoCompile", "fieldType": "System.Boolean" }
+        { "name": "sessionID", "fieldType": "System.String" },
+        {
+          "name": "script",
+          "fieldType": "System.Byte[]",
+          "doc": "The deploy script's code, gzip-compressed UTF-8."
+        },
+        {
+          "name": "arguments",
+          "fieldType": "System.Collections.Generic.List`1[[System.String]]",
+          "doc": "The deploy script's program arguments, which the hook types after the program's path, each after a\nsingle space, as Grey Hack splits a command line into `params`. None is empty or contains a space."
+        },
+        {
+          "name": "title",
+          "fieldType": "System.String",
+          "optional": true,
+          "doc": "The name of the deployed project, which the installer window shows."
+        }
       ]
     },
     {
-      "name": "AddResourceToBuildRpc",
+      "name": "DeployInputRpc",
       "id": 1101,
+      "doc": "The input of the deploy script's current prompt: a command line or a part of one.",
       "fields": [
-        { "name": "buildID", "fieldType": "System.String" },
-        { "name": "location", "fieldType": "System.String" },
-        { "name": "zipContent", "fieldType": "System.Byte[]" }
+        { "name": "sessionID", "fieldType": "System.String" },
+        { "name": "input", "fieldType": "System.Byte[]", "doc": "Gzip-compressed UTF-8." }
       ]
     },
     {
-      "name": "AddScriptToBuildRpc",
-      "id": 1102,
-      "fields": [
-        { "name": "buildID", "fieldType": "System.String" },
-        { "name": "type", "fieldType": "System.Int32" },
-        { "name": "zipContent", "fieldType": "System.Byte[]" }
-      ]
-    },
-    {
-      "name": "BuildStateServerRpc",
-      "id": 1103,
-      "fields": [
-        { "name": "buildID", "fieldType": "System.String" }
-      ]
-    },
-    {
-      "name": "PerformBuildRpc",
-      "id": 1105,
-      "fields": [
-        { "name": "buildID", "fieldType": "System.String" }
-      ]
-    },
-    {
-      "name": "DisposeBuildRpc",
+      "name": "DisposeDeploySessionRpc",
       "id": 1110,
+      "doc": "Stops the deploy script and closes its windows; `DeployCompletionRpc` follows.",
       "fields": [
-        { "name": "buildID", "fieldType": "System.String" }
+        { "name": "sessionID", "fieldType": "System.String" }
       ]
     },
-    { "name": "HealthCheckRpc", "id": 1200, "fields": [] }
+    { "name": "HealthCheckRpc", "id": 1200, "fields": [] },
+    {
+      "name": "CaptureTerminalRpc",
+      "id": 1201,
+      "fields": [
+        { "name": "contextID", "fieldType": "System.String" },
+        { "name": "width", "fieldType": "System.Int32" },
+        { "name": "height", "fieldType": "System.Int32" }
+      ]
+    },
+    {
+      "name": "TerminalFrameConfigRpc",
+      "id": 1202,
+      "fields": [
+        { "name": "contextID", "fieldType": "System.String" },
+        { "name": "width", "fieldType": "System.Int32" },
+        { "name": "height", "fieldType": "System.Int32" },
+        { "name": "isEnabled", "fieldType": "System.Boolean" }
+      ]
+    },
+    { "name": "TerminalImageCapabilityRpc", "id": 1203, "fields": [] },
+    { "name": "ProfileCapabilityRpc", "id": 1204, "fields": [] },
+    {
+      "name": "TerminalSizeRpc",
+      "id": 1207,
+      "doc": "Measures the terminal's text area in the player's game; answered by `TerminalSizeReportRpc`.",
+      "fields": []
+    },
+    {
+      "name": "TerminalKeysRpc",
+      "id": 1209,
+      "doc": "The keys Greybel sends to a context's program, as a player's keyboard would: with key capture (after `greybel.init`) the hook records `presses` and `activeKeys` in the program's snapshots, several keys down at once; without it the hook sends `pollInput` to Grey Hack's terminal as `InputUserServerRpc` does. Its response is `TerminalKeyCaptureRpc`.",
+      "fields": [
+        { "name": "contextID", "fieldType": "System.String" },
+        {
+          "name": "pollInput",
+          "fieldType": "System.String",
+          "doc": "The text `poll_input` reads without key capture: the latest key down, empty when none is."
+        },
+        {
+          "name": "hasPollInput",
+          "fieldType": "System.Boolean",
+          "doc": "`pollInput` changed or is due again when a key repeats; a terminal without key capture gets it only then."
+        },
+        {
+          "name": "hasKeyState",
+          "fieldType": "System.Boolean",
+          "doc": "`presses` and `activeKeys` describe the keys; false sends only `pollInput`, which key capture then records as the one key down."
+        },
+        {
+          "name": "presses",
+          "fieldType": "System.Collections.Generic.List`1[[System.String]]",
+          "doc": "Every key that went down since the previous message, oldest first, as `poll_input` names it."
+        },
+        {
+          "name": "activeKeys",
+          "fieldType": "System.Collections.Generic.List`1[[System.String]]",
+          "doc": "Every key down now, in press order."
+        },
+        {
+          "name": "repeatKeys",
+          "fieldType": "System.Collections.Generic.List`1[[System.String]]",
+          "optional": true,
+          "doc": "Only for keys from a terminal that reports no key releases, whose `activeKeys` are derived from the keyboard's repeat: the keys whose repeats still arrive, in press order, which `poll_input` reports as down."
+        },
+        {
+          "name": "releaseDelays",
+          "fieldType": "System.Collections.Generic.Dictionary`2[[System.String],[System.Int32]]",
+          "optional": true,
+          "doc": "With `repeatKeys`: milliseconds until each active key without a repeat is released, by key name. Another character supersedes the delay."
+        }
+      ]
+    }
   ],
   "client": [
     {
-      "name": "CreatedContextRpc",
+      "name": "ContextCreationRpc",
       "id": 1000,
       "window": "terminalPID",
       "fields": [
         { "name": "contextID", "fieldType": "System.String" },
-        { "name": "terminalPID", "fieldType": "System.Int32" }
+        { "name": "terminalPID", "fieldType": "System.Int32" },
+        {
+          "name": "streamingModes",
+          "fieldType": "System.Collections.Generic.List`1[[System.String]]",
+          "optional": true,
+          "doc": "The player's streaming modes, as `OS.StreamingMode` names, whose `CensorAddress` the player's windows apply; absent from older hooks."
+        }
       ]
     },
     {
-      "name": "FinishedContextRpc",
+      "name": "ContextCompletionRpc",
       "id": 1002,
       "fields": [
         { "name": "contextID", "fieldType": "System.String" },
-        { "name": "failed", "fieldType": "System.Boolean" }
+        { "name": "isFailed", "fieldType": "System.Boolean" },
+        {
+          "name": "coveredMicroseconds",
+          "fieldType": "System.Int64",
+          "optional": true,
+          "doc": "Time the game's window was covered during the run, as macOS reports it; absent from older hooks."
+        }
       ]
     },
     {
@@ -185,73 +290,71 @@
       ]
     },
     {
-      "name": "ContextEvaluatedRpc",
+      "name": "ContextEvaluationRpc",
       "id": 1013,
       "fields": [
         { "name": "contextID", "fieldType": "System.String" },
-        { "name": "failed", "fieldType": "System.Boolean" },
+        { "name": "isFailed", "fieldType": "System.Boolean" },
         { "name": "message", "fieldType": "System.String" },
         { "name": "hasValue", "fieldType": "System.Boolean" },
         { "name": "value", "fieldType": "System.Byte[]" }
       ]
     },
     {
-      "name": "DisposedContextRpc",
+      "name": "ContextDisposalRpc",
       "id": 1020,
       "fields": [
-        { "name": "contextID", "fieldType": "System.String" }
+        { "name": "contextID", "fieldType": "System.String" },
+        {
+          "name": "coveredMicroseconds",
+          "fieldType": "System.Int64",
+          "optional": true,
+          "doc": "Time the game's window was covered during the run, as macOS reports it; absent from older hooks."
+        }
       ]
     },
     {
-      "name": "CreatedBuildRpc",
+      "name": "DeployPromptRpc",
       "id": 1100,
+      "doc": "A hidden prompt of the deploy script, which waits for `DeployInputRpc`.",
       "fields": [
-        { "name": "buildID", "fieldType": "System.String" }
+        { "name": "sessionID", "fieldType": "System.String" },
+        {
+          "name": "line",
+          "fieldType": "System.Byte[]",
+          "doc": "The prompt's response line, gzip-compressed UTF-8."
+        }
       ]
     },
     {
-      "name": "AddedResourceToBuildRpc",
-      "id": 1101,
-      "fields": [
-        { "name": "buildID", "fieldType": "System.String" }
-      ]
-    },
-    {
-      "name": "AddedScriptToBuildRpc",
-      "id": 1102,
-      "fields": [
-        { "name": "buildID", "fieldType": "System.String" }
-      ]
-    },
-    {
-      "name": "BuildStateClientRpc",
-      "id": 1103,
-      "fields": [
-        { "name": "buildID", "fieldType": "System.String" },
-        { "name": "state", "fieldType": "System.Int32" },
-        { "name": "errorMessage", "fieldType": "System.String" },
-        { "name": "output", "fieldType": "System.Byte[]" }
-      ]
-    },
-    {
-      "name": "BuildFinishedRpc",
+      "name": "DeployCompletionRpc",
       "id": 1104,
+      "doc": "The deploy script ended and its windows closed.",
       "fields": [
-        { "name": "buildID", "fieldType": "System.String" },
-        { "name": "state", "fieldType": "System.Int32" },
-        { "name": "errorMessage", "fieldType": "System.String" },
-        { "name": "output", "fieldType": "System.Byte[]" }
+        { "name": "sessionID", "fieldType": "System.String" },
+        {
+          "name": "errorMessage",
+          "fieldType": "System.String",
+          "doc": "Empty when the script ran to its end."
+        },
+        {
+          "name": "output",
+          "fieldType": "System.Byte[]",
+          "doc": "The script's printed lines, gzip-compressed UTF-8."
+        }
       ]
     },
     {
-      "name": "DisposedBuildRpc",
-      "id": 1110,
+      "name": "DeployProgressRpc",
+      "id": 1105,
+      "doc": "A progress line the deploy script printed, removed from its terminal's output.",
       "fields": [
-        { "name": "buildID", "fieldType": "System.String" },
-        { "name": "disposeSuccess", "fieldType": "System.Boolean" },
-        { "name": "state", "fieldType": "System.Int32" },
-        { "name": "errorMessage", "fieldType": "System.String" },
-        { "name": "output", "fieldType": "System.Byte[]" }
+        { "name": "sessionID", "fieldType": "System.String" },
+        {
+          "name": "line",
+          "fieldType": "System.Byte[]",
+          "doc": "The line, a batch of `Progress` values of schemas/deploy, gzip-compressed UTF-8."
+        }
       ]
     },
     {
@@ -265,6 +368,167 @@
         { "name": "gameVersion", "fieldType": "System.String" }
       ]
     },
-    { "name": "InvalidAction", "id": 1300, "fields": [] }
+    { "name": "InvalidAction", "id": 1300, "fields": [] },
+    {
+      "name": "TerminalImageRpc",
+      "id": 1201,
+      "fields": [
+        { "name": "contextID", "fieldType": "System.String" },
+        { "name": "timeMicroseconds", "fieldType": "System.Int64" },
+        { "name": "png", "fieldType": "System.Byte[]" },
+        { "name": "errorMessage", "fieldType": "System.String" }
+      ]
+    },
+    {
+      "name": "TerminalFrameRpc",
+      "id": 1202,
+      "doc": "Report of a game frame in which a context's terminal received output, sent after the frame's prints. Layout, text and terminal-extension measurements require a terminal capture.",
+      "fields": [
+        { "name": "contextID", "fieldType": "System.String" },
+        { "name": "timeMicroseconds", "fieldType": "System.Int64" },
+        {
+          "name": "layoutMicroseconds",
+          "fieldType": "System.Int64",
+          "optional": true,
+          "doc": "Time the off-screen terminal, built from Grey Hack's own terminal components, took to lay out the printed text of the frame."
+        },
+        {
+          "name": "characterCount",
+          "fieldType": "System.Int32",
+          "optional": true,
+          "doc": "Characters in the printed text laid out for the frame."
+        },
+        {
+          "name": "extensionMicroseconds",
+          "fieldType": "System.Int64",
+          "optional": true,
+          "doc": "Time to decode and execute the frame's terminal-extension commands."
+        },
+        {
+          "name": "commandCharacterCount",
+          "fieldType": "System.Int32",
+          "optional": true,
+          "doc": "Characters in the frame's terminal-extension command lines."
+        },
+        {
+          "name": "showCount",
+          "fieldType": "System.Int32",
+          "optional": true,
+          "doc": "Scene `show` commands Grey Hack ran during the frame."
+        },
+        {
+          "name": "png",
+          "fieldType": "System.Byte[]",
+          "optional": true,
+          "doc": "Image of the terminal at the end of the frame, when frame images are enabled and the frame is within the hook's time budget for images."
+        },
+        {
+          "name": "captureMicroseconds",
+          "fieldType": "System.Int64",
+          "optional": true,
+          "doc": "Time the game's main thread spent drawing and encoding `png`, which lengthens the frame."
+        }
+      ]
+    },
+    {
+      "name": "TerminalImageSupportRpc",
+      "id": 1203,
+      "fields": [
+        { "name": "version", "fieldType": "System.Int32" },
+        { "name": "graphicsAvailable", "fieldType": "System.Boolean" }
+      ]
+    },
+    {
+      "name": "ProfileSupportRpc",
+      "id": 1204,
+      "fields": [
+        { "name": "version", "fieldType": "System.Int32" }
+      ]
+    },
+    {
+      "name": "TerminalSizeReportRpc",
+      "id": 1207,
+      "doc": "The terminal's text area in UI pixels, the unit of terminal images: a new terminal window, a maximised one on the current screen, and the largest open terminal window (0 when none is open).",
+      "fields": [
+        { "name": "defaultWidth", "fieldType": "System.Int32" },
+        { "name": "defaultHeight", "fieldType": "System.Int32" },
+        { "name": "maximumWidth", "fieldType": "System.Int32" },
+        { "name": "maximumHeight", "fieldType": "System.Int32" },
+        { "name": "openWidth", "fieldType": "System.Int32" },
+        { "name": "openHeight", "fieldType": "System.Int32" }
+      ]
+    },
+    {
+      "name": "ContextProfileRpc",
+      "id": 1021,
+      "fields": [
+        { "name": "contextID", "fieldType": "System.String" },
+        { "name": "entries", "fieldType": "System.Byte[]" },
+        {
+          "name": "lines",
+          "fieldType": "System.Byte[]",
+          "optional": true,
+          "doc": "Line profile entries when the context was created with `profile_lines`."
+        }
+      ]
+    },
+    {
+      "name": "ContextWorkRpc",
+      "id": 1023,
+      "doc": "Interpreter time of a context since its previous terminal update, without time spent in waiting calls such as `wait` and input; sent before the update's `PrintSentClientRpc`.",
+      "fields": [
+        { "name": "contextID", "fieldType": "System.String" },
+        { "name": "workMicroseconds", "fieldType": "System.Int64" }
+      ]
+    },
+    {
+      "name": "ContextErrorRpc",
+      "id": 1022,
+      "doc": "The error that ended a context, at its original file and line; sent before `ContextCompletionRpc`.",
+      "fields": [
+        { "name": "contextID", "fieldType": "System.String" },
+        { "name": "message", "fieldType": "System.String" },
+        { "name": "filepath", "fieldType": "System.String" },
+        { "name": "lineNum", "fieldType": "System.Int32" }
+      ]
+    },
+    {
+      "name": "RequestRefusalRpc",
+      "id": 1208,
+      "doc": "A request the hook doesn't carry out in the current game mode, such as running a program while the player is in multiplayer, where programs run on a server the player doesn't control.",
+      "fields": [
+        {
+          "name": "request",
+          "fieldType": "System.Int32",
+          "doc": "The refused request's duplex message id."
+        },
+        {
+          "name": "key",
+          "fieldType": "System.String",
+          "doc": "The request's context id or session id; empty when it has none."
+        },
+        { "name": "reason", "fieldType": "System.String" }
+      ]
+    },
+    {
+      "name": "TerminalKeyCaptureRpc",
+      "id": 1209,
+      "doc": "Responds to `TerminalKeysRpc` with whether the context's terminal captures keys, so Greybel sends and lists the keys as its program reads them.",
+      "fields": [
+        { "name": "contextID", "fieldType": "System.String" },
+        { "name": "hasKeyCapture", "fieldType": "System.Boolean" }
+      ]
+    },
+    {
+      "name": "SessionChangeRpc",
+      "id": 1210,
+      "doc": "Sent to every connection when the player enters a session or returns to the BIOS; the fields are those of `StatusRpc`.",
+      "fields": [
+        { "name": "hasPlayerClient", "fieldType": "System.Boolean" },
+        { "name": "isSinglePlayer", "fieldType": "System.Boolean" },
+        { "name": "pluginVersion", "fieldType": "System.String" },
+        { "name": "gameVersion", "fieldType": "System.String" }
+      ]
+    }
   ]
 }

@@ -14,7 +14,7 @@ const PROGRAM = [
   'print(user.name + " " + total)'
 ].join('\n');
 
-async function openStopped(code: string = PROGRAM): Promise<EditorPage> {
+async function openAtStop(code: string = PROGRAM): Promise<EditorPage> {
   const editor = await EditorPage.open(code);
 
   await editor.page.locator('button.debug').click();
@@ -25,7 +25,7 @@ async function openStopped(code: string = PROGRAM): Promise<EditorPage> {
 
 describe('the debugger', () => {
   it('should say why and where the program stopped', async () => {
-    const editor = await openStopped();
+    const editor = await openAtStop();
 
     expect(await editor.page.locator('.debug-status').textContent()).toBe(
       'Paused on debugger statement at main.src:5:3'
@@ -33,7 +33,7 @@ describe('the debugger', () => {
   });
 
   it('should stay open with its console while the program runs between stops', async () => {
-    const editor = await openStopped('x = 1\ndebugger\nx = 2\ndebugger\nprint(x)');
+    const editor = await openAtStop('x = 1\ndebugger\nx = 2\ndebugger\nprint(x)');
     const { page } = editor;
 
     await page.locator('.debug-evaluate').fill('x');
@@ -51,7 +51,7 @@ describe('the debugger', () => {
   });
 
   it("should show a caller frame's variables and mark its line", async () => {
-    const editor = await openStopped();
+    const editor = await openAtStop();
     const { page } = editor;
     const variables = page.locator('.debug-variables-section');
 
@@ -64,7 +64,7 @@ describe('the debugger', () => {
   });
 
   it('should open lists and maps and keep them open after a step', async () => {
-    const editor = await openStopped();
+    const editor = await openAtStop();
     const { page } = editor;
     const user = page.locator('.value-node[data-path="Globals/user"]');
 
@@ -78,7 +78,7 @@ describe('the debugger', () => {
   });
 
   it('should change a value by double-click', async () => {
-    const editor = await openStopped();
+    const editor = await openAtStop();
     const { page } = editor;
     const result = page.locator('.value-node[data-path="Locals/result"]');
 
@@ -92,7 +92,7 @@ describe('the debugger', () => {
   });
 
   it('should evaluate watch expressions at every stop', async () => {
-    const editor = await openStopped('x = 1\ndebugger\nx = 2\ndebugger\nprint(x)');
+    const editor = await openAtStop('x = 1\ndebugger\nx = 2\ndebugger\nprint(x)');
     const { page } = editor;
 
     await page.locator('.watch-add').fill('x * 10');
@@ -106,12 +106,12 @@ describe('the debugger', () => {
   });
 
   it('should stop the program from the panel', async () => {
-    const editor = await openStopped();
+    const editor = await openAtStop();
     const { page } = editor;
 
     await page.locator('button.debug-stop').click();
 
     await expect.poll(() => page.locator('.debug-panel').count()).toBe(0);
-    expect(await editor.getTerminalText()).toContain('The program was stopped.');
+    await expect.poll(() => editor.getTerminalText()).toContain('The program was stopped.');
   });
 });

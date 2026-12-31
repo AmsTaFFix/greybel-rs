@@ -38,7 +38,7 @@ impl Enum {
         let variable = parser.parse_expr_with(
             None,
             ExprContext {
-                as_lval: true,
+                is_lvalue: true,
                 statement_start: false,
             },
         )?;
@@ -52,9 +52,9 @@ impl Enum {
             parser.report_at(GreybelDiagnostic::EnumName, span)?;
         }
 
-        let mut fields = parser.stream.nodes.list_buffer();
+        let mut fields = parser.stream.nodes.take_list_buffer();
         let mut names = FxHashSet::default();
-        let mut next = Some(0.0);
+        let mut next_value = Some(0.0);
 
         loop {
             Self::skip_lines(parser)?;
@@ -93,11 +93,11 @@ impl Enum {
 
             parser.advance()?;
 
-            let value = Self::parse_value(parser, name_span, &mut next)?;
+            let value = Self::parse_value(parser, name_span, &mut next_value)?;
             let key = parser.alloc(
                 Literal {
                     value: LiteralValue::String(TextSpan::new(name_span)),
-                    negated: false,
+                    has_negation: false,
                 },
                 name_span,
             );
@@ -156,10 +156,10 @@ impl Enum {
     fn parse_value(
         parser: &mut Parser<'_>,
         name_span: Span,
-        next: &mut Option<f64>,
+        next_value: &mut Option<f64>,
     ) -> ParseResult<NodeId> {
         if !parser.token().is_punct(Punct::Assign) {
-            let number = match *next {
+            let number = match *next_value {
                 Some(number) => number,
                 None => {
                     parser.report_at(GreybelDiagnostic::MissingEnumValue, name_span)?;
@@ -168,12 +168,12 @@ impl Enum {
                 }
             };
 
-            *next = Some(number + 1.0);
+            *next_value = Some(number + 1.0);
 
             return Ok(parser.alloc(
                 Literal {
                     value: LiteralValue::Number(number),
-                    negated: false,
+                    has_negation: false,
                 },
                 name_span,
             ));
@@ -187,16 +187,16 @@ impl Enum {
         match &node.kind {
             NodeKind::Literal(Literal {
                 value: LiteralValue::Number(number),
-                negated,
+                has_negation,
             }) => {
-                let number = if *negated { -number } else { *number };
+                let number = if *has_negation { -number } else { *number };
 
-                *next = Some(number + 1.0);
+                *next_value = Some(number + 1.0);
             }
             NodeKind::Literal(Literal {
                 value: LiteralValue::String(_),
                 ..
-            }) => *next = None,
+            }) => *next_value = None,
             _ => {
                 let span = node.span;
 

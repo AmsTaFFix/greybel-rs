@@ -1,12 +1,7 @@
-//! Installed computer hardware (`Hardware`). Parts are shared rows with common `ItemHardware`
-//! fields. Installation rows store per-computer health and network-card state.
-
-/// RAM of the standard hardware of generated computers and the player computer.
 pub const STANDARD_RAM_MB: u32 = 2048;
-/// Disk capacity of the standard hardware of generated computers and the player computer.
 pub const STANDARD_DISK_MB: f32 = 10_000.0;
 
-/// Common hardware fields (`ItemHardware`); `health` belongs to the installation.
+/// Grey Hack `ItemHardware`; `health` belongs to the installation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Part {
     pub name: String,
@@ -16,7 +11,6 @@ pub struct Part {
 }
 
 impl Part {
-    /// Creates an undamaged part named `name`.
     #[must_use]
     pub fn new(name: &str) -> Self {
         Self {
@@ -73,48 +67,43 @@ pub struct HardDisk {
     pub size_mb: f32,
 }
 
-/// Network card (`Hardware.NetworkDevice`). The active card connects the computer; `active` and
-/// `monitor_enabled` belong to the installation.
+/// The active card connects the computer (`Hardware.NetworkDevice`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NetCard {
     pub part: Part,
     pub wifi: bool,
     pub monitor_support: bool,
-    pub monitor_enabled: bool,
+    pub monitor_active: bool,
     pub active: bool,
 }
 
 impl NetCard {
-    /// Creates an inactive card with monitor mode disabled.
     #[must_use]
     pub fn new(wifi: bool, monitor_support: bool) -> Self {
         Self {
             part: Part::new(if wifi { "Wifi card" } else { "Ethernet card" }),
             wifi,
             monitor_support,
-            monitor_enabled: false,
+            monitor_active: false,
             active: false,
         }
     }
 }
 
 impl NetCard {
-    /// Returns interface names for `cards` in order ([`greyhack_behaviour::interface_names`]).
     #[must_use]
-    pub fn interface_names(cards: &[Self]) -> Vec<String> {
-        greyhack_behaviour::interface_names(cards.iter().map(|card| card.wifi))
+    pub fn list_interface_names(cards: &[Self]) -> Vec<String> {
+        greyhack_behaviour::generate_interface_names(cards.iter().map(|card| card.wifi))
     }
 
-    /// Returns the index of the card named `interface` in `cards`.
     #[must_use]
-    pub fn position(cards: &[Self], interface: &str) -> Option<usize> {
-        Self::interface_names(cards)
+    pub fn find_interface_position(cards: &[Self], interface: &str) -> Option<usize> {
+        Self::list_interface_names(cards)
             .iter()
             .position(|name| name == interface)
     }
 }
 
-/// Mining parts assigned by administrator and generation options.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MinerHardware {
     pub cpu_speed: f32,
@@ -134,7 +123,6 @@ impl Default for MinerHardware {
     }
 }
 
-/// All hardware installed in a computer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hardware {
     pub motherboard: Option<Motherboard>,
@@ -147,10 +135,8 @@ pub struct Hardware {
 }
 
 impl Hardware {
-    /// Creates one of each part: `ram_mb` memory, `disk_mb` disk, requested `mining` parts, and
-    /// `net_cards`.
     #[must_use]
-    pub fn standard(
+    pub fn new_standard(
         ram_mb: u32,
         disk_mb: f32,
         miner_hardware: &MinerHardware,
@@ -198,22 +184,19 @@ impl Hardware {
         }
     }
 
-    /// Total RAM capacity.
     #[must_use]
     pub fn ram_mb(&self) -> u32 {
         self.rams.iter().map(|ram| ram.memory_mb).sum()
     }
 
-    /// Total disk capacity.
     #[must_use]
     pub fn disk_capacity_mb(&self) -> f32 {
         self.hard_disks.iter().map(|disk| disk.size_mb).sum()
     }
 
-    /// Mining-round hash power ([`greyhack_behaviour::hash_power`]).
     #[must_use]
-    pub fn mine_power(&self) -> f32 {
-        greyhack_behaviour::hash_power(
+    pub fn mining_power(&self) -> f32 {
+        greyhack_behaviour::calculate_hash_power(
             self.cpus.iter().map(|cpu| (cpu.speed, cpu.cores)),
             self.rams.iter().map(|ram| (ram.memory_mb, ram.model)),
             self.gpus.iter().map(|gpu| gpu.hashrate),

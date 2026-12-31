@@ -1,4 +1,4 @@
-//! Operations on logged-in mail accounts (`MetaMailIntrinsics`).
+//! Grey Hack `MetaMailIntrinsics`.
 
 use greyhack_world_core::ComputerId;
 use greyhack_world_economy::Connectivity;
@@ -102,9 +102,7 @@ pub(crate) fn register<
     );
 }
 
-/// Returns a mail failure when the object's computer is missing or offline for `terminal_computers`
-/// (`MetaMailIntrinsics`).
-async fn raise_connection_failure(
+async fn find_connection_failure(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     mail: &MailRef,
     terminal_computers: &[ComputerId],
@@ -123,8 +121,8 @@ async fn raise_connection_failure(
     )
 }
 
-/// Refreshes the stored inbox (`HelperScript.HelperMailUser.RefreshAccount`) or returns the refresh failure.
-async fn refresh(
+/// Grey Hack `HelperScript.HelperMailUser.RefreshAccount`.
+async fn refresh_account(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     mail: &mut MailRef,
 ) -> Result<Option<MailFailure>> {
@@ -146,21 +144,19 @@ async fn refresh(
     )
 }
 
-/// Checks connection state and refreshes the account before an inbox operation.
-async fn ready(
+async fn prepare_mail(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     mail: &mut MailRef,
     terminal_computers: &[ComputerId],
 ) -> Result<Option<MailFailure>> {
-    if let Some(failure) = raise_connection_failure(world, mail, terminal_computers).await? {
+    if let Some(failure) = find_connection_failure(world, mail, terminal_computers).await? {
         return Ok(Some(failure));
     }
 
-    refresh(world, mail).await
+    refresh_account(world, mail).await
 }
 
-/// Converts world `email` into protocol data.
-fn email(email: &crate::Email) -> Email {
+fn to_protocol_email(email: &crate::Email) -> Email {
     Email {
         id: email.id.clone(),
         from: email.from.clone(),
@@ -170,37 +166,27 @@ fn email(email: &crate::Email) -> Email {
     }
 }
 
-/// Refreshes and returns the account inbox.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn fetch(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     mail: &mut MailRef,
     terminal_computers: &[ComputerId],
 ) -> Result<InboxContent> {
-    if let Some(failure) = ready(world, mail, terminal_computers).await? {
+    if let Some(failure) = prepare_mail(world, mail, terminal_computers).await? {
         return Ok(InboxContent::Failure(Failure::Mail(failure)));
     }
 
     Ok(InboxContent::Emails(
-        mail.emails.iter().map(email).collect(),
+        mail.emails.iter().map(to_protocol_email).collect(),
     ))
 }
 
-/// Refreshes the inbox and returns messages selected by `mail_ids`; non-text IDs return null.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn read(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     mail: &mut MailRef,
     terminal_computers: &[ComputerId],
     mail_ids: Option<&[String]>,
 ) -> Result<MailReads> {
-    if let Some(failure) = ready(world, mail, terminal_computers).await? {
+    if let Some(failure) = prepare_mail(world, mail, terminal_computers).await? {
         return Ok(MailReads::Failure(Failure::Mail(failure)));
     }
 
@@ -216,18 +202,14 @@ pub async fn read(
                     .iter()
                     .find(|candidate| candidate.id == *id)
                     .map_or(MailRead::NotFound, |candidate| {
-                        MailRead::Found(email(candidate))
+                        MailRead::Found(to_protocol_email(candidate))
                     })
             })
             .collect(),
     ))
 }
 
-/// Sends `draft` without refreshing the account first (`MetaMailIntrinsics.send`).
-///
-/// # Errors
-///
-/// Returns errors from database reads.
+/// Grey Hack `MetaMailIntrinsics.send` does not refresh the account first.
 pub async fn send(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     mail: &MailRef,
@@ -238,8 +220,8 @@ pub async fn send(
         return Ok(Outcome::Null);
     }
 
-    if let Some(failure) = raise_connection_failure(world, mail, terminal_computers).await? {
-        return Ok(raise_mail_failure(failure));
+    if let Some(failure) = find_connection_failure(world, mail, terminal_computers).await? {
+        return Ok(to_mail_failure_outcome(failure));
     }
 
     Ok(match draft {
@@ -256,38 +238,36 @@ pub async fn send(
             .await?
         {
             Ok(()) => Outcome::True,
-            Err(SendMailFailure::NoAccount) => raise_mail_failure(MailFailure::NoAccount),
-            Err(SendMailFailure::Missing) => raise_mail_failure(MailFailure::WrongCredentials),
+            Err(SendMailFailure::NoAccount) => to_mail_failure_outcome(MailFailure::NoAccount),
+            Err(SendMailFailure::Missing) => to_mail_failure_outcome(MailFailure::WrongCredentials),
             Err(SendMailFailure::Refusal(refusal)) => {
                 Outcome::Failure(Failure::Refusal(refusal.into_protocol()))
             }
             Err(SendMailFailure::AccountInactive) => {
-                raise_mail_failure(MailFailure::AccountInactive)
+                to_mail_failure_outcome(MailFailure::AccountInactive)
             }
-            Err(SendMailFailure::Undeliverable) => raise_mail_failure(MailFailure::NotDelivered),
+            Err(SendMailFailure::Undeliverable) => {
+                to_mail_failure_outcome(MailFailure::NotDelivered)
+            }
             Err(SendMailFailure::RecipientInBlacklist) => {
-                raise_mail_failure(MailFailure::RecipientInBlacklist)
+                to_mail_failure_outcome(MailFailure::RecipientInBlacklist)
             }
-            Err(SendMailFailure::BlockedPlayers) => raise_mail_failure(MailFailure::BlockedPlayers),
-            Err(SendMailFailure::BlockedNpcs) => raise_mail_failure(MailFailure::BlockedNpcs),
+            Err(SendMailFailure::BlockedPlayers) => {
+                to_mail_failure_outcome(MailFailure::BlockedPlayers)
+            }
+            Err(SendMailFailure::BlockedNpcs) => to_mail_failure_outcome(MailFailure::BlockedNpcs),
         },
     })
 }
 
-/// Refreshes the inbox and deletes `mail_ids`. Returns true if any message existed, or null if none did
-/// or an ID is not text.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
 pub async fn delete(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     mail: &mut MailRef,
     terminal_computers: &[ComputerId],
     mail_ids: Option<&[String]>,
 ) -> Result<Outcome> {
-    if let Some(failure) = ready(world, mail, terminal_computers).await? {
-        return Ok(raise_mail_failure(failure));
+    if let Some(failure) = prepare_mail(world, mail, terminal_computers).await? {
+        return Ok(to_mail_failure_outcome(failure));
     }
 
     let Some(mail_ids) = mail_ids else {
@@ -308,18 +288,13 @@ pub async fn delete(
     })
 }
 
-/// Refreshes the account and deletes all inbox messages.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
 pub async fn delete_all(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     mail: &mut MailRef,
     terminal_computers: &[ComputerId],
 ) -> Result<Outcome> {
-    if let Some(failure) = ready(world, mail, terminal_computers).await? {
-        return Ok(raise_mail_failure(failure));
+    if let Some(failure) = prepare_mail(world, mail, terminal_computers).await? {
+        return Ok(to_mail_failure_outcome(failure));
     }
 
     world
@@ -332,7 +307,6 @@ pub async fn delete_all(
     Ok(Outcome::True)
 }
 
-/// Wraps mail `failure` as an operation outcome.
-const fn raise_mail_failure(failure: MailFailure) -> Outcome {
+const fn to_mail_failure_outcome(failure: MailFailure) -> Outcome {
     Outcome::Failure(Failure::Mail(failure))
 }

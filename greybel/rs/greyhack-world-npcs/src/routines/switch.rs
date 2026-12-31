@@ -1,5 +1,3 @@
-//! NPC login and logout routine owned by the NPC domain.
-
 use std::rc::Rc;
 
 use greyhack_behaviour::Lateness;
@@ -13,14 +11,11 @@ use turso::{Connection, params};
 
 use crate::{Npc, NpcEvent, ScheduleService};
 
-/// NPC login changes emitted while routines run.
 #[derive(Default)]
 pub struct NpcRoutineState {
-    /// Login changes in routine execution order.
     pub npc_events: Vec<NpcEvent>,
 }
 
-/// An NPC logs in or out.
 pub struct NpcSwitch {
     world: WorldRef,
     schedules: greyhack_world_modules::Dep<ScheduleService>,
@@ -51,7 +46,6 @@ impl NpcSwitch {
             .await?)
     }
 
-    /// Schedules an NPC login change.
     pub async fn schedule(&self, at: u64, npc: PersonId) -> greyhack_world_core::Result<RoutineId> {
         Self::schedule_with(&self.world, &self.scheduler, at, npc).await
     }
@@ -81,14 +75,13 @@ impl NpcSwitch {
         Ok(())
     }
 
-    /// Replaces the NPC's queued login change.
     pub async fn reschedule(&self, npc: PersonId, at: u64) -> greyhack_world_core::Result<()> {
         Self::reschedule_with(&self.world, &self.scheduler, npc, at).await
     }
 
     pub(crate) fn next_action(npc: &Npc, now: u64) -> u64 {
         npc.schedule
-            .next_switch(npc.forced_login_until, npc.wake_up_time, npc.day_alarm, now)
+            .find_next_switch(npc.forced_login_until, npc.late_until, now)
     }
 }
 
@@ -102,12 +95,11 @@ impl ScheduleService {
             return Ok(());
         }
 
-        // Lateness skips login side effects and administrator network restoration, but login state
-        // still follows the schedule (`Persona.IsLogged`). Completed lateness increments before
-        // login; the third strike fires the NPC (`Persona.NextCita`).
+        // Completed lateness resets before the login decision; the third strike fires the NPC
+        // (Grey Hack `Persona.NextCita`).
         let Lateness {
-            late,
-            completed: should_reset,
+            is_late,
+            is_complete: should_reset,
         } = npc.is_late_to_work(self.world.time_seconds());
 
         if should_reset {
@@ -115,15 +107,13 @@ impl ScheduleService {
             npc = self.npcs.npc(id).await?.unwrap_or(npc);
         }
 
-        // Dead or fired NPCs log out and never log in again (`Persona.NextCita`).
-        let dead = npc.is_dead_or_fired(self.world.time_seconds());
-        let online = !dead && npc.is_logged(self.world.time_seconds());
-        let sessions = self.computers.sessions(npc.computer).await?;
+        let is_dead_or_fired = npc.is_dead_or_fired(self.world.time_seconds());
+        let online = !is_dead_or_fired && npc.is_logged(self.world.time_seconds());
+        let sessions = self.computers.list_sessions(npc.computer).await?;
 
-        // Administrators restore the network while at work and not late (`Persona.Login`): on
-        // arrival and when waking late during work.
+        // Grey Hack `Persona.Login`.
         if online
-            && !late
+            && !is_late
             && (!npc.online || should_reset)
             && self.npcs.is_network_admin(id).await?
         {
@@ -153,14 +143,13 @@ impl ScheduleService {
                 .push(NpcEvent { npc: id, online });
         }
 
-        // Scheduled logins do not emit social-engineering credential packets.
-        if dead {
+        if is_dead_or_fired {
             return Ok(());
         }
 
-        let next = NpcSwitch::next_action(&npc, self.world.time_seconds());
+        let next_action_at = NpcSwitch::next_action(&npc, self.world.time_seconds());
 
-        NpcSwitch::schedule_with(&self.world, &self.scheduler, next, id).await?;
+        NpcSwitch::schedule_with(&self.world, &self.scheduler, next_action_at, id).await?;
 
         Ok(())
     }
@@ -180,7 +169,7 @@ impl Routine for NpcSwitch {
         execute(
             conn,
             "INSERT INTO routine_npc_switches (routine_id, npc_id) VALUES (?1, ?2)",
-            params![id.get().cast_signed(), data.0],
+            params![id.value().cast_signed(), data.0],
         )
         .await?;
 
@@ -191,7 +180,7 @@ impl Routine for NpcSwitch {
         let npc = fetch_value::<u32>(
             conn,
             "SELECT npc_id FROM routine_npc_switches WHERE routine_id = ?1",
-            params![id.get().cast_signed()],
+            params![id.value().cast_signed()],
         )
         .await?;
 

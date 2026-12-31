@@ -1,0 +1,668 @@
+# 2.0
+
+- message provider.CreateBuildRpc
+- message settings provider.CreateBuildRpc
+- tag value provider.CreateBuildRpc
+- field provider.CreateBuildRpc.build_id
+- tag value provider.CreateBuildRpc.build_id
+- field provider.CreateBuildRpc.destination
+- tag value provider.CreateBuildRpc.destination
+- field provider.CreateBuildRpc.resource_destination
+- tag value provider.CreateBuildRpc.resource_destination
+- field provider.CreateBuildRpc.auto_compile
+- tag value provider.CreateBuildRpc.auto_compile
+- message provider.AddResourceToBuildRpc
+- message settings provider.AddResourceToBuildRpc
+- tag value provider.AddResourceToBuildRpc
+- field provider.AddResourceToBuildRpc.build_id
+- tag value provider.AddResourceToBuildRpc.build_id
+- field provider.AddResourceToBuildRpc.location
+- tag value provider.AddResourceToBuildRpc.location
+- field provider.AddResourceToBuildRpc.zip_content
+- tag value provider.AddResourceToBuildRpc.zip_content
+- message provider.AddScriptToBuildRpc
+- message settings provider.AddScriptToBuildRpc
+- tag value provider.AddScriptToBuildRpc
+- field provider.AddScriptToBuildRpc.build_id
+- tag value provider.AddScriptToBuildRpc.build_id
+- field provider.AddScriptToBuildRpc.type
+- tag value provider.AddScriptToBuildRpc.type
+- field provider.AddScriptToBuildRpc.zip_content
+- tag value provider.AddScriptToBuildRpc.zip_content
+- message provider.BuildStateServerRpc
+- message settings provider.BuildStateServerRpc
+- tag value provider.BuildStateServerRpc
+- field provider.BuildStateServerRpc.build_id
+- tag value provider.BuildStateServerRpc.build_id
+- message provider.PerformBuildRpc
+- message settings provider.PerformBuildRpc
+- tag value provider.PerformBuildRpc
+- field provider.PerformBuildRpc.build_id
+- tag value provider.PerformBuildRpc.build_id
+- message provider.DisposeBuildRpc
+- message settings provider.DisposeBuildRpc
+- tag value provider.DisposeBuildRpc
+- field provider.DisposeBuildRpc.build_id
+- tag value provider.DisposeBuildRpc.build_id
+- message client.CreatedContextRpc
+- message settings client.CreatedContextRpc
+- tag value client.CreatedContextRpc
+- field client.CreatedContextRpc.context_id
+- tag value client.CreatedContextRpc.context_id
+- field client.CreatedContextRpc.terminal_pid
+- tag value client.CreatedContextRpc.terminal_pid
+- tag value client.CreatedContextRpc.terminal_pid
+- message client.FinishedContextRpc
+- message settings client.FinishedContextRpc
+- tag value client.FinishedContextRpc
+- field client.FinishedContextRpc.context_id
+- tag value client.FinishedContextRpc.context_id
+- field client.FinishedContextRpc.failed
+- tag value client.FinishedContextRpc.failed
+- message client.ContextEvaluatedRpc
+- message settings client.ContextEvaluatedRpc
+- tag value client.ContextEvaluatedRpc
+- field client.ContextEvaluatedRpc.context_id
+- tag value client.ContextEvaluatedRpc.context_id
+- field client.ContextEvaluatedRpc.failed
+- tag value client.ContextEvaluatedRpc.failed
+- field client.ContextEvaluatedRpc.message
+- tag value client.ContextEvaluatedRpc.message
+- field client.ContextEvaluatedRpc.has_value
+- tag value client.ContextEvaluatedRpc.has_value
+- field client.ContextEvaluatedRpc.value
+- tag value client.ContextEvaluatedRpc.value
+- message client.DisposedContextRpc
+- message settings client.DisposedContextRpc
+- tag value client.DisposedContextRpc
+- field client.DisposedContextRpc.context_id
+- tag value client.DisposedContextRpc.context_id
+- message client.CreatedBuildRpc
+- message settings client.CreatedBuildRpc
+- tag value client.CreatedBuildRpc
+- field client.CreatedBuildRpc.build_id
+- tag value client.CreatedBuildRpc.build_id
+- message client.AddedResourceToBuildRpc
+- message settings client.AddedResourceToBuildRpc
+- tag value client.AddedResourceToBuildRpc
+- field client.AddedResourceToBuildRpc.build_id
+- tag value client.AddedResourceToBuildRpc.build_id
+- message client.AddedScriptToBuildRpc
+- message settings client.AddedScriptToBuildRpc
+- tag value client.AddedScriptToBuildRpc
+- field client.AddedScriptToBuildRpc.build_id
+- tag value client.AddedScriptToBuildRpc.build_id
+- message client.BuildStateClientRpc
+- message settings client.BuildStateClientRpc
+- tag value client.BuildStateClientRpc
+- field client.BuildStateClientRpc.build_id
+- tag value client.BuildStateClientRpc.build_id
+- field client.BuildStateClientRpc.state
+- tag value client.BuildStateClientRpc.state
+- field client.BuildStateClientRpc.error_message
+- tag value client.BuildStateClientRpc.error_message
+- field client.BuildStateClientRpc.output
+- tag value client.BuildStateClientRpc.output
+- message client.BuildFinishedRpc
+- message settings client.BuildFinishedRpc
+- tag value client.BuildFinishedRpc
+- field client.BuildFinishedRpc.build_id
+- tag value client.BuildFinishedRpc.build_id
+- field client.BuildFinishedRpc.state
+- tag value client.BuildFinishedRpc.state
+- field client.BuildFinishedRpc.error_message
+- tag value client.BuildFinishedRpc.error_message
+- field client.BuildFinishedRpc.output
+- tag value client.BuildFinishedRpc.output
+- message client.DisposedBuildRpc
+- message settings client.DisposedBuildRpc
+- tag value client.DisposedBuildRpc
+- field client.DisposedBuildRpc.build_id
+- tag value client.DisposedBuildRpc.build_id
+- field client.DisposedBuildRpc.dispose_success
+- tag value client.DisposedBuildRpc.dispose_success
+- field client.DisposedBuildRpc.state
+- tag value client.DisposedBuildRpc.state
+- field client.DisposedBuildRpc.error_message
+- tag value client.DisposedBuildRpc.error_message
+- field client.DisposedBuildRpc.output
+- tag value client.DisposedBuildRpc.output
+~ tag value provider.AcceptMissionCTFServerRpc.window_pid
+~ tag value provider.RateCTFServerRpc.window_pid
+~ tag value provider.GetMissionsCTFServerRpc.window_pid
+~ tag value provider.DeleteStorageHwServerRpc.window_pid
+~ tag value provider.UpdateNetSpeedServerRpc.window_pid
+~ tag value provider.DeleteNetworkServerRpc.window_pid
+~ tag value provider.GetRentalServersIPs.window_pid
+~ tag value provider.RestoreRentedPayServerRpc.window_pid
+~ tag value provider.CancelTradeServerRpc.window_pid
+~ tag value provider.PublishOfferServerRpc.window_pid
+~ tag value provider.GetStocksInfoRpc.window_pid
+~ tag value provider.CreateInviteLinkServerRpc.chat_pid
+~ tag value provider.JoinGuildServerRpc.chat_pid
+~ tag value provider.AcceptGuildInviteServerRpc.chat_pid
+~ tag value provider.RegisterGuildServerRpc.chat_pid
+~ tag value provider.GuildInfoServerRpc.chat_pid
+~ tag value provider.SendChatMSgServerRpc.pid
+~ tag value provider.SendPrivateMsgServerRpc.pid
+~ tag value provider.NickNameServerRpc.pid
+~ tag value provider.JoinChannelChatServerRpc.pid
+~ tag value provider.CloseChatTabServerRpc.pid
+~ tag value provider.ExitGuildServerRpc.pid
+~ tag value provider.ModifyLogServerRpc.window_pid
+~ tag value provider.GetLogFileServerRpc.window_pid
+~ tag value provider.FileCapServerRpc.terminal_pid
+~ tag value provider.CancelDecipherServerRpc.terminal_pid
+~ tag value provider.EndDecipherServerRpc.terminal_pid
+~ tag value provider.CheckIniErrorServerRpc.window_pid
+~ tag value provider.SendMailServerRpc.window_pid
+~ tag value provider.DeleteMailServerRpc.window_pid
+~ tag value provider.ChangeSpamFilterServerRpc.window_pid
+~ tag value provider.CreateMailConfigServerRpc.window_pid
+~ tag value provider.ReadMailServerRpc.window_pid
+~ tag value provider.LoginMailServerRpc.window_pid
+~ tag value provider.DelMailBlackListServerRpc.window_pid
+~ tag value provider.AddMailBlackListServerRpc.window_pid
+~ tag value provider.RemoveRoleUserServerRpc.pid
+~ tag value provider.RemoveRoleGuildServerRpc.pid
+~ tag value provider.UnMuteChatUserServerRpc.pid
+~ tag value provider.MuteChatUserServerRpc.pid
+~ tag value provider.CheckChatUserServerRpc.pid
+~ tag value provider.KickUserGuildServerRpc.chat_pid
+~ tag value provider.AddRoleUserServerRpc.chat_pid
+~ tag value provider.UpdateFichaServerRpc.window_pid
+~ tag value provider.LeerFichaServerRpc.window_pid
+~ tag value provider.RemoveFichaServerRpc.window_pid
+~ tag value provider.ConfigLanServerRpc.window_pid
+~ tag value provider.RestoreNetworkOrigServerRpc.window_pid
+~ tag value provider.AddRoleGuildServerRpc.chat_pid
+~ tag value provider.EditRoleServerRpc.chat_pid
+~ tag value provider.RemoveFileServerRpc.terminal_pid
+~ tag value provider.GetUsersServerRpc.local_pid
+~ tag value provider.BankTransactionServerRpc.window_pid
+~ tag value provider.ScanLanServerRpc.window_pid
+~ tag value provider.DeleteRouterEntriesServerRpc.window_pid
+~ tag value provider.InputUserServerRpc.terminal_pid
+~ tag value provider.GetPDFServerRpc.window_pid
+~ tag value provider.EmptyTrashServerRpc.window_pid
+~ tag value provider.FolderContentsTrashServerRpc.window_pid
+~ tag value provider.CrearArchivoServerRpc.terminal_pid
+~ tag value provider.ModifyFileServerRpc.window_pid
+~ tag value provider.GetImgFileServerRpc.window_pid
+~ tag value provider.BuildScriptServerRpc.terminal_pid
+~ tag value provider.ScanIPServerRpc.window_pid
+~ tag value provider.AddMapAccountServerRpc.window_pid
+~ tag value provider.RemoveMapAccountServerRpc.window_pid
+~ tag value provider.SaveRouterConfigServerRpc.window_pid
+~ tag value provider.GetSettingsServerRpc.window_pid
+~ tag value provider.InstallHardwareServerRpc.window_pid
+~ tag value provider.CheckStorageHardwareServerRpc.window_pid
+~ tag value provider.ExploitReportServerRpc.window_pid
+~ tag value provider.CancelDownloadServerRpc.window_pid
+~ tag value provider.BuyItemServerRpc.window_pid
+~ tag value provider.DownloadAttachMailServerRpc.window_pid
+~ tag value provider.CheckMoveFileServerRpc.window_pid
+~ tag value provider.CreaThemeFileServerRpc.window_pid
+~ tag value provider.GetExploitListServerRpc.window_pid
+~ tag value provider.CheckScpUploadServerRpc.window_pid
+~ tag value provider.EndDownloadServerRpc.window_pid
+~ tag value provider.SaveRouterFwServerRpc.window_pid
+~ tag value provider.RenameFicheroServerRpc.terminal_pid
+~ tag value provider.CrearCarpetaServerRpc.terminal_pid
+~ tag value provider.DeleteFwEntriesServerRpc.window_pid
+~ tag value provider.ReportCrimeServerRpc.window_pid
+~ tag value provider.BuyItemHwServerRpc.window_pid
+~ tag value provider.GetLocalWebContentServerRpc.window_pid
+~ tag value provider.AddBookmarkServerRpc.window_pid
+~ tag value provider.DeleteBookmarkServerRpc.window_pid
+~ tag value provider.UpdateSettingsFichaServerRpc.window_pid
+~ tag value provider.LoginBankServerRpc.window_pid
+~ tag value provider.RegisterMailServerRpc.window_pid
+~ tag value provider.RegisterBankServerRpc.window_pid
+~ tag value provider.RentServerServerRpc.window_pid
+~ tag value provider.RentISPServerRpc.window_pid
+~ tag value provider.GetMissionsServerRpc.window_pid
+~ tag value provider.AdminMonitorServerRpc.monitor_pid
+~ tag value provider.ShowItemsShopServerRpc.window_pid
+~ tag value provider.AccessWebServerRpc.window_pid
+~ tag value provider.SearchWebServerRpc.window_pid
+~ tag value provider.GetConfigFileServerRpc.window_pid
+~ tag value provider.PrepareCommandServerRpc.terminal_pid
+~ tag value provider.ApplyLanServerRpc.window_pid
+~ tag value provider.FolderContentsServerRpc.window_pid
+~ tag value provider.CancelScriptServerRpc.terminal_pid
+~ tag value provider.AutoCompleteServerRpc.terminal_pid
+~ tag value provider.CatServerRpc.terminal_pid
+~ tag value provider.CreateCTFAccountServerRpc.window_pid
+~ tag value provider.CreateCTFServerRpc.window_pid
+~ tag value provider.PublishCTFServerRpc.window_pid
+~ tag value provider.DeleteCTFServerRpc.window_pid
+~ tag value provider.LockMissionCTF.window_pid
+~ tag value provider.GetConfigDataPlayerServerRpc.window_pid
+~ tag value provider.SearchManualDeviceServerRpc.window_pid
+~ tag value provider.GetStocksCompServerRpc.window_pid
+~ tag value provider.PurchaseStockServerRpc.window_pid
+~ tag value provider.RemoveStocksOfferServerRpc.window_pid
+~ tag value provider.GetCompaniesForHiringServerRpc.window_pid
+~ tag value provider.GetNpcsForHiringServerRpc.window_pid
+~ tag value provider.HireNpcServerRpc.window_pid
+~ tag value provider.FireNpcServerRpc.window_pid
+~ tag value provider.WithDrawStocksServerRpc.window_pid
+~ tag value provider.SellHardwareServerRpc.window_pid
+~ tag value provider.CreateSymLinkServerRpc.window_pid
+~ tag value provider.GetRumorServerRpc.window_pid
+~ tag value provider.BackupNetworkServerRpc.window_pid
+~ tag value provider.RestoreNetworkServerRpc.window_pid
+~ tag value provider.GetOfferDebugToolsCredsServerRpc.window_pid
+~ tag value provider.BuyDebugToolsCredsServerRpc.window_pid
+~ tag value provider.SellDebugToolsCredsServerRpc.window_pid
+~ tag value provider.ModifyBankLogServerRpc.window_pid
+~ tag value provider.GetConfigClockPhoneServerRpc.window_pid
+~ tag value provider.ModifyClockPhoneServerRpc.window_pid
+~ tag value provider.PurchaseStockHwServerRpc.window_pid
+~ tag value provider.PrepareTerminalServerRpc.terminal_pid
+~ tag value provider.HireAdminRentalServerRpc.window_pid
+~ tag value provider.FireAdminRentalServerRpc.window_pid
+~ tag value provider.UpdatePermissionsFileServerRpc.window_pid
+~ tag value provider.UpdateOwnerFileServerRpc.window_pid
+~ tag value provider.UpdateGroupFileServerRpc.window_pid
+~ tag value provider.GetGuildBankInfoServerRpc.chat_pid
+~ tag value provider.BuyGuildPerkServerRpc.chat_pid
+~ tag value provider.GetGuildRankingServerRpc.chat_pid
+~ tag value provider.GetAdminCompanyCompaniesServerRpc.window_pid
+~ tag value provider.AdminCompanyNetworkServerRpc.window_pid
+~ tag value provider.AdminCompanyOpenRshellServerRpc.window_pid
+~ tag value provider.AdminCompanySetAdminRestoreServerRpc.window_pid
+~ tag value provider.AdminCompanyUpdateNetSpeedServerRpc.window_pid
+~ tag value provider.GetNewsServerRpc.window_pid
+~ tag value provider.DonateGuildBankServerRpc.chat_pid
+~ tag value provider.HireCrownShieldServerRpc.chat_pid
+~ tag value provider.ReturnStocksToCompanyServerRpc.window_pid
++ field provider.CreateContextRpc.profile
++ tag value provider.CreateContextRpc.profile
++ field provider.CreateContextRpc.profile_lines
++ tag value provider.CreateContextRpc.profile_lines
++ field provider.CreateContextRpc.capture_width
++ tag value provider.CreateContextRpc.capture_width
++ field provider.CreateContextRpc.capture_height
++ tag value provider.CreateContextRpc.capture_height
++ field provider.CreateContextRpc.capture_frames
++ tag value provider.CreateContextRpc.capture_frames
++ field provider.CreateContextRpc.has_terminal_extension
++ tag value provider.CreateContextRpc.has_terminal_extension
++ message provider.DeploySessionRpc
++ message settings provider.DeploySessionRpc
++ tag value provider.DeploySessionRpc
++ field provider.DeploySessionRpc.session_id
++ tag value provider.DeploySessionRpc.session_id
++ field provider.DeploySessionRpc.script
++ tag value provider.DeploySessionRpc.script
++ field provider.DeploySessionRpc.arguments
++ tag value provider.DeploySessionRpc.arguments
++ field provider.DeploySessionRpc.title
++ tag value provider.DeploySessionRpc.title
++ tag value provider.DeploySessionRpc.title
++ message provider.DeployInputRpc
++ message settings provider.DeployInputRpc
++ tag value provider.DeployInputRpc
++ field provider.DeployInputRpc.session_id
++ tag value provider.DeployInputRpc.session_id
++ field provider.DeployInputRpc.input
++ tag value provider.DeployInputRpc.input
++ message provider.DisposeDeploySessionRpc
++ message settings provider.DisposeDeploySessionRpc
++ tag value provider.DisposeDeploySessionRpc
++ field provider.DisposeDeploySessionRpc.session_id
++ tag value provider.DisposeDeploySessionRpc.session_id
+~ message provider.HealthCheckRpc
++ message provider.CaptureTerminalRpc
++ message settings provider.CaptureTerminalRpc
++ tag value provider.CaptureTerminalRpc
++ field provider.CaptureTerminalRpc.context_id
++ tag value provider.CaptureTerminalRpc.context_id
++ field provider.CaptureTerminalRpc.width
++ tag value provider.CaptureTerminalRpc.width
++ field provider.CaptureTerminalRpc.height
++ tag value provider.CaptureTerminalRpc.height
++ message provider.TerminalFrameConfigRpc
++ message settings provider.TerminalFrameConfigRpc
++ tag value provider.TerminalFrameConfigRpc
++ field provider.TerminalFrameConfigRpc.context_id
++ tag value provider.TerminalFrameConfigRpc.context_id
++ field provider.TerminalFrameConfigRpc.width
++ tag value provider.TerminalFrameConfigRpc.width
++ field provider.TerminalFrameConfigRpc.height
++ tag value provider.TerminalFrameConfigRpc.height
++ field provider.TerminalFrameConfigRpc.is_enabled
++ tag value provider.TerminalFrameConfigRpc.is_enabled
++ message provider.TerminalImageCapabilityRpc
++ message settings provider.TerminalImageCapabilityRpc
++ tag value provider.TerminalImageCapabilityRpc
++ message provider.ProfileCapabilityRpc
++ message settings provider.ProfileCapabilityRpc
++ tag value provider.ProfileCapabilityRpc
++ message provider.TerminalSizeRpc
++ message settings provider.TerminalSizeRpc
++ tag value provider.TerminalSizeRpc
++ message provider.TerminalKeysRpc
++ message settings provider.TerminalKeysRpc
++ tag value provider.TerminalKeysRpc
++ field provider.TerminalKeysRpc.context_id
++ tag value provider.TerminalKeysRpc.context_id
++ field provider.TerminalKeysRpc.poll_input
++ tag value provider.TerminalKeysRpc.poll_input
++ field provider.TerminalKeysRpc.has_poll_input
++ tag value provider.TerminalKeysRpc.has_poll_input
++ field provider.TerminalKeysRpc.has_key_state
++ tag value provider.TerminalKeysRpc.has_key_state
++ field provider.TerminalKeysRpc.presses
++ tag value provider.TerminalKeysRpc.presses
++ field provider.TerminalKeysRpc.active_keys
++ tag value provider.TerminalKeysRpc.active_keys
++ field provider.TerminalKeysRpc.repeat_keys
++ tag value provider.TerminalKeysRpc.repeat_keys
++ tag value provider.TerminalKeysRpc.repeat_keys
++ field provider.TerminalKeysRpc.release_delays
++ tag value provider.TerminalKeysRpc.release_delays
++ tag value provider.TerminalKeysRpc.release_delays
++ message provider.GuiEventServerRpc
++ message settings provider.GuiEventServerRpc
++ tag value provider.GuiEventServerRpc
++ field provider.GuiEventServerRpc.terminal_pid
++ tag value provider.GuiEventServerRpc.terminal_pid
++ field provider.GuiEventServerRpc.window_id
++ tag value provider.GuiEventServerRpc.window_id
++ field provider.GuiEventServerRpc.widget_id
++ tag value provider.GuiEventServerRpc.widget_id
++ field provider.GuiEventServerRpc.event_type
++ tag value provider.GuiEventServerRpc.event_type
++ field provider.GuiEventServerRpc.values
++ tag value provider.GuiEventServerRpc.values
+~ tag value client.SendTerminalWaitingClientRpc.window_pid
+~ tag value client.SendMissionsCTFClientRpc.window_pid
+~ tag value client.ResumeRecordClientRpc.window_pid
+~ tag value client.InviteLinkClientRpc.window_pid
+~ tag value client.NickNameClientRpc.window_pid
+~ tag value client.ExitGuildClientRpc.window_pid
+~ tag value client.SendChatLogClientRpc.window_pid
+~ tag value client.CheckInicioClientRpc.window_pid
+~ tag value client.UpdateMailClientRpc.window_pid
+~ tag value client.LeerFichaClientRpc.window_pid
+~ tag value client.ConfigLanClientRpc.window_pid
+~ tag value client.ResumeTransactionClientRpc.window_pid
+~ tag value client.ErrorTransactionClientRpc.window_pid
+~ tag value client.ScanLanClientRpc.window_pid
+~ tag value client.SendPDFClientRpc.window_pid
+~ tag value client.SendImageClientRpc.window_pid
+~ tag value client.ScanIPClientRpc.window_pid
+~ tag value client.MapComputerAddClientRpc.window_pid
+~ tag value client.HardwareReadyClientRpc.window_pid
+~ tag value client.CheckStoreHardwareClientRpc.window_pid
+~ tag value client.ShowNotificationClientRpc.window_pid
+~ tag value client.SendExploitsShopClientRpc.window_pid
+~ tag value client.CustomMessageClientRpc.window_pid
+~ tag value client.EndDownloadClientRpc.window_pid
+~ tag value client.SendRouterFirewallClientRpc.window_pid
+~ tag value client.SendLocalWebClientRpc.window_pid
+~ tag value client.PlayerLoginBankClientRpc.window_pid
+~ tag value client.ResumeRegMailClientRpc.window_pid
+~ tag value client.ResumeRegistroClientRpc.window_pid
+~ tag value client.ShowMessageClientRpc.window_pid
+~ tag value client.SendMissionsInfoClientRpc.window_pid
+~ tag value client.AdminMonitorClientRpc.monitor_pid
+~ tag value client.FilesShopClientRpc.window_pid
+~ tag value client.SendRouterConfigClientRpc.window_pid
+~ tag value client.AcessWebClientRpc.window_pid
+~ tag value client.AccessCctvClientRpc.window_pid
+~ tag value client.ShowCctvPassClientRpc.window_pid
+~ tag value client.ResumeSearchWebClientRpc.window_pid
+~ tag value client.SuccessWindowClientRpc.window_pid
+~ tag value client.SendTextClientRpc.window_pid
+~ tag value client.CloseConnectionClientRpc.terminal_pid
+~ tag value client.SendCommandClientRpc.terminal_pid
+~ tag value client.CdTerminalClientRpc.terminal_pid
+~ tag value client.SendOutputClientRpc.window_pid
+~ tag value client.CancelCommandClientRpc.window_pid
+~ tag value client.CancelClientCommandClientRpc.terminal_pid
+~ tag value client.SendFileSizeClientRpc.pid_running
+~ tag value client.FailedDiskClientRpc.window_pid
+~ tag value client.DecipherTimeClientRpc.serial_terminals
+~ tag value client.FailedProcessClientRpc.window_pid
+~ tag value client.ClearScreenClientRpc.terminal_pid
+~ tag value client.InputSentClientRpc.window_pid
+~ tag value client.PrintSentClientRpc.window_pid
+~ tag value client.CloseProgramClientRpc.pid
+~ tag value client.EndDecipherClientRpc.terminal_pid
+~ tag value client.RoutersCercanosClientRpc.terminal_pid
+~ tag value client.PlayerRecibeMailClientRpc.is_sender_copy
+~ tag value client.SendPrevIpClientRpc.window_pid
+~ tag value client.UpdateWindowClientRpc.window_pid
+~ tag value client.AutoCompleteClientRpc.terminal_pid
+~ tag value client.BrowserCTFClientRpc.window_pid
+~ tag value client.RegCTFAccountClientRpc.window_pid
+~ tag value client.TrafficNetLinkClientRpc.window_pid
+~ tag value client.TrafficNetLocClientRpc.window_pid
+~ tag value client.SendManualDeviceClientRpc.window_pid
+~ tag value client.SendStockCompClientRpc.window_pid
+~ tag value client.GetCompaniesForHiringClientRpc.window_pid
+~ tag value client.GetNpcsForHiringClientRpc.window_pid
+~ tag value client.SendDebugToolsOfferClientRpc.window_pid
+~ tag value client.SendBankLogClientRpc.window_pid
+~ tag value client.SendConfigClockPhoneClientRpc.window_pid
+~ tag value client.UpdateTerminalRemoteClientRpc.window_pid
+~ tag value client.SendRebootClientRpc.terminal_pid
+~ tag value client.CloseWindowsClientRpc.pids
+~ tag value client.SendChatHistClientRpc.window_pid
+~ tag value client.SetPollInputModeClientRpc.window_pid
+~ tag value client.SendGuildRankingClientRpc.window_pid
+~ tag value client.AdminCompanyRestoreClientRpc.window_pid
++ message client.ContextCreationRpc
++ message settings client.ContextCreationRpc
++ tag value client.ContextCreationRpc
++ field client.ContextCreationRpc.context_id
++ tag value client.ContextCreationRpc.context_id
++ field client.ContextCreationRpc.terminal_pid
++ tag value client.ContextCreationRpc.terminal_pid
++ tag value client.ContextCreationRpc.terminal_pid
++ field client.ContextCreationRpc.streaming_modes
++ tag value client.ContextCreationRpc.streaming_modes
++ tag value client.ContextCreationRpc.streaming_modes
++ message client.ContextCompletionRpc
++ message settings client.ContextCompletionRpc
++ tag value client.ContextCompletionRpc
++ field client.ContextCompletionRpc.context_id
++ tag value client.ContextCompletionRpc.context_id
++ field client.ContextCompletionRpc.is_failed
++ tag value client.ContextCompletionRpc.is_failed
++ field client.ContextCompletionRpc.covered_microseconds
++ tag value client.ContextCompletionRpc.covered_microseconds
++ tag value client.ContextCompletionRpc.covered_microseconds
++ message client.ContextEvaluationRpc
++ message settings client.ContextEvaluationRpc
++ tag value client.ContextEvaluationRpc
++ field client.ContextEvaluationRpc.context_id
++ tag value client.ContextEvaluationRpc.context_id
++ field client.ContextEvaluationRpc.is_failed
++ tag value client.ContextEvaluationRpc.is_failed
++ field client.ContextEvaluationRpc.message
++ tag value client.ContextEvaluationRpc.message
++ field client.ContextEvaluationRpc.has_value
++ tag value client.ContextEvaluationRpc.has_value
++ field client.ContextEvaluationRpc.value
++ tag value client.ContextEvaluationRpc.value
++ message client.ContextDisposalRpc
++ message settings client.ContextDisposalRpc
++ tag value client.ContextDisposalRpc
++ field client.ContextDisposalRpc.context_id
++ tag value client.ContextDisposalRpc.context_id
++ field client.ContextDisposalRpc.covered_microseconds
++ tag value client.ContextDisposalRpc.covered_microseconds
++ tag value client.ContextDisposalRpc.covered_microseconds
++ message client.DeployPromptRpc
++ message settings client.DeployPromptRpc
++ tag value client.DeployPromptRpc
++ field client.DeployPromptRpc.session_id
++ tag value client.DeployPromptRpc.session_id
++ field client.DeployPromptRpc.line
++ tag value client.DeployPromptRpc.line
++ message client.DeployCompletionRpc
++ message settings client.DeployCompletionRpc
++ tag value client.DeployCompletionRpc
++ field client.DeployCompletionRpc.session_id
++ tag value client.DeployCompletionRpc.session_id
++ field client.DeployCompletionRpc.error_message
++ tag value client.DeployCompletionRpc.error_message
++ field client.DeployCompletionRpc.output
++ tag value client.DeployCompletionRpc.output
++ message client.DeployProgressRpc
++ message settings client.DeployProgressRpc
++ tag value client.DeployProgressRpc
++ field client.DeployProgressRpc.session_id
++ tag value client.DeployProgressRpc.session_id
++ field client.DeployProgressRpc.line
++ tag value client.DeployProgressRpc.line
+~ message client.StatusRpc
+~ message client.InvalidAction
++ message client.TerminalImageRpc
++ message settings client.TerminalImageRpc
++ tag value client.TerminalImageRpc
++ field client.TerminalImageRpc.context_id
++ tag value client.TerminalImageRpc.context_id
++ field client.TerminalImageRpc.time_microseconds
++ tag value client.TerminalImageRpc.time_microseconds
++ field client.TerminalImageRpc.png
++ tag value client.TerminalImageRpc.png
++ field client.TerminalImageRpc.error_message
++ tag value client.TerminalImageRpc.error_message
++ message client.TerminalFrameRpc
++ message settings client.TerminalFrameRpc
++ tag value client.TerminalFrameRpc
++ field client.TerminalFrameRpc.context_id
++ tag value client.TerminalFrameRpc.context_id
++ field client.TerminalFrameRpc.time_microseconds
++ tag value client.TerminalFrameRpc.time_microseconds
++ field client.TerminalFrameRpc.layout_microseconds
++ tag value client.TerminalFrameRpc.layout_microseconds
++ tag value client.TerminalFrameRpc.layout_microseconds
++ field client.TerminalFrameRpc.character_count
++ tag value client.TerminalFrameRpc.character_count
++ tag value client.TerminalFrameRpc.character_count
++ field client.TerminalFrameRpc.extension_microseconds
++ tag value client.TerminalFrameRpc.extension_microseconds
++ tag value client.TerminalFrameRpc.extension_microseconds
++ field client.TerminalFrameRpc.command_character_count
++ tag value client.TerminalFrameRpc.command_character_count
++ tag value client.TerminalFrameRpc.command_character_count
++ field client.TerminalFrameRpc.show_count
++ tag value client.TerminalFrameRpc.show_count
++ tag value client.TerminalFrameRpc.show_count
++ field client.TerminalFrameRpc.png
++ tag value client.TerminalFrameRpc.png
++ tag value client.TerminalFrameRpc.png
++ field client.TerminalFrameRpc.capture_microseconds
++ tag value client.TerminalFrameRpc.capture_microseconds
++ tag value client.TerminalFrameRpc.capture_microseconds
++ message client.TerminalImageSupportRpc
++ message settings client.TerminalImageSupportRpc
++ tag value client.TerminalImageSupportRpc
++ field client.TerminalImageSupportRpc.version
++ tag value client.TerminalImageSupportRpc.version
++ field client.TerminalImageSupportRpc.graphics_available
++ tag value client.TerminalImageSupportRpc.graphics_available
++ message client.ProfileSupportRpc
++ message settings client.ProfileSupportRpc
++ tag value client.ProfileSupportRpc
++ field client.ProfileSupportRpc.version
++ tag value client.ProfileSupportRpc.version
++ message client.TerminalSizeReportRpc
++ message settings client.TerminalSizeReportRpc
++ tag value client.TerminalSizeReportRpc
++ field client.TerminalSizeReportRpc.default_width
++ tag value client.TerminalSizeReportRpc.default_width
++ field client.TerminalSizeReportRpc.default_height
++ tag value client.TerminalSizeReportRpc.default_height
++ field client.TerminalSizeReportRpc.maximum_width
++ tag value client.TerminalSizeReportRpc.maximum_width
++ field client.TerminalSizeReportRpc.maximum_height
++ tag value client.TerminalSizeReportRpc.maximum_height
++ field client.TerminalSizeReportRpc.open_width
++ tag value client.TerminalSizeReportRpc.open_width
++ field client.TerminalSizeReportRpc.open_height
++ tag value client.TerminalSizeReportRpc.open_height
++ message client.ContextProfileRpc
++ message settings client.ContextProfileRpc
++ tag value client.ContextProfileRpc
++ field client.ContextProfileRpc.context_id
++ tag value client.ContextProfileRpc.context_id
++ field client.ContextProfileRpc.entries
++ tag value client.ContextProfileRpc.entries
++ field client.ContextProfileRpc.lines
++ tag value client.ContextProfileRpc.lines
++ tag value client.ContextProfileRpc.lines
++ message client.ContextWorkRpc
++ message settings client.ContextWorkRpc
++ tag value client.ContextWorkRpc
++ field client.ContextWorkRpc.context_id
++ tag value client.ContextWorkRpc.context_id
++ field client.ContextWorkRpc.work_microseconds
++ tag value client.ContextWorkRpc.work_microseconds
++ message client.ContextErrorRpc
++ message settings client.ContextErrorRpc
++ tag value client.ContextErrorRpc
++ field client.ContextErrorRpc.context_id
++ tag value client.ContextErrorRpc.context_id
++ field client.ContextErrorRpc.message
++ tag value client.ContextErrorRpc.message
++ field client.ContextErrorRpc.filepath
++ tag value client.ContextErrorRpc.filepath
++ field client.ContextErrorRpc.line_num
++ tag value client.ContextErrorRpc.line_num
++ message client.RequestRefusalRpc
++ message settings client.RequestRefusalRpc
++ tag value client.RequestRefusalRpc
++ field client.RequestRefusalRpc.request
++ tag value client.RequestRefusalRpc.request
++ field client.RequestRefusalRpc.key
++ tag value client.RequestRefusalRpc.key
++ field client.RequestRefusalRpc.reason
++ tag value client.RequestRefusalRpc.reason
++ message client.TerminalKeyCaptureRpc
++ message settings client.TerminalKeyCaptureRpc
++ tag value client.TerminalKeyCaptureRpc
++ field client.TerminalKeyCaptureRpc.context_id
++ tag value client.TerminalKeyCaptureRpc.context_id
++ field client.TerminalKeyCaptureRpc.has_key_capture
++ tag value client.TerminalKeyCaptureRpc.has_key_capture
++ message client.GuiOpsClientRpc
++ message settings client.GuiOpsClientRpc
++ tag value client.GuiOpsClientRpc
++ field client.GuiOpsClientRpc.zip_ops
++ tag value client.GuiOpsClientRpc.zip_ops
++ field client.GuiOpsClientRpc.window_pid
++ tag value client.GuiOpsClientRpc.window_pid
++ tag value client.GuiOpsClientRpc.window_pid
++ message client.SessionChangeRpc
++ message settings client.SessionChangeRpc
++ tag value client.SessionChangeRpc
++ field client.SessionChangeRpc.has_player_client
++ tag value client.SessionChangeRpc.has_player_client
++ field client.SessionChangeRpc.is_single_player
++ tag value client.SessionChangeRpc.is_single_player
++ field client.SessionChangeRpc.plugin_version
++ tag value client.SessionChangeRpc.plugin_version
++ field client.SessionChangeRpc.game_version
++ tag value client.SessionChangeRpc.game_version
++ const DEFAULT_PORT
++ enum GuiEventType
++ member GuiEventType.Click
++ member GuiEventType.Close
++ member GuiEventType.Submit
++ member GuiEventType.Change
+
+migration
+rename message client.ContextCreationRpc from CreatedContextRpc
+rename message client.ContextCompletionRpc from FinishedContextRpc
+rename message client.ContextEvaluationRpc from ContextEvaluatedRpc
+rename message client.ContextDisposalRpc from DisposedContextRpc
+up
+down unavailable

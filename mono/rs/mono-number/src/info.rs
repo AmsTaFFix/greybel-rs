@@ -27,7 +27,7 @@ pub(crate) struct NumberFormatInfo {
     pub(crate) percent_negative_pattern: usize,
 }
 
-pub(crate) const INVARIANT: NumberFormatInfo = NumberFormatInfo {
+pub(crate) const INVARIANT_INFO: NumberFormatInfo = NumberFormatInfo {
     positive_sign: "+",
     negative_sign: "-",
     nan_symbol: "NaN",

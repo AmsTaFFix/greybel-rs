@@ -1,6 +1,3 @@
-//! Web domains and the names addresses spell (`IpGenerator`, `Networking.GetDomainWeb`,
-//! `StringExtensions.CleanDomainName`).
-
 use mono_random::Random;
 
 use crate::{WorldSeed, is_reserved_ip};
@@ -10,28 +7,23 @@ const VOWELS: &[u8] = b"aeiou";
 const CONSONANTS_LABEL: &str = "ip-name-consonants-v1";
 const VOWELS_LABEL: &str = "ip-name-vowels-v1";
 
-/// Prefix for map web addresses (`ServerMap.RouterNode`).
 pub const WEB_PREFIX: &str = "www.";
-/// Top-level domains a network can have (`Networking.GetDomainWeb`).
 pub const TOP_LEVEL_DOMAINS: &[&str] = &["com", "net", "org", "info"];
-/// World-seed label of the router node that draws a network's top-level domain (`ServerMap.RouterNode`).
 pub const ROUTER_NODE_LABEL: &str = "router-node-v1";
 
-/// Returns the domain of the network at `public_ip`, without `www.` (`ServerMap.RouterNode`,
-/// `IpGenerator.GetDomainName`): the address encoded as a name and a top-level domain drawn from the
-/// router node's seed.
 #[must_use]
-pub fn network_domain(seed: &WorldSeed, public_ip: &str) -> String {
+pub fn generate_network_domain(seed: &WorldSeed, public_ip: &str) -> String {
     let value = public_ip.parse::<std::net::Ipv4Addr>().map_or(0, u32::from);
     let mut random = Random::new(seed.derive_int(ROUTER_NODE_LABEL, &[public_ip]));
 
-    web_domain(&LetterTableSet::of(seed).name_of(value), &mut random)
+    generate_web_domain(
+        &LetterTableSet::from_seed(seed).encode_name(value),
+        &mut random,
+    )
 }
 
-/// Lowercases `name` and appends a top-level domain drawn from `random`
-/// (`Networking.GetDomainWeb`).
 #[must_use]
-pub fn web_domain(name: &str, random: &mut Random) -> String {
+pub fn generate_web_domain(name: &str, random: &mut Random) -> String {
     format!(
         "{}.{}",
         name.to_lowercase(),
@@ -39,11 +31,9 @@ pub fn web_domain(name: &str, random: &mut Random) -> String {
     )
 }
 
-/// Decodes `domain` using world letter tables (`IpGenerator.UniqueNameToIP`). Returns `None` for
-/// invalid, reserved, or mismatched addresses.
 #[must_use]
-pub fn unique_name_to_ip(seed: &WorldSeed, domain: &str) -> Option<String> {
-    let tables = LetterTableSet::of(seed);
+pub fn decode_unique_name(seed: &WorldSeed, domain: &str) -> Option<String> {
+    let tables = LetterTableSet::from_seed(seed);
     let name = clean_domain_name(domain);
     let mut value = 0_u32;
     let mut consonant = name.encode_utf16().count() % 2 == 1;
@@ -64,11 +54,9 @@ pub fn unique_name_to_ip(seed: &WorldSeed, domain: &str) -> Option<String> {
 
     let address = std::net::Ipv4Addr::from(value).to_string();
 
-    (!is_reserved_ip(&address) && tables.name_of(value) == name).then_some(address)
+    (!is_reserved_ip(&address) && tables.encode_name(value) == name).then_some(address)
 }
 
-/// Removes `.org`, `.net`, `.com`, `.info`, and `www.` from `domain`
-/// (`StringExtensions.CleanDomainName`).
 #[must_use]
 pub fn clean_domain_name(domain: &str) -> String {
     [".org", ".net", ".com", ".info", WEB_PREFIX]
@@ -76,7 +64,6 @@ pub fn clean_domain_name(domain: &str) -> String {
         .fold(domain.to_owned(), |text, part| text.replace(part, ""))
 }
 
-/// World-shuffled consonants and vowels used to encode addresses as names (`IpGenerator`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LetterTableSet {
     pub consonants: Vec<u8>,
@@ -84,18 +71,16 @@ pub struct LetterTableSet {
 }
 
 impl LetterTableSet {
-    /// Shuffles the letters by the world `seed`.
     #[must_use]
-    pub fn of(seed: &WorldSeed) -> Self {
+    pub fn from_seed(seed: &WorldSeed) -> Self {
         Self {
             consonants: shuffle_letters(CONSONANTS, seed.derive_int(CONSONANTS_LABEL, &[])),
             vowels: shuffle_letters(VOWELS, seed.derive_int(VOWELS_LABEL, &[])),
         }
     }
 
-    /// Encodes address `value` as a name ending in a consonant (`IpGenerator.IPToUniqueName`).
     #[must_use]
-    pub fn name_of(&self, mut value: u32) -> String {
+    pub fn encode_name(&self, mut value: u32) -> String {
         let mut letters = Vec::new();
         let mut consonant = true;
 
@@ -121,7 +106,7 @@ impl LetterTableSet {
     }
 }
 
-/// Sorts letters by from_seed random keys with stable ties, matching `ShuffleArray` LINQ `OrderBy`.
+/// Stable ties match LINQ `OrderBy` (`ShuffleArray`).
 fn shuffle_letters(letters: &[u8], seed: i32) -> Vec<u8> {
     let mut random = Random::new(seed);
     let mut letter_keys: Vec<(i32, u8)> = letters

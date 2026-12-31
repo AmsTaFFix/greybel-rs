@@ -1,5 +1,3 @@
-//! Daily coin-price upkeep owned by the economy domain.
-
 use std::rc::Rc;
 
 use greyhack_behaviour::SECONDS_PER_DAY;
@@ -14,7 +12,6 @@ use turso::{Connection, params};
 use crate::Market;
 use crate::storage::schema;
 
-/// Daily coin-price upkeep.
 pub struct DailyUpkeep {
     world: WorldRef,
     market: greyhack_world_modules::Dep<Market>,
@@ -34,8 +31,7 @@ impl DailyUpkeep {
         }
     }
 
-    /// Runs upkeep when this world has none and schedules the next day.
-    pub async fn ensure(&self) -> greyhack_world_core::Result<()> {
+    pub async fn ensure_schedule(&self) -> greyhack_world_core::Result<()> {
         let conn = self.world.db().connection();
         let row = fetch_value::<i64>(
             &conn,
@@ -60,7 +56,7 @@ impl DailyUpkeep {
     }
 
     async fn execute(&self) -> greyhack_world_core::Result<()> {
-        self.market.daily_upkeep().await?;
+        self.market.run_daily_upkeep().await?;
 
         let now = self.world.time_seconds();
         let next = (now / SECONDS_PER_DAY + 1).saturating_mul(SECONDS_PER_DAY);
@@ -83,7 +79,7 @@ impl Routine for DailyUpkeep {
         execute(
             conn,
             "INSERT INTO routine_daily_upkeep (routine_id) VALUES (?1)",
-            params![id.get().cast_signed()],
+            params![id.value().cast_signed()],
         )
         .await?;
 
@@ -94,7 +90,7 @@ impl Routine for DailyUpkeep {
         let row = fetch_value::<i64>(
             conn,
             "SELECT routine_id FROM routine_daily_upkeep WHERE routine_id = ?1",
-            params![id.get().cast_signed()],
+            params![id.value().cast_signed()],
         )
         .await?;
 

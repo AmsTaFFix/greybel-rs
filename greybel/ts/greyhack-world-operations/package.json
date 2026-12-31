@@ -1,6 +1,6 @@
 {
   "name": "greyhack-world-operations",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The host side of the greyhack-world-operations crate: its world protocol, to hand program runtimes a connection to the game server whose world they share",
   "license": "MIT",
   "type": "module",
@@ -21,6 +21,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "duplex-core": "^0.1.0"
+    "@typeport/duplex-channel": "^1.0.1",
+    "@typeport/duplex-core": "^1.0.1",
+    "@typeport/duplex-provider": "^1.0.1",
+    "@typeport/duplex-transport": "^1.0.1",
+    "@typeport/typecast-binary": "^1.0.1",
+    "@typeport/typedef-core": "^1.0.1"
   }
 }

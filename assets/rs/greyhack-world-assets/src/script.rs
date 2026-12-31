@@ -7,7 +7,6 @@ pub struct Script {
 }
 
 impl Script {
-    /// Returns command scripts sorted by command name.
     #[must_use]
     pub fn all() -> &'static [Self] {
         static ALL: LazyLock<Vec<Script>> = LazyLock::new(|| {

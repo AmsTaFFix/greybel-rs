@@ -1,4 +1,3 @@
-//! Tests of the window against fake game folders, through its accessibility tree.
-
+mod cli;
 mod support;
 mod window;

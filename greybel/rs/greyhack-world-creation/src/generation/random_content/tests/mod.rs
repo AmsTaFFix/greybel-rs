@@ -4,7 +4,7 @@ pub(crate) mod support;
 use greyhack_behaviour::{FileData, FileKind};
 use greyhack_world_assets::{GameTextTable, WorldItemTable};
 use mono_random::Random;
-use support::{SEEDS, all, draw, is_chat, users};
+use support::{SEEDS, draw, draw_all, is_chat, users};
 
 use super::RandomContent;
 
@@ -15,7 +15,7 @@ fn should_draw_the_same_content_for_the_same_seed() {
 
 #[test]
 fn should_put_every_file_into_the_home_of_one_account_other_than_root() {
-    for content in all(false) {
+    for content in draw_all(false) {
         let mut owners: Vec<&str> = content
             .files
             .iter()
@@ -46,10 +46,10 @@ fn should_use_root_when_it_is_the_only_account() {
 
 #[test]
 fn should_name_and_type_files_like_the_game() {
-    let items = WorldItemTable::get();
+    let items = WorldItemTable::load();
     let mut kinds = std::collections::BTreeSet::new();
 
-    for content in all(false) {
+    for content in draw_all(false) {
         for file in &content.files {
             match file.data.kind {
                 FileKind::ChatLog => {
@@ -79,7 +79,10 @@ fn should_name_and_type_files_like_the_game() {
                 other => panic!("{other:?}"),
             }
 
-            assert_eq!(file.data.size, FileData::binary_size(&file.name, false));
+            assert_eq!(
+                file.data.size,
+                FileData::calculate_binary_size(&file.name, false)
+            );
             kinds.insert(file.data.kind.code());
         }
     }
@@ -99,7 +102,7 @@ fn should_name_and_type_files_like_the_game() {
 fn should_write_chat_logs_and_documents_as_the_games_helpers_serialize_them() {
     let texts = GameTextTable::english();
 
-    for content in all(false) {
+    for content in draw_all(false) {
         for file in content
             .files
             .iter()
@@ -145,7 +148,7 @@ fn should_write_chat_logs_and_documents_as_the_games_helpers_serialize_them() {
 
 #[test]
 fn should_add_one_or_two_files_in_half_of_the_computers() {
-    let runs = all(false);
+    let runs = draw_all(false);
     let with_files = runs
         .iter()
         .filter(|content| {
@@ -178,7 +181,7 @@ fn should_add_one_or_two_files_in_half_of_the_computers() {
 
 #[test]
 fn should_skip_files_whose_name_the_home_already_holds() {
-    let all_exist = |seed: i32| {
+    let draw_with_existing_files = |seed: i32| {
         RandomContent::draw(
             &mut Random::new(seed),
             &users(),
@@ -188,10 +191,10 @@ fn should_skip_files_whose_name_the_home_already_holds() {
         )
     };
 
-    let mut skipped = 0;
+    let mut skip_count = 0;
 
     for seed in 0..SEEDS {
-        let content = all_exist(seed);
+        let content = draw_with_existing_files(seed);
 
         assert!(
             content
@@ -199,7 +202,7 @@ fn should_skip_files_whose_name_the_home_already_holds() {
                 .iter()
                 .all(|file| file.data.kind == FileKind::Image)
         );
-        skipped += usize::from(
+        skip_count += usize::from(
             draw(seed, false)
                 .files
                 .iter()
@@ -209,13 +212,13 @@ fn should_skip_files_whose_name_the_home_already_holds() {
         assert_eq!(content.mails, draw(seed, false).mails);
     }
 
-    assert!(skipped > 0);
+    assert!(skip_count > 0);
 }
 
 #[test]
 fn should_skip_a_file_named_like_one_drawn_before() {
     // With nine texts in a Neurobox network, two draws of the same document are common.
-    for content in all(true) {
+    for content in draw_all(true) {
         let mut names: Vec<&str> = content
             .files
             .iter()
@@ -232,7 +235,7 @@ fn should_skip_a_file_named_like_one_drawn_before() {
 
 #[test]
 fn should_add_images_in_three_of_ten_computers() {
-    let images = all(false)
+    let images = draw_all(false)
         .iter()
         .filter(|content| {
             content
@@ -249,8 +252,8 @@ fn should_add_images_in_three_of_ten_computers() {
 
 #[test]
 fn should_give_neurobox_networks_their_own_texts_and_neither_images_nor_mails() {
-    let items = WorldItemTable::get();
-    let runs = all(true);
+    let items = WorldItemTable::load();
+    let runs = draw_all(true);
 
     assert!(runs.iter().any(|content| !content.files.is_empty()));
 
@@ -283,16 +286,17 @@ fn should_give_neurobox_networks_their_own_texts_and_neither_images_nor_mails() 
 
 #[test]
 fn should_only_mail_conversations_of_npc_accounts() {
-    let items = WorldItemTable::get();
-    let none = RandomContent::draw(&mut Random::new(1), &users(), false, &|_, _| false, &|_| {
-        false
-    });
+    let items = WorldItemTable::load();
+    let no_persona_content =
+        RandomContent::draw(&mut Random::new(1), &users(), false, &|_, _| false, &|_| {
+            false
+        });
 
-    assert!(none.mails.is_empty());
+    assert!(no_persona_content.mails.is_empty());
 
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen_conversations = std::collections::BTreeSet::new();
 
-    for content in all(false) {
+    for content in draw_all(false) {
         assert!(content.mails.len() <= 2);
 
         for mail in content.mails {
@@ -305,7 +309,7 @@ fn should_only_mail_conversations_of_npc_accounts() {
             assert!(item.id.contains("CONV") && !item.only_file);
             assert!(["anna", "ben"].contains(&mail.user.as_str()));
 
-            let (surname, domain) = mail.receive_user.split_once('@').unwrap();
+            let (surname, domain) = mail.recipient.split_once('@').unwrap();
 
             assert!(!surname.is_empty());
             assert!(
@@ -315,10 +319,10 @@ fn should_only_mail_conversations_of_npc_accounts() {
                 "{domain}"
             );
             assert_eq!(domain, domain.to_lowercase());
-            seen.insert(mail.conversation);
+            seen_conversations.insert(mail.conversation);
         }
     }
 
-    assert!(seen.contains("CONV_CASUAL_M_01"));
-    assert!(!seen.contains("CONV_CASUAL_02"));
+    assert!(seen_conversations.contains("CONV_CASUAL_M_01"));
+    assert!(!seen_conversations.contains("CONV_CASUAL_02"));
 }

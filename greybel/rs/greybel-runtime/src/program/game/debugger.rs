@@ -1,5 +1,3 @@
-//! Handles debugger commands and evaluates expressions for game-hosted programs.
-
 use greyhack_message_hook_client::protocol::greyhack::ContextBreakpointRpc;
 use greyhack_message_hook_client::{Context, DebugValue, Evaluation, Payload};
 
@@ -8,20 +6,19 @@ use super::inspection::GameInspection;
 use crate::breakpoints::BreakpointAction;
 use crate::program::{EvaluatedText, Evaluator};
 use crate::protocol::{
-    Evaluation as ProtocolEvaluation, EvaluationFailure, Exit, InspectionFailure, SourceLocation,
-    StopNotice, StopReason, Variable,
+    Evaluation as ProtocolEvaluation, EvaluationFailure, Exit, InspectionFailure, StopNotice,
+    StopReason, Variable,
 };
 use crate::runtime::{Command, Host};
 
 impl<H: Host> GameProgram<'_, H> {
-    /// Reports stop location and reason to the editor. Passing breakpoints resume in-game without a stop notification.
     pub(super) async fn stop(&mut self, context: &Context, stop: &ContextBreakpointRpc<'_>) {
-        let location = SourceLocation::in_game(&stop.filepath, stop.line_num);
+        let location = self.sources.locate(&stop.filepath, stop.line_num);
         let reason = if stop.breakpoint {
             let mut evaluator = GameEvaluator(context);
             let action = self
                 .state
-                .breakpoint_action(&location.uri, location.line, &mut evaluator)
+                .resolve_breakpoint_action(&location.uri, location.line, &mut evaluator)
                 .await;
 
             if action == BreakpointAction::Pass {
@@ -41,8 +38,9 @@ impl<H: Host> GameProgram<'_, H> {
         };
 
         self.inspection = Some(GameInspection::new(
-            stop.frames.json().unwrap_or_default(),
-            stop.globals.json().unwrap_or_default(),
+            stop.frames.decode_json().unwrap_or_default(),
+            stop.globals.decode_json().unwrap_or_default(),
+            self.sources.clone(),
         ));
 
         self.state.host.report_stop(&StopNotice {
@@ -51,9 +49,7 @@ impl<H: Host> GameProgram<'_, H> {
         });
     }
 
-    /// Applies an editor command to the game context. Termination or command-queue closure returns `Some(Exit)`;
-    /// otherwise returns `None`.
-    pub(super) async fn command(
+    pub(super) async fn handle_command(
         &mut self,
         context: &Context,
         command: Option<Command>,
@@ -72,7 +68,7 @@ impl<H: Host> GameProgram<'_, H> {
 
                 let _ = context.step(mode.into()).await;
             }
-            Command::Pause if self.inspection.is_none() && self.launch.debug => {
+            Command::Pause if self.inspection.is_none() && self.launch.is_pausable() => {
                 self.state.stop_reason.set(Some(StopReason::Pause));
 
                 let _ = context.set_debug_mode(true).await;
@@ -90,12 +86,15 @@ impl<H: Host> GameProgram<'_, H> {
                 self.inspection
                     .as_mut()
                     .ok_or(InspectionFailure::ActiveProgram)
-                    .and_then(|inspection| inspection.scopes(frame)),
+                    .and_then(|inspection| inspection.create_scopes(frame)),
             ),
             Command::Variables(reference, reply) => {
-                reply(self.variables(context, reference).await);
+                reply(self.load_variables(context, reference).await);
             }
             Command::Evaluate(code, reply) => reply(self.evaluate(context, &code).await),
+            Command::CaptureGameTerminal(width, height, reply) => {
+                reply(self.capture_game_terminal(context, width, height).await);
+            }
             Command::SetVariable(reference, name, value, reply) => {
                 reply(self.set_variable(context, reference, name, &value).await);
             }
@@ -106,8 +105,7 @@ impl<H: Host> GameProgram<'_, H> {
         None
     }
 
-    /// Returns variables in the referenced scope or value, reevaluating truncated values to load children.
-    async fn variables(
+    async fn load_variables(
         &mut self,
         context: &Context,
         reference: u32,
@@ -120,10 +118,9 @@ impl<H: Host> GameProgram<'_, H> {
             self.inspection()?.take_children(reference, value);
         }
 
-        self.inspection()?.variables(reference)
+        self.inspection()?.create_variables(reference)
     }
 
-    /// Evaluates `code` in the stopped game context and converts expression results to protocol evaluations.
     async fn evaluate(
         &mut self,
         context: &Context,
@@ -137,10 +134,9 @@ impl<H: Host> GameProgram<'_, H> {
             .inspection()
             .map_err(|_| EvaluationFailure::ActiveProgram)?;
 
-        Ok(value.map(|value| inspection.evaluation(value, code)))
+        Ok(value.map(|value| inspection.create_evaluation(value, code)))
     }
 
-    /// Evaluates an assignment and returns the target's updated variable after rereading it.
     async fn set_variable(
         &mut self,
         context: &Context,
@@ -151,7 +147,7 @@ impl<H: Host> GameProgram<'_, H> {
         let target = self
             .inspection()
             .map_err(|_| EvaluationFailure::ActiveProgram)?
-            .assignable(reference, &name)?;
+            .resolve_assignment_target(reference, &name)?;
 
         evaluate_in_game(context, &format!("{target} = ({value})")).await?;
 
@@ -162,10 +158,9 @@ impl<H: Host> GameProgram<'_, H> {
             .inspection()
             .map_err(|_| EvaluationFailure::ActiveProgram)?;
 
-        Ok(inspection.variable(name, value, Some(target)))
+        Ok(inspection.create_variable(name, value, Some(target)))
     }
 
-    /// Returns current stop inspection, or `InspectionFailure::ActiveProgram` if execution is active.
     fn inspection(&mut self) -> Result<&mut GameInspection, InspectionFailure> {
         self.inspection
             .as_mut()
@@ -173,8 +168,6 @@ impl<H: Host> GameProgram<'_, H> {
     }
 }
 
-/// Evaluates stopped-context `code`: expression values become `Some`, statements `None`, and failures
-/// `EvaluationFailure`.
 async fn evaluate_in_game(
     context: &Context,
     code: &str,
@@ -187,7 +180,6 @@ async fn evaluate_in_game(
     }
 }
 
-/// Game-context breakpoint evaluator.
 struct GameEvaluator<'c>(&'c Context);
 
 impl Evaluator for GameEvaluator<'_> {

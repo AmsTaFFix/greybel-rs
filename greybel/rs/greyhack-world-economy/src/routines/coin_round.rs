@@ -1,8 +1,6 @@
-//! Coin mining round owned by the economy domain.
-
 use std::rc::Rc;
 
-use greyhack_behaviour::{cycle_seconds, pick_by_power, pick_machine};
+use greyhack_behaviour::{pick_by_power, pick_machine, to_cycle_seconds};
 use greyhack_world_core::{CoinId, ComputerService, WorldRef};
 use greyhack_world_effects::{
     Result as RoutineResult, Routine, RoutineError, RoutineId, Scheduler, WorkId,
@@ -15,7 +13,6 @@ use crate::routines::MineJobReport;
 use crate::storage::{RoutineRepository, schema};
 use crate::{CoinService, MineJobFailure, MineJobService, WalletService};
 
-/// A coin mining round that rewards one mine job.
 pub struct CoinRound {
     world: WorldRef,
     computers: greyhack_world_modules::Dep<ComputerService>,
@@ -26,7 +23,7 @@ pub struct CoinRound {
     scheduler: Rc<Scheduler>,
 }
 
-pub(crate) struct CoinRoundSupport {
+pub(crate) struct CoinRoundDependencies {
     pub(crate) computers: greyhack_world_modules::Dep<ComputerService>,
     pub(crate) coins: greyhack_world_modules::Dep<CoinService>,
     pub(crate) wallets: greyhack_world_modules::Dep<WalletService>,
@@ -36,7 +33,7 @@ pub(crate) struct CoinRoundSupport {
 }
 
 impl CoinRound {
-    pub(crate) fn new(world: &WorldRef, dependencies: CoinRoundSupport) -> Self {
+    pub(crate) fn new(world: &WorldRef, dependencies: CoinRoundDependencies) -> Self {
         Self {
             world: world.clone(),
             computers: dependencies.computers,
@@ -60,7 +57,7 @@ impl CoinRound {
         let at = data
             .last_cycle_at
             .map_or(self.world.time_seconds(), |last| {
-                last.saturating_add(cycle_seconds(data.cycle_hours))
+                last.saturating_add(to_cycle_seconds(data.cycle_hours))
                     .max(self.world.time_seconds())
             });
 
@@ -69,7 +66,6 @@ impl CoinRound {
         Ok(())
     }
 
-    /// Schedules a mining round at an explicit world second.
     pub async fn schedule_at(
         &self,
         at: u64,
@@ -87,23 +83,27 @@ impl CoinRound {
                 .world_mut()
                 .state_mut::<MineJobReport>()
                 .errors
-                .push(MineJobFailure::CoinMissing);
+                .push(MineJobFailure::MissingCoin);
 
             let work = self.coin_jobs(coin).await?;
 
             return self
                 .mine_jobs
-                .fail(&work, &MineJobFailure::CoinMissing)
+                .fail(&work, &MineJobFailure::MissingCoin)
                 .await;
         };
         let now = self.world.time_seconds();
         let mut candidates = Vec::new();
-        let mut unavailable = Vec::new();
+        let mut unavailable_jobs = Vec::new();
 
         for job in self.mine_jobs.coin_subscribers(coin).await? {
             if self.computers.has_computer(job.computer).await? {
                 // The game selects a wallet by total power, then uniformly among all its machines.
-                let power = self.computers.hardware(job.computer).await?.mine_power();
+                let power = self
+                    .computers
+                    .read_hardware(job.computer)
+                    .await?
+                    .mining_power();
 
                 candidates.push(Candidate {
                     job: job.id,
@@ -111,20 +111,20 @@ impl CoinRound {
                     power: f64::from(power),
                 });
             } else {
-                unavailable.push(job.id);
+                unavailable_jobs.push(job.id);
             }
         }
 
         data.last_cycle_at = Some(now);
         self.coins.save_coin(&data).await?;
-        if !unavailable.is_empty() {
+        if !unavailable_jobs.is_empty() {
             self.world
                 .world_mut()
                 .state_mut::<MineJobReport>()
                 .errors
                 .push(MineJobFailure::ComputerUnavailable);
             self.mine_jobs
-                .fail(&unavailable, &MineJobFailure::ComputerUnavailable)
+                .fail(&unavailable_jobs, &MineJobFailure::ComputerUnavailable)
                 .await?;
         }
 
@@ -146,7 +146,7 @@ impl CoinRound {
         }
 
         if !self.mine_jobs.coin_subscribers(coin).await?.is_empty() {
-            let next = now.saturating_add(cycle_seconds(data.cycle_hours));
+            let next = now.saturating_add(to_cycle_seconds(data.cycle_hours));
 
             self.scheduler
                 .schedule::<Self>(&self.world.db().connection(), next, &coin)
@@ -205,7 +205,6 @@ impl CoinRound {
     }
 }
 
-/// Mining-round candidate with sub-wallet and computer mining power.
 struct Candidate {
     job: WorkId,
     subwallet: String,
@@ -232,7 +231,7 @@ impl Routine for CoinRound {
         execute(
             conn,
             "INSERT INTO routine_mining_rounds (routine_id, coin_id) VALUES (?1, ?2)",
-            params![id.get().cast_signed(), data.0],
+            params![id.value().cast_signed(), data.0],
         )
         .await?;
 
@@ -243,7 +242,7 @@ impl Routine for CoinRound {
         let coin = fetch_value::<u32>(
             conn,
             "SELECT coin_id FROM routine_mining_rounds WHERE routine_id = ?1",
-            params![id.get().cast_signed()],
+            params![id.value().cast_signed()],
         )
         .await?;
 

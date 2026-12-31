@@ -1,0 +1,664 @@
+roots = ["schemas"]
+
+[[target]]
+language = "rs"
+folders = ["protocols/runtime"]
+output = "greybel/rs/greybel-runtime-web/tests/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["schemas/source-map"]
+output = "greybel/rs/greybel-source-map/src/bindings"
+codecs = ["json"]
+
+[[target]]
+language = "rs"
+folders = ["protocols/language-server"]
+output = "greybel/rs/greybel-lsp-web/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["protocols/io"]
+output = "greybel/rs/greybel-io-web/src/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/io"]
+output = "greybel/rs/greybel-io-web/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["schemas/terminal-extension"]
+output = "greybel/rs/greybel-terminal-extension/src/bindings"
+codecs = ["binary", "termbase", "json"]
+
+[[target]]
+language = "rs"
+folders = ["protocols/greyhack-test-support"]
+output = "greybel/rs/greyhack-test-support-client/src/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["schemas/game-session"]
+output = "greybel/rs/greybel-test-support/src/game/bindings"
+codecs = ["json"]
+
+[[target]]
+language = "rs"
+folders = ["schemas/greybel"]
+output = "greybel/rs/greybel-project/src/bindings"
+codecs = ["json"]
+
+[[target]]
+language = "rs"
+folders = ["protocols/api-reference"]
+output = "greybel/rs/greybel-api-reference/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["protocols/api-reference"]
+output = "greybel/rs/greybel-api-reference/tests/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/world"]
+output = "greybel/rs/greyhack-world-operations/tests/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/world"]
+output = "greybel/rs/greyhack-world-programs/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["protocols/documents"]
+output = "greybel/rs/greybel-documents-host-provider/src/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/documents"]
+output = "greybel/rs/greybel-documents-host-provider/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["schemas/toolchain-index", "schemas/greybel-release"]
+output = "greybel/rs/greybel-toolchain/src/bindings"
+codecs = ["json"]
+
+[[target]]
+language = "rs"
+folders = ["schemas/endpoints"]
+output = "greybel/rs/greybel-endpoints/src/bindings"
+codecs = []
+
+[[target]]
+language = "rs"
+folders = ["schemas/greyhack-setup"]
+output = "greybel/rs/greyhack-setup/src/bindings"
+codecs = ["json", "binary"]
+
+[[target]]
+language = "rs"
+folders = ["protocols/terminal", "protocols/io"]
+output = "greybel/rs/greyhack-terminal-web/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["protocols/terminal"]
+output = "greybel/rs/greyhack-terminal-web/tests/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/runtime"]
+output = "greybel/rs/greybel-runtime/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["protocols/runtime"]
+output = "greybel/rs/greybel-runtime/tests/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["greybel/rs/greybel-runtime/tests/fixtures/minors"]
+output = "greybel/rs/greybel-runtime/tests/bindings"
+codecs = ["termbase"]
+
+[[target]]
+language = "rs"
+folders = ["schemas/io"]
+output = "greybel/rs/greybel-io/src/bindings"
+codecs = ["binary"]
+
+[[target]]
+language = "rs"
+folders = ["protocols/browser"]
+output = "greybel/rs/greyhack-browser-bridge/src/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/browser"]
+output = "greybel/rs/greyhack-browser-bridge/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["protocols/builder"]
+output = "greybel/rs/greybel-builder/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["schemas/greybel-build"]
+output = "greybel/rs/greybel-builder/src/bindings"
+codecs = ["json"]
+
+[[target]]
+language = "rs"
+folders = ["protocols/builder", "protocols/runtime"]
+output = "greybel/rs/greybel-builder/tests/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/world-host", "protocols/world", "protocols/world-store"]
+output = "greybel/rs/greybel-runtime-client/src/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["schemas/world-list"]
+output = "greybel/rs/greybel-runtime-client/src/bindings"
+codecs = ["json", "binary"]
+
+[[target]]
+language = "rs"
+folders = ["protocols/terminal-text"]
+output = "greybel/rs/greyhack-terminal-text/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["protocols/terminal-text"]
+output = "greybel/rs/greyhack-terminal-text/tests/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/greyhack"]
+output = "greybel/rs/greyhack-message-hook-client/src/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/greyhack"]
+output = "greybel/rs/greyhack-message-hook-client/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["schemas/message-hook"]
+output = "greybel/rs/greyhack-message-hook-client/src/bindings"
+codecs = ["json"]
+
+[[target]]
+language = "rs"
+folders = ["schemas/world-index"]
+output = "greybel/rs/greyhack-world-host/src/bindings"
+codecs = ["json"]
+
+[[target]]
+language = "rs"
+folders = ["schemas/world-list"]
+output = "greybel/rs/greyhack-world-host/src/bindings"
+codecs = ["binary"]
+
+[[target]]
+language = "rs"
+folders = ["protocols/world-host"]
+output = "greybel/rs/greyhack-world-host/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["protocols/world-store"]
+output = "greybel/rs/greyhack-world-host/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["schemas/language-server"]
+output = "greybel/rs/greybel-lsp/src/bindings"
+codecs = ["json"]
+
+[[target]]
+language = "rs"
+folders = ["schemas/deploy"]
+output = "greybel/rs/greybel-deploy/src/bindings"
+codecs = ["termbase", "json"]
+
+[[target]]
+language = "rs"
+folders = ["protocols/world"]
+output = "greybel/rs/greyscript-intrinsics/src/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/daemon", "protocols/daemon-host", "protocols/task"]
+output = "greybel/rs/greybel-daemon-server/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["protocols/daemon", "protocols/daemon-host", "protocols/task"]
+output = "greybel/rs/greybel-daemon-server/src/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/builder"]
+output = "greybel/rs/greybel-daemon-server/tests/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/doctor"]
+output = "greybel/rs/greybel-doctor/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["schemas/doctor"]
+output = "greybel/rs/greybel-doctor/src/bindings"
+codecs = ["json", "binary"]
+
+[[target]]
+language = "rs"
+folders = ["schemas/update-check"]
+output = "apps/rs/greybel-cli/src/bindings"
+codecs = ["json"]
+
+[[target]]
+language = "rs"
+folders = ["protocols/doctor"]
+output = "apps/rs/greybel-doctor-stdio/tests/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["protocols/game-watch"]
+output = "greybel/rs/greyhack-game-watch/src/bindings"
+role = "provider"
+
+[[target]]
+language = "rs"
+folders = ["protocols/game-watch"]
+output = "greybel/rs/greyhack-game-watch/tests/bindings"
+role = "client"
+
+[[target]]
+language = "rs"
+folders = ["schemas/endpoints"]
+output = "apps/rs/greybel-editor-service/src/bindings"
+codecs = []
+
+[[target]]
+language = "rs"
+folders = ["schemas/editor-service"]
+output = "apps/rs/greybel-editor-service/src/bindings"
+codecs = ["json"]
+[[target]]
+language = "ts"
+folders = ["protocols/api-reference", "protocols/workbench"]
+output = "greybel/ts/greybel-api-reference-web/src"
+role = "client"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/workbench"]
+output = "greybel/ts/greybel-api-reference-web/src"
+role = "provider"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["schemas/source-map", "schemas/greybel-build"]
+output = "greybel/ts/greybel-builder/src"
+codecs = ["json"]
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/builder"]
+output = "greybel/ts/greybel-builder/src"
+role = "client"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/daemon", "protocols/daemon-host"]
+output = "greybel/ts/greybel-daemon-client/src"
+role = "client"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/documents"]
+output = "greybel/ts/greybel-documents-host-provider/src"
+role = "provider"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/documents"]
+output = "greybel/ts/greybel-documents-host-provider/test"
+role = "client"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["schemas/editor-service"]
+output = "greybel/ts/greybel-editor-service-client/src"
+codecs = ["json"]
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["schemas/endpoints"]
+output = "greybel/ts/greybel-endpoints/src"
+codecs = []
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["schemas/io"]
+output = "greybel/ts/greybel-io-web/src"
+codecs = ["binary"]
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/io"]
+output = "greybel/ts/greybel-io-web/src"
+role = "provider"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/io"]
+output = "greybel/ts/greybel-io-web/src"
+role = "client"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/language-server"]
+output = "greybel/ts/greybel-lsp-web/src"
+role = "client"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["schemas/greybel", "schemas/language-server"]
+output = "greybel/ts/greybel-project/src"
+codecs = ["json"]
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/runtime"]
+output = "greybel/ts/greybel-runtime/src"
+role = "client"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["schemas/world-list"]
+output = "greybel/ts/greybel-runtime-client/src"
+codecs = ["binary"]
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/world-host", "protocols/world-store"]
+output = "greybel/ts/greybel-runtime-client/src"
+role = "client"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/terminal-text"]
+output = "greybel/ts/greyhack-terminal-text/src"
+role = "client"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/terminal"]
+output = "greybel/ts/greyhack-terminal-web/src"
+role = "client"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/world"]
+output = "greybel/ts/greyhack-world-operations/src"
+role = "provider"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["schemas/greybel-release"]
+output = "apps/ts/greybel-vs/src/daemon/toolchain"
+codecs = ["json"]
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["schemas/doctor", "schemas/greyhack-setup"]
+output = "apps/ts/greybel-vs/src/doctor"
+codecs = ["json", "binary"]
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/doctor"]
+output = "apps/ts/greybel-vs/src/doctor"
+role = "client"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/game-watch"]
+output = "apps/ts/greybel-vs/src/game"
+role = "client"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/preview"]
+output = "apps/ts/greybel-vs/src/preview"
+role = "provider"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["protocols/preview"]
+output = "apps/ts/greybel-vs/src/preview"
+role = "client"
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "ts"
+folders = ["schemas/greybel-vs"]
+output = "apps/ts/greybel-vs/src/settings"
+codecs = ["json"]
+
+[target.options]
+suffix = ".generated"
+
+[[target]]
+language = "cs"
+folders = ["protocols/greyhack"]
+output = "greybel/dotnet/greyhack-message-hook-proxy/src/Protocol"
+codecs = ["binary"]
+role = "provider"
+
+[target.options]
+namespace = "GreyHackMessageHook.Protocol"
+protocol_file = "Protocol.g.cs"
+
+[[target]]
+language = "cs"
+folders = ["protocols/greyhack-test-support"]
+output = "greybel/dotnet/greyhack-test-support/plugin/Protocol"
+codecs = ["binary"]
+role = "provider"
+
+[target.options]
+namespace = "GreyHackTestSupport.Protocol"
+protocol_file = "TestSupportProtocol.g.cs"
+
+[[target]]
+language = "cs"
+folders = ["schemas/source-map"]
+output = "greybel/dotnet/greyhack-message-hook/src/payloads"
+codecs = ["json"]
+
+[target.options]
+namespace = "GreyHackMessageHook.Payloads"
+file = "LineMap.g.cs"
+
+[[target]]
+language = "cs"
+folders = ["schemas/message-hook"]
+output = "greybel/dotnet/greyhack-message-hook/src/payloads"
+codecs = ["json"]
+
+[target.options]
+namespace = "GreyHackMessageHook.Payloads"
+file = "ContextPayloads.g.cs"
+
+[[target]]
+language = "cs"
+folders = ["schemas/greyhack-setup"]
+output = "greybel/dotnet/greyhack-test-support/src/Setup"
+codecs = ["json"]
+
+[target.options]
+namespace = "GreyHackTestSupport.Setup"
+file = "SetupReport.g.cs"
+
+[[target]]
+language = "cs"
+folders = ["schemas/game-session"]
+output = "greybel/dotnet/greyhack-test-support/src/Session"
+codecs = ["json"]
+
+[target.options]
+namespace = "GreyHackTestSupport.Session"
+file = "SessionSchema.g.cs"
+
+[[target]]
+language = "greyscript"
+folders = ["schemas/terminal-extension"]
+output = "greybel/rs/greybel-library/modules"
+codecs = ["termbase"]
+
+[target.options]
+file = "termbase/{name}.src"
+header = "// Generated from schemas/terminal-extension by typeport; do not edit.\n#import termbase from \"greybel:termbase\"\n\n"
+encoders = ["Command"]
+decoders = ["Response"]
+
+[target.options.runtime]
+file = "termbase.src"
+header = "// Generated by typeport from typecast-termbase-greyscript; do not edit.\n"
+footer = "\nmodule.exports = termbase\n"
+
+[[target.options.variant_sets]]
+name = "TRANSACTION_COMMANDS"
+union = "Command"
+tag = "drawing"
+comment = "The variant indexes of the `@drawing` commands, which a transaction collects until its `Commit`."
+
+[[target]]
+language = "greyscript"
+folders = ["schemas/deploy"]
+output = "greybel/rs/greybel-deploy/script"
+codecs = ["termbase"]
+
+[target.options]
+file = "codec.src"
+header = "// Generated from schemas/deploy by typeport; edit the schema instead.\n#import termbase from \"greybel:termbase\"\n\n"
+encoders = ["Response", "Progress"]
+decoders = ["Command"]

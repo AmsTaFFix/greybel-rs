@@ -2,21 +2,18 @@ use greybel_test_support::future::block_on;
 use greyhack_behaviour::NetworkKind;
 
 use crate::support::scripts::run_on_host;
-use crate::support::system_log::{connect_script, world_with_service};
+use crate::support::system_log::{create_world_with_service, format_connect_script};
 
-/// Logging in to a company's computer queues it for the passive trace, and ending the script that deleted a file
-/// there ends its active trace into the same queue (`PlayerUtils.ConnectService`, `FileIntrinsics.delete`,
-/// `ActiveTraceSystem.CancelAllActiveTraces`).
 #[test]
 fn should_queue_a_company_computer_for_the_passive_trace_after_a_login_and_a_deletion() {
-    let (world, target) = world_with_service();
+    let (world, target) = create_world_with_service();
     let row = block_on(
         world
             .modules
             .core
             .networks
             .topology
-            .computer(target.computer),
+            .find_computer(target.computer),
     )
     .unwrap()
     .unwrap();
@@ -38,7 +35,7 @@ fn should_queue_a_company_computer_for_the_passive_trace_after_a_login_and_a_del
     };
     let script = format!(
         "{}\ncomputer = shell.host_computer\ncomputer.touch(\"{home}\", \"traced.txt\")\nprint computer.File(\"{home}/traced.txt\").delete",
-        connect_script(
+        format_connect_script(
             &target.address,
             target.port,
             &target.service,
@@ -63,17 +60,16 @@ fn should_queue_a_company_computer_for_the_passive_trace_after_a_login_and_a_del
     assert_eq!(block_on(world.modules.traces.traces.strikes()).unwrap(), 0);
 }
 
-/// Logging in to a computer of a network the player made queues nothing (`Computer.IsSpawnedByPlayer`).
 #[test]
 fn should_not_queue_a_computer_of_a_rented_network() {
-    let (world, target) = world_with_service();
+    let (world, target) = create_world_with_service();
     let row = block_on(
         world
             .modules
             .core
             .networks
             .topology
-            .computer(target.computer),
+            .find_computer(target.computer),
     )
     .unwrap()
     .unwrap();
@@ -88,7 +84,7 @@ fn should_not_queue_a_computer_of_a_rented_network() {
     )
     .unwrap();
 
-    let script = connect_script(
+    let script = format_connect_script(
         &target.address,
         target.port,
         &target.service,

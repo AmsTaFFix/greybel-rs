@@ -1,9 +1,10 @@
 using System.Net;
 using System.Text;
-using Duplex;
 using GreyHackMessageHook;
 using GreyHackMessageHook.Game;
 using GreyHackMessageHook.Protocol;
+using GreyHackTestSupport.Session;
+using Typeport.Duplex;
 
 namespace GreyHackTestSupport.Proxy;
 
@@ -20,7 +21,12 @@ internal static class ProxyHost
         var game = new StandardStreamGame(output, converter);
         using var proxy = new MessageProxy(game, new StandardErrorLog());
         proxy.Start(new IPEndPoint(IPAddress.Loopback, port));
-        game.WriteLine($"{{\"port\":{proxy.Endpoint.Port}}}");
+        game.WriteLine(
+            SchemaJson.Write(
+                ProxyConnectionCodec.Write,
+                new ProxyConnection((ushort)proxy.Endpoint.Port)
+            )
+        );
 
         using var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         string? line;

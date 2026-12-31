@@ -1,10 +1,10 @@
 use greyhack_world_economy::BankTransferFailure;
 
-use crate::support::economy_bank::bank_world;
+use crate::support::economy_bank::create_bank_world;
 
 #[tokio::test]
 async fn should_charge_a_bank_transfer_fee_and_cap_both_histories() {
-    let world = bank_world(100_000.0, 0.0).await;
+    let world = create_bank_world(100_000.0, 0.0).await;
 
     for amount in (1..=16).map(|step| step * 100) {
         assert_eq!(
@@ -12,7 +12,7 @@ async fn should_charge_a_bank_transfer_fee_and_cap_both_histories() {
                 .modules
                 .economy
                 .bank
-                .bank_transfer("source", "pw", "destination", amount)
+                .transfer("source", "pw", "destination", amount)
                 .await
                 .unwrap(),
             Ok(())
@@ -56,14 +56,14 @@ async fn should_charge_a_bank_transfer_fee_and_cap_both_histories() {
 
 #[tokio::test]
 async fn should_validate_a_bank_transfer_before_changing_money() {
-    let world = bank_world(100.0, 0.0).await;
+    let world = create_bank_world(100.0, 0.0).await;
 
     assert_eq!(
         world
             .modules
             .economy
             .bank
-            .bank_transfer("source", "pw", "source", 100)
+            .transfer("source", "pw", "source", 100)
             .await
             .unwrap()
             .unwrap_err(),
@@ -74,7 +74,7 @@ async fn should_validate_a_bank_transfer_before_changing_money() {
             .modules
             .economy
             .bank
-            .bank_transfer("source", "wrong", "destination", 100)
+            .transfer("source", "wrong", "destination", 100)
             .await
             .unwrap()
             .unwrap_err(),
@@ -85,7 +85,7 @@ async fn should_validate_a_bank_transfer_before_changing_money() {
             .modules
             .economy
             .bank
-            .bank_transfer("source", "pw", "missing", 100)
+            .transfer("source", "pw", "missing", 100)
             .await
             .unwrap()
             .unwrap_err(),
@@ -96,7 +96,7 @@ async fn should_validate_a_bank_transfer_before_changing_money() {
             .modules
             .economy
             .bank
-            .bank_transfer("source", "pw", "destination", 0)
+            .transfer("source", "pw", "destination", 0)
             .await
             .unwrap()
             .unwrap_err(),
@@ -107,7 +107,7 @@ async fn should_validate_a_bank_transfer_before_changing_money() {
             .modules
             .economy
             .bank
-            .bank_transfer("source", "pw", "destination", 101)
+            .transfer("source", "pw", "destination", 101)
             .await
             .unwrap()
             .unwrap_err(),
@@ -138,12 +138,11 @@ async fn should_validate_a_bank_transfer_before_changing_money() {
             .is_empty()
     );
 
-    // The gross amount is affordable even though the destination receives only the net amount.
     world
         .modules
         .economy
         .bank
-        .bank_transfer("source", "pw", "destination", 100)
+        .transfer("source", "pw", "destination", 100)
         .await
         .unwrap()
         .unwrap();

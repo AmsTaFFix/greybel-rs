@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use greybel_core::Span;
 
 use super::{FileId, Op};
@@ -15,6 +17,7 @@ pub struct Code {
     pub sources: Vec<Option<Source>>,
     pub slots: Option<SlotLayout>,
     pub fallbacks: Vec<(u32, u32)>,
+    pub name: Option<Rc<str>>,
 }
 
 impl Code {

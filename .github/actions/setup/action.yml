@@ -1,11 +1,11 @@
 name: Setup
 description: >-
   Toolchains, caches and dependencies for the repository's workspaces, and the commit the job's changes are measured
-  from. Needs a checkout with history (fetch-depth 0).
+  from, which needs a checkout with history (fetch-depth 0).
 
 inputs:
   reman:
-    description: Build reman and install the selected languages' dependencies through it.
+    description: Install reman, its workers and typeport, and the selected languages' dependencies through reman.
     default: 'true'
   rust-targets:
     description: Rust targets to add besides the host's, space-separated.
@@ -22,9 +22,31 @@ inputs:
   dotnet:
     description: Install the .NET SDK and the repository's .NET tools.
     default: 'false'
+  mono-regex:
+    description: >-
+      Build the Native AOT regex library of mono/dotnet/mono-regex for the host, for mono-regex's `dotnet` feature.
+      Needs dotnet.
+    default: 'false'
+  ultralight:
+    description: Extract the pinned Ultralight SDK for Linux to ULTRALIGHT_SDK, for the browser bridge's tests.
+    default: 'false'
+  rust-cache:
+    description: Restore and save the Rust cache, for jobs that compile Rust.
+    default: 'true'
   cache-key:
     description: Extra key of the Rust cache, for jobs that build different targets.
     default: ''
+  cache-shared-key:
+    description: Rust cache key that replaces the job's name, for jobs that build the same files.
+    default: ''
+  cache-save:
+    description: Save the Rust cache when the job ends, and with sccache the compiled crates.
+    default: 'true'
+  sccache:
+    description: >-
+      Compile through sccache with the GitHub Actions cache, which stores the repository's crates separately from the
+      Rust cache: Cargo rebuilds a restored crate whose sources are newer, as every checked-out file is.
+    default: 'false'
 
 outputs:
   base:
@@ -40,7 +62,7 @@ runs:
       run: |
         base="${{ github.event.pull_request.base.sha || github.event.before }}"
         if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-          base=$(git rev-parse HEAD~1)
+          base=$(git rev-parse --verify --quiet HEAD~1 || git rev-parse HEAD)
         fi
         echo "sha=$base" >> "$GITHUB_OUTPUT"
 
@@ -56,15 +78,38 @@ runs:
           rustup toolchain install nightly --profile minimal --component rustfmt
         fi
 
-    - uses: Swatinem/rust-cache@v2
+    - if: inputs.rust-cache == 'true'
+      uses: Swatinem/rust-cache@v2
       with:
-        # Every Cargo workspace builds into the root target/ (.cargo/config.toml).
         workspaces: |
           apps/rs -> ../../target
+          apps/rs/greybel-editor-service -> ../../../target
           greybel/rs -> ../../target
-          tools/reman -> ../../target
+          common/rs -> ../../target
+          mono/rs -> ../../target
+          text-mesh/rs -> ../../target
+          assets/rs -> ../../target
         key: ${{ inputs.cache-key }}
+        shared-key: ${{ inputs.cache-shared-key }}
+        # Only main maintains the shared cache; other refs restore it without adding duplicate branch entries.
+        save-if: ${{ inputs.cache-save == 'true' }}
         cache-on-failure: true
+        # The tools cache below stores reman and typeport.
+        cache-bin: false
+
+    - if: inputs.sccache == 'true'
+      uses: mozilla-actions/sccache-action@v0.0.11
+
+    - name: sccache
+      if: inputs.sccache == 'true'
+      shell: bash
+      run: |
+        {
+          echo "RUSTC_WRAPPER=sccache"
+          echo "SCCACHE_GHA_ENABLED=true"
+          # Apply the same main-only policy to sccache, avoiding duplicate branch entries.
+          if [ "${{ inputs.cache-save }}" != true ]; then echo "SCCACHE_GHA_RW_MODE=READ_ONLY"; fi
+        } >> "$GITHUB_ENV"
 
     - uses: taiki-e/install-action@v2
       with:
@@ -83,8 +128,7 @@ runs:
       with:
         tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
 
-    # A native wasm-opt of the binaryen version wasm-host uses (common/ts/pnpm-lock.yaml), which its builds take from
-    # WASM_OPT: about ten times faster than the package's JavaScript one.
+    # Native wasm-opt matches wasm-host's binaryen version and is about ten times faster than the JavaScript package.
     - name: wasm-opt
       if: inputs.wasm == 'true' && runner.os == 'Linux'
       shell: bash
@@ -97,6 +141,23 @@ runs:
           | tar -xz -C "$folder" --strip-components=1
         echo "WASM_OPT=$folder/bin/wasm-opt" >> "$GITHUB_ENV"
         "$folder/bin/wasm-opt" --version
+
+    - if: inputs.ultralight == 'true'
+      id: ultralight
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/ultralight
+        key: ultralight-linux-x64-${{ hashFiles('.github/scripts/download-ultralight.sh') }}
+
+    - name: Ultralight
+      if: inputs.ultralight == 'true'
+      shell: bash
+      run: |
+        if [ "${{ steps.ultralight.outputs.cache-hit }}" != true ]; then
+          sudo apt-get install -y -qq 7zip
+          bash .github/scripts/download-ultralight.sh linux-x64 "$RUNNER_TEMP/ultralight"
+        fi
+        echo "ULTRALIGHT_SDK=$RUNNER_TEMP/ultralight" >> "$GITHUB_ENV"
 
     - if: inputs.node == 'true'
       uses: pnpm/action-setup@v4
@@ -115,17 +176,51 @@ runs:
       with:
         dotnet-version: 10.0.x
 
-    - name: reman
-      if: inputs.reman == 'true'
+    - if: inputs.mono-regex == 'true'
+      id: mono-regex
+      uses: actions/cache@v4
+      with:
+        path: mono/dotnet/mono-regex/dist
+        key: >-
+          mono-regex-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mono/dotnet/Directory.Build.props',
+          'mono/dotnet/mono-regex/Directory.Build.props', 'mono/dotnet/mono-regex/build.sh',
+          'mono/dotnet/mono-regex/src/**', 'mono/dotnet/mono-regex/corefx/**') }}
+
+    - name: Native regex library
+      if: inputs.mono-regex == 'true' && steps.mono-regex.outputs.cache-hit != 'true'
       shell: bash
-      run: cargo reman --help > /dev/null
+      run: make -C mono/dotnet regex
+
+    # tools.toml pins reman and typeport, reman.lock the workers that `reman workers install` downloads.
+    - if: inputs.reman == 'true'
+      id: tools
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/bin/reman
+          ~/.cargo/bin/typeport
+          ~/.cache/reman/workers
+        key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools.toml', 'reman.lock') }}
+
+    - name: reman
+      if: inputs.reman == 'true' && steps.tools.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        crates=$(sed -n '/^\[cargo\]$/,/^\[/s/^\([a-z-]*\) = "\(.*\)"$/\1@\2/p' tools.toml)
+        cargo install --locked $crates
+        # Downloads from GitHub releases are sometimes refused on runners, or hang for minutes.
+        for attempt in 1 2 3 4; do
+          timeout 120 reman workers install && break
+          [ "$attempt" = 4 ] && exit 1
+          sleep 15
+        done
 
     - name: TypeScript packages
       if: inputs.reman == 'true' && inputs.node == 'true'
       shell: bash
-      run: cargo reman install --language typescript
+      run: reman install --language typescript
 
     - name: .NET tools
       if: inputs.reman == 'true' && inputs.dotnet == 'true'
       shell: bash
-      run: cargo reman install --language dotnet
+      run: reman install --language dotnet

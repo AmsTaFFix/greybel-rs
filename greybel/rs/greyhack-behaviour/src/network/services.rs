@@ -1,13 +1,9 @@
-//! Service identities, library mappings, and static metadata.
-
 use greyhack_world_assets::ServiceDefinition;
 
 use crate::LibraryKind;
 
-/// Maximum reverse-shell registrations on one router port (`RouterConfigOS.MaxReverseShellsPerPort`).
 pub const MAX_REVERSE_SHELLS_PER_PORT: u32 = 16;
 
-/// Services available to generated computers in generation order; also accepted by `add_computer`.
 pub const COMPUTER_SERVICES: &[ServiceId] = &[
     ServiceId::Ssh,
     ServiceId::Ftp,
@@ -17,11 +13,21 @@ pub const COMPUTER_SERVICES: &[ServiceId] = &[
     ServiceId::Rshell,
 ];
 
-/// Public port of the configuration page of each router (`Router.RouterConfig`).
 pub const ROUTER_PORT: u16 = 8080;
 
-enum_def! {
-    /// Computer service (`ServicioID`) with game numeric IDs as discriminants.
+/// Grey Hack `ShellIntrinsics.systemManagedServiceCommands`: binary daemons `launch` refuses to start or stop.
+pub const SYSTEM_SERVICE_DAEMONS: &[&str] = &[
+    "smtpd",
+    "criminald",
+    "employeesd",
+    "studentsd",
+    "accountsd",
+    "camd",
+    "sappl",
+    "adbd",
+];
+
+define_enum! {
     pub enum ServiceId {
         Ssh = 0,
         Ftp = 1,
@@ -40,8 +46,6 @@ enum_def! {
 }
 
 impl ServiceId {
-    /// Parses `lib<name>.so` or a bare service name. Returns no service for `libsql.so`, which is shared
-    /// by four SQL-backed services.
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         let name = name.strip_prefix("lib").unwrap_or(name);
@@ -65,7 +69,6 @@ impl ServiceId {
         })
     }
 
-    /// Returns the service name used by `connect_service` and port reports.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -85,14 +88,11 @@ impl ServiceId {
         }
     }
 
-    /// Returns the port opened by a new `start_service` call.
     #[must_use]
     pub fn default_port(self) -> u16 {
         self.definition().port
     }
 
-    /// Returns the client library filename (`Servicio.GetLibName`). All four SQL-backed services use
-    /// `libsql.so`.
     #[must_use]
     pub fn library(self) -> String {
         match self {
@@ -103,7 +103,6 @@ impl ServiceId {
         }
     }
 
-    /// Returns the backing library kind; SQL-backed services use `libsql.so`.
     #[must_use]
     pub const fn library_kind(self) -> LibraryKind {
         match self {
@@ -122,7 +121,6 @@ impl ServiceId {
         }
     }
 
-    /// Returns the record-viewer program for SQL services that provide one.
     #[must_use]
     pub const fn record_viewer(self) -> Option<&'static str> {
         match self {
@@ -133,19 +131,16 @@ impl ServiceId {
         }
     }
 
-    /// Returns the process name of the running service daemon.
     #[must_use]
     pub fn daemon(self) -> &'static str {
         &self.definition().daemon
     }
 
-    /// Returns the service configuration path.
     #[must_use]
     pub fn config_path(self) -> &'static str {
         &self.definition().config_path
     }
 
-    /// Returns the service executable path.
     #[must_use]
     pub fn executable_path(self) -> &'static str {
         &self.definition().executable_path

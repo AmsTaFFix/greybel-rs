@@ -1,0 +1,82 @@
+name: WebAssembly
+
+on:
+  workflow_call:
+    inputs:
+      crates:
+        description: JSON array of crates.
+        type: string
+        default: >-
+          ["greybel-lsp-web", "greybel-daemon-web", "greybel-runtime-web", "greyhack-world-operations-web",
+          "greybel-builder-web", "greyhack-terminal-web", "greyhack-script-window-web", "greybel-api-reference-web"]
+      ref:
+        description: The commit to build, such as a release commit pushed earlier in the run (default the run's).
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  build:
+    name: ${{ matrix.crate }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: ${{ fromJSON(inputs.crates) }}
+    env:
+      PAGE: ${{ matrix.crate == 'greyhack-script-window-web' && 'greyhack-script-window-page' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - id: key
+        name: Hash of the build's sources
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          # shellcheck disable=SC2086
+          hash=$(.github/scripts/wasm-key.sh "${{ matrix.crate }}" $PAGE)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+      # Outside target, which the Rust cache cleans before the cache step saves.
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            wasm
+            greybel/ts/greyhack-script-window-page/dist
+          key: wasm-${{ matrix.crate }}-${{ steps.key.outputs.hash }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup
+        with:
+          reman: 'false'
+          wasm: 'true'
+          node: 'true'
+          cache-shared-key: wasm-${{ matrix.crate }}
+          cache-save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          # shellcheck disable=SC2086
+          .github/scripts/build-wasm.sh "${{ matrix.crate }}" $PAGE
+          mkdir -p wasm
+          cp -R target/wasm/bindgen/. wasm/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-${{ matrix.crate }}
+          path: wasm
+          if-no-files-found: error
+          retention-days: 7
+      - if: env.PAGE != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: window-page
+          path: greybel/ts/greyhack-script-window-page/dist
+          if-no-files-found: error
+          retention-days: 7

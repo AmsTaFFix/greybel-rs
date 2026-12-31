@@ -41,7 +41,7 @@ pub struct NonNullRule;
 
 impl InfixRule for NonNullRule {
     fn triggers(&self) -> &[Trigger] {
-        &[Trigger::Punct(Punct::Exist)]
+        &[Trigger::Punct(Punct::Exclamation)]
     }
 
     fn precedence(&self) -> Precedence {

@@ -1,6 +1,3 @@
-//! What scripts do to files through `FileIntrinsics`: reading, writing, creating, copying, moving, and
-//! deleting them.
-
 use std::rc::Rc;
 
 use greyhack_world_modules::Dep;
@@ -16,7 +13,6 @@ pub mod create;
 pub mod failure;
 pub mod transfer;
 
-/// File operations exposed to scripts.
 pub struct ScriptFileService {
     pub(crate) world: WorldRef,
     pub(crate) users: Dep<UserService>,
@@ -36,13 +32,13 @@ impl ScriptFileService {
     ) -> Self {
         Self {
             world: registry.world::<WorldRef>().clone(),
-            traces: registry.get(),
-            users: registry.get(),
-            changes: registry.get(),
-            lookup: registry.get(),
-            permissions: registry.get(),
-            sizes: registry.get(),
-            logs: registry.get(),
+            traces: registry.request(),
+            users: registry.request(),
+            changes: registry.request(),
+            lookup: registry.request(),
+            permissions: registry.request(),
+            sizes: registry.request(),
+            logs: registry.request(),
             computer_rows,
         }
     }

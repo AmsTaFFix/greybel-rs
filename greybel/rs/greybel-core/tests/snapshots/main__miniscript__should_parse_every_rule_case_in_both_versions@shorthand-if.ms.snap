@@ -1,0 +1,180 @@
+---
+source: greybel-core/tests/miniscript.rs
+expression: rendered
+input_file: greybel-core/tests/fixtures/miniscript/rules/shorthand-if.ms
+---
+=== "if a then x = 1 else x = 2"
+1.6, latest: ok
+Chunk[1:1-1:27][
+	IfStatement[1:1-1:27][
+		IfShorthandClause[1:1-1:21][Identifier[1:4-1:5][a]
+			AssignmentStatement[1:11-1:16][Identifier[1:11-1:12][x] = Literal[1:15-1:16][1]]
+		]
+		ElseShorthandClause[1:22-1:27][
+			AssignmentStatement[1:22-1:27][Identifier[1:22-1:23][x] = Literal[1:26-1:27][2]]
+		}]
+	]
+]
+=== "if a then x = 1 else if b then x = 2"
+1.6: --- error
+1:17 - 1:24 UnexpectedKeyword(2002): a shorthand 'if' can't continue with 'else if'
+    hint: Write the 'if' as a block, with 'else if' starting its own line and 'end if' after the last clause
+latest: ok
+Chunk[1:1-1:37][
+	IfStatement[1:1-1:37][
+		IfShorthandClause[1:1-1:24][Identifier[1:4-1:5][a]
+			AssignmentStatement[1:11-1:16][Identifier[1:11-1:12][x] = Literal[1:15-1:16][1]]
+		]
+		ElseifShorthandClause[1:17-1:37][Identifier[1:25-1:26][b]
+			AssignmentStatement[1:32-1:37][Identifier[1:32-1:33][x] = Literal[1:36-1:37][2]]
+		]
+	]
+]
+=== "if a then x = 1 else if b then x = 2 else x = 3"
+1.6: --- error
+1:17 - 1:24 UnexpectedKeyword(2002): a shorthand 'if' can't continue with 'else if'
+    hint: Write the 'if' as a block, with 'else if' starting its own line and 'end if' after the last clause
+latest: ok
+Chunk[1:1-1:48][
+	IfStatement[1:1-1:48][
+		IfShorthandClause[1:1-1:24][Identifier[1:4-1:5][a]
+			AssignmentStatement[1:11-1:16][Identifier[1:11-1:12][x] = Literal[1:15-1:16][1]]
+		]
+		ElseifShorthandClause[1:17-1:42][Identifier[1:25-1:26][b]
+			AssignmentStatement[1:32-1:37][Identifier[1:32-1:33][x] = Literal[1:36-1:37][2]]
+		]
+		ElseShorthandClause[1:43-1:48][
+			AssignmentStatement[1:43-1:48][Identifier[1:43-1:44][x] = Literal[1:47-1:48][3]]
+		}]
+	]
+]
+=== "if a then return else x = 1"
+1.6: --- error
+1:18 - 1:22 ExpectedExpression(3002): got Keyword(else) where number, string, or identifier is required
+latest: ok
+Chunk[1:1-1:28][
+	IfStatement[1:1-1:28][
+		IfShorthandClause[1:1-1:22][Identifier[1:4-1:5][a]
+			ReturnStatement[1:11-1:17][null]
+		]
+		ElseShorthandClause[1:23-1:28][
+			AssignmentStatement[1:23-1:28][Identifier[1:23-1:24][x] = Literal[1:27-1:28][1]]
+		}]
+	]
+]
+=== "if a then return"
+1.6, latest: ok
+Chunk[1:1-1:17][
+	IfStatement[1:1-1:17][
+		IfShorthandClause[1:1-1:17][Identifier[1:4-1:5][a]
+			ReturnStatement[1:11-1:17][null]
+		]
+	]
+]
+=== "if a then return 1 else return"
+1.6, latest: ok
+Chunk[1:1-1:31][
+	IfStatement[1:1-1:31][
+		IfShorthandClause[1:1-1:24][Identifier[1:4-1:5][a]
+			ReturnStatement[1:11-1:19][Literal[1:18-1:19][1]]
+		]
+		ElseShorthandClause[1:25-1:31][
+			ReturnStatement[1:25-1:31][null]
+		}]
+	]
+]
+=== "if a then break"
+1.6: --- error
+1:11 - 1:16 BreakOutsideLoop(5001): unmatched block opener
+    hint: 'break' can only be used inside 'while' or 'for' loops
+latest: --- error
+1:11 - 1:16 BreakOutsideLoop(5001): 'break' without open loop block
+    hint: 'break' can only be used inside 'while' or 'for' loops
+=== "while a\nif b then break\nend while"
+1.6, latest: ok
+Chunk[1:1-3:10][
+	WhileStatement[1:1-3:10][Identifier[1:7-1:8][a]
+		IfStatement[2:1-2:16][
+			IfShorthandClause[2:1-2:16][Identifier[2:4-2:5][b]
+				BreakStatement[2:11-2:16]
+			]
+		]
+	]
+]
+=== "if a then x = 1 else"
+1.6, latest: --- error
+1:21 - 1:21 ExpectedExpression(3002): got EOL where number, string, or identifier is required
+=== "if a then"
+1.6, latest: --- error
+1:10 - 1:10 ExpectedExpression(3002): got EOL where number, string, or identifier is required
+=== "if a then while b"
+1.6: --- error
+1:11 - 1:16 UnmatchedEnd(4001): 'end if' without matching 'if'
+latest: --- error
+1:11 - 1:16 UnexpectedKeyword(2002): loop is invalid within a shorthand 'if'
+=== "if a then for i in b"
+1.6: --- error
+1:11 - 1:14 UnmatchedEnd(4001): 'end if' without matching 'if'
+latest: --- error
+1:11 - 1:14 UnexpectedKeyword(2002): loop is invalid within a shorthand 'if'
+=== "if a then end if"
+1.6, latest: --- error
+1:11 - 1:17 UnmatchedEnd(4001): 'end if' without matching 'if'
+=== "if a then x = 1 true y = 2"
+1.6, latest: ok
+Chunk[1:1-1:27][
+	IfStatement[1:1-1:21][
+		IfShorthandClause[1:1-1:21][Identifier[1:4-1:5][a]
+			AssignmentStatement[1:11-1:16][Identifier[1:11-1:12][x] = Literal[1:15-1:16][1]]
+		]
+	]
+	AssignmentStatement[1:22-1:27][Identifier[1:22-1:23][y] = Literal[1:26-1:27][2]]
+]
+=== "if a then x = 1 end while"
+1.6, latest: ok
+Chunk[1:1-1:26][
+	IfStatement[1:1-1:26][
+		IfShorthandClause[1:1-1:26][Identifier[1:4-1:5][a]
+			AssignmentStatement[1:11-1:16][Identifier[1:11-1:12][x] = Literal[1:15-1:16][1]]
+		]
+	]
+]
+=== "if a then x = 1 else x = 2 3 4"
+1.6, latest: ok
+Chunk[1:1-1:31][
+	IfStatement[1:1-1:29][
+		IfShorthandClause[1:1-1:21][Identifier[1:4-1:5][a]
+			AssignmentStatement[1:11-1:16][Identifier[1:11-1:12][x] = Literal[1:15-1:16][1]]
+		]
+		ElseShorthandClause[1:22-1:29][
+			AssignmentStatement[1:22-1:27][Identifier[1:22-1:23][x] = Literal[1:26-1:27][2]]
+		}]
+	]
+	CallStatment[1:28-1:31][CallExpression[1:28-1:31][Literal[1:28-1:29][3](Literal[1:30-1:31][4])]]
+]
+=== "if a then x = 1 else x = 2 if b then y = 3"
+1.6, latest: ok
+Chunk[1:1-1:43][
+	IfStatement[1:1-1:30][
+		IfShorthandClause[1:1-1:21][Identifier[1:4-1:5][a]
+			AssignmentStatement[1:11-1:16][Identifier[1:11-1:12][x] = Literal[1:15-1:16][1]]
+		]
+		ElseShorthandClause[1:22-1:30][
+			AssignmentStatement[1:22-1:27][Identifier[1:22-1:23][x] = Literal[1:26-1:27][2]]
+		}]
+	]
+	IfStatement[1:28-1:43][
+		IfShorthandClause[1:28-1:43][Identifier[1:31-1:32][b]
+			AssignmentStatement[1:38-1:43][Identifier[1:38-1:39][y] = Literal[1:42-1:43][3]]
+		]
+	]
+]
+=== "if a then x = 1 2"
+1.6, latest: --- error
+1:17 - 1:18 ExpectedToken(3001): got Number(2) where EOL is required
+=== "if a then print 1 true"
+1.6, latest: --- error
+1:11 - 1:23 ExpectedToken(3001): got Keyword(true) where Comma or EOL is required
+=== "if a then x = 1 true else x = 2"
+1.6, latest: --- error
+1:27 - 1:28 UnmatchedEnd(4001): 'else' without matching block starter

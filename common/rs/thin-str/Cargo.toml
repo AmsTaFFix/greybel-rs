@@ -12,8 +12,6 @@ doctest = false
 
 [dependencies]
 
-# This crate's single-allocation layout requires unsafe code.
-# Check it with `cargo +nightly miri test -p thin-str`.
 [lints.rust]
 unsafe_code = "deny"
 

@@ -7,7 +7,7 @@ use crate::position::Span;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextSpan {
     span: Span,
-    escaped: bool,
+    has_escapes: bool,
 }
 
 impl TextSpan {
@@ -15,7 +15,7 @@ impl TextSpan {
     pub const fn new(span: Span) -> Self {
         Self {
             span,
-            escaped: false,
+            has_escapes: false,
         }
     }
 
@@ -23,7 +23,7 @@ impl TextSpan {
     pub const fn with_escapes(span: Span) -> Self {
         Self {
             span,
-            escaped: true,
+            has_escapes: true,
         }
     }
 
@@ -36,7 +36,7 @@ impl TextSpan {
     pub fn read<'s>(&self, source: &'s str) -> Cow<'s, str> {
         let text = self.span.bytes().map_or("", |bytes| &source[bytes]);
 
-        if self.escaped {
+        if self.has_escapes {
             Cow::Owned(text.replace(ESCAPED_QUOTE, QUOTE))
         } else {
             Cow::Borrowed(text)

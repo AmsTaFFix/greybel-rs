@@ -1,18 +1,20 @@
-//! Shared helpers for `greybel-bundler` integration tests.
-
 #![allow(dead_code)]
 
+mod file_provider;
 pub mod installer;
+pub mod pack;
 
 use greybel_bundler::{AutoCompile, Build, BuildOptions, BuildOutput, Result};
 use greybel_core::{Dialect, ParserOptions};
-use greybel_documents::Uri;
+use greybel_documents::{ResourceProvider, Uri};
 use greybel_documents_memory_provider::MemoryProvider;
 use greybel_transpiler::TranspileOptions;
 
+pub use self::file_provider::FileMemoryProvider;
+
 pub const MAIN: &str = "/project/src/main.src";
 
-pub fn project() -> MemoryProvider {
+pub fn create_project() -> MemoryProvider {
     [
         (
             MAIN,
@@ -25,11 +27,11 @@ pub fn project() -> MemoryProvider {
     .collect()
 }
 
-pub fn uri(path: &str) -> Uri {
-    MemoryProvider::uri(path)
+pub fn create_uri(path: &str) -> Uri {
+    MemoryProvider::create_uri(path)
 }
 
-pub fn options() -> BuildOptions {
+pub fn create_options() -> BuildOptions {
     BuildOptions {
         transpile: TranspileOptions {
             dialect: Dialect::GreyScript,
@@ -39,26 +41,33 @@ pub fn options() -> BuildOptions {
     }
 }
 
-/// Returns default build options with in-game auto-compilation configured to allow or disallow imports.
-pub fn auto_compiled(allow_import: bool) -> BuildOptions {
+pub fn create_auto_compile_options(allow_import: bool) -> BuildOptions {
     BuildOptions {
         auto_compile: Some(AutoCompile { allow_import }),
-        ..options()
+        ..create_options()
     }
 }
 
-pub fn build_with(
+pub fn build_with_provider(
     options: BuildOptions,
     provider: &MemoryProvider,
     entries: &[&str],
 ) -> Result<BuildOutput> {
-    let entries: Vec<Uri> = entries.iter().map(|path| uri(path)).collect();
+    let entries: Vec<Uri> = entries.iter().map(|path| create_uri(path)).collect();
 
-    Build::new(options, &mut fastrand::Rng::with_seed(7)).run(&entries, provider)
+    build_with_uris(options, provider, &entries)
+}
+
+pub fn build_with_uris(
+    options: BuildOptions,
+    provider: &impl ResourceProvider,
+    entries: &[Uri],
+) -> Result<BuildOutput> {
+    Build::new(options, &mut fastrand::Rng::with_seed(7), entries).run(entries, provider)
 }
 
 pub fn build(options: BuildOptions) -> BuildOutput {
-    build_with(options, &project(), &[MAIN]).expect("builds")
+    build_with_provider(options, &create_project(), &[MAIN]).expect("builds")
 }
 
 pub fn paths(output: &BuildOutput) -> Vec<&str> {
@@ -66,7 +75,7 @@ pub fn paths(output: &BuildOutput) -> Vec<&str> {
 }
 
 pub fn parse_errors(code: &str) -> Option<String> {
-    greybel_core::parse(code, ParserOptions::new(Dialect::GreyScript))
+    greybel_core::Ast::parse(code, ParserOptions::new(Dialect::GreyScript))
         .err()
         .map(|error| error.to_string())
 }

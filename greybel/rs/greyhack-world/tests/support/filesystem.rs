@@ -2,10 +2,9 @@ use greyhack_behaviour::{FileData, PermissionSet, ROOT_USER};
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_core::{ComputerId, NodeDraft};
 
-use crate::support::factory_filesystem::{npc, world as generated_world};
+use crate::support::factory_filesystem::{generate_world, npc};
 
-/// Builds a small tree in a real world's filesystem, including a symlink to the user's folder.
-pub async fn tree() -> (World, ComputerId) {
+pub async fn create_world_with_tree() -> (World, ComputerId) {
     let world = World::new(&PlayerOptions::default())
         .await
         .expect("the world generates");
@@ -15,7 +14,7 @@ pub async fn tree() -> (World, ComputerId) {
         .core
         .files
         .lookup
-        .root(computer)
+        .find_root(computer)
         .await
         .unwrap()
         .expect("a root folder");
@@ -24,7 +23,7 @@ pub async fn tree() -> (World, ComputerId) {
         .core
         .files
         .lookup
-        .folder(computer, "/home", true)
+        .find_folder(computer, "/home", true)
         .await
         .unwrap()
         .expect("/home");
@@ -34,7 +33,7 @@ pub async fn tree() -> (World, ComputerId) {
         .generator
         .add_full_node(
             &home,
-            &NodeDraft::folder("bob", "bob", PermissionSet::default_for(true)),
+            &NodeDraft::new_folder("bob", "bob", PermissionSet::from_folder_flag(true)),
         )
         .await
         .unwrap();
@@ -45,17 +44,17 @@ pub async fn tree() -> (World, ComputerId) {
         .generator
         .add_full_node(
             &user,
-            &NodeDraft::file(
+            &NodeDraft::new_file(
                 "notes.txt",
                 "bob",
-                PermissionSet::default_for(false),
-                FileData::text("hi"),
+                PermissionSet::from_folder_flag(false),
+                FileData::from_text("hi"),
             ),
         )
         .await
         .unwrap();
 
-    let mut link = NodeDraft::folder("link", ROOT_USER, PermissionSet::default_for(true));
+    let mut link = NodeDraft::new_folder("link", ROOT_USER, PermissionSet::from_folder_flag(true));
 
     "/home/bob".clone_into(&mut link.symlink);
     world
@@ -69,8 +68,8 @@ pub async fn tree() -> (World, ComputerId) {
     (world, computer)
 }
 
-pub async fn computers_for_copy() -> (World, ComputerId, ComputerId) {
-    let world = generated_world().await;
+pub async fn create_computers_for_copy() -> (World, ComputerId, ComputerId) {
+    let world = generate_world().await;
     let source = world.handle.player();
     let destination = npc(&world).await.id;
 
@@ -83,7 +82,7 @@ pub async fn add_source_file(world: &mut World, computer: ComputerId, data: File
         .core
         .files
         .lookup
-        .root(computer)
+        .find_root(computer)
         .await
         .unwrap()
         .unwrap();
@@ -94,10 +93,10 @@ pub async fn add_source_file(world: &mut World, computer: ComputerId, data: File
         .generator
         .add_full_node(
             &root,
-            &NodeDraft::file(
+            &NodeDraft::new_file(
                 "source.txt",
                 ROOT_USER,
-                PermissionSet::default_for(false),
+                PermissionSet::from_folder_flag(false),
                 data,
             ),
         )

@@ -1,6 +1,3 @@
-//! Library identities keyed by kind and version, and references from files, ports, and router
-//! kernels. Exploit content and version-history tables belong to the libraries domain.
-
 use std::cmp::Ordering;
 
 use greyhack_behaviour::{LibraryKind, compare_versions};
@@ -10,7 +7,6 @@ use turso::params;
 use super::Database;
 use crate::{Library, LibraryId, Result};
 
-/// Queries of the tables owned by this area.
 pub struct LibraryIdentityRepository {
     db: Database,
 }
@@ -20,8 +16,7 @@ impl LibraryIdentityRepository {
         Self { db }
     }
 
-    /// Returns the identity of library `id`.
-    pub async fn library_identity(&self, id: LibraryId) -> Result<Option<Library>> {
+    pub async fn find_library_identity(&self, id: LibraryId) -> Result<Option<Library>> {
         let head: Option<(Code<LibraryKind>, String)> = fetch_all(
             &self.db.connection(),
             "SELECT kind, version FROM libraries WHERE id = ?1",
@@ -34,8 +29,11 @@ impl LibraryIdentityRepository {
         Ok(head.map(|(Code(kind), version)| Library { kind, version }))
     }
 
-    /// Returns library `kind` at `version`.
-    pub async fn library_of(&self, kind: LibraryKind, version: &str) -> Result<Option<LibraryId>> {
+    pub async fn find_library_of(
+        &self,
+        kind: LibraryKind,
+        version: &str,
+    ) -> Result<Option<LibraryId>> {
         Ok(fetch_value::<u32>(
             &self.db.connection(),
             "SELECT id FROM libraries WHERE kind = ?1 AND version = ?2",
@@ -45,8 +43,7 @@ impl LibraryIdentityRepository {
         .map(LibraryId))
     }
 
-    /// Returns the newest library of `kind`.
-    pub async fn latest_library(&self, kind: LibraryKind) -> Result<Option<LibraryId>> {
+    pub async fn find_latest_library(&self, kind: LibraryKind) -> Result<Option<LibraryId>> {
         Ok(fetch_value::<u32>(
             &self.db.connection(),
             "SELECT library_id FROM library_latest WHERE kind = ?1",
@@ -56,9 +53,9 @@ impl LibraryIdentityRepository {
         .map(LibraryId))
     }
 
-    /// Returns the stored identity matching `library`, or inserts its identity if absent without changing `lastLibs`.
-    pub async fn library_identity_id(&self, library: &Library) -> Result<LibraryId> {
-        match self.library_of(library.kind, &library.version).await? {
+    /// Inserting does not change `lastLibs`.
+    pub async fn resolve_library_identity_id(&self, library: &Library) -> Result<LibraryId> {
+        match self.find_library_of(library.kind, &library.version).await? {
             Some(id) => Ok(id),
             None => {
                 self.insert_library_head(library.kind, &library.version, false)
@@ -67,9 +64,8 @@ impl LibraryIdentityRepository {
         }
     }
 
-    /// Returns library `kind` at `version`, inserting it without weaknesses if absent.
-    pub async fn library_row(&self, kind: LibraryKind, version: &str) -> Result<LibraryId> {
-        match self.library_of(kind, version).await? {
+    pub async fn resolve_library_row(&self, kind: LibraryKind, version: &str) -> Result<LibraryId> {
+        match self.find_library_of(kind, version).await? {
             Some(id) => {
                 self.mark_latest(kind, version, id).await?;
 
@@ -79,7 +75,6 @@ impl LibraryIdentityRepository {
         }
     }
 
-    /// Inserts library `kind` at `version` and marks it newest unless a newer version exists.
     async fn insert_library_head(
         &self,
         kind: LibraryKind,

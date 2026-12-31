@@ -4,7 +4,6 @@ use unicode_general_category::{GeneralCategory, get_general_category};
 
 use crate::mesh::point::Point;
 
-/// Parts of TMP's `TMP_CharacterInfo` the second pass reads, in mesh space.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Character {
     pub code: u32,
@@ -42,14 +41,12 @@ impl Character {
         }
     }
 
-    /// Applies .NET `char.IsWhiteSpace` to the UTF-16 code unit stored by TMP.
     pub(crate) fn is_white_space(&self) -> bool {
-        self.utf16_char().is_some_and(char::is_whitespace)
+        self.to_utf16_char().is_some_and(char::is_whitespace)
     }
 
-    /// Implements .NET `char.IsSeparator` for Unicode categories Zs, Zl, and Zp.
     pub(crate) fn is_separator(&self) -> bool {
-        self.utf16_char().is_some_and(|character| {
+        self.to_utf16_char().is_some_and(|character| {
             matches!(
                 get_general_category(character),
                 GeneralCategory::SpaceSeparator
@@ -63,7 +60,7 @@ impl Character {
         matches!(self.code, 10 | 11 | 13)
     }
 
-    fn utf16_char(&self) -> Option<char> {
+    fn to_utf16_char(self) -> Option<char> {
         char::from_u32(self.code & 0xFFFF)
     }
 }

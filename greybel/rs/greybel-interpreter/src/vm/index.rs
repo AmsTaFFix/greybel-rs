@@ -10,7 +10,7 @@ impl IndexResolver {
         Self { len }
     }
 
-    pub fn element(self, index: i32) -> Option<usize> {
+    pub fn resolve_element(self, index: i32) -> Option<usize> {
         let len = i64::try_from(self.len).ok()?;
         let mut index = i64::from(index);
 
@@ -24,7 +24,7 @@ impl IndexResolver {
             .flatten()
     }
 
-    pub fn slice(self, start: &Value, end: &Value) -> std::ops::Range<usize> {
+    pub fn resolve_slice(self, start: &Value, end: &Value) -> std::ops::Range<usize> {
         let len = i64::try_from(self.len).unwrap_or(i64::MAX);
         let bound = |value: &Value, default: i64| -> usize {
             let mut index = if value.is_null() {

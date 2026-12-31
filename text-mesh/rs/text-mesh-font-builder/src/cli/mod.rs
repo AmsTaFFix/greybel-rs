@@ -115,7 +115,7 @@ impl Command {
             return Err(CliError::NoOutput);
         }
 
-        let settings = self.settings(&config, &font)?;
+        let settings = self.resolve_settings(&config, &font)?;
         let data = Self::read(&font)?;
         let built_font = FontBuilder::new(&data, settings)?.build()?;
 
@@ -132,7 +132,11 @@ impl Command {
         Ok(())
     }
 
-    fn settings(&self, config: &Config, font: &Path) -> Result<FontBuildSettings, CliError> {
+    fn resolve_settings(
+        &self,
+        config: &Config,
+        font: &Path,
+    ) -> Result<FontBuildSettings, CliError> {
         let render_mode = match (self.render_mode, &config.render_mode) {
             (Some(mode), _) => mode,
             (None, Some(RenderModeValue::Name(name))) => RenderModeName::parse(name)?,
@@ -157,7 +161,7 @@ impl Command {
 
                 format!("{stem}{suffix}")
             });
-        let characters = self.characters(config)?;
+        let characters = self.resolve_characters(config)?;
         let mut settings = FontBuildSettings::new(name, characters)
             .with_sampling_size(
                 self.point_size
@@ -179,11 +183,11 @@ impl Command {
             .with_kerning(self.kerning || config.kerning.unwrap_or(false));
 
         if let Some(style) = config.style {
-            settings = settings.with_style(style.over(FontBuildSettings::DEFAULT_STYLE));
+            settings = settings.with_style(style.apply_to(FontBuildSettings::DEFAULT_STYLE));
         }
 
         if let Some(material) = config.material {
-            let material = material.over(settings.default_material());
+            let material = material.apply_to(settings.default_material());
 
             settings = settings.with_material(material);
         }
@@ -191,7 +195,7 @@ impl Command {
         Ok(settings)
     }
 
-    fn characters(&self, config: &Config) -> Result<Vec<char>, CliError> {
+    fn resolve_characters(&self, config: &Config) -> Result<Vec<char>, CliError> {
         let mut list = CharacterList::default();
         let from_flags =
             self.characters.is_some() || self.characters_file.is_some() || !self.unicode.is_empty();
@@ -224,7 +228,7 @@ impl Command {
         }
 
         Ok(if list.is_empty() {
-            FontBuildSettings::ascii()
+            FontBuildSettings::create_ascii_characters()
         } else {
             list.into_characters()
         })
@@ -238,7 +242,7 @@ impl Command {
     }
 
     fn write(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
-        let io = |source| CliError::Io {
+        let create_io_error = |source| CliError::Io {
             path: path.to_owned(),
             source,
         };
@@ -247,10 +251,10 @@ impl Command {
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
         {
-            std::fs::create_dir_all(parent).map_err(io)?;
+            std::fs::create_dir_all(parent).map_err(create_io_error)?;
         }
 
-        std::fs::write(path, bytes).map_err(io)
+        std::fs::write(path, bytes).map_err(create_io_error)
     }
 
     fn write_rust(path: &Path, font: &Path, built_font: &BuiltFont) -> Result<(), CliError> {
@@ -264,7 +268,7 @@ impl Command {
                 atlas.padding,
                 atlas.width,
                 atlas.height,
-                RenderModeName::of(atlas.render_mode)
+                RenderModeName::find_name(atlas.render_mode)
             )
         });
         let source = format!(

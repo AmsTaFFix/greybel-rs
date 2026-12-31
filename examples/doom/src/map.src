@@ -1,0 +1,470 @@
+// The map: sectors, lines and their sides, the BSP tree that tools/map.ts
+// copied from the WAD, the convex floor pieces and the things to spawn, with
+// the geometry questions the game asks: the sector under a point, the lines
+// near a box, where a thing fits, and whether one point sees another.
+//
+// The map text has one record per line (y grows downward, angles are
+// degrees clockwise from +x):
+//   M name
+//   S floor ceiling floor_flat ceiling_flat light special tag        sector
+//   D sector x_offset y_offset upper lower middle                     side
+//   L x0 y0 x1 y1 flags special tag front_side back_side              line, back -1 when one-sided
+//   G line side x0 y0 x1 y1 u                                         seg: part of a line's side
+//   U sector first_seg seg_count                                      subsector: a convex area
+//   N x y dx dy right left right_box left_box                         node; boxes are x0 y0 x1 y1
+//   P sector x y x y ...                                              convex piece of a floor
+//   R sector hex_digits                                               REJECT: a digit per 4 sectors, bit set when unseen
+//   T type x y angle skill_flags                                      thing
+
+#include_once "lib/math.src"
+
+// Doom's line flags.
+export const BLOCKS_ALL = 1
+export const BLOCKS_MONSTERS = 2
+export const UPPER_UNPEGGED = 8
+export const LOWER_UNPEGGED = 16
+export const SECRET = 32
+export const HIDDEN = 128
+
+const BLOCK_SIZE = 128
+const HEX = "0123456789abcdef"
+
+type Sector extends map
+	index: number
+	floor: number
+	ceiling: number
+	floor_flat: string
+	ceiling_flat: string
+	light: number
+	special: number
+	tag: number
+	is_sky: number
+	lines: list<Line>
+	pieces: list<list<list<number>>>
+	neighbours: list<Sector>
+	mover: map|null
+end type
+
+type Side extends map
+	sector: Sector
+	x_offset: number
+	y_offset: number
+	upper: string
+	lower: string
+	middle: string
+end type
+
+type Line extends map
+	index: number
+	x0: number
+	y0: number
+	x1: number
+	y1: number
+	dx: number
+	dy: number
+	length: number
+	flags: number
+	special: number
+	tag: number
+	front: Side
+	back: Side|null
+	front_sector: Sector
+	back_sector: Sector|null
+	check: number
+end type
+
+type Seg extends map
+	line: Line
+	side: number
+	x0: number
+	y0: number
+	x1: number
+	y1: number
+	u: number
+end type
+
+type Subsector extends map
+	sector: Sector
+	segs: list<Seg>
+end type
+
+type BspNode extends map
+	x: number
+	y: number
+	dx: number
+	dy: number
+	right: number
+	left: number
+	right_box: list<number>
+	left_box: list<number>
+end type
+
+type ThingRecord extends map
+	type: number
+	x: number
+	y: number
+	angle: number
+	skills: number
+end type
+
+export class GameMap
+	name = ""
+	// @define {list<Sector>}
+	sectors = []
+	// @define {list<Side>}
+	sides = []
+	// @define {list<Line>}
+	lines = []
+	// @define {list<Seg>}
+	segs = []
+	// @define {list<Subsector>}
+	subsectors = []
+	// @define {list<BspNode>}
+	nodes = []
+	// @define {list<ThingRecord>}
+	things = []
+	// @define {list<string>}
+	reject = []
+	check_count = 0
+
+	constructor(text: string)
+		for record in text.split(char(10))
+			if record.len < 2 then continue
+			fields = record.split(" ")
+			kind = fields[0]
+			if kind == "L" then
+				self.add_line(fields)
+			else if kind == "G" then
+				self.segs.push({"line": self.lines[fields[1].to_int], "side": fields[2].to_int, "x0": fields[3].val, "y0": fields[4].val, "x1": fields[5].val, "y1": fields[6].val, "u": fields[7].val})
+			else if kind == "D" then
+				self.sides.push({"sector": self.sectors[fields[1].to_int], "x_offset": fields[2].val, "y_offset": fields[3].val, "upper": fields[4], "lower": fields[5], "middle": fields[6]})
+			else if kind == "N" then
+				right_box = [fields[7].val, fields[8].val, fields[9].val, fields[10].val]
+				left_box = [fields[11].val, fields[12].val, fields[13].val, fields[14].val]
+				self.nodes.push({"x": fields[1].val, "y": fields[2].val, "dx": fields[3].val, "dy": fields[4].val, "right": fields[5].to_int, "left": fields[6].to_int, "right_box": right_box, "left_box": left_box})
+			else if kind == "U" then
+				first = fields[2].to_int
+				self.subsectors.push({"sector": self.sectors[fields[1].to_int], "segs": self.segs[first:first + fields[3].to_int]})
+			else if kind == "P" then
+				points = []
+				for i in range(2, fields.len - 1, 2)
+					points.push([fields[i].val, fields[i + 1].val])
+				end for
+				self.sectors[fields[1].to_int].pieces.push(points)
+			else if kind == "S" then
+				self.sectors.push({"index": self.sectors.len, "floor": fields[1].val, "ceiling": fields[2].val, "floor_flat": fields[3], "ceiling_flat": fields[4], "light": fields[5].to_int, "special": fields[6].to_int, "tag": fields[7].to_int, "is_sky": fields[4] == "F_SKY1", "lines": [], "pieces": [], "neighbours": [], "mover": null})
+			else if kind == "T" then
+				self.things.push({"type": fields[1].to_int, "x": fields[2].val, "y": fields[3].val, "angle": fields[4].val, "skills": fields[5].to_int})
+			else if kind == "R" then
+				self.reject.push(fields[2])
+			else if kind == "M" then
+				self.name = fields[1]
+			end if
+		end for
+		self.build_blockmap
+		// what a game changes, as the map starts
+		self.start_sectors = []
+		for sector in self.sectors
+			self.start_sectors.push([sector.floor, sector.ceiling, sector.light, sector.special])
+		end for
+		self.start_lines = []
+		for line in self.lines
+			self.start_lines.push([line.special, line.front.upper, line.front.middle, line.front.lower])
+		end for
+		return self
+	end function
+
+	// Puts back the sectors and lines a game changed, as the map starts, and
+	// returns them.
+	reset(): list
+		changes = []
+		for sector in self.sectors
+			start = self.start_sectors[sector.index]
+			if [sector.floor, sector.ceiling, sector.light, sector.special] == start then continue
+			sector.floor = start[0]
+			sector.ceiling = start[1]
+			sector.light = start[2]
+			sector.special = start[3]
+			sector.mover = null
+			changes.push(sector)
+		end for
+		for line in self.lines
+			start = self.start_lines[line.index]
+			if [line.special, line.front.upper, line.front.middle, line.front.lower] == start then continue
+			line.special = start[0]
+			line.front.upper = start[1]
+			line.front.middle = start[2]
+			line.front.lower = start[3]
+			changes.push(line)
+		end for
+		return changes
+	end function
+
+	add_line(fields: list<string>)
+		line = {"index": self.lines.len, "x0": fields[1].val, "y0": fields[2].val, "x1": fields[3].val, "y1": fields[4].val, "flags": fields[5].to_int, "special": fields[6].to_int, "tag": fields[7].to_int, "check": 0}
+		line.dx = line.x1 - line.x0
+		line.dy = line.y1 - line.y0
+		line.length = sqrt(line.dx ^ 2 + line.dy ^ 2)
+		line.front = self.sides[fields[8].to_int]
+		line.front_sector = line.front.sector
+		line.front_sector.lines.push(line)
+		line.back = null
+		line.back_sector = null
+		if fields[9] != "-1" then
+			line.back = self.sides[fields[9].to_int]
+			line.back_sector = line.back.sector
+			if line.back_sector != line.front_sector then
+				line.back_sector.lines.push(line)
+				line.front_sector.neighbours.push(line.back_sector)
+				line.back_sector.neighbours.push(line.front_sector)
+			end if
+		end if
+		self.lines.push(line)
+	end function
+
+	// A grid of 128-unit cells listing the lines that cross each, so
+	// collision and sight test only the lines near them.
+	build_blockmap()
+		self.left = 1e9
+		self.top = 1e9
+		right = -1e9
+		bottom = -1e9
+		for line in self.lines
+			self.left = min(self.left, min(line.x0, line.x1))
+			self.top = min(self.top, min(line.y0, line.y1))
+			right = max(right, max(line.x0, line.x1))
+			bottom = max(bottom, max(line.y0, line.y1))
+		end for
+		self.right = right
+		self.bottom = bottom
+		self.columns = floor((right - self.left) / BLOCK_SIZE) + 1
+		self.rows = floor((bottom - self.top) / BLOCK_SIZE) + 1
+		self.blocks = []
+		for i in range(1, self.columns * self.rows)
+			self.blocks.push([])
+		end for
+		for line in self.lines
+			column0 = floor((min(line.x0, line.x1) - self.left) / BLOCK_SIZE)
+			column1 = floor((max(line.x0, line.x1) - self.left) / BLOCK_SIZE)
+			row0 = floor((min(line.y0, line.y1) - self.top) / BLOCK_SIZE)
+			row1 = floor((max(line.y0, line.y1) - self.top) / BLOCK_SIZE)
+			for row in range(row0, row1)
+				for column in range(column0, column1)
+					if self.crosses_block(line, column, row) then self.blocks[row * self.columns + column].push(line)
+				end for
+			end for
+		end for
+	end function
+
+	// Whether a line passes through a blockmap cell: not all four corners lie
+	// strictly on one side of it, so a line along the cell's edge counts too.
+	crosses_block(line: Line, column: number, row: number): number
+		x = self.left + column * BLOCK_SIZE
+		y = self.top + row * BLOCK_SIZE
+		left_corners = 0
+		right_corners = 0
+		for corner in [[x, y], [x + BLOCK_SIZE, y], [x, y + BLOCK_SIZE], [x + BLOCK_SIZE, y + BLOCK_SIZE]]
+			side = line.dx * (corner[1] - line.y0) - line.dy * (corner[0] - line.x0)
+			if side > 0 then left_corners += 1
+			if side < 0 then right_corners += 1
+		end for
+		return left_corners < 4 and right_corners < 4
+	end function
+
+	// The convex area containing a point, found down the BSP tree: each node
+	// sends a point right of its partition line to its right child.
+	subsector_at(x: number, y: number): Subsector
+		nodes = self.nodes
+		n = nodes.len - 1
+		while n >= 0
+			node = nodes[n]
+			if node.dx * (y - node.y) - node.dy * (x - node.x) > 0 then n = node.right else n = node.left
+		end while
+		return self.subsectors[-1 - n]
+	end function
+
+	sector_at(x: number, y: number): Sector
+		return self.subsector_at(x, y).sector
+	end function
+
+	// The lines in the blockmap cells a box touches, each once.
+	lines_in_box(x0: number, y0: number, x1: number, y1: number): list<Line>
+		self.check_count += 1
+		check = self.check_count
+		matches = []
+		column0 = max(0, floor((x0 - self.left) / BLOCK_SIZE))
+		column1 = min(self.columns - 1, floor((x1 - self.left) / BLOCK_SIZE))
+		row0 = max(0, floor((y0 - self.top) / BLOCK_SIZE))
+		row1 = min(self.rows - 1, floor((y1 - self.top) / BLOCK_SIZE))
+		for row in range(row0, row1)
+			for column in range(column0, column1)
+				for line in self.blocks[row * self.columns + column]
+					if line.check == check then continue
+					line.check = check
+					matches.push(line)
+				end for
+			end for
+		end for
+		return matches
+	end function
+
+	// The lines in the blockmap cells a segment passes through, each once,
+	// found by stepping from cell to cell along it.
+	lines_along(x0: number, y0: number, x1: number, y1: number): list<Line>
+		self.check_count += 1
+		check = self.check_count
+		matches = []
+		column = floor((x0 - self.left) / BLOCK_SIZE)
+		row = floor((y0 - self.top) / BLOCK_SIZE)
+		last_column = floor((x1 - self.left) / BLOCK_SIZE)
+		last_row = floor((y1 - self.top) / BLOCK_SIZE)
+		dx = x1 - x0
+		dy = y1 - y0
+		step_x = sign(dx)
+		step_y = sign(dy)
+		// how far along the segment, from 0 to 1, the next column and row begin
+		next_x = 2
+		next_y = 2
+		if dx != 0 then next_x = ((column + (step_x > 0)) * BLOCK_SIZE + self.left - x0) / dx
+		if dy != 0 then next_y = ((row + (step_y > 0)) * BLOCK_SIZE + self.top - y0) / dy
+		while true
+			if column >= 0 and row >= 0 and column < self.columns and row < self.rows then
+				for line in self.blocks[row * self.columns + column]
+					if line.check == check then continue
+					line.check = check
+					matches.push(line)
+				end for
+			end if
+			if (column == last_column and row == last_row) or (next_x > 1 and next_y > 1) then break
+			if next_x < next_y then
+				column += step_x
+				next_x += BLOCK_SIZE / abs(dx)
+			else
+				row += step_y
+				next_y += BLOCK_SIZE / abs(dy)
+			end if
+		end while
+		return matches
+	end function
+
+	// Whether anything in one sector can see into another, by the map's
+	// REJECT table; maps without one see everywhere.
+	may_see(from: Sector, to: Sector): number
+		if self.reject.len == 0 then return true
+		digit = HEX.indexOf(self.reject[from.index][floor(to.index / 4)])
+		return not (digit >> (to.index % 4)) & 1
+	end function
+
+	// Where a thing of `radius` at x, y touches lines: the highest floor and
+	// lowest ceiling around it and the lowest floor it could drop to, or null
+	// when a line blocks it. Monsters are also held back by lines that block
+	// monsters.
+	check_lines(x: number, y: number, radius: number, is_monster: number): map|null
+		sector = self.sector_at(x, y)
+		floor_z = sector.floor
+		ceiling_z = sector.ceiling
+		drop_z = sector.floor
+		for line in self.lines_in_box(x - radius, y - radius, x + radius, y + radius)
+			if segment_distance(line, x, y) >= radius then continue
+			if line.back == null or line.flags & BLOCKS_ALL then return null
+			if is_monster and line.flags & BLOCKS_MONSTERS then return null
+			front = line.front_sector
+			back = line.back_sector
+			floor_z = max(floor_z, max(front.floor, back.floor))
+			ceiling_z = min(ceiling_z, min(front.ceiling, back.ceiling))
+			drop_z = min(drop_z, min(front.floor, back.floor))
+		end for
+		return {"sector": sector, "floor": floor_z, "ceiling": ceiling_z, "drop": drop_z}
+	end function
+
+	// Whether an eye at height `eye_z` sees any part of a thing standing from
+	// `z` to `top` at x1, y1: every two-sided line on the way narrows the
+	// range of slopes it can see through, and a one-sided line ends it.
+	check_sight(x0: number, y0: number, eye_z: number, x1: number, y1: number, z: number, top: number): number
+		length = distance(x0, y0, x1, y1)
+		if length < 1 then return true
+		top_slope = (top - eye_z) / length
+		bottom_slope = (z - eye_z) / length
+		for line in self.lines_along(x0, y0, x1, y1)
+			t = cross_fraction(line, x0, y0, x1, y1)
+			if t < 0 then continue
+			if line.back == null then return false
+			front = line.front_sector
+			back = line.back_sector
+			opening_top = min(front.ceiling, back.ceiling)
+			opening_bottom = max(front.floor, back.floor)
+			if opening_bottom >= opening_top then return false
+			along = max(1, t * length)
+			if front.floor != back.floor then bottom_slope = max(bottom_slope, (opening_bottom - eye_z) / along)
+			if front.ceiling != back.ceiling then top_slope = min(top_slope, (opening_top - eye_z) / along)
+			if top_slope <= bottom_slope then return false
+		end for
+		return true
+	end function
+
+	// How far a level shot from a point at height z along `angle` flies
+	// before a wall stops it, at most `range`.
+	shot_distance(x: number, y: number, z: number, angle: number, range: number): number
+		x1 = x + cos(angle * DEG) * range
+		y1 = y + sin(angle * DEG) * range
+		nearest = range
+		for line in self.lines_along(x, y, x1, y1)
+			t = cross_fraction(line, x, y, x1, y1)
+			if t < 0 or t * range >= nearest then continue
+			if line.back == null then
+				nearest = t * range
+			else if z < max(line.front_sector.floor, line.back_sector.floor) or z > min(line.front_sector.ceiling, line.back_sector.ceiling) then
+				nearest = t * range
+			end if
+		end for
+		return nearest
+	end function
+
+	// The lines that a segment from x0, y0 to x1, y1 crosses, nearest first.
+	lines_crossed(x0: number, y0: number, x1: number, y1: number): list<Line>
+		crossings = []
+		for line in self.lines_along(x0, y0, x1, y1)
+			t = cross_fraction(line, x0, y0, x1, y1)
+			if t >= 0 then crossings.push([t, line])
+		end for
+		crossings.sort(0)
+		lines = []
+		for crossing in crossings
+			lines.push(crossing[1])
+		end for
+		return lines
+	end function
+
+	// The sectors whose tag is `tag`.
+	tagged_sectors(tag: number): list<Sector>
+		matches = []
+		for sector in self.sectors
+			if sector.tag == tag then matches.push(sector)
+		end for
+		return matches
+	end function
+end class
+
+// Distance from a point to a line segment.
+export segment_distance = function(line: Line, x: number, y: number): number
+	t = clamp(((x - line.x0) * line.dx + (y - line.y0) * line.dy) / (line.length * line.length), 0, 1)
+	return distance(line.x0 + line.dx * t, line.y0 + line.dy * t, x, y)
+end function
+
+// Where a segment from x0, y0 to x1, y1 crosses a line: the fraction along
+// the segment, or -1 when it doesn't.
+export cross_fraction = function(line: Line, x0: number, y0: number, x1: number, y1: number): number
+	dx = x1 - x0
+	dy = y1 - y0
+	denominator = dx * line.dy - dy * line.dx
+	if denominator == 0 then return -1
+	t = ((line.x0 - x0) * line.dy - (line.y0 - y0) * line.dx) / denominator
+	u = ((line.x0 - x0) * dy - (line.y0 - y0) * dx) / denominator
+	if t < 0 or t > 1 or u < 0 or u > 1 then return -1
+	return t
+end function
+
+// 1 when a point is on a line's front side, the side its first side faces.
+export point_on_front = function(line: Line, x: number, y: number): number
+	return line.dx * (y - line.y0) - line.dy * (x - line.x0) > 0
+end function

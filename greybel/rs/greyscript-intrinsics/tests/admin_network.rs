@@ -2,7 +2,7 @@ use greybel_test_support::future::block_on;
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_creation::{ComputerOptions, NetworkOptions};
 
-use crate::support::network::literal;
+use crate::support::network::format_literal;
 use crate::support::scripts::run_on_host;
 
 #[test]
@@ -16,13 +16,13 @@ fn should_change_and_read_an_npc_phone_alarm() {
             .add_network(&NetworkOptions::default()),
     )
     .unwrap();
-    let public_ip = block_on(world.modules.core.networks.routers.router(router))
+    let public_ip = block_on(world.modules.core.networks.routers.find_router(router))
         .unwrap()
         .unwrap()
         .public_ip;
     let mut npc = None;
 
-    for computer in block_on(world.modules.core.networks.topology.devices(router)).unwrap() {
+    for computer in block_on(world.modules.core.networks.topology.list_devices(router)).unwrap() {
         if let Some(found) = block_on(world.modules.npcs.npcs.npcs_on(computer))
             .unwrap()
             .first()
@@ -34,18 +34,18 @@ fn should_change_and_read_an_npc_phone_alarm() {
 
     let user = npc.expect("a generated NPC");
     let code = format!(
-        r#"admin = get_greybel_util()
+        r#"admin = __get_internal_greybel()
 network = admin.network({})
 print network.set_phone_alarm({}, 24, 0, 0)
 alarm = network.set_phone_alarm({}, 7, 30, 0)
 print [alarm.hour, alarm.minute, alarm.isAlarmModified, alarm.isAlarmDeleted, alarm.lateStrikes, alarm.fired]
 print network.phone_alarm({}).hour
 print network.set_phone_alarm({}, 0, 0, 0).fired"#,
-        literal(&public_ip),
-        literal(&user),
-        literal(&user),
-        literal(&user),
-        literal(&user),
+        format_literal(&public_ip),
+        format_literal(&user),
+        format_literal(&user),
+        format_literal(&user),
+        format_literal(&user),
     );
 
     let (output, error, _) = run_on_host(&code, world, true);
@@ -73,7 +73,7 @@ fn should_report_a_library_update_for_the_network() {
             }),
     )
     .unwrap();
-    let public_ip = block_on(world.modules.core.networks.routers.router(router))
+    let public_ip = block_on(world.modules.core.networks.routers.find_router(router))
         .unwrap()
         .unwrap()
         .public_ip;
@@ -106,11 +106,11 @@ fn should_report_a_library_update_for_the_network() {
     }
 
     let code = format!(
-        r#"admin = get_greybel_util()
+        r#"admin = __get_internal_greybel()
 network = admin.network({})
 print network.report_library_update("libssh.so")
 print network.report_library_update("libnothing.so")"#,
-        literal(&public_ip),
+        format_literal(&public_ip),
     );
 
     let (output, error, world) = run_on_host(&code, world, true);
@@ -143,7 +143,7 @@ fn should_skip_a_library_update_when_the_guild_turned_admin_restore_off() {
             }),
     )
     .unwrap();
-    let public_ip = block_on(world.modules.core.networks.routers.router(router))
+    let public_ip = block_on(world.modules.core.networks.routers.find_router(router))
         .unwrap()
         .unwrap()
         .public_ip;
@@ -167,7 +167,7 @@ fn should_skip_a_library_update_when_the_guild_turned_admin_restore_off() {
     );
 
     let code = format!(
-        r#"admin = get_greybel_util()
+        r#"admin = __get_internal_greybel()
 network = admin.network({})
 print admin.create_guild("Owls", "owls-bank", 0, 17600, 0, 1)
 print network.set_admin_restore("Owls", 0)
@@ -177,7 +177,7 @@ print network.set_admin_restore("Owls", 0)
 print network.report_library_update("libssh.so")
 print network.set_admin_restore("Owls", 1)
 print network.report_library_update("libssh.so")"#,
-        literal(&public_ip),
+        format_literal(&public_ip),
     );
 
     let (output, error, world) = run_on_host(&code, world, true);

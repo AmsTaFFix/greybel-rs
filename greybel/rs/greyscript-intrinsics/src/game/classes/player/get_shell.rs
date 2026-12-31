@@ -1,7 +1,7 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
 use crate::error::IntrinsicError;
-use crate::game::client::failure::inactive_account;
+use crate::game::client::failure::read_inactive_account_text;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::object;
 use crate::game::client::object::Access;
@@ -9,8 +9,6 @@ use crate::game::client::server::{program, respond, server};
 use crate::game::game;
 use crate::protocol::{PlayerGetShell, ShellLogin};
 
-/// Returns a shell on the session computer.
-/// Without credentials, uses the session user; otherwise uses `user` when `password` authenticates them.
 #[native]
 pub fn get_shell(
     vm: &mut Vm,
@@ -45,7 +43,7 @@ pub fn get_shell(
                 Ok::<_, IntrinsicError>(object::create_shell(vm, shell))
             }
             ShellLogin::Null => Ok(Value::Null),
-            ShellLogin::AccountInactive => Ok(Value::from(inactive_account())),
+            ShellLogin::AccountInactive => Ok(Value::from(read_inactive_account_text())),
         },
     ))
 }

@@ -7,7 +7,7 @@ use crate::support::download::FileServer;
 fn should_reuse_a_cached_file_of_the_expected_sha256() {
     let cache = TemporaryFolder::new();
     let file = cache.write("BepInEx.zip", "archive");
-    let sha256 = Downloader::sha256_of(&file).expect("its checksum");
+    let sha256 = Downloader::compute_sha256(&file).expect("its checksum");
 
     let path = Downloader::new(cache.path().to_path_buf())
         .fetch("http://127.0.0.1:9/never", "", "BepInEx.zip", &sha256)
@@ -42,7 +42,7 @@ fn should_download_a_file_with_the_expected_sha256() {
     let cache = TemporaryFolder::new();
     let address = FileServer::serve("archive");
     let reference_file = cache.write("reference", "archive");
-    let sha256 = Downloader::sha256_of(&reference_file).expect("its checksum");
+    let sha256 = Downloader::compute_sha256(&reference_file).expect("its checksum");
 
     let path = Downloader::new(cache.path().to_path_buf())
         .fetch(&address, "v1", "file.zip", &sha256)

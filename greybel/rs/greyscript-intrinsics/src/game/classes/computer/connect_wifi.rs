@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::{computer, restart_switch_watch, switch_wait};
+use super::{find_computer, read_switch_wait, restart_switch_watch};
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::ComputerConnectWifi;
@@ -14,11 +14,11 @@ pub fn connect_wifi(
     essid: &Value,
     password: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let Some(access) = computer(vm, this, "connect_wifi") else {
+    let Some(access) = find_computer(vm, this, "connect_wifi") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
-    let (now, wait) = switch_wait(vm);
+    let (now, wait) = read_switch_wait(vm);
     let message = ComputerConnectWifi {
         program: program(vm)?,
         computer: access.reference(),
@@ -35,7 +35,7 @@ pub fn connect_wifi(
         move |vm, connection| {
             restart_switch_watch(vm, now, connection.starts_wait);
 
-            connection.outcome.response("connect_wifi")
+            connection.outcome.into_value("connect_wifi")
         },
     ))
 }

@@ -1,23 +1,23 @@
-//! Tests hovers, completions, navigation, renames, symbols, quick fixes, and formatting.
-
 use greybel_lsp::types::{self as lsp, Request as _};
 use serde_json::json;
 
 use crate::support::{
-    Client, LIBRARY, MAIN, inlay_hints, lsp_position, project, project_completing_greet,
-    project_renaming_greet, project_with_definition_links, project_with_main_open, rename_greet,
-    uri,
+    Client, LIBRARY, MAIN, create_label, create_lsp_position, create_project,
+    create_project_with_definition_links, create_project_with_greet_completion,
+    create_project_with_greet_rename, create_project_with_menu, create_project_with_open_main,
+    create_project_with_slots, create_uri, inlay_hints, list_document_edits, rename_delete,
+    rename_greet,
 };
 
 #[test]
 fn should_hover_with_the_documentation_of_an_include() {
-    let mut client = project();
+    let mut client = create_project();
 
     client.requests.clear();
     client.open("main.src", MAIN);
 
     let hover: Option<lsp::Hover> =
-        client.request::<lsp::HoverRequest>(Client::position("main.src", 1, 11));
+        client.request::<lsp::HoverRequest>(Client::create_position_params("main.src", 1, 11));
     let lsp::Contents::MarkupContent(content) = hover.expect("a hover").contents else {
         panic!("markup");
     };
@@ -35,7 +35,7 @@ fn should_hover_with_the_documentation_of_an_include() {
 
 #[test]
 fn should_defer_completion_documentation_to_resolve() {
-    let mut client = project_completing_greet();
+    let mut client = create_project_with_greet_completion();
 
     let greet = client.completion("main.src", 1, 1, "greet");
 
@@ -45,13 +45,13 @@ fn should_defer_completion_documentation_to_resolve() {
 
 #[test]
 fn should_document_a_completion_on_resolve() {
-    let mut client = project_completing_greet();
+    let mut client = create_project_with_greet_completion();
     let greet = client.completion("main.src", 1, 1, "greet");
 
-    let resolved =
+    let resolved_item =
         client.request::<lsp::CompletionResolveRequest>(serde_json::to_value(greet).unwrap());
 
-    let Some(lsp::Documentation::MarkupContent(documentation)) = resolved.documentation else {
+    let Some(lsp::Documentation::MarkupContent(documentation)) = resolved_item.documentation else {
         panic!("documentation");
     };
 
@@ -64,7 +64,7 @@ fn should_document_a_completion_on_resolve() {
 
 #[test]
 fn should_rename_in_closed_files_including_the_library() {
-    let mut client = project_renaming_greet();
+    let mut client = create_project_with_greet_rename();
     let edit = client
         .request::<lsp::RenameRequest>(rename_greet("welcome"))
         .expect("an edit");
@@ -78,31 +78,138 @@ fn should_rename_in_closed_files_including_the_library() {
     files.sort();
     assert_eq!(
         files,
-        [uri("lib/greet.src"), uri("main.src"), uri("tool.src")]
+        [
+            create_uri("lib/greet.src"),
+            create_uri("main.src"),
+            create_uri("tool.src")
+        ]
     );
 }
 
 #[test]
+fn should_ask_to_confirm_renaming_uses_on_receivers_of_unknown_type() {
+    let mut client = create_project_with_slots(true);
+    let edit = client
+        .request_value(lsp::RenameRequest::METHOD.as_str(), rename_delete("remove"))
+        .expect("an edit");
+
+    assert!(edit.get("changes").is_none(), "{edit}");
+    assert_eq!(
+        list_document_edits(&edit),
+        [
+            (create_uri("launcher.src"), 8, None),
+            (create_uri("main.src"), 6, Some("possible-use".to_owned())),
+            (create_uri("save_slots.src"), 6, None),
+        ]
+    );
+    assert_eq!(
+        edit["changeAnnotations"]["possible-use"]["needsConfirmation"],
+        json!(true)
+    );
+}
+
+#[test]
+fn should_not_rename_in_library_modules() {
+    let mut client = create_project_with_menu();
+    let edit = client
+        .request_value(
+            lsp::RenameRequest::METHOD.as_str(),
+            json!({
+                "textDocument": { "uri": create_uri("main.src") },
+                "position": { "line": 2, "character": 6 },
+                "newName": "step_choice"
+            }),
+        )
+        .expect("an edit");
+
+    assert_eq!(
+        list_document_edits(&edit),
+        [
+            (create_uri("main.src"), 2, None),
+            (create_uri("main.src"), 6, Some("possible-use".to_owned())),
+        ]
+    );
+}
+
+#[test]
+fn should_refuse_to_rename_a_function_of_a_library_module() {
+    let mut client = create_project_with_menu();
+    let error = client
+        .request_value(
+            lsp::RenameRequest::METHOD.as_str(),
+            json!({
+                "textDocument": { "uri": create_uri("main.src") },
+                "position": { "line": 8, "character": 10 },
+                "newName": "place"
+            }),
+        )
+        .expect_err("a refusal");
+
+    assert!(
+        error.message.starts_with("Can't rename: greybel:terminal:"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn should_leave_uses_on_receivers_of_unknown_type_and_say_so_without_change_annotations() {
+    let mut client = create_project_with_slots(false);
+    let edit = client
+        .request::<lsp::RenameRequest>(rename_delete("remove"))
+        .expect("an edit");
+    let mut files: Vec<String> = edit
+        .changes
+        .expect("changes")
+        .into_keys()
+        .map(|uri| uri.0)
+        .collect();
+    let references = client
+        .request::<lsp::ReferencesRequest>(json!({
+            "textDocument": { "uri": create_uri("save_slots.src") },
+            "position": { "line": 6, "character": 12 },
+            "context": { "includeDeclaration": true }
+        }))
+        .expect("references");
+
+    files.sort();
+    assert_eq!(
+        files,
+        [create_uri("launcher.src"), create_uri("save_slots.src")]
+    );
+    assert!(
+        client
+            .messages
+            .iter()
+            .any(|message| message.starts_with("Not renamed: 1 possible uses")),
+        "{:?}",
+        client.messages
+    );
+    assert_eq!(references.len(), 3);
+}
+
+#[test]
 fn should_refuse_to_rename_to_an_invalid_name() {
-    let mut client = project_renaming_greet();
+    let mut client = create_project_with_greet_rename();
 
     client.request::<lsp::RenameRequest>(rename_greet("welcome"));
 
-    let invalid = client
+    let error = client
         .request_value(
             lsp::RenameRequest::METHOD.as_str(),
             rename_greet("not valid"),
         )
         .expect_err("an invalid name");
 
-    assert!(invalid.message.contains("not valid"), "{}", invalid.message);
+    assert!(error.message.contains("not valid"), "{}", error.message);
 }
 
 #[test]
 fn should_go_to_the_definition_in_an_include() {
-    let mut client = project_with_main_open();
+    let mut client = create_project_with_open_main();
 
-    let definition = client.request::<lsp::DefinitionRequest>(Client::position("main.src", 1, 11));
+    let definition =
+        client.request::<lsp::DefinitionRequest>(Client::create_position_params("main.src", 1, 11));
 
     let Some(lsp::DefinitionResponse::Definition(lsp::Definition::LocationList(locations))) =
         definition
@@ -110,35 +217,36 @@ fn should_go_to_the_definition_in_an_include() {
         panic!("a definition");
     };
 
-    assert_eq!(locations[0].uri.0, uri("lib/greet.src"));
-    assert_eq!(locations[0].range.start, lsp_position(3, 0));
+    assert_eq!(locations[0].uri.0, create_uri("lib/greet.src"));
+    assert_eq!(locations[0].range.start, create_lsp_position(3, 0));
 }
 
 #[test]
 fn should_link_the_complete_import_path_to_its_file() {
-    let mut client = project_with_definition_links();
+    let mut client = create_project_with_definition_links();
 
-    let definition = client.request::<lsp::DefinitionRequest>(Client::position("main.src", 0, 14));
+    let definition =
+        client.request::<lsp::DefinitionRequest>(Client::create_position_params("main.src", 0, 14));
 
     let Some(lsp::DefinitionResponse::DefinitionLinkList(links)) = definition else {
         panic!("definition links");
     };
     let origin = links[0].origin_selection_range.expect("an origin");
 
-    assert_eq!(links[0].target_uri.0, uri("lib/greet.src"));
+    assert_eq!(links[0].target_uri.0, create_uri("lib/greet.src"));
     assert_eq!(
         (origin.start, origin.end),
-        (lsp_position(0, 10), lsp_position(0, 23))
+        (create_lsp_position(0, 10), create_lsp_position(0, 23))
     );
 }
 
 #[test]
 fn should_fold_comments_and_function_bodies() {
-    let mut client = project_with_main_open();
+    let mut client = create_project_with_open_main();
 
     let folds = client
         .request::<lsp::FoldingRangeRequest>(
-            json!({ "textDocument": { "uri": uri("lib/greet.src") } }),
+            json!({ "textDocument": { "uri": create_uri("lib/greet.src") } }),
         )
         .expect("folding ranges");
     let folds: Vec<_> = folds
@@ -154,48 +262,51 @@ fn should_fold_comments_and_function_bodies() {
 
 #[test]
 fn should_select_from_a_name_out_to_its_statement() {
-    let mut client = project_with_main_open();
+    let mut client = create_project_with_open_main();
 
     let selections = client
         .request::<lsp::SelectionRangeRequest>(json!({
-            "textDocument": { "uri": uri("main.src") },
+            "textDocument": { "uri": create_uri("main.src") },
             "positions": [{ "line": 1, "character": 12 }]
         }))
         .expect("selection ranges");
     let mut ranges = Vec::new();
     let mut selection = Some(&selections[0]);
 
-    while let Some(current) = selection {
-        ranges.push((current.range.start, current.range.end));
-        selection = current.parent.as_deref();
+    while let Some(current_range) = selection {
+        ranges.push((current_range.range.start, current_range.range.end));
+        selection = current_range.parent.as_deref();
     }
 
-    assert_eq!(ranges[0], (lsp_position(1, 10), lsp_position(1, 15)));
+    assert_eq!(
+        ranges[0],
+        (create_lsp_position(1, 10), create_lsp_position(1, 15))
+    );
     assert_eq!(
         ranges[ranges.len() - 2],
-        (lsp_position(1, 0), lsp_position(1, 22))
+        (create_lsp_position(1, 0), create_lsp_position(1, 22))
     );
 }
 
 #[test]
 fn should_send_inlay_hints() {
-    let mut client = project_with_main_open();
+    let mut client = create_project_with_open_main();
 
     let hints = inlay_hints(&mut client);
 
     assert_eq!(
         hints,
         [
-            (lsp_position(1, 7), ": string".to_owned()),
-            (lsp_position(1, 16), "name:".to_owned()),
-            (lsp_position(2, 6), "s:".to_owned()),
+            (create_lsp_position(1, 7), ": string".to_owned()),
+            (create_lsp_position(1, 16), "name:".to_owned()),
+            (create_lsp_position(2, 6), "s:".to_owned()),
         ]
     );
 }
 
 #[test]
 fn should_leave_out_inlay_hints_the_settings_turn_off() {
-    let settings = json!({ "typeAnalyzer": { "inlayHints": { "variableTypes": false } } });
+    let settings = json!({ "inlayHints": { "variableTypes": false } });
     let mut client =
         Client::with_settings(&[("lib/greet.src", LIBRARY), ("main.src", MAIN)], settings);
 
@@ -204,8 +315,8 @@ fn should_leave_out_inlay_hints_the_settings_turn_off() {
     assert_eq!(
         inlay_hints(&mut client),
         [
-            (lsp_position(1, 16), "name:".to_owned()),
-            (lsp_position(2, 6), "s:".to_owned()),
+            (create_lsp_position(1, 16), "name:".to_owned()),
+            (create_lsp_position(2, 6), "s:".to_owned()),
         ]
     );
 }
@@ -213,47 +324,47 @@ fn should_leave_out_inlay_hints_the_settings_turn_off() {
 #[test]
 fn should_go_to_the_type_definition_of_a_map() {
     let source = "m = {\"a\": 1}\nprint m\n";
-    let mut client = Client::started(&[("main.src", source)]);
+    let mut client = Client::start(&[("main.src", source)]);
 
     client.open("main.src", source);
 
-    let definition =
-        client.request::<lsp::TypeDefinitionRequest>(Client::position("main.src", 1, 6));
+    let definition = client
+        .request::<lsp::TypeDefinitionRequest>(Client::create_position_params("main.src", 1, 6));
     let Some(lsp::TypeDefinitionResponse::Definition(lsp::Definition::LocationList(locations))) =
         definition
     else {
         panic!("a type definition");
     };
 
-    assert_eq!(locations[0].range.start, lsp_position(0, 4));
+    assert_eq!(locations[0].range.start, create_lsp_position(0, 4));
 }
 
 #[test]
 fn should_show_and_present_tag_colors() {
     let source = "print \"<color=#FF8000>a</color>\"\n";
-    let mut client = Client::started(&[("main.src", source)]);
+    let mut client = Client::start(&[("main.src", source)]);
 
     client.open("main.src", source);
 
     let colors = client.request::<lsp::DocumentColorRequest>(
-        json!({ "textDocument": { "uri": uri("main.src") } }),
+        json!({ "textDocument": { "uri": create_uri("main.src") } }),
     );
     let presentations = client.request::<lsp::ColorPresentationRequest>(json!({
-        "textDocument": { "uri": uri("main.src") },
+        "textDocument": { "uri": create_uri("main.src") },
         "color": { "red": 0.0, "green": 1.0, "blue": 0.0, "alpha": 0.5 },
         "range": colors[0].range
     }));
 
     assert_eq!(colors.len(), 1);
-    assert_eq!(colors[0].range.start, lsp_position(0, 14));
+    assert_eq!(colors[0].range.start, create_lsp_position(0, 14));
     assert_eq!(presentations[0].label, "#00FF0080");
 }
 
 #[test]
 fn should_highlight_every_use_of_a_variable() {
-    let mut client = project_with_main_open();
+    let mut client = create_project_with_open_main();
     let highlights = client
-        .request::<lsp::DocumentHighlightRequest>(Client::position("main.src", 1, 1))
+        .request::<lsp::DocumentHighlightRequest>(Client::create_position_params("main.src", 1, 1))
         .expect("highlights");
 
     assert_eq!(highlights.len(), 2, "message is assigned and printed");
@@ -261,9 +372,23 @@ fn should_highlight_every_use_of_a_variable() {
 
 #[test]
 fn should_help_with_the_signature_of_an_included_function() {
-    let mut client = project_with_main_open();
+    let mut client = create_project_with_open_main();
     let help = client
-        .request::<lsp::SignatureHelpRequest>(Client::position("main.src", 1, 16))
+        .request::<lsp::SignatureHelpRequest>(Client::create_position_params("main.src", 1, 16))
+        .expect("signature help");
+
+    assert!(
+        help.signatures[0].label.contains("name: string"),
+        "{}",
+        help.signatures[0].label
+    );
+}
+
+#[test]
+fn should_help_with_the_signature_inside_a_string_argument() {
+    let mut client = create_project_with_open_main();
+    let help = client
+        .request::<lsp::SignatureHelpRequest>(Client::create_position_params("main.src", 1, 18))
         .expect("signature help");
 
     assert!(
@@ -275,7 +400,7 @@ fn should_help_with_the_signature_of_an_included_function() {
 
 #[test]
 fn should_find_workspace_symbols_by_a_fuzzy_query() {
-    let mut client = project_with_main_open();
+    let mut client = create_project_with_open_main();
     let symbols = client
         .request_value(
             lsp::WorkspaceSymbolRequest::METHOD.as_str(),
@@ -298,18 +423,18 @@ fn should_find_workspace_symbols_by_a_fuzzy_query() {
         })
         .collect();
 
-    assert_eq!(names, [("greet", uri("lib/greet.src").as_str())]);
+    assert_eq!(names, [("greet", create_uri("lib/greet.src").as_str())]);
 }
 
 #[test]
 fn should_offer_quick_fixes_including_the_defining_file() {
-    let mut client = project();
+    let mut client = create_project();
 
     client.open("other.src", "print greet(\"x\")\n");
 
     let actions = client
         .request::<lsp::CodeActionRequest>(json!({
-            "textDocument": { "uri": uri("other.src") },
+            "textDocument": { "uri": create_uri("other.src") },
             "range": { "start": { "line": 0, "character": 6 }, "end": { "line": 0, "character": 11 } },
             "context": { "diagnostics": [] }
         }))
@@ -337,14 +462,14 @@ fn should_offer_quick_fixes_including_the_defining_file() {
 fn should_format_with_the_beautify_settings() {
     let mut client = Client::with_settings(
         &[],
-        json!({ "transpiler": { "beautify": { "indentation": "Whitespace", "indentationSpaces": 2 } } }),
+        json!({ "source": { "format": { "indentation": "Whitespace", "indentationSpaces": 2 } } }),
     );
 
     client.open("main.src", "if true then\nprint 1\nend if");
 
     let edits = client
         .request::<lsp::DocumentFormattingRequest>(json!({
-            "textDocument": { "uri": uri("main.src") },
+            "textDocument": { "uri": create_uri("main.src") },
             "options": { "tabSize": 2, "insertSpaces": true }
         }))
         .expect("edits");
@@ -355,19 +480,19 @@ fn should_format_with_the_beautify_settings() {
         "{:?}",
         edits[0].new_text
     );
-    assert_eq!(edits[0].range.end, lsp_position(2, 6));
+    assert_eq!(edits[0].range.end, create_lsp_position(2, 6));
 }
 
 #[test]
 fn should_format_without_rewriting_greybel_syntax() {
-    let mut client = Client::started(&[]);
+    let mut client = Client::start(&[]);
     let source = "x = 1\nx += 2\ny = 6 | 3\nf = function(a = [])\n\treturn a\nend function\ndebugger\nprint #line\ns = \"a\nb\"\nn = 0xFF + 1_000";
 
     client.open("main.src", source);
 
     let edits = client
         .request::<lsp::DocumentFormattingRequest>(json!({
-            "textDocument": { "uri": uri("main.src") },
+            "textDocument": { "uri": create_uri("main.src") },
             "options": { "tabSize": 2, "insertSpaces": true }
         }))
         .expect("edits");
@@ -376,15 +501,379 @@ fn should_format_without_rewriting_greybel_syntax() {
 }
 
 #[test]
+fn should_format_without_removing_comments() {
+    let mut client = Client::start(&[]);
+
+    client.open(
+        "main.src",
+        "// head\nx=1 // one\nif x then // condition\n// inside\nprint(1) // print\nend if // end\n",
+    );
+
+    let edits = client
+        .request::<lsp::DocumentFormattingRequest>(json!({
+            "textDocument": { "uri": create_uri("main.src") },
+            "options": { "tabSize": 4, "insertSpaces": false }
+        }))
+        .expect("edits");
+
+    assert_eq!(edits.len(), 1);
+    assert_eq!(
+        edits[0].new_text,
+        "// head\nx = 1 // one\nif x then // condition\n\t// inside\n\tprint 1 // print\nend if // end\n"
+    );
+}
+
+#[test]
+fn should_format_a_document_with_comments_in_every_position_without_edits() {
+    let mut client = Client::start(&[]);
+    let source = "// header\n\nm = { // after open brace\n\t\"a\": 1, // after entry\n\t// between entries\n\t\"b\": [ // nested\n\t\t2,\n\t\t// before nested close\n\t],\n} // after close brace\nl = [\n\t1, // after one\n\t2,\n] // after close bracket\nwhile l.len > 3 // after while\n\tl.pop // in loop\n\t// end of loop body\nend while // after end while\nif l then print \"one-line\" // after one-line if\n// final comment\n";
+
+    client.open("main.src", source);
+
+    let edits = client
+        .request::<lsp::DocumentFormattingRequest>(json!({
+            "textDocument": { "uri": create_uri("main.src") },
+            "options": { "tabSize": 4, "insertSpaces": false }
+        }))
+        .expect("edits");
+
+    assert_eq!(edits, Vec::new(), "formatted text equals the source");
+}
+
+#[test]
+fn should_format_comments_of_a_literal_to_its_entries() {
+    let mut client = Client::start(&[]);
+
+    client.open(
+        "main.src",
+        "x = 1 // one\nm = { // open\n\"a\": 1, // a\n// between\n\"b\": 2}\nprint(x, // first\nm)",
+    );
+
+    let edits = client
+        .request::<lsp::DocumentFormattingRequest>(json!({
+            "textDocument": { "uri": create_uri("main.src") },
+            "options": { "tabSize": 4, "insertSpaces": false }
+        }))
+        .expect("edits");
+
+    assert_eq!(edits.len(), 1);
+    assert_eq!(
+        edits[0].new_text,
+        "x = 1 // one\nm = { // open\n\t\"a\": 1, // a\n\t// between\n\t\"b\": 2,\n}\nprint x, m // first"
+    );
+}
+
+#[test]
 fn should_not_format_a_document_with_syntax_errors() {
-    let mut client = Client::started(&[]);
+    let mut client = Client::start(&[]);
 
     client.open("main.src", "if true then\nprint 1\n");
 
     let edits = client.request::<lsp::DocumentFormattingRequest>(json!({
-        "textDocument": { "uri": uri("main.src") },
+        "textDocument": { "uri": create_uri("main.src") },
         "options": { "tabSize": 2, "insertSpaces": true }
     }));
 
     assert_eq!(edits, None, "a partly parsed document isn't rewritten");
+}
+
+#[test]
+fn should_rename_and_find_an_exported_class_through_named_imports_in_closed_files() {
+    const LEVEL: &str = "export class Level\nend class\n";
+    const HERO: &str = "#import {Level} from \"level.src\"\nstep = function(level: Level)\nend function\nl = Level.create\n";
+    let mut client = Client::start(&[("lib/level.src", LEVEL), ("lib/hero.src", HERO)]);
+
+    client.open("lib/level.src", LEVEL);
+
+    let edit = client
+        .request::<lsp::RenameRequest>(json!({
+            "textDocument": { "uri": create_uri("lib/level.src") },
+            "position": { "line": 0, "character": 14 },
+            "newName": "Zone"
+        }))
+        .expect("an edit");
+    let references = client
+        .request::<lsp::ReferencesRequest>(json!({
+            "textDocument": { "uri": create_uri("lib/level.src") },
+            "position": { "line": 0, "character": 14 },
+            "context": { "includeDeclaration": true }
+        }))
+        .expect("references");
+    let mut edits: Vec<(String, u32, u32, String)> = edit
+        .changes
+        .expect("changes")
+        .into_iter()
+        .flat_map(|(uri, edits)| {
+            edits.into_iter().map(move |edit| {
+                (
+                    uri.0.clone(),
+                    edit.range.start.line,
+                    edit.range.start.character,
+                    edit.new_text,
+                )
+            })
+        })
+        .collect();
+    let mut places: Vec<(String, u32, u32)> = references
+        .into_iter()
+        .map(|location| {
+            (
+                location.uri.0,
+                location.range.start.line,
+                location.range.start.character,
+            )
+        })
+        .collect();
+    let (hero, level) = (create_uri("lib/hero.src"), create_uri("lib/level.src"));
+
+    edits.sort();
+    places.sort();
+
+    assert_eq!(
+        edits,
+        [
+            (hero.clone(), 0, 9, "Zone".to_owned()),
+            (hero.clone(), 1, 23, "Zone".to_owned()),
+            (hero.clone(), 3, 4, "Zone".to_owned()),
+            (level.clone(), 0, 13, "Zone".to_owned()),
+        ]
+    );
+    assert_eq!(
+        places,
+        [
+            (hero.clone(), 0, 9),
+            (hero.clone(), 1, 23),
+            (hero, 3, 4),
+            (level, 0, 13)
+        ]
+    );
+}
+
+#[test]
+fn should_rename_and_find_a_method_with_its_override() {
+    const ANIMALS: &str = "class Animal\n  sound()\n    return \"...\"\n  end function\n  announce()\n    return self.sound\n  end function\nend class\nclass Dog extends Animal\n  sound()\n    return \"woof\"\n  end function\nend class\nprint Dog.create.announce\nprint Animal.create.announce\n";
+    let mut client = Client::start(&[("main.src", ANIMALS)]);
+
+    client.open("main.src", ANIMALS);
+
+    let edit = client
+        .request::<lsp::RenameRequest>(json!({
+            "textDocument": { "uri": create_uri("main.src") },
+            "position": { "line": 9, "character": 3 },
+            "newName": "noise"
+        }))
+        .expect("an edit");
+    let references = client
+        .request::<lsp::ReferencesRequest>(json!({
+            "textDocument": { "uri": create_uri("main.src") },
+            "position": { "line": 1, "character": 3 },
+            "context": { "includeDeclaration": true }
+        }))
+        .expect("references");
+    let mut edits: Vec<(u32, u32)> = edit
+        .changes
+        .expect("changes")
+        .into_values()
+        .flatten()
+        .map(|edit| (edit.range.start.line, edit.range.start.character))
+        .collect();
+    let mut places: Vec<(u32, u32)> = references
+        .into_iter()
+        .map(|location| (location.range.start.line, location.range.start.character))
+        .collect();
+
+    edits.sort_unstable();
+    places.sort_unstable();
+
+    assert_eq!(edits, [(1, 2), (5, 16), (9, 2)]);
+    assert_eq!(places, [(1, 2), (5, 16), (9, 2)]);
+}
+
+#[test]
+fn should_rename_and_find_the_methods_that_one_call_reaches() {
+    const TALK: &str = "class Cat\n  describe()\n    return \"mew\"\n  end function\nend class\nclass Robot\n  describe()\n    return \"beep\"\n  end function\nend class\ntalk = function(thing)\n  return thing.describe\nend function\nprint talk(Cat.create)\nprint talk(Robot.create)\n";
+    let mut client = Client::start(&[("main.src", TALK)]);
+
+    client.open("main.src", TALK);
+
+    let edit = client
+        .request::<lsp::RenameRequest>(json!({
+            "textDocument": { "uri": create_uri("main.src") },
+            "position": { "line": 1, "character": 3 },
+            "newName": "meow"
+        }))
+        .expect("an edit");
+    let references = client
+        .request::<lsp::ReferencesRequest>(json!({
+            "textDocument": { "uri": create_uri("main.src") },
+            "position": { "line": 6, "character": 3 },
+            "context": { "includeDeclaration": true }
+        }))
+        .expect("references");
+    let mut edits: Vec<(u32, u32)> = edit
+        .changes
+        .expect("changes")
+        .into_values()
+        .flatten()
+        .map(|edit| (edit.range.start.line, edit.range.start.character))
+        .collect();
+    let mut places: Vec<(u32, u32)> = references
+        .into_iter()
+        .map(|location| (location.range.start.line, location.range.start.character))
+        .collect();
+
+    edits.sort_unstable();
+    places.sort_unstable();
+
+    assert_eq!(edits, [(1, 2), (6, 2), (11, 15)]);
+    assert_eq!(places, [(1, 2), (6, 2), (11, 15)]);
+}
+
+#[test]
+fn should_refuse_to_rename_a_method_whose_use_also_calls_a_builtin_method() {
+    const STACK: &str = "class Stack\n  push(value)\n    return value\n  end function\nend class\nadd = function(target, value)\n  target.push(value)\nend function\nadd(Stack.create, 1)\nadd([], 2)\n";
+    let mut client = Client::start(&[("main.src", STACK)]);
+
+    client.open("main.src", STACK);
+
+    let error = client
+        .request_value(
+            lsp::RenameRequest::METHOD.as_str(),
+            json!({
+                "textDocument": { "uri": create_uri("main.src") },
+                "position": { "line": 1, "character": 3 },
+                "newName": "add"
+            }),
+        )
+        .expect_err("a refusal");
+
+    assert_eq!(
+        error.message,
+        format!(
+            "Can't rename: `target.push` at {}:7 also calls the list method `push`.",
+            create_label("main.src")
+        )
+    );
+}
+
+#[test]
+fn should_find_and_rename_uses_in_unreachable_files() {
+    const MAIN: &str = "class Character\n  equipped(kind)\n    return kind\n  end function\nend class\ndescribe = function(who)\n  return who.equipped(\"weapon\")\nend function\nprint describe(Character.create)\n";
+    const POTION: &str =
+        "export coat = function(owner)\n  return owner.equipped(\"weapon\")\nend function\n";
+    const HELPERS: &str =
+        "weapon = function(holder)\n  return holder.equipped(\"weapon\")\nend function\n";
+    let mut client = Client::new(&[
+        ("main.src", MAIN),
+        ("potion.src", POTION),
+        ("helpers.src", HELPERS),
+    ]);
+
+    client.change_annotations = true;
+    client.initialize();
+    client.open("main.src", MAIN);
+
+    let references = client
+        .request::<lsp::ReferencesRequest>(json!({
+            "textDocument": { "uri": create_uri("main.src") },
+            "position": { "line": 1, "character": 3 },
+            "context": { "includeDeclaration": true }
+        }))
+        .expect("references");
+    let edit = client
+        .request_value(
+            lsp::RenameRequest::METHOD.as_str(),
+            json!({
+                "textDocument": { "uri": create_uri("main.src") },
+                "position": { "line": 1, "character": 3 },
+                "newName": "worn"
+            }),
+        )
+        .expect("an edit");
+    let mut places: Vec<(String, u32, u32)> = references
+        .into_iter()
+        .map(|location| {
+            (
+                location.uri.0,
+                location.range.start.line,
+                location.range.start.character,
+            )
+        })
+        .collect();
+
+    places.sort();
+
+    assert_eq!(
+        places,
+        [
+            (create_uri("helpers.src"), 1, 16),
+            (create_uri("main.src"), 1, 2),
+            (create_uri("main.src"), 6, 13),
+            (create_uri("potion.src"), 1, 15),
+        ]
+    );
+    assert_eq!(
+        list_document_edits(&edit),
+        [
+            (
+                create_uri("helpers.src"),
+                1,
+                Some("possible-use".to_owned())
+            ),
+            (create_uri("main.src"), 1, None),
+            (create_uri("main.src"), 6, None),
+            (create_uri("potion.src"), 1, Some("possible-use".to_owned())),
+        ]
+    );
+}
+
+#[test]
+fn should_link_hover_complete_and_fold_include_once_paths() {
+    let main = "#include_once \"lib/greet.src\"\n//include_once \"lib/greet.src\"\n#include_once \"lib/\"\nprint greet(\"you\")\n";
+    let mut client = Client::new(&[("lib/greet.src", LIBRARY), ("main.src", main)]);
+
+    client.definition_links = true;
+    client.initialize();
+    client.open("main.src", main);
+
+    for line in [0, 1] {
+        let definition = client.request::<lsp::DefinitionRequest>(Client::create_position_params(
+            "main.src", line, 20,
+        ));
+        let Some(lsp::DefinitionResponse::DefinitionLinkList(links)) = definition else {
+            panic!("definition links on line {line}");
+        };
+
+        assert_eq!(links[0].target_uri.0, create_uri("lib/greet.src"), "{line}");
+    }
+
+    let hover: Option<lsp::Hover> =
+        client.request::<lsp::HoverRequest>(Client::create_position_params("main.src", 0, 20));
+    let lsp::Contents::MarkupContent(content) = hover.expect("a hover").contents else {
+        panic!("markup");
+    };
+
+    assert!(
+        content.value.contains("Import statement for lib/greet.src"),
+        "{}",
+        content.value
+    );
+
+    let completion = client.completion("main.src", 2, 19, "lib/greet.src");
+
+    assert_eq!(completion.kind, Some(lsp::CompletionItemKind::File));
+
+    let folds = client
+        .request::<lsp::FoldingRangeRequest>(
+            json!({ "textDocument": { "uri": create_uri("main.src") } }),
+        )
+        .expect("folding ranges");
+
+    assert_eq!(
+        folds
+            .iter()
+            .map(|fold| (fold.start_line, fold.end_line, fold.kind.clone()))
+            .collect::<Vec<_>>(),
+        [(0, 2, Some(lsp::FoldingRangeKind::Imports))]
+    );
 }

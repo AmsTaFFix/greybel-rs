@@ -1,0 +1,71 @@
+// Settings that mirror neither `greybel.json` nor greybel-lsp's settings.
+
+use typedef 1.0;
+use greybel;
+
+struct ExtensionSettings {
+    /// Empty uses the base settings.
+    @vscode_setting("greybel.profile")
+    profile: string = "",
+    @vscode_section("greybel.interpreter")
+    interpreter: InterpreterSettings = {},
+    @vscode_section("greybel.transpiler")
+    transpiler: TranspilerSettings = {},
+    @vscode_section("greybel.createIngame")
+    create_ingame: CreateIngameSettings = {},
+    @vscode_section("greybel.daemon")
+    daemon: DaemonSettings = {},
+    @vscode_section("greybel.world")
+    world: WorldSettings = {},
+}
+
+struct InterpreterSettings {
+    @vscode_setting("environmentType")
+    environment_type: Environment = Mock,
+    /// The greyhack protocol's `DEFAULT_PORT`.
+    @vscode_setting("port")
+    port: u16 = 7777,
+    @vscode_setting("useDefaultArgs")
+    use_default_args: bool = false,
+    @vscode_setting("silenceErrorPopups")
+    silence_error_popups: bool = false,
+}
+
+enum Environment {
+    Mock,
+    @json_name("In-Game")
+    InGame,
+}
+
+struct TranspilerSettings {
+    @vscode_setting("watch")
+    watch: bool = false,
+    @vscode_setting("ingameDirectoryPrompt")
+    ingame_directory_prompt: bool = false,
+}
+
+struct CreateIngameSettings {
+    /// The greyhack protocol's `DEFAULT_PORT`.
+    @vscode_setting("port")
+    port: u16 = 7777,
+    @vscode_setting("active")
+    active: bool = false,
+}
+
+struct DaemonSettings {
+    /// The daemon protocol's `DEFAULT_PORT`.
+    @vscode_setting("port")
+    port: u16 = 41741,
+    /// Only once no task uses the daemon.
+    @vscode_setting("autoUpdate")
+    auto_update: bool = false,
+}
+
+struct WorldSettings {
+    /// 0 never stops it; the world protocol's `DEFAULT_IDLE_TIMEOUT_SECONDS`.
+    @vscode_setting("idleTimeout")
+    idle_timeout: u32 = 600,
+    /// Empty uses `GREYBEL_WORLDS` when set, otherwise `greybel/worlds` in the user's data folder.
+    @vscode_setting("folder")
+    folder: string = "",
+}

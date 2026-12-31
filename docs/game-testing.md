@@ -1,33 +1,23 @@
 # Testing against Grey Hack and the message proxy
 
-The test harness has three entry points:
+The harness has three entry points:
 
-- `greyhack-test-support game` runs an isolated, headless copy of Grey Hack
-  with the message hook and a test-only support plugin.
-- `greyhack-test-support proxy` runs the message proxy without the game, using
-  standard input/output as the game side.
-- `greyhack-test-support-client` is the Rust client for the support plugin's
-  separate fixture/setup/query/script protocol.
+- `greyhack-test-support game`: an isolated, headless game copy with the message hook and test-support plugin.
+- `greyhack-test-support proxy`: the message proxy without the game, using standard input/output as the game side.
+- `greyhack-test-support-client`: the Rust client for the test-only fixture, setup, query, and script protocol.
 
-For installing and using the hook in your own game, see
-[Grey Hack integration](greyhack-integration.md).
+For hook installation in your own game, see [Grey Hack integration](greyhack-integration.md).
 
 ## Prerequisites
 
-- macOS or Linux for the headless game runner.
+- Windows, macOS, or Linux for the game runner. On Parallels, `cargo vm test windows game` uses `GREY_HACK_PATH` from `vm.local.toml`; see [`tools/vm`](../tools/vm/README.md).
 - Grey Hack in a Steam library, with Steam running and logged in.
-- The .NET 10 SDK.
-- Rust and `cargo-nextest` for the commands below.
+- The .NET 10 SDK, Rust, and `cargo-nextest`.
 - Network access on the first run to download the pinned BepInEx release.
 
-Set `GREY_HACK_PATH` to the game folder before running the tests. The .NET tool
-can discover the game through Steam, but plugin builds require `GREY_HACK_PATH`
-or `GREY_HACK_MANAGED_PATH`. BepInEx 5 is the default; set `BEPINEX=6` for Rust
-game tests or pass `--bepinex 6` to the .NET tool. BepInEx 6 uses Rosetta on
-Apple Silicon.
+Set `GREY_HACK_PATH` to the game folder. The .NET tool can discover it through Steam, but plugin builds require `GREY_HACK_PATH` or `GREY_HACK_MANAGED_PATH`. BepInEx 5 is the default; use `BEPINEX=6` for Rust game tests or `--bepinex 6` for the .NET tool. BepInEx 6 uses Rosetta on Apple Silicon.
 
-Run the configured repository game suites from the root, or focused suites from
-`greybel/rs`:
+Run repository suites from the root or focused suites from `greybel/rs`:
 
 ```sh
 make test-game
@@ -35,6 +25,7 @@ make test-game
 cargo nextest run -p greyhack-message-hook-client --features game
 cargo nextest run -p greyhack-test-support-client --features game
 cargo nextest run -p greyhack-test-support-client --features game --test main parity_
+cargo nextest run -p greybel-runtime --features game-tests -E 'test(/^game::/)' -j 1
 BEPINEX=6 cargo nextest run -p greyhack-message-hook-client --features game
 ```
 
@@ -43,58 +34,42 @@ BEPINEX=6 cargo nextest run -p greyhack-message-hook-client --features game
 From `greybel/dotnet/greyhack-test-support`:
 
 ```sh
-dotnet run --project src -- game run [--bepinex 5|6] [--port N] [--test-port N] [--work-folder D] [--timeout S]
-dotnet run --project src -- game start [--bepinex 5|6] [--port N] [--test-port N] [--work-folder D] [--timeout S] [--idle-timeout S]
+dotnet run --project src -- game run [--bepinex 5|6] [--port N] [--test-port N] [--work-folder D] [--timeout S] [--display none|offscreen|window] [--features ...]
+dotnet run --project src -- game start [--bepinex 5|6] [--port N] [--test-port N] [--work-folder D] [--timeout S] [--display none|offscreen|window] [--idle-timeout S]
 dotnet run --project src -- game stop [--bepinex 5|6] [--work-folder D]
 ```
 
-`game host` is the detached host used by `game start`, not a separate frontend.
-Port 0 selects a free port. The default work folder is the repository's
-`target/greyhack-game-<major>` and the default startup timeout is 120 seconds.
+`--display` selects `none` (default, no graphics device), `offscreen` (a graphics device without a window, required for captures), or `window` (1280×800). Port 0 selects a free port. The default work folder is `target/greyhack-game-<major>` and the startup timeout is 120 seconds.
 
-The runner locks the work folder, clones the installed game into `game`, and
-installs BepInEx plus Debug builds of the message hook and test-support plugin
-in that clone. The clone has its own configuration and single-player database;
-the installed game is not modified. macOS uses an APFS copy and Linux uses
-`cp --reflink=auto`. The runner also selects a free port for the game's
-single-player server so separate clones do not contend for the fixed game port.
+The runner locks the work folder, clones the installed game, and installs BepInEx plus Debug builds of both plugins. The clone has separate configuration and a single-player database; the installation is not modified. It also selects a free single-player server port so clones can run concurrently.
 
-Once the desktop has booted and both listeners accept connections, stdout gets
-one JSON line:
+After the desktop boots and both listeners accept connections, stdout prints one JSON line:
 
 ```json
 {"port":43123,"testPort":43124,"log":"/path/to/player.log"}
 ```
 
-`port` serves `protocols/greyhack`; `testPort` serves the independent
-`protocols/greyhack-test-support`. `game run` keeps the game alive until stdin
-closes, SIGINT/SIGTERM arrives, or the game exits. Startup diagnostics and log
-tails on failure go to stderr.
+`port` serves `protocols/greyhack`; `testPort` serves `protocols/greyhack-test-support`. `game run` exits when stdin closes, SIGINT/SIGTERM arrives, or the game exits. Diagnostics and failure log tails go to stderr. `schemas/game-session` declares the connection and session records.
+
+Capture suites include:
+
+- `game::parity`: compares game and simulator terminal layouts, writing differing images and overlays to `target/game-parity/`.
+- `game::script_window`: records fixtures under `target/game-parity/script-window/` for the window renderer.
+- `game::images`: checks game screenshots and per-batch frames.
+
+Use `offscreen` or `window` for these tests; a null graphics device cannot produce game images.
 
 ### Shared sessions and test concurrency
 
-`game start` starts or reuses one detached session per work folder and prints
-the same connection JSON. `game stop` stops the session in the selected work
-folder. An idle session stops after 15 minutes unless `--idle-timeout` says
-otherwise.
+`game start` starts or reuses one detached session per work folder and prints the same connection JSON. `headless.json` records the host process, connection, and plugin source hash. `game stop` stops that folder's session. A later `game start` replaces the session when its plugins changed. Idle sessions stop after 15 minutes unless `--idle-timeout` overrides it. Only `game run` accepts `--features`; shared sessions use the default features.
 
-The Rust `greybel-test-support::game::Game` harness uses shared sessions by
-default. It maintains up to `GREYHACK_TEST_COPIES` copies (default 4), named
-`greyhack-game-<major>-<n>` below the test target folder. A cross-process
-`test.lock` gives each test exclusive use of one copy, so nextest's `game`
-group can run up to four tests concurrently without sharing a live world.
-Tests from different processes and crates using the same target folder join
-the same sessions.
+Session endings are recorded in `headless-exit.json`, including the reason, game exit code, and `player.log` tail. On macOS and Linux, exit code 128 + N means signal N. A detached host survives its launching terminal closing.
 
-Call `setup_player()` before a test's other operations. It serializes player
-replacement, restores changes tracked from the previous test, deletes and
-recreates the player computer, and installs the deterministic fixture. It does
-not make concurrent use of one copy safe; the per-copy test lock provides that
-isolation.
+The Rust `greybel-test-support::game::Game` harness uses shared sessions by default. It maintains up to `GREYHACK_TEST_COPIES` copies (default 4), named `greyhack-game-<major>-<n>` or `greyhack-game-<major>-offscreen-<n>`. A cross-process `test.lock` gives each test exclusive use of a copy, so nextest's `game` group can run four tests concurrently without sharing a live world.
 
-Set `GREYHACK_TEST_REUSE=0` to use an isolated `game run` child per test instead
-of a detached shared session. Set `GREYHACK_TEST_COPIES=1` to reduce resource
-use. Stop a manually created shared session by passing the same work folder:
+Call `setup_player()` before other test operations. It restores tracked changes, recreates the player computer, and installs the deterministic fixture. It does not replace the per-copy lock.
+
+Set `GREYHACK_TEST_REUSE=0` for an isolated `game run` child per test or `GREYHACK_TEST_COPIES=1` to reduce resource use. Stop a manually created session with its work folder:
 
 ```sh
 dotnet run --project src -- game stop --bepinex 5 --work-folder /path/to/greyhack-game-5-0
@@ -102,31 +77,21 @@ dotnet run --project src -- game stop --bepinex 5 --work-folder /path/to/greyhac
 
 ## Proxy bridge without Grey Hack
 
-From the same .NET project:
+From `greybel/dotnet/greyhack-test-support`:
 
 ```sh
 dotnet run --project src -- proxy [--port N]
 ```
 
-The first stdout line is `{"port":N}`. After that, every client message to the
-game is written as one game-JSON line. Write one game-JSON message per line to
-stdin to broadcast it to every connected client. stderr carries logs and
-closing stdin shuts the bridge down.
+The first stdout line is `{"port":N}`. Each client message to the game becomes one JSON output line; each JSON input line is broadcast to every client. Logs go to stderr, and closing stdin stops the bridge.
 
-The JSON format is `{"method":ID,"params":[...]}` with positional parameters,
-not the obsolete `ID`/`strValues` representation. For example, a test acting
-as the game can answer a health-check request with the matching extension
-message ID and its positional fields. Generated protocol metadata supplies the
-IDs and parameter types.
-
-Run the Rust client/proxy integration suite from `greybel/rs`:
+Messages use `{"method":ID,"params":[...]}` with positional parameters, not `ID`/`strValues`. Generated protocol metadata supplies IDs and parameter types. Run the Rust integration suite from `greybel/rs`:
 
 ```sh
 cargo nextest run -p greyhack-message-hook-client --features dotnet
 ```
 
-See the [proxy README](../greybel/dotnet/greyhack-message-hook-proxy/README.md)
-for conversion semantics and the [wire-format overview](greyhack-integration.md#message-proxy-and-wire-format).
+See the [proxy README](../greybel/dotnet/greyhack-message-hook-proxy/README.md) and [message format overview](greyhack-integration.md#message-proxy-and-message-format).
 
 ## Rust test-support client
 
@@ -148,44 +113,22 @@ assert_eq!(state.content, "hello");
 let execution = client
     .execute("print(\"hello\")", "/project/test.src", "/project", "test")
     .await?;
-assert!(!execution.failed);
+assert!(!execution.is_failed);
 
 client.shutdown();
 # Ok(())
 # }
 ```
 
-Requests carry IDs matched by `ReplyRpc`, so one connection can await multiple
-replies. A late reply with no waiting request is dropped. Operations run on
-Unity's main thread; asynchronous fixture and script operations may wait for
-game activity, while player replacements are explicitly serialized.
+Requests use matched IDs, so one connection can await multiple replies. Operations run on Unity's main thread. Plugin exceptions become `TestClientError::Bridge(message)` with the error and stack.
 
-A plugin exception becomes `Reply.TestFailure`, whose message contains the
-error and stack. The Rust client maps that reply to
-`TestClientError::Bridge(message)`. Fixture operations without a value return
-`Reply.Applied`; state queries have typed replies such as `FileStateReply`.
-
-The bridge can set up players and networks, execute scripts with queued or
-stepwise input, arrange game fixtures, and query file/player/network state.
-Normal message-hook builds and contexts still use `port`; this second protocol
-is installed only in test clones. API details and regeneration commands are in
-the [Rust client README](../greybel/rs/greyhack-test-support-client/README.md).
+The bridge sets up players and networks, executes scripts with queued or stepwise input, arranges fixtures, and queries game state. Normal message-hook clients use `port`; this second protocol exists only in test clones. See the [Rust client README](../greybel/rs/greyhack-test-support-client/README.md) for its API.
 
 ## Troubleshooting
 
-- **No game found:** set `GREY_HACK_PATH` to the folder containing the game
-  executable and data, not directly to `Assembly-CSharp.dll`.
-- **Startup times out or exits before single player:** check that Steam is
-  logged in and inspect the `log` path from the ready JSON or the stderr log
-  tail. Increase `--timeout` for a slow environment.
-- **A work folder stays busy:** another `game run`/host owns its lock. Stop that
-  process, or use `game stop` for its shared session; choose another folder for
-  an independent game.
-- **BepInEx 6 fails on Apple Silicon:** ensure Rosetta is installed and retain
-  the launcher's x86_64 preference, or use BepInEx 5.
-- **Tests interfere with one another:** do not bypass the per-copy lock or share
-  one `TestClient` game between independent tests. Recreate the player with
-  `setup_player()` and use separate copies for concurrent tests.
-- **Proxy JSON is rejected:** verify `method`, positional `params`, parameter
-  CLR types and direction. Plugin and game IDs share a numeric range but have
-  distinct meanings, and game IDs are direction-specific.
+- **No game found:** set `GREY_HACK_PATH` to the folder containing the executable and data, not to `Assembly-CSharp.dll`.
+- **Startup timeout or early exit:** check Steam and the `log` path or stderr tail; increase `--timeout` on a slow machine.
+- **Busy work folder:** stop its `game run` process or shared session, or select another folder.
+- **BepInEx 6 fails on Apple Silicon:** install Rosetta and retain the launcher's x86_64 preference, or use BepInEx 5.
+- **Tests interfere:** use `setup_player()` and separate locked copies for concurrent tests.
+- **Proxy JSON is rejected:** verify `method`, positional `params`, CLR types, and direction. Plugin and game IDs have distinct meanings; game IDs are direction-specific.

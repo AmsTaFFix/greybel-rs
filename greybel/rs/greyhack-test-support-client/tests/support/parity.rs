@@ -1,5 +1,3 @@
-//! Compares outcomes of the same scripts in live Grey Hack and the intrinsics.
-
 use std::future::Future;
 use std::sync::Arc;
 
@@ -14,18 +12,15 @@ use super::intrinsics::{
     run_pair_in_snapshot,
 };
 
-/// Script outcome with a failure flag, output present only on success and the error message on failure.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Outcome {
     pub script: String,
-    pub failed: bool,
+    pub is_failure: bool,
     pub output: Option<String>,
     pub error: Option<String>,
 }
 
-/// The message of the runtime error the game printed in `output`, on a line of its own as
-/// `<color=red>Runtime Error: <message> [<file> line <n>]</color>`.
-pub fn game_error(output: &str) -> Option<String> {
+pub fn extract_game_error(output: &str) -> Option<String> {
     let message = output.lines().find_map(|line| {
         line.strip_prefix("<color=red>Runtime Error: ")?
             .strip_suffix("</color>")
@@ -38,17 +33,25 @@ pub fn game_error(output: &str) -> Option<String> {
     Some(message.trim_end().to_owned())
 }
 
-/// Executes each script in the game through `client` and returns outcomes in input order.
-/// `output` with the counts of `aireplay`'s progress line taken out: both the game and the world draw them at random
-/// (`Terminal.CollectData`), so only the line itself compares.
-pub fn without_ack_counts(output: &str) -> String {
+/// `ScriptRunner` disables the call stack that Greybel's hook prints.
+pub fn normalize_output(output: &str) -> String {
+    let mut is_call_stack = false;
+
     output
         .split('\n')
+        .filter(|line| {
+            let is_frame =
+                is_call_stack && line.starts_with("<color=red>  ") && line.ends_with("</color>");
+
+            is_call_stack = is_frame || line.starts_with("<color=red>Runtime Error: ");
+
+            !is_frame
+        })
         .map(|line| {
             let counts = line
                 .strip_prefix("Read ")
-                .and_then(|rest| rest.strip_suffix(" ACKs)"))
-                .and_then(|rest| rest.split_once(" packets (got "));
+                .and_then(|remainder| remainder.strip_suffix(" ACKs)"))
+                .and_then(|remainder| remainder.split_once(" packets (got "));
 
             match counts {
                 Some((packets, acks))
@@ -64,7 +67,7 @@ pub fn without_ack_counts(output: &str) -> String {
         .join("\n")
 }
 
-pub async fn game_outcomes(client: &TestClient, scripts: &[&str]) -> Vec<Outcome> {
+pub async fn collect_game_outcomes(client: &TestClient, scripts: &[&str]) -> Vec<Outcome> {
     let mut outcomes = Vec::with_capacity(scripts.len());
 
     for script in scripts {
@@ -77,16 +80,18 @@ pub async fn game_outcomes(client: &TestClient, scripts: &[&str]) -> Vec<Outcome
 
         outcomes.push(Outcome {
             script: (*script).to_owned(),
-            failed: result.failed,
-            error: result.failed.then(|| game_error(&output)).flatten(),
-            output: (!result.failed).then(|| without_ack_counts(&output)),
+            is_failure: result.is_failed,
+            error: result
+                .is_failed
+                .then(|| extract_game_error(&output))
+                .flatten(),
+            output: (!result.is_failed).then(|| normalize_output(&output)),
         });
     }
 
     outcomes
 }
 
-/// Executes an interactive script on both sides, with the fixture typing `inputs` after each `ready` print.
 pub async fn compare_interactive(
     client: &TestClient,
     user: &str,
@@ -100,10 +105,10 @@ pub async fn compare_interactive(
             .join()
             .expect("the interactive intrinsics run")
     });
-    let expected = Outcome {
+    let expected_outcome = Outcome {
         script: script.to_owned(),
-        failed: error.is_some(),
-        output: error.is_none().then(|| without_ack_counts(&output)),
+        is_failure: error.is_some(),
+        output: error.is_none().then(|| normalize_output(&output)),
         error: error.filter(|error| *error != RuntimeErrorKind::GameCrash.to_string()),
     };
     let result = client
@@ -117,17 +122,19 @@ pub async fn compare_interactive(
         .await
         .unwrap_or_else(|error| panic!("{script}: {error}"));
     let output = result.output.clone();
-    let actual = Outcome {
+    let actual_outcome = Outcome {
         script: script.to_owned(),
-        failed: result.failed,
-        error: result.failed.then(|| game_error(&output)).flatten(),
-        output: (!result.failed).then(|| without_ack_counts(&output)),
+        is_failure: result.is_failed,
+        error: result
+            .is_failed
+            .then(|| extract_game_error(&output))
+            .flatten(),
+        output: (!result.is_failed).then(|| normalize_output(&output)),
     };
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcome, expected_outcome);
 }
 
-/// Runs an interactive script with an action before each input on both sides.
 pub async fn compare_interactive_action<F>(
     client: &TestClient,
     user: &str,
@@ -147,10 +154,10 @@ pub async fn compare_interactive_action<F>(
             .join()
             .expect("the interactive action run")
     });
-    let expected = Outcome {
+    let expected_outcome = Outcome {
         script: script.to_owned(),
-        failed: error.is_some(),
-        output: error.is_none().then(|| without_ack_counts(&output)),
+        is_failure: error.is_some(),
+        output: error.is_none().then(|| normalize_output(&output)),
         error: error.filter(|error| *error != RuntimeErrorKind::GameCrash.to_string()),
     };
     let mut step = client
@@ -171,18 +178,20 @@ pub async fn compare_interactive_action<F>(
         }
     };
     let output = result.output.clone();
-    let actual = Outcome {
+    let actual_outcome = Outcome {
         script: script.to_owned(),
-        failed: result.failed,
-        error: result.failed.then(|| game_error(&output)).flatten(),
-        output: (!result.failed).then(|| without_ack_counts(&output)),
+        is_failure: result.is_failed,
+        error: result
+            .is_failed
+            .then(|| extract_game_error(&output))
+            .flatten(),
+        output: (!result.is_failed).then(|| normalize_output(&output)),
     };
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcome, expected_outcome);
 }
 
-/// Executes two scripts concurrently in independent game contexts.
-pub async fn game_pair_outcomes(client: &TestClient, scripts: [&str; 2]) -> [Outcome; 2] {
+pub async fn collect_game_pair_outcomes(client: &TestClient, scripts: [&str; 2]) -> [Outcome; 2] {
     let result = client
         .execute_pair(
             scripts[0],
@@ -194,21 +203,21 @@ pub async fn game_pair_outcomes(client: &TestClient, scripts: [&str; 2]) -> [Out
         .await
         .unwrap_or_else(|error| panic!("{scripts:?}: {error}"));
     let results = [
-        (result.first_output, result.first_failed),
-        (result.second_output, result.second_failed),
+        (result.first_output, result.is_first_failed),
+        (result.second_output, result.is_second_failed),
     ];
 
     results
         .into_iter()
         .enumerate()
-        .map(|(index, (output, failed))| {
+        .map(|(index, (output, is_failure))| {
             let output = output.clone();
 
             Outcome {
                 script: scripts[index].to_owned(),
-                failed,
-                error: failed.then(|| game_error(&output)).flatten(),
-                output: (!failed).then(|| without_ack_counts(&output)),
+                is_failure,
+                error: is_failure.then(|| extract_game_error(&output)).flatten(),
+                output: (!is_failure).then(|| normalize_output(&output)),
             }
         })
         .collect::<Vec<_>>()
@@ -216,22 +225,22 @@ pub async fn game_pair_outcomes(client: &TestClient, scripts: [&str; 2]) -> [Out
         .expect("two outcomes")
 }
 
-/// Runs each script through the intrinsics as admin `user` and returns outcomes in input order.
-pub fn intrinsics_outcomes(scripts: &[&str], user: &str) -> Vec<Outcome> {
-    outcomes(scripts, |scripts| run_many_on_new_player(scripts, user))
+pub fn collect_intrinsics_outcomes(scripts: &[&str], user: &str) -> Vec<Outcome> {
+    collect_outcomes(scripts, |scripts| run_many_on_new_player(scripts, user))
 }
 
-/// Runs each script as [`intrinsics_outcomes`] does, in the simulated copy of `snapshot`: the player's network with
-/// its NPCs, the game's date and the global economy. Never only the network's layout: NPC logins decide active users,
-/// phones and administrators. All scripts share one world, in input order.
-pub fn snapshot_outcomes(scripts: &[&str], user: &str, snapshot: &NetworkSnapshot) -> Vec<Outcome> {
-    outcomes(scripts, |scripts| {
+/// Mirrors NPCs, the date and the economy because NPC logins affect active users, phones and administrators.
+pub fn collect_snapshot_outcomes(
+    scripts: &[&str],
+    user: &str,
+    snapshot: &NetworkSnapshot,
+) -> Vec<Outcome> {
+    collect_outcomes(scripts, |scripts| {
         run_many_in_snapshot(scripts, user, snapshot)
     })
 }
 
-/// The outcome of every script run, in input order.
-fn outcomes(
+fn collect_outcomes(
     scripts: &[&str],
     run: impl Fn(&[&str]) -> Vec<(String, Option<String>)> + Sync,
 ) -> Vec<Outcome> {
@@ -243,11 +252,10 @@ fn outcomes(
             .expect("the intrinsics run")
     });
 
-    outcomes_from_runs(scripts, results)
+    build_outcomes_from_runs(scripts, results)
 }
 
-/// Converts each script's printed output and error into an [`Outcome`].
-pub fn outcomes_from_runs(
+pub fn build_outcomes_from_runs(
     scripts: &[&str],
     results: Vec<(String, Option<String>)>,
 ) -> Vec<Outcome> {
@@ -256,44 +264,40 @@ pub fn outcomes_from_runs(
         .zip(results)
         .map(|(script, (output, error))| Outcome {
             script: (*script).to_owned(),
-            failed: error.is_some(),
-            output: error.is_none().then(|| without_ack_counts(&output)),
+            is_failure: error.is_some(),
+            output: error.is_none().then(|| normalize_output(&output)),
             error: error.filter(|error| *error != RuntimeErrorKind::GameCrash.to_string()),
         })
         .collect()
 }
 
-/// [`snapshot_outcomes`] with real waits and world ticks, for stopwatch-based behavior.
-fn real_time_snapshot_outcomes(
+fn collect_real_time_snapshot_outcomes(
     scripts: &[&str],
     user: &str,
     snapshot: &NetworkSnapshot,
 ) -> Vec<Outcome> {
-    outcomes(scripts, |scripts| {
+    collect_outcomes(scripts, |scripts| {
         run_many_in_snapshot_real_time(scripts, user, snapshot)
     })
 }
 
-/// Runs `scripts` in the game and in a simulated network laid out like `snapshot`, asserts both give the same, and
-/// returns the game's outcomes for fixture-specific assertions.
-pub async fn compare_in(
+pub async fn compare_in_snapshot(
     client: &TestClient,
     user: &str,
     snapshot: &NetworkSnapshot,
     scripts: &[String],
 ) -> Vec<Outcome> {
     let scripts: Vec<&str> = scripts.iter().map(String::as_str).collect();
-    let expected = snapshot_outcomes(&scripts, user, snapshot);
+    let expected_outcomes = collect_snapshot_outcomes(&scripts, user, snapshot);
 
-    let actual = game_outcomes(client, &scripts).await;
+    let actual_outcomes = collect_game_outcomes(client, &scripts).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
 
-    actual
+    actual_outcomes
 }
 
-/// [`compare_in`] with the fixture state included in a failed assertion.
-pub async fn compare_labeled(
+pub async fn compare_with_label(
     client: &TestClient,
     user: &str,
     snapshot: &NetworkSnapshot,
@@ -301,16 +305,15 @@ pub async fn compare_labeled(
     scripts: &[String],
 ) -> Vec<Outcome> {
     let scripts: Vec<&str> = scripts.iter().map(String::as_str).collect();
-    let expected = snapshot_outcomes(&scripts, user, snapshot);
-    let actual = game_outcomes(client, &scripts).await;
+    let expected_outcomes = collect_snapshot_outcomes(&scripts, user, snapshot);
+    let actual_outcomes = collect_game_outcomes(client, &scripts).await;
 
-    assert_eq!(actual, expected, "{label}");
+    assert_eq!(actual_outcomes, expected_outcomes, "{label}");
 
-    actual
+    actual_outcomes
 }
 
-/// [`compare_labeled`] with additional networks mirrored without joining them.
-pub async fn compare_labeled_with_networks(
+pub async fn compare_with_label_and_networks(
     client: &TestClient,
     user: &str,
     base: &NetworkSnapshot,
@@ -318,27 +321,25 @@ pub async fn compare_labeled_with_networks(
     label: &str,
     script: &str,
 ) {
-    let expected = outcomes(&[script], |scripts| {
+    let expected_outcomes = collect_outcomes(&[script], |scripts| {
         run_many_in_snapshots(scripts, user, base, additional)
     });
-    let actual = game_outcomes(client, &[script]).await;
+    let actual_outcomes = collect_game_outcomes(client, &[script]).await;
 
-    assert_eq!(actual, expected, "{label}");
+    assert_eq!(actual_outcomes, expected_outcomes, "{label}");
 }
 
-/// [`compare_in`] after priming the same flood counts as the game fixture.
-pub async fn compare_in_flooded(
+pub async fn compare_with_floods(
     client: &TestClient,
     user: &str,
     snapshot: &NetworkSnapshot,
     scripts: &[String],
     floods: &[(String, String, u32)],
 ) -> Vec<Outcome> {
-    compare_in_flooded_labeled(client, user, snapshot, "flooded", scripts, floods).await
+    compare_with_floods_and_label(client, user, snapshot, "flooded", scripts, floods).await
 }
 
-/// [`compare_in_flooded`] with the fixture state included in a failed assertion.
-pub async fn compare_in_flooded_labeled(
+pub async fn compare_with_floods_and_label(
     client: &TestClient,
     user: &str,
     snapshot: &NetworkSnapshot,
@@ -347,78 +348,75 @@ pub async fn compare_in_flooded_labeled(
     floods: &[(String, String, u32)],
 ) -> Vec<Outcome> {
     let scripts: Vec<&str> = scripts.iter().map(String::as_str).collect();
-    let expected = outcomes(&scripts, |scripts| {
+    let expected_outcomes = collect_outcomes(&scripts, |scripts| {
         run_many_in_snapshot_with_floods(scripts, user, snapshot, floods)
     });
 
-    let actual = game_outcomes(client, &scripts).await;
+    let actual_outcomes = collect_game_outcomes(client, &scripts).await;
 
-    assert_eq!(actual, expected, "{label}");
+    assert_eq!(actual_outcomes, expected_outcomes, "{label}");
 
-    actual
+    actual_outcomes
 }
 
-/// Runs two scripts concurrently in the game and in one mirrored world, and asserts both pairs match.
-pub async fn compare_pair_in(
+pub async fn compare_pair_in_snapshot(
     client: &TestClient,
     user: &str,
     snapshot: &NetworkSnapshot,
     scripts: [&str; 2],
 ) {
-    compare_pair_labeled(client, user, snapshot, "concurrent pair", scripts).await;
+    compare_pair_with_label(client, user, snapshot, "concurrent pair", scripts).await;
 }
 
-/// [`compare_pair_in`] with the fixture state included in a failed assertion.
-pub async fn compare_pair_labeled(
+pub async fn compare_pair_with_label(
     client: &TestClient,
     user: &str,
     snapshot: &NetworkSnapshot,
     label: &str,
     scripts: [&str; 2],
 ) {
-    let expected = std::thread::scope(|scope| {
+    let expected_outcomes = std::thread::scope(|scope| {
         scope
             .spawn(|| run_pair_in_snapshot(scripts[0], scripts[1], user, snapshot))
             .join()
             .expect("the concurrent intrinsics run")
     });
-    let expected = expected
-        .into_iter()
-        .enumerate()
-        .map(|(index, (output, error))| Outcome {
-            script: scripts[index].to_owned(),
-            failed: error.is_some(),
-            output: error.is_none().then(|| without_ack_counts(&output)),
-            error: error.filter(|error| *error != RuntimeErrorKind::GameCrash.to_string()),
-        });
-    let actual = game_pair_outcomes(client, scripts).await;
+    let expected_outcomes =
+        expected_outcomes
+            .into_iter()
+            .enumerate()
+            .map(|(index, (output, error))| Outcome {
+                script: scripts[index].to_owned(),
+                is_failure: error.is_some(),
+                output: error.is_none().then(|| normalize_output(&output)),
+                error: error.filter(|error| *error != RuntimeErrorKind::GameCrash.to_string()),
+            });
+    let actual_outcomes = collect_game_pair_outcomes(client, scripts).await;
 
     assert_eq!(
-        actual.into_iter().collect::<Vec<_>>(),
-        expected.collect::<Vec<_>>(),
+        actual_outcomes.into_iter().collect::<Vec<_>>(),
+        expected_outcomes.collect::<Vec<_>>(),
         "{label}"
     );
 }
 
-/// [`compare_in`] where `wait` advances the program's clock but not the world's, for the call throttles of intrinsics.
-pub async fn compare_in_on_waiting_clock(
+pub async fn compare_with_wait_clock(
     client: &TestClient,
     user: &str,
     snapshot: &NetworkSnapshot,
     scripts: &[String],
 ) -> Vec<Outcome> {
     let scripts: Vec<&str> = scripts.iter().map(String::as_str).collect();
-    let expected = outcomes(&scripts, |scripts| {
+    let expected_outcomes = collect_outcomes(&scripts, |scripts| {
         run_many_in_snapshot_with_wait_clock(scripts, user, snapshot)
     });
-    let actual = game_outcomes(client, &scripts).await;
+    let actual_outcomes = collect_game_outcomes(client, &scripts).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
 
-    actual
+    actual_outcomes
 }
 
-/// [`compare_in`] with real waits and world ticks on both sides.
 pub async fn compare_in_real_time(
     client: &TestClient,
     user: &str,
@@ -426,26 +424,21 @@ pub async fn compare_in_real_time(
     scripts: &[String],
 ) -> Vec<Outcome> {
     let scripts: Vec<&str> = scripts.iter().map(String::as_str).collect();
-    let expected = real_time_snapshot_outcomes(&scripts, user, snapshot);
+    let expected_outcomes = collect_real_time_snapshot_outcomes(&scripts, user, snapshot);
 
-    let actual = game_outcomes(client, &scripts).await;
+    let actual_outcomes = collect_game_outcomes(client, &scripts).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
 
-    actual
+    actual_outcomes
 }
 
-/// What an attack prints before the user it gives privileges of.
 const PRIVILEGES: &str = "Privileges obtained from user: ";
 
-/// What an attack prints before the user whose credentials a computer reward uses.
 const CREDENTIALS: &str = "Computer obtained with credentials from user: ";
 
-/// What a password reward prints before the user whose password it can't change.
 const PASSWORD: &str = "error: can't change password for user ";
 
-/// [`compare_in`] for attacks on a weakness of the game's `normal_user`, whose user the game draws at random
-/// (`ScriptsUtil.GetShellUser`): the user the privileges or credentials are of is left out on both sides.
 pub async fn compare_in_any_user(
     client: &TestClient,
     user: &str,
@@ -453,17 +446,15 @@ pub async fn compare_in_any_user(
     scripts: &[String],
 ) -> Vec<Outcome> {
     let scripts: Vec<&str> = scripts.iter().map(String::as_str).collect();
-    let expected = without_users(snapshot_outcomes(&scripts, user, snapshot));
+    let expected_outcomes = without_users(collect_snapshot_outcomes(&scripts, user, snapshot));
 
-    let actual = without_users(game_outcomes(client, &scripts).await);
+    let actual_outcomes = without_users(collect_game_outcomes(client, &scripts).await);
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
 
-    actual
+    actual_outcomes
 }
 
-/// `outcomes` without the user named after [`PRIVILEGES`], [`CREDENTIALS`] or [`PASSWORD`], which the game draws at
-/// random for a weakness of `normal_user` (`ScriptsUtil.GetShellUser`).
 pub fn without_users(outcomes: Vec<Outcome>) -> Vec<Outcome> {
     outcomes
         .into_iter()
@@ -481,7 +472,6 @@ pub fn without_users(outcomes: Vec<Outcome>) -> Vec<Outcome> {
         .collect()
 }
 
-/// `line` without the user it names after one of the prefixes of [`without_users`].
 fn without_user(line: &str) -> String {
     if let Some(prefix) = [PRIVILEGES, CREDENTIALS]
         .into_iter()
@@ -492,23 +482,22 @@ fn without_user(line: &str) -> String {
 
     match line
         .strip_prefix(PASSWORD)
-        .and_then(|rest| rest.split_once(". "))
+        .and_then(|remainder| remainder.split_once(". "))
     {
-        Some((_, after)) => format!("{PASSWORD}. {after}"),
+        Some((_, suffix)) => format!("{PASSWORD}. {suffix}"),
         None => line.to_owned(),
     }
 }
 
 /// Fails when a script failed, so a comparison of two equal failures can't pass for the wrong reason.
-pub fn assert_succeeded(outcomes: &[Outcome]) {
+pub fn assert_success(outcomes: &[Outcome]) {
     assert!(
-        outcomes.iter().all(|outcome| !outcome.failed),
+        outcomes.iter().all(|outcome| !outcome.is_failure),
         "{outcomes:?}"
     );
 }
 
-/// Fails when the first or last line of `output` is empty: `RouterIntrinsics.port_info` answers null, printed as an
-/// empty line, when `ping_port` found no port object.
+/// Empty first or last lines indicate `ping_port` returned no port object.
 pub fn assert_port_info_lines(output: Option<&str>) {
     let output = output.expect("a script that succeeded has output");
     let lines: Vec<&str> = output.trim_end_matches('\n').split('\n').collect();

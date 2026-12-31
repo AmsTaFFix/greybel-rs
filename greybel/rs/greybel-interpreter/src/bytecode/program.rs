@@ -1,7 +1,9 @@
+use std::collections::BTreeSet;
 use std::fmt;
 use std::rc::Rc;
 
 use greybel_core::{ColumnSettings, Dialect, LineIndex};
+use rustc_hash::FxHashMap;
 
 use super::{Code, CodeId, Op, Source};
 
@@ -103,5 +105,43 @@ impl Program {
         self.warnings.extend(other.warnings);
 
         entry
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct StopLineIndex {
+    files: FxHashMap<Rc<str>, BTreeSet<u32>>,
+}
+
+impl StopLineIndex {
+    #[must_use]
+    pub fn new(program: &Program) -> Self {
+        let mut files: FxHashMap<Rc<str>, BTreeSet<u32>> = FxHashMap::default();
+
+        let sources = program.codes.iter().flat_map(|code| {
+            code.ops
+                .iter()
+                .zip(&code.sources)
+                .filter_map(|(op, source)| matches!(op, Op::Breakpoint).then_some(*source)?)
+        });
+
+        for source in sources {
+            let location = program.location(source);
+
+            files.entry(location.uri).or_default().insert(location.line);
+        }
+
+        Self { files }
+    }
+
+    #[must_use]
+    pub fn has_file(&self, uri: &str) -> bool {
+        self.files.contains_key(uri)
+    }
+
+    /// The first line at or after `line` with a statement.
+    #[must_use]
+    pub fn resolve(&self, uri: &str, line: u32) -> Option<u32> {
+        self.files.get(uri)?.range(line..).next().copied()
     }
 }

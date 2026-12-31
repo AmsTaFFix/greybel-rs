@@ -74,9 +74,7 @@ pub struct LineRecord {
     pub alignment: u32,
 }
 
-/// TMP's layout of every test case (`text_mesh_test_support::cases`), as the reference project captures it with the test
-/// setup; refreshed first with `REFRESH_REFERENCE` set.
-pub fn captures() -> Captures<Case> {
+pub fn read_captures() -> Captures<Case> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("fixtures/tmp-layout.json");
@@ -96,26 +94,25 @@ pub fn lay_out(source: &str, width: f32) -> Vec<TerminalItem> {
         .layout(source, width)
 }
 
-/// Records where the layout differs from TMP's.
 pub fn compare(differences: &mut Differences, expected: &[Item], actual: &[TerminalItem]) {
-    Comparison(differences).items(expected, actual);
+    Comparison(differences).compare_items(expected, actual);
 }
 
 struct Comparison<'d>(&'d mut Differences);
 
 impl Comparison<'_> {
-    fn items(&mut self, expected: &[Item], actual: &[TerminalItem]) {
-        self.count("items", expected.len(), actual.len());
+    fn compare_items(&mut self, expected: &[Item], actual: &[TerminalItem]) {
+        self.compare_count("items", expected.len(), actual.len());
         for (index, (expected, actual)) in expected.iter().zip(actual).enumerate() {
             let field = format!("items[{index}]");
 
-            self.float(&format!("{field}.top"), expected.top, actual.top);
-            self.float(
+            self.compare_float(&format!("{field}.top"), expected.top, actual.top);
+            self.compare_float(
                 &format!("{field}.width"),
                 expected.width,
                 actual.layout.width,
             );
-            self.float(
+            self.compare_float(
                 &format!("{field}.height"),
                 expected.height,
                 actual.layout.height,
@@ -123,7 +120,7 @@ impl Comparison<'_> {
 
             let layout = &actual.layout;
 
-            self.count(
+            self.compare_count(
                 &format!("{field}.characters"),
                 expected.characters.len(),
                 layout.elements.len(),
@@ -131,10 +128,14 @@ impl Comparison<'_> {
             for (position, (expected, actual)) in
                 expected.characters.iter().zip(&layout.elements).enumerate()
             {
-                self.character(&format!("{field}.characters[{position}]"), expected, actual);
+                self.compare_character(
+                    &format!("{field}.characters[{position}]"),
+                    expected,
+                    actual,
+                );
             }
 
-            self.count(
+            self.compare_count(
                 &format!("{field}.lines"),
                 expected.lines.len(),
                 layout.lines.len(),
@@ -142,29 +143,29 @@ impl Comparison<'_> {
             for (position, (expected, actual)) in
                 expected.lines.iter().zip(&layout.lines).enumerate()
             {
-                self.line(&format!("{field}.lines[{position}]"), expected, actual);
+                self.compare_line(&format!("{field}.lines[{position}]"), expected, actual);
             }
         }
     }
 
-    fn character(&mut self, field: &str, expected: &CharacterRecord, actual: &Element) {
+    fn compare_character(&mut self, field: &str, expected: &CharacterRecord, actual: &Element) {
         let (unicode, sprite) = match actual.kind {
             ElementKind::Glyph { character, .. } => (character as u32, false),
             ElementKind::Sprite { index, .. } => (0xE000 + index, true),
         };
 
-        self.count(
+        self.compare_count(
             &format!("{field}.unicode"),
             expected.unicode as usize,
             unicode as usize,
         );
-        self.flag(&format!("{field}.sprite"), expected.sprite, sprite);
-        self.flag(
+        self.compare_flag(&format!("{field}.sprite"), expected.sprite, sprite);
+        self.compare_flag(
             &format!("{field}.visible"),
             expected.visible,
             actual.visible,
         );
-        self.count(&format!("{field}.line"), expected.line, actual.line);
+        self.compare_count(&format!("{field}.line"), expected.line, actual.line);
 
         let floats = [
             ("origin", expected.origin, actual.origin),
@@ -181,13 +182,13 @@ impl Comparison<'_> {
         ];
 
         for (name, expected, actual) in floats {
-            self.float(&format!("{field}.{name}"), expected, actual);
+            self.compare_float(&format!("{field}.{name}"), expected, actual);
         }
     }
 
-    fn line(&mut self, field: &str, expected: &LineRecord, actual: &Line) {
-        self.count(&format!("{field}.first"), expected.first, actual.first);
-        self.count(&format!("{field}.last"), expected.last, actual.last);
+    fn compare_line(&mut self, field: &str, expected: &LineRecord, actual: &Line) {
+        self.compare_count(&format!("{field}.first"), expected.first, actual.first);
+        self.compare_count(&format!("{field}.last"), expected.last, actual.last);
 
         let floats = [
             ("ascender", expected.ascender, actual.ascender),
@@ -201,7 +202,7 @@ impl Comparison<'_> {
         ];
 
         for (name, expected, actual) in floats {
-            self.float(&format!("{field}.{name}"), expected, actual);
+            self.compare_float(&format!("{field}.{name}"), expected, actual);
         }
 
         let alignment = match actual.alignment {
@@ -212,22 +213,22 @@ impl Comparison<'_> {
             Alignment::Flush => 16,
         };
 
-        self.count(
+        self.compare_count(
             &format!("{field}.alignment"),
             expected.alignment as usize,
             alignment,
         );
     }
 
-    fn float(&mut self, field: &str, expected: f32, actual: f32) {
-        self.0.float(field, expected, actual, TOLERANCE);
+    fn compare_float(&mut self, field: &str, expected: f32, actual: f32) {
+        self.0.compare_float(field, expected, actual, TOLERANCE);
     }
 
-    fn count(&mut self, field: &str, expected: usize, actual: usize) {
-        self.0.count(field, expected, actual);
+    fn compare_count(&mut self, field: &str, expected: usize, actual: usize) {
+        self.0.compare_count(field, expected, actual);
     }
 
-    fn flag(&mut self, field: &str, expected: bool, actual: bool) {
-        self.0.flag(field, expected, actual);
+    fn compare_flag(&mut self, field: &str, expected: bool, actual: bool) {
+        self.0.compare_flag(field, expected, actual);
     }
 }

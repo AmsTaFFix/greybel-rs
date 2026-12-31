@@ -1,6 +1,5 @@
-//! Executes runtime programs in a simulated Grey Hack world.
-
 mod debugger;
+mod deployment;
 mod entry;
 mod inspection;
 
@@ -9,32 +8,39 @@ use std::pin::pin;
 use std::rc::Rc;
 
 use futures_util::future::{Either, select};
+use greybel_bundler::{AssetBundle, PackOverlay};
 use greybel_core::SyntaxFeatures;
+use greybel_deploy::{DeployPlan, Deployer};
 use greybel_documents::{AsyncResourceProvider, Uri};
-use greybel_interpreter::{InterpreterError, InterpreterOptions, Param, Pin, RunResult, Value, Vm};
+use greybel_interpreter::{
+    InterpreterError, InterpreterOptions, Param, Pin, ProfileFlags, RunResult, StopLineIndex,
+    Value, Vm,
+};
+use greybel_io::{GuiCensor, Io, TerminalExtension};
+use greybel_terminal_extension::TerminalSize;
 use greyhack_behaviour::{ROOT_USER, path};
 use greyscript_intrinsics::protocol::ClientEnd;
 use greyscript_intrinsics::{GreyHackInterpreter, ServerConnection};
 
-use super::binary;
-use crate::protocol::{Exit, Launch, LaunchFailure, RunUser, SourceLocation, StopReason};
-use crate::runtime::{CommandQueue, Host, Io, RuntimeState};
+use self::deployment::WorldTarget;
+use super::assets::AssetCollection;
+use super::binary::{self, BinaryTarget};
+use crate::protocol::{
+    Exit, Launch, LaunchFailure, LogMessage, ProfileReport, RunUser, SourceLocation, StopReason,
+};
+use crate::runtime::{CommandQueue, Host, RuntimeState};
 use crate::uri::EditorUri as _;
 use crate::world::LaunchWorld;
 
-/// Username matching `greyhack_world::PlayerOptions::default().user`; `greybel-runtime-world` tests rely on this match.
 pub const PLAYER_USER: &str = "test";
 
 const WORLD_DISCONNECT: &str =
     "the world server closed the connection: its world was reset or the server stopped";
 
-/// Native API global for expression values, named to avoid program-variable collisions.
 const EVALUATION_GLOBAL: &str = "__greybel_evaluation";
 
-/// Grey Hack interpreter using the host's document provider.
-type MockGame<H> = GreyHackInterpreter<<H as Host>::Provider>;
+type MockGame<H> = GreyHackInterpreter<PackOverlay<<H as Host>::Provider>>;
 
-/// Allows mutable VM access after startup.
 trait StartedGame {
     fn vm(&mut self) -> &mut Vm;
 }
@@ -45,19 +51,14 @@ impl<P: AsyncResourceProvider> StartedGame for GreyHackInterpreter<P> {
     }
 }
 
-/// State of one mock-world launch.
 pub(crate) struct MockProgram<'r, H: Host> {
     state: &'r Rc<RuntimeState<H>>,
     commands: &'r mut CommandQueue,
-    /// Latest pinned expression result captured through [`EVALUATION_GLOBAL`].
     evaluation_value: Rc<RefCell<Option<Pin>>>,
-    /// Memory allowance in bytes before program interruption.
     memory_limit: usize,
 }
 
 impl<'r, H: Host> MockProgram<'r, H> {
-    /// Runs `launch` as `user` in the host world or a world seeded by `seed`, handles debugger stops until exit, and
-    /// limits memory to `memory_limit` MiB.
     pub(crate) async fn run(
         state: &'r Rc<RuntimeState<H>>,
         commands: &'r mut CommandQueue,
@@ -76,26 +77,41 @@ impl<'r, H: Host> MockProgram<'r, H> {
         let LaunchWorld {
             connection: world,
             guard: _guard,
-        } = state.host.world(seed).await?;
+        } = state.host.create_world(seed).await?;
         let user = match user {
             RunUser::User => PLAYER_USER,
             RunUser::Root => ROOT_USER,
         };
-        let mut game = program.start(launch, &world, user).await?;
+
+        let (assets, collection) = program.write_assets(launch, &world).await?;
+
+        let mut game = program.start(launch, &world, user, &collection).await?;
         let control = &state.control;
 
-        if launch.debug {
+        let is_pausable = launch.is_pausable();
+
+        if is_pausable {
             game.vm().set_debug_control(Rc::clone(control));
-            if launch.stop_on_entry {
-                state.stop_reason.set(Some(StopReason::Entry));
-                control.pause();
-            }
         }
 
-        let (exit, end) = {
-            let drive = pin!(program.drive(&mut game, launch.debug));
+        if launch.debug
+            && let Some(program) = game.interpreter().program()
+        {
+            state.attach_breakpoints(StopLineIndex::new(program));
+        }
 
-            match select(drive, pin!(world.on_disconnect())).await {
+        if launch.debug && launch.stop_on_entry {
+            state.stop_reason.set(Some(StopReason::Entry));
+            control.pause();
+        }
+
+        // Report after compilation and installation so frame and key times start at the first statement.
+        state.host.report_program_start();
+
+        let (exit, end) = {
+            let drive = pin!(program.drive(&mut game, is_pausable));
+
+            match select(drive, pin!(world.wait_for_disconnect())).await {
                 Either::Left((outcome, _)) => outcome,
                 Either::Right(((), _)) => (
                     Exit::Crash {
@@ -107,24 +123,103 @@ impl<'r, H: Host> MockProgram<'r, H> {
             }
         };
 
+        if let Some(assets) = &assets {
+            for misplacement in assets.find_misplacements(&game.absent_paths()) {
+                state.host.report_log(&LogMessage {
+                    text: misplacement.into(),
+                    location: None,
+                    pack_module: None,
+                });
+            }
+        }
+
+        let profile = game.interpreter_mut().take_profile();
+
         game.end(end).await;
 
+        if let Some(profile) = profile {
+            state.host.report_profile(&ProfileReport::from(profile));
+        }
+
+        if launch.debug {
+            state.report_breakpoints();
+        }
+
+        state.detach_breakpoints();
+        state.terminal.take();
         state.stop_reason.set(None);
         control.resume();
 
         Ok(exit)
     }
 
-    /// Compiles and starts `launch` in `world`, installing [`EVALUATION_GLOBAL`] for expression-result capture.
+    async fn write_assets(
+        &self,
+        launch: &Launch<'static>,
+        world: &ServerConnection,
+    ) -> Result<(Option<AssetBundle>, AssetCollection), LaunchFailure> {
+        let mut collection = launch.collect_assets(&self.state.provider(launch)).await?;
+
+        for message in collection.create_difference_messages() {
+            self.state.host.report_log(&message);
+        }
+
+        let Some(assets) = collection
+            .bundle
+            .take()
+            .filter(|assets| !assets.files.is_empty())
+        else {
+            return Ok((None, collection));
+        };
+        let target = WorldTarget {
+            world,
+            user: ROOT_USER,
+            clock: self.state.host.clock(),
+        };
+        let plan = DeployPlan {
+            assets: Some(assets.clone()),
+            ..DeployPlan::default()
+        };
+        let report = Deployer::deploy(plan, &target, |_| {})
+            .await
+            .map_err(|failure| LaunchFailure::create_invalid(failure.to_string()))?;
+
+        self.state.host.report_log(&LogMessage {
+            text: report.summarize_assets(&assets).into(),
+            location: None,
+            pack_module: None,
+        });
+
+        Ok((Some(assets), collection))
+    }
+
     async fn start(
         &self,
         launch: &Launch<'static>,
         world: &ServerConnection,
         user: &str,
+        collection: &AssetCollection,
     ) -> Result<MockGame<H>, LaunchFailure> {
-        let Io { stdout, stdin } = self.state.host.io();
+        let provider = || collection.overlay(self.state.provider(launch));
+        let io = if launch.has_terminal_extension() {
+            let size = launch
+                .terminal_size
+                .as_ref()
+                .map_or(TerminalSize::DEFAULT, |area| {
+                    TerminalSize::new(area.width, area.height)
+                });
+            let terminal = TerminalExtension::new(size, self.state.host.clock());
+            let io = Rc::clone(&terminal).wrap(self.state.host.io(launch.key_release_delay()));
+
+            self.state.terminal.replace(Some(terminal));
+
+            io
+        } else {
+            self.state.host.io(launch.key_release_delay())
+        };
+        let Io { stdout, stdin, gui } = io;
         let options = InterpreterOptions {
-            target: launch.entry.canonical(),
+            target: launch.entry.to_canonical(),
             params: launch.params.iter().map(ToString::to_string).collect(),
             environment: launch
                 .variables
@@ -132,8 +227,9 @@ impl<'r, H: Host> MockProgram<'r, H> {
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect(),
             debug: launch.debug,
+            profile: ProfileFlags::from_bits(launch.profile.unwrap_or(0)),
             strict_mode: launch.strict_mode,
-            syntax_features: SyntaxFeatures::except(
+            syntax_features: SyntaxFeatures::without_names(
                 launch
                     .disabled_syntax
                     .iter()
@@ -143,18 +239,17 @@ impl<'r, H: Host> MockProgram<'r, H> {
             memory_limit: self.memory_limit,
             stdout,
             stdin,
+            gui: Rc::new(
+                GuiCensor::new(gui, launch.find_censor_modes())
+                    .with_reads(launch.gui_reads.unwrap_or(false)),
+            ),
             ..InterpreterOptions::new(self.state.host.clock())
         };
         let program_path = path::join(&path::home(user), &launch.program_name);
-        let mut game = GreyHackInterpreter::start_at(
-            world,
-            user,
-            Some(&program_path),
-            options,
-            self.state.provider(launch),
-        )
-        .await
-        .map_err(|error| LaunchFailure::invalid(error.to_string()))?;
+        let mut game =
+            GreyHackInterpreter::start_at(world, user, Some(&program_path), options, provider())
+                .await
+                .map_err(|error| LaunchFailure::create_invalid(error.to_string()))?;
         let interpreter = game.interpreter_mut();
         let start_result = match interpreter.compile().await {
             Ok(_) => interpreter.start().await,
@@ -164,7 +259,7 @@ impl<'r, H: Host> MockProgram<'r, H> {
         if let Err(error) = start_result {
             let location = match &error {
                 InterpreterError::Documents(error) => {
-                    SourceLocation::of_syntax_error(error, &self.state.provider(launch)).await
+                    SourceLocation::from_syntax_error(error, &provider()).await
                 }
                 _ => None,
             };
@@ -175,14 +270,15 @@ impl<'r, H: Host> MockProgram<'r, H> {
             });
         }
 
-        let provider = self.state.provider(launch);
-        // Format error filenames like the program's own errors.
-        let binary =
-            binary::name_sources(binary::build(launch, &provider, false).await?, Uri::label);
+        let provider = provider();
+        let binary = binary::name_sources(
+            binary::build(launch, &provider, BinaryTarget::Simulator).await?,
+            Uri::slash_label,
+        );
 
         game.install_binary(&binary)
             .await
-            .map_err(|error| LaunchFailure::invalid(error.to_string()))?;
+            .map_err(|error| LaunchFailure::create_invalid(error.to_string()))?;
 
         let evaluation_value = Rc::clone(&self.evaluation_value);
         let vm = game.vm();
@@ -202,12 +298,10 @@ impl<'r, H: Host> MockProgram<'r, H> {
         Ok(game)
     }
 
-    /// Runs the interpreter alongside editor commands and returns protocol exit and server-end reasons. Pause stops
-    /// execution only when `debug` is true.
-    async fn drive(&mut self, game: &mut MockGame<H>, debug: bool) -> (Exit, ClientEnd) {
+    async fn drive(&mut self, game: &mut MockGame<H>, is_pausable: bool) -> (Exit, ClientEnd) {
         let state = self.state;
         let pause = || {
-            if debug {
+            if is_pausable {
                 state.stop_reason.set(Some(StopReason::Pause));
                 state.control.pause();
             }
@@ -216,7 +310,7 @@ impl<'r, H: Host> MockProgram<'r, H> {
         loop {
             let result = {
                 let resume = pin!(self.state.run_with_yields(game.resume()));
-                let editor = pin!(self.commands.wait_for_termination(pause));
+                let editor = pin!(self.commands.await_termination(pause));
 
                 match select(editor, resume).await {
                     Either::Left(_) => return (Exit::Termination, ClientEnd::Stopped),
@@ -225,7 +319,6 @@ impl<'r, H: Host> MockProgram<'r, H> {
             };
 
             match result {
-                // The server stopped the program at its current instruction.
                 Ok(RunResult::Complete) if game.has_ended() => {
                     return (Exit::Termination, ClientEnd::Acknowledged);
                 }

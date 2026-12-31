@@ -24,7 +24,7 @@ impl VariationRegistry {
     }
 
     #[must_use]
-    pub fn get(&self, name: &str) -> Option<&[Variation]> {
+    pub fn group(&self, name: &str) -> Option<&[Variation]> {
         self.groups.get(name).map(Vec::as_slice)
     }
 
@@ -34,7 +34,6 @@ impl VariationRegistry {
             .map(|(name, group)| (name.as_str(), group.as_slice()))
     }
 
-    /// Returns variations with each group expanded to unique members in `Variation` order.
     pub fn resolve(&self, variations: &[Variation]) -> Result<Vec<Variation>> {
         let mut resolved_variations = Vec::new();
 
@@ -44,7 +43,7 @@ impl VariationRegistry {
                 continue;
             };
             let group = self
-                .get(name)
+                .group(name)
                 .ok_or_else(|| MetaError::UnknownVariationGroup {
                     group: name.to_owned(),
                 })?;

@@ -72,7 +72,7 @@ impl<'db> Check<'db> {
         for reference in unread_files {
             self.read_files.insert(reference.file);
             if reference.file.text(self.db).is_none() {
-                return Err(self.missing_error(reference));
+                return Err(self.create_missing_error(reference));
             }
 
             if needs_parse.contains(&reference.file) && self.parse(reference.file)? {
@@ -113,7 +113,7 @@ impl<'db> Check<'db> {
             .collect()
     }
 
-    fn missing_error(&self, reference: Reference) -> DocumentError {
+    fn create_missing_error(&self, reference: Reference) -> DocumentError {
         let target = reference.file.uri(self.db).clone();
 
         match reference.origin {

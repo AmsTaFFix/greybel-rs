@@ -1,6 +1,7 @@
 use greybel_core::NodeId;
 use greybel_core::syntax::greybel::{Envar, File, Import};
 use greybel_core::syntax::greyscript::ImportCode;
+use greybel_documents::ModuleId;
 use greybel_symbols::contextual_keywords::FROM;
 use greybel_symbols::delimiters::{ESCAPED_QUOTE, QUOTE, STATEMENT_SEPARATOR};
 use greybel_symbols::literals::NULL;
@@ -10,123 +11,163 @@ use super::{EmitStatements, Emitter};
 use crate::emit::{EmitFlags, EmitState};
 use crate::error::Result;
 
-pub(crate) trait EmitDirectives: Emitter {
-    fn emit_import_code(&mut self, s: &mut EmitState<'_>, id: NodeId, node: &ImportCode) {
-        if s.options().dev_mode {
-            s.push_import_code_source(node, !Self::RETAINS_COMMENTS);
-
-            return;
-        }
-
-        if !node.emit {
-            return;
-        }
-
-        if !node.eval || s.graph().is_none() {
-            {
-                let text = s.read(node.directory);
-
-                s.keyword(Keyword::ImportCode);
-                s.punct(Punct::LParen);
-                s.write_quoted_text(&text);
-                s.punct(Punct::RParen);
-            };
-
-            return;
-        }
-
-        for (index, path) in s.bundled_imports(id).iter().enumerate() {
-            if index > 0 {
-                s.eol();
-            }
-
-            s.keyword(Keyword::ImportCode);
-            s.punct(Punct::LParen);
-            s.write_quoted_text(path);
-            s.punct(Punct::RParen);
-        }
-    }
-
-    fn emit_envar(&mut self, s: &mut EmitState<'_>, node: &Envar) -> Result<()> {
-        if s.options().dev_mode {
-            {
-                let text = s.read(node.name);
-
-                s.keyword(Keyword::Envar);
-                s.push(" ");
-                s.push(&text);
-            };
+pub(crate) trait DirectiveEmitter: Emitter {
+    fn emit_import_code(
+        &mut self,
+        state: &mut EmitState<'_>,
+        id: NodeId,
+        node: &ImportCode,
+    ) -> Result<()> {
+        if state.options().dev_mode {
+            state.push_import_code_source(node, !Self::RETAINS_COMMENTS);
 
             return Ok(());
         }
 
-        match s.options().environment.get(s.read(node.name).as_ref()) {
-            Some(value) if !value.is_empty() => {
-                s.write_quoted_text(&value.replace(QUOTE, ESCAPED_QUOTE));
+        if !node.emission {
+            return Ok(());
+        }
+
+        if !node.evaluation || state.graph().is_none() {
+            let text = state.read(node.directory);
+
+            self.push_import_code(state, &text);
+
+            return Ok(());
+        }
+
+        let files = state.take_once_files(id);
+
+        self.emit_once_files(state, &files)
+    }
+
+    fn push_import_code(&mut self, state: &mut EmitState<'_>, path: &str) {
+        state.push_keyword(Keyword::ImportCode);
+        state.push_punct(Punct::LParen);
+        state.write_quoted_text(path);
+        state.push_punct(Punct::RParen);
+    }
+
+    fn emit_once_files(&mut self, state: &mut EmitState<'_>, files: &[ModuleId]) -> Result<()> {
+        let Some(graph) = state.graph() else {
+            return Ok(());
+        };
+
+        let plan = graph.once_plan();
+
+        for (index, &file) in files.iter().enumerate() {
+            if index > 0 && !plan.is_inline(files[index - 1]) {
+                state.push_eol();
             }
-            _ => s.push(NULL),
+
+            if plan.is_inline(file) {
+                state.with_module(file, |state| {
+                    let root = state.ast().root();
+
+                    self.emit(state, root, EmitFlags::default())
+                })?;
+            } else {
+                let path = state.output_path(file);
+
+                self.push_import_code(state, &path);
+            }
         }
 
         Ok(())
     }
 
-    fn emit_import(&mut self, s: &mut EmitState<'_>, id: NodeId, node: &Import) -> Result<()> {
-        let Some(dependency) = s.dependency_module(id) else {
-            s.keyword(Keyword::Import);
-            s.push(" ");
+    fn emit_envar(&mut self, state: &mut EmitState<'_>, node: &Envar) -> Result<()> {
+        if state.options().dev_mode {
+            {
+                let text = state.read(node.name);
+
+                state.push_keyword(Keyword::Envar);
+                state.push(" ");
+                state.push(&text);
+            };
+
+            return Ok(());
+        }
+
+        match state
+            .options()
+            .environment
+            .get(state.read(node.name).as_ref())
+        {
+            Some(value) if !value.is_empty() => {
+                state.write_quoted_text(&value.replace(QUOTE, ESCAPED_QUOTE));
+            }
+            _ => state.push(NULL),
+        }
+
+        Ok(())
+    }
+
+    fn emit_import(&mut self, state: &mut EmitState<'_>, id: NodeId, node: &Import) -> Result<()> {
+        let Some(dependency) = state.dependency_module(id) else {
+            let has_comment_prefix = Self::RETAINS_COMMENTS && node.has_comment_prefix;
+
+            state.push_keyword(if has_comment_prefix {
+                node.keyword()
+            } else {
+                Keyword::Import
+            });
+            state.push(" ");
 
             match node.target {
                 Some(target) => {
-                    let names = s.ast().slice(target).to_owned();
+                    let target_text = state.ast().slice(target).to_owned();
 
-                    s.push(&names);
+                    state.push(&target_text);
                 }
-                None => self.emit(s, node.name, EmitFlags::default())?,
+                None => self.emit(state, node.name, EmitFlags::default())?,
             }
 
             {
-                let text = s.read(node.path);
+                let text = state.read(node.path);
 
-                s.push(" ");
-                s.push(FROM);
-                s.push(" ");
-                s.write_quoted_text(&text);
-                s.push(STATEMENT_SEPARATOR);
+                state.push(" ");
+                state.push(FROM);
+                state.push(" ");
+                state.write_quoted_text(&text);
+                if !has_comment_prefix {
+                    state.push(STATEMENT_SEPARATOR);
+                }
             };
 
             return Ok(());
         };
 
-        self.emit(s, node.name, EmitFlags::default())?;
+        self.emit(state, node.name, EmitFlags::default())?;
 
-        let call = self.require_assignment(s, s.namespace(dependency));
+        let call = self.require_assignment(state, state.namespace(dependency));
 
-        s.push(&call);
+        state.push(&call);
 
-        let bindings = s.ast().list(node.bindings).to_vec();
+        let bindings = state.ast().list(node.bindings).to_vec();
 
         if bindings.is_empty() {
             return Ok(());
         }
 
-        s.eol();
+        state.push_eol();
 
-        self.emit_statements(s, &bindings)
+        self.emit_statements(state, &bindings)
     }
 
-    fn emit_file(&mut self, s: &mut EmitState<'_>, node: &File) -> Result<()> {
-        if s.options().dev_mode {
-            s.keyword(Keyword::Filename);
+    fn emit_file(&mut self, state: &mut EmitState<'_>, node: &File) -> Result<()> {
+        if state.options().dev_mode {
+            state.push_keyword(Keyword::Filename);
 
             return Ok(());
         }
 
         let name = node.filename.rsplit(['/', '\\']).next().unwrap_or_default();
 
-        s.write_quoted_text(name);
+        state.write_quoted_text(name);
 
         Ok(())
     }
 }
 
-impl<E: Emitter> EmitDirectives for E {}
+impl<E: Emitter> DirectiveEmitter for E {}

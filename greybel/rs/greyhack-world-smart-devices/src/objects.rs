@@ -1,5 +1,3 @@
-//! Smart-device script-object handles and typed object-table access.
-
 use std::any::Any;
 
 use greyhack_world_core::{Access, ComputerId, WorldError};
@@ -10,7 +8,6 @@ use greyhack_world_programs::{
 
 use crate::routes::Result;
 
-/// Smart appliance accessed with `access`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SmartApplianceHandle(pub Access);
 
@@ -18,10 +15,10 @@ impl Handle<ComputerId> for SmartApplianceHandle {
     const CLASS: ObjectClass = ObjectClass::SmartAppliance;
 
     fn identity(&self) -> ObjectIdentity {
-        ObjectIdentity::of(Self::CLASS, self)
+        ObjectIdentity::from_value(Self::CLASS, self)
     }
 
-    fn same_identity(&self, other: &dyn Any) -> bool {
+    fn has_same_identity(&self, other: &dyn Any) -> bool {
         other.downcast_ref::<Self>() == Some(self)
     }
 
@@ -30,7 +27,6 @@ impl Handle<ComputerId> for SmartApplianceHandle {
     }
 }
 
-/// Police traffic-network library accessed with `access`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TrafficNetHandle(pub Access);
 
@@ -38,10 +34,10 @@ impl Handle<ComputerId> for TrafficNetHandle {
     const CLASS: ObjectClass = ObjectClass::TrafficNet;
 
     fn identity(&self) -> ObjectIdentity {
-        ObjectIdentity::of(Self::CLASS, self)
+        ObjectIdentity::from_value(Self::CLASS, self)
     }
 
-    fn same_identity(&self, other: &dyn Any) -> bool {
+    fn has_same_identity(&self, other: &dyn Any) -> bool {
         other.downcast_ref::<Self>() == Some(self)
     }
 
@@ -50,11 +46,8 @@ impl Handle<ComputerId> for TrafficNetHandle {
     }
 }
 
-/// Typed smart-device object lookup on a tree's object table.
 pub trait ObjectTableExt {
-    /// Returns smart-appliance access.
     fn smart_appliance(&self, id: ObjectId) -> Result<Access>;
-    /// Returns traffic-network access.
     fn traffic_net(&self, id: ObjectId) -> Result<Access>;
 }
 

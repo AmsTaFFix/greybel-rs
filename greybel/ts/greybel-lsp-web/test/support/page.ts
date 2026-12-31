@@ -1,7 +1,8 @@
-import { ErrorCode, type Next } from 'duplex-core';
-import { WorkerHost } from 'duplex-driver-worker';
+import type { NextHandler } from '@typeport/duplex-channel';
+import { ClientWorkerDriver } from '@typeport/duplex-client-driver-worker';
+import { ErrorCode } from '@typeport/duplex-core';
 import { serveWasm } from 'wasm-host/worker';
-import { createMessageConnection, type MessageConnection } from 'vscode-jsonrpc/browser.js';
+import { CancellationTokenSource, createMessageConnection, type MessageConnection } from 'vscode-jsonrpc/browser.js';
 
 import {
   ClientChannel,
@@ -39,25 +40,25 @@ const INITIALIZE_PARAMS = {
   workspaceFolders: [{ uri: ROOT, name: 'project' }]
 };
 
-const uri = (path: string): string => `${ROOT}/${path}`;
+const toUri = (path: string): string => `${ROOT}/${path}`;
 
 let workerScript: string | undefined;
 let workerWasm: Uint8Array | undefined;
 
-/** The worker's script and its WebAssembly, the bytes `wasm` encodes in base64. */
+/** `wasm` is base64-encoded WebAssembly. */
 export function setWorker(script: string, wasm: string): void {
   workerScript = script;
   workerWasm = Uint8Array.from(atob(wasm), (character) => character.charCodeAt(0));
 }
 
-function serverChannel(): ClientChannel {
+function createServerChannel(): ClientChannel {
   if (workerScript === undefined || workerWasm === undefined) throw new Error('the page has no worker');
 
   const worker = new Worker(URL.createObjectURL(new Blob([workerScript], { type: 'text/javascript' })));
 
   serveWasm(worker, workerWasm);
 
-  const host = new WorkerHost(worker, { server: { channelClass: ClientChannel } });
+  const host = ClientWorkerDriver.connect(worker, { server: (transport) => new ClientChannel(transport) });
 
   void host.channels.server.closeEvent.then(() => host.close());
 
@@ -72,13 +73,13 @@ class EditorClient {
   readonly #diagnosticsResolvers = new Map<string, (diagnostics: Diagnostic[]) => void>();
 
   constructor(project: Project) {
-    this.#files = new Map(Object.entries(project).map(([path, text]): [string, string] => [uri(path), text]));
-    this.server = new LanguageServerConnection(serverChannel());
+    this.#files = new Map(Object.entries(project).map(([path, text]): [string, string] => [toUri(path), text]));
+    this.server = new LanguageServerConnection(createServerChannel());
     this.#rpc = createMessageConnection(this.server.reader, this.server.writer);
-    this.#rpc.onRequest('custom/read-file', ({ uri: read }: { uri: string }) => {
-      this.reads.push(read);
+    this.#rpc.onRequest('custom/read-file', ({ uri: fileUri }: { uri: string }) => {
+      this.reads.push(fileUri);
 
-      return this.#files.get(read) ?? null;
+      return this.#files.get(fileUri) ?? null;
     });
     this.#rpc.onRequest('custom/find-files', () => [...this.#files.keys()]);
     this.#rpc.onRequest('workspace/configuration', () => [{}]);
@@ -101,7 +102,7 @@ class EditorClient {
   }
 
   open(path: string): Promise<Diagnostic[]> {
-    const documentUri = uri(path);
+    const documentUri = toUri(path);
     const diagnostics = new Promise<Diagnostic[]>((resolve) => this.#diagnosticsResolvers.set(documentUri, resolve));
 
     void this.#rpc.sendNotification('textDocument/didOpen', {
@@ -113,9 +114,46 @@ class EditorClient {
 
   hover(path: string, line: number, character: number): Promise<Hover | null> {
     return this.#rpc.sendRequest('textDocument/hover', {
-      textDocument: { uri: uri(path) },
+      textDocument: { uri: toUri(path) },
       position: { line, character }
     });
+  }
+
+  /**
+   * Adds many functions to the document, then cancels a hover as soon as it is sent and hovers again. The worker analyzes
+   * the changed document while the hover and its cancellation arrive.
+   */
+  async cancelHover(
+    path: string,
+    line: number,
+    character: number
+  ): Promise<{ errorCode: number | undefined; hover: Hover | null }> {
+    const documentUri = toUri(path);
+    const functions = Array.from(
+      { length: 5000 },
+      (_, index) => `f${index} = function(x)\n\treturn x + ${index}\nend function\n`
+    ).join('');
+
+    void this.#rpc.sendNotification('textDocument/didChange', {
+      textDocument: { uri: documentUri, version: 2 },
+      contentChanges: [{ text: `${this.#files.get(documentUri) ?? ''}${functions}` }]
+    });
+
+    const source = new CancellationTokenSource();
+    const hoverRequest = this.#rpc.sendRequest<Hover | null>(
+      'textDocument/hover',
+      { textDocument: { uri: documentUri }, position: { line, character } },
+      source.token
+    );
+
+    source.cancel();
+
+    const errorCode = await hoverRequest.then(
+      () => undefined,
+      (error: { code?: number }) => error.code
+    );
+
+    return { errorCode, hover: await this.hover(path, line, character) };
   }
 
   async exit(): Promise<ErrorCode> {
@@ -131,7 +169,7 @@ class EditorClient {
   }
 }
 
-async function withClient<T>(project: Project, use: (client: EditorClient) => Promise<T>): Promise<T> {
+async function runWithClient<T>(project: Project, use: (client: EditorClient) => Promise<T>): Promise<T> {
   const client = new EditorClient(project);
 
   try {
@@ -143,7 +181,7 @@ async function withClient<T>(project: Project, use: (client: EditorClient) => Pr
   }
 }
 
-export async function serverName(project: Project): Promise<string | undefined> {
+export async function getServerName(project: Project): Promise<string | undefined> {
   const client = new EditorClient(project);
 
   try {
@@ -154,19 +192,32 @@ export async function serverName(project: Project): Promise<string | undefined> 
 }
 
 export function open(project: Project, path: string): Promise<OpenResult> {
-  return withClient(project, async (client) => ({ diagnostics: await client.open(path), reads: client.reads }));
+  return runWithClient(project, async (client) => ({ diagnostics: await client.open(path), reads: client.reads }));
 }
 
 export function hover(project: Project, path: string, line: number, character: number): Promise<Hover | null> {
-  return withClient(project, async (client) => {
+  return runWithClient(project, async (client) => {
     await client.open(path);
 
     return client.hover(path, line, character);
   });
 }
 
+export function cancelHover(
+  project: Project,
+  path: string,
+  line: number,
+  character: number
+): Promise<{ errorCode: number | undefined; hover: Hover | null }> {
+  return runWithClient(project, async (client) => {
+    await client.open(path);
+
+    return client.cancelHover(path, line, character);
+  });
+}
+
 export function exit(project: Project): Promise<string> {
-  return withClient(project, async (client) => ErrorCode[await client.exit()]);
+  return runWithClient(project, async (client) => ErrorCode[await client.exit()]);
 }
 
 class FirstMessageRouter extends ClientRouter {
@@ -178,14 +229,14 @@ class FirstMessageRouter extends ClientRouter {
     this.receivedMessage = new Promise((resolve) => (this.#receive = resolve));
   }
 
-  override onServerMessage(message: ServerMessage, _next: Next<void>): void {
+  override handleServerMessage(message: ServerMessage, _next: NextHandler<void>): void {
     this.#receive(JSON.parse(message.json));
   }
 }
 
 export async function reply(json: string): Promise<unknown> {
   const first = new FirstMessageRouter();
-  const channel = serverChannel().use(first);
+  const channel = createServerChannel().use(first);
 
   try {
     await channel.send(new ClientMessage({ json }));

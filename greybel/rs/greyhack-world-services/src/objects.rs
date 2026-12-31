@@ -1,5 +1,3 @@
-//! Package-manager and computer-service object handles and typed object-table access.
-
 use std::any::Any;
 
 use greyhack_behaviour::ServiceId;
@@ -11,16 +9,12 @@ use greyhack_world_programs::{
 
 use crate::routes::Result;
 
-/// Service `service` reached through computer access `access`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ServiceRef {
-    /// Credentials and computer through which the service was opened.
     pub access: Access,
-    /// Service opened by the script.
     pub service: ServiceId,
 }
 
-/// Package manager accessed with `access`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AptClientHandle(pub Access);
 
@@ -28,10 +22,10 @@ impl Handle<ComputerId> for AptClientHandle {
     const CLASS: ObjectClass = ObjectClass::AptClient;
 
     fn identity(&self) -> ObjectIdentity {
-        ObjectIdentity::of(Self::CLASS, self)
+        ObjectIdentity::from_value(Self::CLASS, self)
     }
 
-    fn same_identity(&self, other: &dyn Any) -> bool {
+    fn has_same_identity(&self, other: &dyn Any) -> bool {
         other.downcast_ref::<Self>() == Some(self)
     }
 
@@ -40,7 +34,6 @@ impl Handle<ComputerId> for AptClientHandle {
     }
 }
 
-/// Computer-service object handle.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ServiceHandle(pub ServiceRef);
 
@@ -48,10 +41,10 @@ impl Handle<ComputerId> for ServiceHandle {
     const CLASS: ObjectClass = ObjectClass::Service;
 
     fn identity(&self) -> ObjectIdentity {
-        ObjectIdentity::of(Self::CLASS, self)
+        ObjectIdentity::from_value(Self::CLASS, self)
     }
 
-    fn same_identity(&self, other: &dyn Any) -> bool {
+    fn has_same_identity(&self, other: &dyn Any) -> bool {
         other.downcast_ref::<Self>() == Some(self)
     }
 
@@ -60,15 +53,10 @@ impl Handle<ComputerId> for ServiceHandle {
     }
 }
 
-/// Typed services-object lookup and registration on a tree's object table.
 pub trait ObjectTableExt {
-    /// Returns package-manager access.
     fn apt_client(&self, id: ObjectId) -> Result<Access>;
-    /// Returns service access.
     fn service(&self, id: ObjectId) -> Result<ServiceRef>;
-    /// Registers a package manager.
     fn add_apt_client(&mut self, access: Access) -> ObjectId;
-    /// Registers a computer service.
     fn add_service(&mut self, service: ServiceRef) -> ObjectId;
 }
 

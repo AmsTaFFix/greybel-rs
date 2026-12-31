@@ -1,92 +1,68 @@
-//! Registration of the tables a database has.
-
-/// The tables one domain contributes: their `CREATE TABLE` and `CREATE INDEX` statements, the
-/// table names they create, and what a database deletes from them when it opens.
-///
-/// Statements must be idempotent (`IF NOT EXISTS`), because a persisted database runs them again
-/// at every open.
+/// Statements must be idempotent (`IF NOT EXISTS`); a persisted database re-runs them at every open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TableSet {
     schema: &'static str,
     tables: &'static [&'static str],
-    volatile: &'static str,
+    volatile_sql: &'static str,
 }
 
 impl TableSet {
-    /// Creates a set from the statements in `schema` and the names of the `tables` they create,
-    /// in creation order.
     #[must_use]
     pub const fn new(schema: &'static str, tables: &'static [&'static str]) -> Self {
         Self {
             schema,
             tables,
-            volatile: "",
+            volatile_sql: "",
         }
     }
 
-    /// Creates a set with no tables that only clears rows of other sets when a database opens.
     #[must_use]
-    pub const fn volatile(clear: &'static str) -> Self {
-        Self::new("", &[]).with_volatile(clear)
+    pub const fn volatile(clear_sql: &'static str) -> Self {
+        Self::new("", &[]).with_volatile(clear_sql)
     }
 
-    /// Returns this set that also runs the statements in `clear` after the schema of every set
-    /// exists each time a database opens, to delete rows that must not outlive the program.
     #[must_use]
-    pub const fn with_volatile(mut self, clear: &'static str) -> Self {
-        self.volatile = clear;
+    pub const fn with_volatile(mut self, clear_sql: &'static str) -> Self {
+        self.volatile_sql = clear_sql;
 
         self
     }
 
-    /// Returns the `CREATE TABLE` and `CREATE INDEX` statements.
     #[must_use]
     pub const fn schema(&self) -> &'static str {
         self.schema
     }
 
-    /// Returns the names of the tables the statements create.
     #[must_use]
     pub const fn tables(&self) -> &'static [&'static str] {
         self.tables
     }
 
-    /// Returns the statements run when a database opens.
     #[must_use]
     pub const fn volatile_sql(&self) -> &'static str {
-        self.volatile
+        self.volatile_sql
     }
 }
 
 use crate::{DomainSchema, SCHEMA_VERSIONS};
 
-/// The table sets of a database in dependency order.
-///
-/// Domain tables follow their declared dependencies; ties use registration order. Ownerless sets
-/// use registration order, so a set may reference tables registered before it.
 #[derive(Debug, Clone, Default)]
 pub struct Schema {
     sets: Vec<TableSet>,
-    ownerless: Vec<TableSet>,
+    ownerless_sets: Vec<TableSet>,
     domains: Vec<DomainSchema>,
 }
 
 impl Schema {
-    /// Creates a schema with no tables.
     #[must_use]
     pub const fn new() -> Self {
         Self {
             sets: Vec::new(),
-            ownerless: Vec::new(),
+            ownerless_sets: Vec::new(),
             domains: Vec::new(),
         }
     }
 
-    /// Registers `set` after the sets registered before it.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `set` names a table that another set already registered.
     pub fn register(&mut self, set: TableSet) -> &mut Self {
         for table in set.tables {
             assert!(
@@ -96,16 +72,11 @@ impl Schema {
         }
 
         self.sets.push(set);
-        self.ownerless.push(set);
+        self.ownerless_sets.push(set);
 
         self
     }
 
-    /// Returns this schema with `set` registered after the sets registered before it.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `set` names a table that another set already registered.
     #[must_use]
     pub fn with(mut self, set: TableSet) -> Self {
         self.register(set);
@@ -113,11 +84,6 @@ impl Schema {
         self
     }
 
-    /// Registers a domain after the domains and sets registered before it.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the domain name or one of its tables is already registered.
     pub fn register_domain(&mut self, domain: DomainSchema) -> &mut Self {
         assert!(
             !self.domains.iter().any(|other| other.name == domain.name),
@@ -145,7 +111,7 @@ impl Schema {
     fn order_domains(&mut self) {
         if self.domains.iter().any(|domain| {
             domain
-                .depends_on
+                .dependencies
                 .iter()
                 .any(|dependency| !self.domains.iter().any(|other| other.name == *dependency))
         }) {
@@ -157,7 +123,7 @@ impl Schema {
 
         while !queue.is_empty() {
             let next = queue.iter().position(|domain| {
-                domain.depends_on.iter().all(|dependency| {
+                domain.dependencies.iter().all(|dependency| {
                     result
                         .iter()
                         .any(|other: &DomainSchema| other.name == *dependency)
@@ -178,7 +144,7 @@ impl Schema {
 
         self.domains = result;
         self.sets = self
-            .ownerless
+            .ownerless_sets
             .iter()
             .chain(self.domains.iter().flat_map(|domain| domain.tables.iter()))
             .copied()
@@ -187,7 +153,7 @@ impl Schema {
 
     fn validate_dependencies(&self) {
         for domain in &self.domains {
-            for dependency in domain.depends_on {
+            for dependency in domain.dependencies {
                 assert!(
                     self.domains.iter().any(|other| other.name == *dependency),
                     "domain `{}` depends on unknown domain `{dependency}`",
@@ -197,7 +163,6 @@ impl Schema {
         }
     }
 
-    /// Returns this schema with `domain` registered after its dependencies.
     #[must_use]
     pub fn with_domain(mut self, domain: DomainSchema) -> Self {
         self.register_domain(domain);
@@ -205,7 +170,6 @@ impl Schema {
         self
     }
 
-    /// Returns registered domain schemas in layer order.
     #[must_use]
     pub fn domains(&self) -> &[DomainSchema] {
         self.validate_dependencies();
@@ -213,13 +177,11 @@ impl Schema {
         &self.domains
     }
 
-    /// Returns sets not owned by a versioned domain, in registration order.
     #[must_use]
     pub fn ownerless_sets(&self) -> &[TableSet] {
-        &self.ownerless
+        &self.ownerless_sets
     }
 
-    /// Returns the registered sets in registration order.
     #[must_use]
     pub fn sets(&self) -> &[TableSet] {
         self.validate_dependencies();
@@ -227,8 +189,6 @@ impl Schema {
         &self.sets
     }
 
-    /// Returns the `CREATE TABLE` and `CREATE INDEX` statements of every set in registration
-    /// order, executed when a database opens.
     #[must_use]
     pub fn sql(&self) -> String {
         self.validate_dependencies();
@@ -239,7 +199,6 @@ impl Schema {
             .collect()
     }
 
-    /// Returns the table names of every set in registration order: parents before dependent rows.
     #[must_use]
     pub fn tables(&self) -> Vec<&'static str> {
         self.validate_dependencies();
@@ -251,12 +210,10 @@ impl Schema {
             .collect()
     }
 
-    /// Returns the statements of every set that clear volatile rows, in registration order,
-    /// executed after [`Schema::sql`] each time a database opens.
     #[must_use]
     pub fn volatile_sql(&self) -> String {
         self.validate_dependencies();
 
-        self.sets.iter().map(|set| set.volatile).collect()
+        self.sets.iter().map(|set| set.volatile_sql).collect()
     }
 }

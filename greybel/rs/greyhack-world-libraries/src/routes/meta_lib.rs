@@ -1,5 +1,3 @@
-//! `metaLib` operations on computer libraries and router `kernel_router.so` files.
-
 use greyhack_world_core::{
     Access, AccessHandle, AccessKind, FileHandle, FileRef, ObjectTableExt as _,
 };
@@ -116,7 +114,6 @@ fn register_meta_lib_details<
     );
 }
 
-/// Library and connection values needed to construct an exploit result object.
 struct OverflowContext {
     prev_ip: String,
     origin: greyhack_world_core::ComputerId,
@@ -124,7 +121,7 @@ struct OverflowContext {
     library_name: Option<String>,
 }
 
-async fn overflow_object(
+async fn create_overflow_object(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     objects: &mut greyhack_world_programs::ObjectTableHandle<greyhack_world_core::ComputerId>,
     outcome: ExploitOutcome,
@@ -138,12 +135,11 @@ async fn overflow_object(
     } = context;
 
     Ok(match outcome {
-        ExploitOutcome::Nothing => ExploitObject::Null,
+        ExploitOutcome::NoEffect => ExploitObject::Null,
         ExploitOutcome::DisabledNetwork => ExploitObject::DisabledNetwork,
         ExploitOutcome::Success => ExploitObject::True,
         ExploitOutcome::Failure => ExploitObject::False,
         ExploitOutcome::Shell { computer, user } => {
-            // The shell's previous address is the metaxploit computer's public address.
             let origin_ip = world
                 .module::<crate::LibraryModule>()
                 .overflows
@@ -224,7 +220,6 @@ fn register_meta_lib_overflow<
                 .objects(call.tree)
                 .meta_lib(message.library)?
                 .clone();
-            // `HelperValMetaLib.prevBounceIP`, and the computer whose metaxploit opened the library.
             let (prev_ip, origin, bounces) = match &meta_lib {
                 MetaLibRef::File(file) => (
                     file.access.prev_ip.clone(),
@@ -236,7 +231,7 @@ fn register_meta_lib_overflow<
                         .module::<greyhack_world_core::CoreModule>()
                         .networks
                         .topology
-                        .public_ip(kernel.origin)
+                        .read_public_ip(kernel.origin)
                         .await?,
                     kernel.origin,
                     kernel.bounces,
@@ -273,7 +268,7 @@ fn register_meta_lib_overflow<
                 }
             };
 
-            let object = overflow_object(
+            let object = create_overflow_object(
                 world,
                 &mut ctx.trees.objects(call.tree),
                 report.outcome,
@@ -295,12 +290,7 @@ fn register_meta_lib_overflow<
     );
 }
 
-/// Applies `read` to either library kind referenced by `library`.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
-pub(crate) async fn library<T>(
+pub(crate) async fn read_library<T>(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     library: &MetaLibRef,
     read: impl FnOnce(&Library) -> T,
@@ -317,7 +307,7 @@ pub(crate) async fn library<T>(
                 .module::<greyhack_world_core::CoreModule>()
                 .networks
                 .routers
-                .kernel_file(kernel.router)
+                .find_kernel_file(kernel.router)
                 .await?;
             let library = match &file {
                 Some(file) => {
@@ -335,26 +325,16 @@ pub(crate) async fn library<T>(
     }
 }
 
-/// Looks up the library filename.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn lib_name(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     meta_lib: &MetaLibRef,
 ) -> Result<Option<String>> {
-    library(world, meta_lib, |library| library.kind.file_name()).await
+    read_library(world, meta_lib, |library| library.kind.file_name()).await
 }
 
-/// Looks up the library version.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub async fn version(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     meta_lib: &MetaLibRef,
 ) -> Result<Option<String>> {
-    library(world, meta_lib, |library| library.version.clone()).await
+    read_library(world, meta_lib, |library| library.version.clone()).await
 }

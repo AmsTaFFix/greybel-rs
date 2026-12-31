@@ -5,15 +5,15 @@ input_file: greybel-core/tests/fixtures/greybel/scripts/shorthand-loops.src
 ---
 Chunk[1:1-54:13][
 	IfStatement[1:1-1:29][
-		IfShortcutClause[1:1-1:29][Literal[1:5-1:9][true]
+		IfShorthandClause[1:1-1:29][Literal[1:5-1:9][true]
 			CallExpression[1:16-1:29][Identifier[1:16-1:21][print](Literal[1:22-1:28][true])]
 		]
 	]
 	IfStatement[2:1-2:49][
-		IfShortcutClause[2:1-2:35][Literal[2:5-2:10][false]
+		IfShorthandClause[2:1-2:35][Literal[2:5-2:10][false]
 			CallExpression[2:17-2:30][Identifier[2:17-2:22][print](Literal[2:23-2:29][true])]
 		]
-		ElseShortcutClause[2:36-2:49][
+		ElseShorthandClause[2:36-2:49][
 			CallExpression[2:36-2:49][Identifier[2:36-2:41][print](Literal[2:42-2:48][true])]
 		}]
 	]
@@ -33,10 +33,10 @@ Chunk[1:1-54:13][
 		ElseClause[11:1-14:7][
 			CallExpression[12:2-12:13][Identifier[12:2-12:7][print](Literal[12:8-12:12][true])]
 			IfStatement[13:2-13:50][
-				IfShortcutClause[13:2-13:36][Literal[13:6-13:11][false]
+				IfShorthandClause[13:2-13:36][Literal[13:6-13:11][false]
 					CallExpression[13:18-13:31][Identifier[13:18-13:23][print](Literal[13:24-13:30][true])]
 				]
-				ElseShortcutClause[13:37-13:50][
+				ElseShorthandClause[13:37-13:50][
 					CallExpression[13:37-13:50][Identifier[13:37-13:42][print](Literal[13:43-13:49][true])]
 				}]
 			]
@@ -81,15 +81,15 @@ Chunk[1:1-54:13][
 		]
 	]
 	IfStatement[51:1-51:34][
-		IfShortcutClause[51:1-51:26][BinaryExpression[51:4-51:9][Identifier[51:4-51:5][x] < Literal[51:8-51:9][0]]
+		IfShorthandClause[51:1-51:26][BinaryExpression[51:4-51:9][Identifier[51:4-51:5][x] < Literal[51:8-51:9][0]]
 			ReturnStatement[51:15-51:21][null]
 		]
-		ElseShortcutClause[51:27-51:34][
+		ElseShorthandClause[51:27-51:34][
 			CallStatment[51:27-51:34][CallExpression[51:27-51:34][Identifier[51:27-51:32][print](Identifier[51:33-51:34][x])]]
 		}]
 	]
 	IfStatement[52:1-52:40][
-		IfShortcutClause[52:1-52:40][LogicalExpression[52:4-52:17][Literal[52:4-52:8][true] and Literal[52:13-52:17][true]]
+		IfShorthandClause[52:1-52:40][LogicalExpression[52:4-52:17][Literal[52:4-52:8][true] and Literal[52:13-52:17][true]]
 			AssignmentStatement[52:23-54:13][Identifier[52:23-52:27][item] = Function[52:30-54:13][ =>
 				CallStatment[53:5-53:18][CallExpression[53:5-53:18][Identifier[53:5-53:10][print](Literal[53:11-53:18][hello])]]
 			]]

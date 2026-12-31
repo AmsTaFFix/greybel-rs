@@ -20,7 +20,7 @@ pub enum LiteralValue {
 #[derive(Debug, Clone, PartialEq, NodeFieldContainer)]
 pub struct Literal {
     pub value: LiteralValue,
-    pub negated: bool,
+    pub has_negation: bool,
 }
 
 impl AstNode for Literal {
@@ -34,7 +34,7 @@ impl AstNode for Literal {
     }
 
     fn dump(&self, ctx: &DumpContext<'_>) -> String {
-        let sign = if self.negated { "-" } else { "" };
+        let sign = if self.has_negation { "-" } else { "" };
         let text = match &self.value {
             LiteralValue::String(text) => ctx.read(*text).into_owned(),
             LiteralValue::Number(n) => n.to_string(),
@@ -60,9 +60,9 @@ impl Literal {
         } else if let Some(&number) = token.as_number() {
             let source = parser.source();
 
-            let extended = !NumericLiteral::is_plain(number.raw(source));
+            let is_extended = !NumericLiteral::is_plain(number.raw(source));
 
-            LiteralValue::Number(if parser.should_parse_numbers_as_mono() && !extended {
+            LiteralValue::Number(if parser.uses_mono_numbers() && !is_extended {
                 Self::parse_mono_number(parser, number, source, span)?
             } else {
                 number.number(source)
@@ -81,7 +81,7 @@ impl Literal {
         let literal = parser.alloc(
             Literal {
                 value,
-                negated: false,
+                has_negation: false,
             },
             span,
         );

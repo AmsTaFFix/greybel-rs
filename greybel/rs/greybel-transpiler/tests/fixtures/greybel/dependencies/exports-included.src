@@ -1,0 +1,4 @@
+#include "exports-nested.src"
+export twice = function(n)
+	return n * 2
+end function

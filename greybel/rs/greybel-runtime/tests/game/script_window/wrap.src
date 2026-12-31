@@ -1,0 +1,9 @@
+window = create_window("wrap", 260, 320)
+window.add_label("label", "A long label that wraps over several lines inside a narrow window")
+window.add_button("button", "A button with a text too long to fit")
+window.add_dropdown("dropdown", ["An item too long for the dropdown"], 0)
+window.add_checkbox("checkbox", "A checkbox whose label is long", 1)
+window.show
+while true
+	window.wait_event
+end while

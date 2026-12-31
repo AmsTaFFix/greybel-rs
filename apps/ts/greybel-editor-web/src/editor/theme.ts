@@ -18,7 +18,7 @@ export const GREY_HACK_COLORS = {
   type: '#4d7cf4',
   parens: ['#73a4e7', '#db73e7', '#e78c73', '#a9e773', '#73e7d6', '#8873e7'],
   squares: ['#7a7aff', '#ff7ad4', '#ffcf7a', '#7fff7a', '#7adaff', '#ca7aff'],
-  unmatched: '#ff0000'
+  unmatchedBracket: '#ff0000'
 } as const;
 
 const colors = GREY_HACK_COLORS;
@@ -26,7 +26,7 @@ const colors = GREY_HACK_COLORS;
 const bracketRules = Object.fromEntries([
   ...colors.parens.map((color, index) => [`.cm-paren-${index + 1}`, { color }]),
   ...colors.squares.map((color, index) => [`.cm-square-${index + 1}`, { color }]),
-  ['.cm-bracket-unmatched', { color: colors.unmatched }]
+  ['.cm-bracket-unmatched', { color: colors.unmatchedBracket }]
 ]);
 
 export const editorTheme = EditorView.theme(

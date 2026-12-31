@@ -7,6 +7,8 @@ mod ranges;
 mod symbol;
 mod tokens;
 
+pub(crate) use diagnostic::DiagnosticOmission;
+pub(crate) use edit::AnnotatedWorkspaceEdit;
 use gen_lsp_types as lsp;
 use greybel_core::{Position, Range};
 use greybel_documents::Uri;
@@ -15,7 +17,7 @@ pub(crate) use markup::Markup;
 pub(crate) use navigation::{DefinitionLink, DocumentHighlight};
 pub(crate) use ranges::{ColorPresentation, SelectionRange};
 pub(crate) use symbol::{IncomingCall, OutgoingCall};
-pub(crate) use tokens::semantic_tokens;
+pub(crate) use tokens::create_semantic_tokens;
 
 pub(crate) trait ToLsp {
     type Output;

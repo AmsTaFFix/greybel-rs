@@ -1,0 +1,302 @@
+// Items the player picks up by walking over them. Each kind is a class:
+// `give` hands its contents to the player and returns the message to show,
+// or null when the player can't use it and it stays.
+
+#include type "interfaces.src"
+#import {Actor, parse_sequences} from "actors.src"
+#import weapons from "weapons.src"
+
+export class Pickup extends Actor
+	static is_pickup = 1
+	// Items that count toward the items found at the end of the level.
+	static counts_as_item = 0
+	static message = ""
+
+	constructor(game: World, x: number, y: number, angle: number)
+		super.constructor(game, x, y, null, angle)
+		self.set_sequence("spawn")
+	end function
+
+	give(_player: PlayerState): string|null
+		return null
+	end function
+end class
+
+// Health up to `limit`.
+class HealthPickup extends Pickup
+	static amount = 10
+	static limit = 100
+
+	give(player: PlayerState): string|null
+		if player.health >= self.limit then return null
+		player.health = min(self.limit, player.health + self.amount)
+		return self.message
+	end function
+end class
+
+export class HealthBonus extends HealthPickup
+	static sprite = "BON1"
+	static amount = 1
+	static limit = 200
+	static counts_as_item = 1
+	static message = "Picked up a health bonus."
+	static sequences = parse_sequences({"spawn": "A6 B6 C6 D6 C6 B6 >spawn"})
+
+	// Health bonuses are collected even at their health limit.
+	give(player: PlayerState): string|null
+		player.health = min(self.limit, player.health + self.amount)
+		return self.message
+	end function
+end class
+
+export class Stimpack extends HealthPickup
+	static sprite = "STIM"
+	static message = "Picked up a stimpack."
+end class
+
+export class Medikit extends HealthPickup
+	static sprite = "MEDI"
+	static amount = 25
+	static message = "Picked up a medikit."
+end class
+
+export class Soulsphere extends HealthPickup
+	static sprite = "SOUL"
+	static amount = 100
+	static limit = 200
+	static counts_as_item = 1
+	static message = "Supercharge!"
+	static sequences = parse_sequences({"spawn": "A6* B6* C6* D6* C6* B6* >spawn"})
+
+	give(player: PlayerState): string|null
+		player.health = min(self.limit, player.health + self.amount)
+		return self.message
+	end function
+end class
+
+export class Berserk extends Pickup
+	static sprite = "PSTR"
+	static counts_as_item = 1
+	static sequences = parse_sequences({"spawn": "A-1*"})
+
+	give(player: PlayerState): string|null
+		player.health = max(player.health, 100)
+		player.berserk = 1
+		player.select_weapon("fist")
+		return "Berserk!"
+	end function
+end class
+
+// Armour points up to `points`, of `protection` 1, which takes a third of
+// the damage, or 2, which takes half of it.
+class ArmorPickup extends Pickup
+	static points = 100
+	static protection = 1
+
+	give(player: PlayerState): string|null
+		if player.armor >= self.points then return null
+		player.armor = self.points
+		player.armor_class = self.protection
+		return self.message
+	end function
+end class
+
+export class GreenArmor extends ArmorPickup
+	static sprite = "ARM1"
+	static message = "Picked up the armor."
+	static sequences = parse_sequences({"spawn": "A6 B7* >spawn"})
+end class
+
+export class BlueArmor extends ArmorPickup
+	static sprite = "ARM2"
+	static points = 200
+	static protection = 2
+	static message = "Picked up the mega armor!"
+	static sequences = parse_sequences({"spawn": "A6 B6* >spawn"})
+end class
+
+export class ArmorBonus extends Pickup
+	static sprite = "BON2"
+	static counts_as_item = 1
+	static sequences = parse_sequences({"spawn": "A6 B6 C6 D6 C6 B6 >spawn"})
+
+	give(player: PlayerState): string|null
+		player.armor = min(200, player.armor + 1)
+		if player.armor_class == 0 then player.armor_class = 1
+		return "Picked up an armor bonus."
+	end function
+end class
+
+// `amount` of one ammunition type, doubled on the easiest skill.
+class AmmoPickup extends Pickup
+	static ammo_type = weapons.BULLETS
+	static amount = 10
+
+	give(player: PlayerState): string|null
+		if not player.give_ammo(self.ammo_type, self.amount) then return null
+		return self.message
+	end function
+end class
+
+export class Clip extends AmmoPickup
+	static sprite = "CLIP"
+	static message = "Picked up a clip."
+end class
+
+export class AmmoBox extends AmmoPickup
+	static sprite = "AMMO"
+	static amount = 50
+	static message = "Picked up a box of bullets."
+end class
+
+export class Shells extends AmmoPickup
+	static sprite = "SHEL"
+	static ammo_type = weapons.SHELLS
+	static amount = 4
+	static message = "Picked up 4 shotgun shells."
+end class
+
+export class ShellBox extends AmmoPickup
+	static sprite = "SBOX"
+	static ammo_type = weapons.SHELLS
+	static amount = 20
+	static message = "Picked up a box of shotgun shells."
+end class
+
+export class RocketAmmo extends AmmoPickup
+	static sprite = "ROCK"
+	static ammo_type = weapons.ROCKETS
+	static amount = 1
+	static message = "Picked up a rocket."
+end class
+
+export class RocketBox extends AmmoPickup
+	static sprite = "BROK"
+	static ammo_type = weapons.ROCKETS
+	static amount = 5
+	static message = "Picked up a box of rockets."
+end class
+
+export class Cell extends AmmoPickup
+	static sprite = "CELL"
+	static ammo_type = weapons.CELLS
+	static amount = 20
+	static message = "Picked up an energy cell."
+end class
+
+export class CellPack extends AmmoPickup
+	static sprite = "CELP"
+	static ammo_type = weapons.CELLS
+	static amount = 100
+	static message = "Picked up an energy cell pack."
+end class
+
+// The backpack doubles how much ammunition the player can carry.
+export class Backpack extends Pickup
+	static sprite = "BPAK"
+
+	give(player: PlayerState): string|null
+		if player.max_ammo[0] == 200 then player.max_ammo = [400, 100, 100, 600]
+		for entry in [[weapons.BULLETS, 10], [weapons.SHELLS, 4], [weapons.ROCKETS, 1], [weapons.CELLS, 20]]
+			player.give_ammo(entry[0], entry[1])
+		end for
+		return "Picked up a backpack full of ammo!"
+	end function
+end class
+
+// A weapon and `amount` of its ammunition.
+class WeaponPickup extends Pickup
+	static weapon = "shotgun"
+	static amount = 0
+
+	give(player: PlayerState): string|null
+		kind = weapons.WEAPONS[self.weapon]
+		is_new = not player.weapons.hasIndex(self.weapon)
+		accepts_ammo = self.amount > 0 and player.give_ammo(kind.ammo_type, self.amount)
+		if not is_new and not accepts_ammo then return null
+		if is_new then
+			player.weapons[self.weapon] = kind.create(player)
+			player.select_weapon(self.weapon)
+		end if
+		return "You got the " + self.weapon + "!"
+	end function
+end class
+
+export class ShotgunPickup extends WeaponPickup
+	static sprite = "SHOT"
+	static amount = 8
+end class
+
+export class ChaingunPickup extends WeaponPickup
+	static sprite = "MGUN"
+	static weapon = "chaingun"
+	static amount = 20
+end class
+
+export class RocketLauncherPickup extends WeaponPickup
+	static sprite = "LAUN"
+	static weapon = "rocket launcher"
+	static amount = 2
+end class
+
+export class PlasmaRiflePickup extends WeaponPickup
+	static sprite = "PLAS"
+	static weapon = "plasma rifle"
+	static amount = 40
+end class
+
+export class ChainsawPickup extends WeaponPickup
+	static sprite = "CSAW"
+	static weapon = "chainsaw"
+end class
+
+// Key indexes are 0 (blue), 1 (yellow) and 2 (red); skull keys open the same doors.
+class KeyPickup extends Pickup
+	static key = 0
+
+	give(player: PlayerState): string|null
+		if player.keys[self.key] then return null
+		player.keys[self.key] = self.sprite
+		return self.message
+	end function
+end class
+
+export class BlueCard extends KeyPickup
+	static sprite = "BKEY"
+	static message = "Picked up a blue keycard."
+	static sequences = parse_sequences({"spawn": "A10 B10* >spawn"})
+end class
+
+export class YellowCard extends KeyPickup
+	static sprite = "YKEY"
+	static key = 1
+	static message = "Picked up a yellow keycard."
+	static sequences = parse_sequences({"spawn": "A10 B10* >spawn"})
+end class
+
+export class RedCard extends KeyPickup
+	static sprite = "RKEY"
+	static key = 2
+	static message = "Picked up a red keycard."
+	static sequences = parse_sequences({"spawn": "A10 B10* >spawn"})
+end class
+
+export class BlueSkull extends KeyPickup
+	static sprite = "BSKU"
+	static message = "Picked up a blue skull key."
+	static sequences = parse_sequences({"spawn": "A10 B10* >spawn"})
+end class
+
+export class YellowSkull extends KeyPickup
+	static sprite = "YSKU"
+	static key = 1
+	static message = "Picked up a yellow skull key."
+	static sequences = parse_sequences({"spawn": "A10 B10* >spawn"})
+end class
+
+export class RedSkull extends KeyPickup
+	static sprite = "RSKU"
+	static key = 2
+	static message = "Picked up a red skull key."
+	static sequences = parse_sequences({"spawn": "A10 B10* >spawn"})
+end class

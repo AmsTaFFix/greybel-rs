@@ -1,5 +1,3 @@
-//! Helpers of the random content parity test.
-
 use greyhack_behaviour::{DeviceKind, FileKind, ROOT_USER};
 use greyhack_test_support_client::protocol::test_support::{LanNodeKind, NetworkSnapshot};
 use greyhack_world::{PlayerOptions, World};
@@ -7,8 +5,7 @@ use greyhack_world_creation::NetworkOptions;
 
 use super::random_content::{Computer, Entry};
 
-/// The computers of the game's network `snapshot`.
-pub fn game_computers(snapshot: &NetworkSnapshot) -> Vec<Computer> {
+pub fn collect_game_computers(snapshot: &NetworkSnapshot) -> Vec<Computer> {
     snapshot
         .nodes
         .iter()
@@ -29,7 +26,7 @@ pub fn game_computers(snapshot: &NetworkSnapshot) -> Vec<Computer> {
                         owner: file.owner.clone(),
                         group: file.group.clone(),
                         permissions: file.permissions.clone(),
-                        kind: FileKind::of_layout(file.type_file, file.binary),
+                        kind: FileKind::from_layout(file.type_file, file.binary),
                         content: file.content.clone(),
                         size: file.size,
                     })
@@ -40,8 +37,7 @@ pub fn game_computers(snapshot: &NetworkSnapshot) -> Vec<Computer> {
         .collect()
 }
 
-/// The computers of `networks` generated networks of the simulation.
-pub async fn simulated_computers(networks: u32) -> Vec<Computer> {
+pub async fn generate_simulated_computers(networks: u32) -> Vec<Computer> {
     let world = World::new(&PlayerOptions::default())
         .await
         .expect("the world generates");
@@ -61,7 +57,7 @@ pub async fn simulated_computers(networks: u32) -> Vec<Computer> {
             .core
             .networks
             .topology
-            .devices(router)
+            .list_devices(router)
             .await
             .expect("the devices are read")
         {
@@ -70,7 +66,7 @@ pub async fn simulated_computers(networks: u32) -> Vec<Computer> {
                 .core
                 .networks
                 .topology
-                .computer(id)
+                .find_computer(id)
                 .await
                 .expect("the computer is read")
                 .expect("the computer exists");
@@ -79,7 +75,7 @@ pub async fn simulated_computers(networks: u32) -> Vec<Computer> {
                 .core
                 .computers
                 .users
-                .users(id)
+                .list_users(id)
                 .await
                 .expect("the users are read");
             let mut entries = Vec::new();
@@ -90,7 +86,7 @@ pub async fn simulated_computers(networks: u32) -> Vec<Computer> {
                     .core
                     .files
                     .lookup
-                    .folder(id, &format!("/home/{}", user.name), false)
+                    .find_folder(id, &format!("/home/{}", user.name), false)
                     .await
                     .expect("the home is read")
                 else {
@@ -102,7 +98,7 @@ pub async fn simulated_computers(networks: u32) -> Vec<Computer> {
                     .core
                     .files
                     .lookup
-                    .files(&home)
+                    .list_files(&home)
                     .await
                     .expect("the home is listed")
                 {

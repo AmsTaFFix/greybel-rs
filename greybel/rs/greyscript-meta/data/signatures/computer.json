@@ -1,6 +1,7 @@
 {
   "type": "computer",
   "extends": "map",
+  "classID": "computer",
   "definitions": {
     "get_ports": {
       "id": "get_ports",

@@ -1,6 +1,6 @@
-use super::{LineIndex, Measure, offset};
-use crate::lexer::{is_end_of_line, is_windows_newline};
-use crate::position::{ColumnSettings, PositionEncoding};
+use super::{LineIndex, Measure};
+use crate::lexer::Lexer;
+use crate::position::{ColumnSettings, PositionEncoding, Span};
 
 pub(super) const UTF16: ColumnSettings = ColumnSettings {
     encoding: PositionEncoding::Utf16,
@@ -31,7 +31,7 @@ pub(super) fn padded_sources() -> Vec<String> {
         .collect()
 }
 
-pub(super) fn char_by_char(source: &str) -> LineIndex {
+pub(super) fn index_char_by_char(source: &str) -> LineIndex {
     let bytes = source.as_bytes();
     let mut line_starts = vec![0];
     let mut line_ends = Vec::new();
@@ -41,25 +41,25 @@ pub(super) fn char_by_char(source: &str) -> LineIndex {
     while let Some((index, c)) = chars.next() {
         let byte = bytes[index];
 
-        if is_end_of_line(byte) {
-            line_ends.push(offset(index));
+        if Lexer::is_end_of_line(byte) {
+            line_ends.push(Span::to_offset(index));
 
             let next = bytes.get(index + 1).copied().unwrap_or(0);
 
-            if is_windows_newline(byte, next) {
+            if Lexer::is_windows_newline(byte, next) {
                 chars.next();
-                line_starts.push(offset(index + 2));
+                line_starts.push(Span::to_offset(index + 2));
             } else {
-                line_starts.push(offset(index + 1));
+                line_starts.push(Span::to_offset(index + 1));
             }
         } else if c == '\t' {
-            measures.push((offset(index), Measure::Tab));
+            measures.push((Span::to_offset(index), Measure::Tab));
         } else if !c.is_ascii() {
-            measures.push((offset(index), Measure::NonAscii(c)));
+            measures.push((Span::to_offset(index), Measure::NonAscii(c)));
         }
     }
 
-    line_ends.push(offset(source.len()));
+    line_ends.push(Span::to_offset(source.len()));
 
     LineIndex {
         line_starts,

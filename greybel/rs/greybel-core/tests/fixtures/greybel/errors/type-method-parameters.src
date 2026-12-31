@@ -1,0 +1,4 @@
+type Broken
+	put(id: number, count!: number): null
+	size: number
+end type

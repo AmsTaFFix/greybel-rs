@@ -1,11 +1,9 @@
-//! NPC phone alarms and alarm states.
-
 use greyhack_behaviour::AlarmConfig;
 use greyhack_world_core::{ComputerId, PersonId, Result};
 
 use crate::{NpcSwitch, ScheduleService};
 
-/// Phone alarm errors (`FileHelperServer.ModifyClockPhoneServerRpc`).
+/// Grey Hack `FileHelperServer.ModifyClockPhoneServerRpc` failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AlarmFailure {
     /// The time must use 24-hour format.
@@ -14,53 +12,49 @@ pub enum AlarmFailure {
     IncompatibleDevice,
 }
 
-/// NPC phone alarm and lateness state exposed through the admin object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhoneAlarm {
     pub config: AlarmConfig,
     pub late_strikes: u8,
-    pub fired: bool,
+    pub is_fired: bool,
 }
 
-/// Methods of [`World`] for npcs alarm.
 impl ScheduleService {
     pub async fn kill_npcs_at_appliance(&self, appliance: ComputerId) -> Result<Vec<PersonId>> {
-        let Some(row) = self.computers.computer(appliance).await? else {
+        let Some(row) = self.computers.find_computer(appliance).await? else {
             return Ok(Vec::new());
         };
-        let mut dead = Vec::new();
+        let mut dead_npcs = Vec::new();
 
         for npc in self.npcs.npcs_in(row.network).await? {
             if npc
                 .schedule
-                .walks_to_appliance_soon(self.world.time_seconds())
+                .is_appliance_walk_imminent(self.world.time_seconds())
                 && self.jobs.schedule_death(&npc).await?
             {
-                dead.push(npc.person);
+                dead_npcs.push(npc.person);
             }
         }
 
-        Ok(dead)
+        Ok(dead_npcs)
     }
 
     pub async fn set_npc_alarm_state(
         &self,
         npc: PersonId,
         alarm: AlarmConfig,
-        wake_up_time: Option<u64>,
-        day_alarm: u32,
+        late_until: Option<u64>,
         late_strikes: u8,
-        fired: bool,
+        is_fired: bool,
     ) -> Result<()> {
         let Some(mut row) = self.npcs.npc(npc).await? else {
             return Ok(());
         };
 
         row.alarm = alarm;
-        row.wake_up_time = wake_up_time;
-        row.day_alarm = day_alarm;
+        row.late_until = late_until;
         row.late_strikes = late_strikes;
-        row.fired = fired;
+        row.is_fired = is_fired;
 
         self.npcs.save_npc_job(&row).await
     }
@@ -71,13 +65,13 @@ impl ScheduleService {
         user: &str,
         hour: i64,
         minute: i64,
-        delete: bool,
+        is_deleted: bool,
     ) -> Result<Option<Result<PhoneAlarm, AlarmFailure>>> {
         if !AlarmConfig::is_valid_time(hour, minute) {
             return Ok(Some(Err(AlarmFailure::IncorrectTime)));
         }
 
-        let Some(router) = self.networks.router_at(public_ip).await? else {
+        let Some(router) = self.networks.find_router_at(public_ip).await? else {
             return Ok(None);
         };
         let Some(npc) = self.npcs.npc_in_network(router.network, user).await? else {
@@ -93,24 +87,25 @@ impl ScheduleService {
         npc.alarm.set(
             u8::try_from(hour).expect("value fits the target integer type"),
             u8::try_from(minute).expect("value fits the target integer type"),
-            delete,
+            is_deleted,
         );
         npc.set_late_to_work(self.world.time_seconds());
         self.npcs.save_npc_job(&npc).await?;
 
-        let next = NpcSwitch::next_action(&npc, self.world.time_seconds());
+        let next_action_at = NpcSwitch::next_action(&npc, self.world.time_seconds());
 
-        NpcSwitch::reschedule_with(&self.world, &self.scheduler, npc.person, next).await?;
+        NpcSwitch::reschedule_with(&self.world, &self.scheduler, npc.person, next_action_at)
+            .await?;
 
         Ok(Some(Ok(PhoneAlarm {
             config: npc.alarm,
             late_strikes: npc.late_strikes,
-            fired: npc.fired,
+            is_fired: npc.is_fired,
         })))
     }
 
     pub async fn phone_alarm(&self, public_ip: &str, user: &str) -> Result<Option<PhoneAlarm>> {
-        let Some(router) = self.networks.router_at(public_ip).await? else {
+        let Some(router) = self.networks.find_router_at(public_ip).await? else {
             return Ok(None);
         };
         let npc = self.npcs.npc_in_network(router.network, user).await?;
@@ -123,12 +118,12 @@ impl ScheduleService {
                         ..AlarmConfig::default()
                     },
                     late_strikes: 0,
-                    fired: false,
+                    is_fired: false,
                 }));
             }
         };
 
-        if npc.is_late_to_work(self.world.time_seconds()).completed {
+        if npc.is_late_to_work(self.world.time_seconds()).is_complete {
             self.reset_npc_lateness(&npc).await?;
         }
 
@@ -139,7 +134,7 @@ impl ScheduleService {
         Ok(Some(PhoneAlarm {
             config: npc.alarm,
             late_strikes: npc.late_strikes,
-            fired: npc.fired,
+            is_fired: npc.is_fired,
         }))
     }
 }

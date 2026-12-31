@@ -72,19 +72,19 @@ impl Vm {
     }
 
     pub fn collect_garbage(&mut self) -> usize {
-        if self.native_depth > 0 || matches!(self.state, State::Pending { .. }) {
+        if self.native_depth > 0 || matches!(self.state, State::Await { .. }) {
             return 0;
         }
 
         let roots = self.roots();
-        let freed = self.heap.collect(roots);
+        let released_count = self.heap.collect(roots);
 
         self.collector.next = self
             .collector
             .threshold
             .max(self.heap.current_allocation_size());
 
-        freed
+        released_count
     }
 
     #[inline(never)]

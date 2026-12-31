@@ -1,12 +1,9 @@
-//! Grey Hack failure text for `debug_tools` and the debug library payload.
-
 use std::fmt::Write as _;
 
-use super::metaxploit::weakness_text;
+use super::metaxploit::format_weakness;
 use crate::protocol::{DebugFailure, DebugScan, UnitTestReport, ZeroDayObjectKind};
 
-/// Formats `MetaLibIntrinsics.debug_tools` and `DebugLibraryIntrinsics.payload` failures.
-pub(super) fn debug_text(failure: &DebugFailure) -> String {
+pub(super) fn format_debug_failure(failure: &DebugFailure) -> String {
     match failure {
         DebugFailure::IncorrectPassword => "Error: Incorrect password".to_owned(),
         DebugFailure::CredentialsInUse => {
@@ -45,8 +42,7 @@ pub(super) fn debug_text(failure: &DebugFailure) -> String {
     }
 }
 
-/// Formats flawed library code with numbered lines (`DebugLibraryIntrinsics.scan_debuglib`).
-pub(in crate::game) fn scan_text(scan: &DebugScan) -> String {
+pub(in crate::game) fn format_debug_scan(scan: &DebugScan) -> String {
     let mut text = format!(
         "Potential problems have been found in the following code:\n\n{}",
         scan.description
@@ -66,9 +62,7 @@ pub(in crate::game) fn scan_text(scan: &DebugScan) -> String {
     text
 }
 
-/// Formats the zero-day a passing unit test reveals (`DebugLibraryIntrinsics.unit_testing`,
-/// `VulnRandomMethods.PrintInfo`).
-pub(in crate::game) fn unit_test_text(report: &UnitTestReport) -> String {
+pub(in crate::game) fn format_unit_test_report(report: &UnitTestReport) -> String {
     let mut info = format!(
         "A potential issue has been found in address {}\nThe following partial objects can be obtained:\n\n",
         report.address
@@ -90,6 +84,6 @@ pub(in crate::game) fn unit_test_text(report: &UnitTestReport) -> String {
 
     format!(
         "Starting testing in selected lines...\n{info}\n\nNew vulnerability found: {}",
-        weakness_text(&report.vulnerability)
+        format_weakness(&report.vulnerability)
     )
 }

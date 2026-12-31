@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { Search, type SearchResult } from '../protocol.generated.js';
-import type { ReaderChannel } from '../reader.generated.js';
+import { Search, type SearchResult } from '../api-reference.client.generated.js';
+import type { ReaderChannel } from '../api-reference.client.generated.js';
 
 const SEARCH_DELAY = 100;
 

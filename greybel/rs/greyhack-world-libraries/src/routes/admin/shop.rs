@@ -1,5 +1,3 @@
-//! Exploit shop and coin grants (`get_greybel_util()`).
-
 use greyhack_behaviour::{LibraryKind, is_valid_version};
 use greyhack_world_core::ComputerId;
 
@@ -9,18 +7,12 @@ use crate::routes::protocol::{
 };
 use crate::{ExploitPurchase, ExploitShopFailure};
 
-/// Lists the shop's offers for library file `library` at `version`
-/// (`NetworkHelperServer.GetExploitListServerRpc`); a library the game has no number for has no results.
-///
-/// # Errors
-///
-/// Returns errors from database reads and writes.
-pub(super) async fn exploit_shop(
+pub(super) async fn list_exploit_offers(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     library: &str,
     version: &str,
 ) -> Result<ExploitListing> {
-    let result = match LibraryKind::of_file(library) {
+    let result = match LibraryKind::from_file_name(library) {
         Some(kind) => {
             world
                 .module::<crate::LibraryModule>()
@@ -47,12 +39,6 @@ pub(super) async fn exploit_shop(
     })
 }
 
-/// Buys the exploit `message` names into `computer`'s files as `user`
-/// (`BankHelperServer.BuyItemServerRpc`); a library the game has no number for sells nothing.
-///
-/// # Errors
-///
-/// Returns errors from database reads and writes.
 pub(super) async fn buy_exploit(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     computer: ComputerId,
@@ -60,7 +46,7 @@ pub(super) async fn buy_exploit(
     terminal_computers: &[ComputerId],
     message: &AdminBuyExploit<'_>,
 ) -> Result<Outcome> {
-    let Some(library) = LibraryKind::of_file(&message.library) else {
+    let Some(library) = LibraryKind::from_file_name(&message.library) else {
         return Ok(Outcome::Failure(Failure::Shop(
             ExploitShopFailure::UnknownExploit.into_protocol(),
         )));

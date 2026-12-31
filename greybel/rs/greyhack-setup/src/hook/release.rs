@@ -7,7 +7,6 @@ use crate::bepinex::BepInExMajor;
 use crate::download::Downloader;
 use crate::error::{SetupError, SetupResult};
 
-/// A GitHub release of the message hook: its tag and its files with their SHA-256 digests.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookRelease {
     pub tag: String,
@@ -18,12 +17,11 @@ pub struct HookRelease {
 pub struct ReleaseAsset {
     pub name: String,
     pub url: String,
-    /// GitHub's SHA-256 digest of the file; `None` for releases from before GitHub recorded digests.
+    /// `None` for releases from before GitHub recorded digests.
     pub sha256: Option<String>,
 }
 
 impl HookRelease {
-    /// The release `tag` of `repository`, or its latest release without a tag.
     pub fn find(downloader: &Downloader, repository: &str, tag: Option<&str>) -> SetupResult<Self> {
         let path = match tag {
             Some(tag) => format!("tags/{}", tag.replace('/', "%2F")),
@@ -65,7 +63,6 @@ impl HookRelease {
         Self::parse(&text).ok_or_else(|| unreadable("the response isn't a release".to_owned()))
     }
 
-    /// A release in GitHub's JSON.
     #[must_use]
     pub fn parse(json: &str) -> Option<Self> {
         let release: Value = serde_json::from_str(json).ok()?;
@@ -90,9 +87,8 @@ impl HookRelease {
         })
     }
 
-    /// The hook build for `major`, which must have a digest.
     pub fn asset(&self, major: BepInExMajor) -> SetupResult<&ReleaseAsset> {
-        let name = format!("{}.dll", MessageHook::assembly_name(major));
+        let name = format!("{}.dll", MessageHook::resolve_assembly_name(major));
         let asset = self
             .assets
             .iter()
@@ -112,7 +108,6 @@ impl HookRelease {
         Ok(asset)
     }
 
-    /// Downloads the hook build for `major` into the cache folder of this release's tag.
     pub fn fetch(&self, downloader: &Downloader, major: BepInExMajor) -> SetupResult<PathBuf> {
         let asset = self.asset(major)?;
 

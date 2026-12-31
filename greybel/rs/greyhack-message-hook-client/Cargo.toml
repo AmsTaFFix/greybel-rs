@@ -9,33 +9,52 @@ repository.workspace = true
 autotests = false
 
 [features]
-# Provider-side protocol bindings used by mock plugin servers.
+default = ["client"]
+client = ["dep:duplex-client-driver-stream", "dep:duplex-provider-driver-stream", "dep:futures-core", "dep:tokio"]
 provider = []
-# Proxy integration tests using greyhack-test-support; requires the .NET SDK.
+# Requires the .NET SDK.
 dotnet = []
-# Headless Grey Hack integration tests; requires GREY_HACK_PATH, BepInEx 5, the .NET SDK, and a logged-in Steam client.
+# Requires GREY_HACK_PATH, BepInEx 5, the .NET SDK, and a logged-in Steam client.
 game = []
 
 [dependencies]
 duplex-core.workspace = true
-duplex-driver-stdio.workspace = true
-greybel-source-map = { workspace = true, features = ["serde"] }
-serde.workspace = true
-serde_json.workspace = true
+duplex-provider.workspace = true
+duplex-client.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-client-driver-stream = { workspace = true, optional = true }
+duplex-provider-driver-stream = { workspace = true, optional = true }
+greybel-source-map = { workspace = true, features = ["json"] }
 thiserror.workspace = true
 flate2.workspace = true
-futures-core.workspace = true
-tokio = { workspace = true, features = ["net", "io-util", "sync", "time", "rt", "macros"] }
+futures-core = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["net", "io-util", "sync", "time", "rt", "macros"] }
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typecast-json.workspace = true
+typedef-core.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
 duplex-core.workspace = true
-duplex-cs.workspace = true
-duplex-driver-stdio.workspace = true
-duplex-test-support = { workspace = true, features = ["tokio"] }
-greybel-test-support = { workspace = true, features = ["game"] }
+duplex-client-driver-stream.workspace = true
+duplex-provider-driver-stream.workspace = true
+fastrand.workspace = true
+greybel-deploy.workspace = true
+greybel-test-support = { workspace = true, features = ["game", "message-hook"] }
 greyhack-message-hook-client = { path = ".", features = ["provider"] }
+serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
+typecast-binary-cs.workspace = true
+typecast-binary-layout.workspace = true
+typecast-binary-layout-cs.workspace = true
+typecast-cs.workspace = true
+typecast-json-cs.workspace = true
+typecast-termbase-cs.workspace = true
+typecast-termbase-layout.workspace = true
+typedef-cs.workspace = true
+typedef-schema.workspace = true
 
 [[test]]
 name = "main"

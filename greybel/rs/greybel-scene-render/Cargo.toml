@@ -1,0 +1,32 @@
+[package]
+name = "greybel-scene-render"
+description = "The terminal extension's scenes drawn in software, as the message hook draws them in the game: sprites, shapes, texts and tile maps unlit, point-filtered and without anti-aliasing, into RGBA pixels and the terminal's region"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+autotests = false
+
+[lib]
+doctest = false
+
+[dependencies]
+glam.workspace = true
+greybel-terminal-extension.workspace = true
+greyhack-text-mesh-assets.workspace = true
+text-mesh-core.workspace = true
+text-mesh-layout.workspace = true
+text-mesh-raster.workspace = true
+text-mesh-webgl.workspace = true
+tiny-skia.workspace = true
+
+[dev-dependencies]
+png.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

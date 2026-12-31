@@ -1,0 +1,35 @@
+{
+  "name": "greyhack-script-window-web",
+  "version": "0.2.2",
+  "description": "Grey Hack's script window (create_window) on a page: the greyhack-script-window-web crate on the page's thread applies the program's GuiOps as the game's client does and paints the window, a native field over the edited text field takes the caret, IME, selection and clipboard, and the window's events go to a callback",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./greyhack-script-window-web.wasm": "./dist/greyhack-script-window-web.wasm"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vite build --mode test && vitest run"
+  },
+  "dependencies": {
+    "@typeport/typecast-binary": "^1.0.1",
+    "greybel-io-web": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "0.21.0",
+    "jsdom": "^27.0.0",
+    "playwright": "1.64.1",
+    "wasm-host": "^0.1.0"
+  }
+}

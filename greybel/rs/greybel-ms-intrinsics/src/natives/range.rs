@@ -4,7 +4,6 @@ use crate::error::IntrinsicError;
 
 const MAX_LIST_SIZE: i64 = 0xFF_FFFF;
 
-/// Inclusive numeric range using additive steps, matching C# `range` rather than multiplicative steps.
 #[derive(Debug, Clone)]
 pub struct NumberRange {
     next: f64,
@@ -17,13 +16,13 @@ impl Iterator for NumberRange {
 
     fn next(&mut self) -> Option<f64> {
         let value = self.next;
-        let within = if self.step > 0.0 {
+        let is_within_bounds = if self.step > 0.0 {
             value <= self.to
         } else {
             value >= self.to
         };
 
-        if !within {
+        if !is_within_bounds {
             return None;
         }
 
@@ -40,7 +39,7 @@ pub fn range(
     step: &Value,
 ) -> Result<Sequence<NumberRange>, IntrinsicError> {
     let step = match step {
-        Value::Number(step) => step.get(),
+        Value::Number(step) => step.to_f64(),
         _ if to >= from => 1.0,
         _ => -1.0,
     };
@@ -53,7 +52,7 @@ pub fn range(
     let count = i64::from(((to - from) / step) as i32) + 1;
 
     if count > MAX_LIST_SIZE {
-        return Err(IntrinsicError::ListTooLarge);
+        return Err(IntrinsicError::ListSizeLimit);
     }
 
     if count < 0 {

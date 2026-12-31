@@ -1,9 +1,7 @@
-//! Compares against what Grey Hack's own runtime returned, recorded by `make fixtures` in `mono/dotnet/`.
-
 use mono_number::{Format, NumberStyles, hash_code, parse_f64, parse_i32, round, round_to_even};
 use support::{
-    FormatFixtures, MathFixtures, ParseFixtures, check, double, float, format_cases, load,
-    parse_cases, same, same_or_both_missing,
+    FormatFixtures, MathFixtures, ParseFixtures, build_format_cases, build_parse_cases, check,
+    is_same, is_same_or_both_none, load, to_double, to_float,
 };
 
 use crate::support;
@@ -14,22 +12,32 @@ fn should_format_doubles_like_the_game() {
     let formats: Vec<Format> = fixtures
         .double_formats
         .iter()
-        .map(|f| Format::new(f))
+        .map(|format| Format::new(format))
         .collect();
-    let cases = format_cases(&fixtures.double_formats, &fixtures.doubles);
+    let cases = build_format_cases(&fixtures.double_formats, &fixtures.doubles);
     let outcomes: Vec<Option<String>> = cases
         .iter()
-        .map(|case| formats[case.format].f64(double(case.bits)).ok())
+        .map(|case| {
+            formats[case.format_index]
+                .format_f64(to_double(case.bits))
+                .ok()
+        })
         .collect();
     let differences: Vec<String> = cases
         .iter()
         .zip(&outcomes)
-        .filter(|(case, actual)| *actual != case.expected)
-        .map(|(case, actual)| {
-            let (bits, text, expected, value) =
-                (case.bits, case.text, case.expected, double(case.bits));
+        .filter(|(case, actual_text)| *actual_text != case.expected_text)
+        .map(|(case, actual_text)| {
+            let (bits, text, expected_text, value) = (
+                case.bits,
+                case.text,
+                case.expected_text,
+                to_double(case.bits),
+            );
 
-            format!("double {value:e} ({bits}) {text:?}: game {expected:?}, ours {actual:?}")
+            format!(
+                "double {value:e} ({bits}) {text:?}: game {expected_text:?}, ours {actual_text:?}"
+            )
         })
         .collect();
 
@@ -42,22 +50,32 @@ fn should_format_floats_like_the_game() {
     let formats: Vec<Format> = fixtures
         .float_formats
         .iter()
-        .map(|f| Format::new(f))
+        .map(|format| Format::new(format))
         .collect();
-    let cases = format_cases(&fixtures.float_formats, &fixtures.floats);
+    let cases = build_format_cases(&fixtures.float_formats, &fixtures.floats);
     let outcomes: Vec<Option<String>> = cases
         .iter()
-        .map(|case| formats[case.format].f32(float(case.bits)).ok())
+        .map(|case| {
+            formats[case.format_index]
+                .format_f32(to_float(case.bits))
+                .ok()
+        })
         .collect();
     let differences: Vec<String> = cases
         .iter()
         .zip(&outcomes)
-        .filter(|(case, actual)| *actual != case.expected)
-        .map(|(case, actual)| {
-            let (bits, text, expected, value) =
-                (case.bits, case.text, case.expected, float(case.bits));
+        .filter(|(case, actual_text)| *actual_text != case.expected_text)
+        .map(|(case, actual_text)| {
+            let (bits, text, expected_text, value) = (
+                case.bits,
+                case.text,
+                case.expected_text,
+                to_float(case.bits),
+            );
 
-            format!("float {value:e} ({bits}) {text:?}: game {expected:?}, ours {actual:?}")
+            format!(
+                "float {value:e} ({bits}) {text:?}: game {expected_text:?}, ours {actual_text:?}"
+            )
         })
         .collect();
 
@@ -67,7 +85,7 @@ fn should_format_floats_like_the_game() {
 #[test]
 fn should_parse_doubles_like_the_game() {
     let fixtures: ParseFixtures = load("parse.json");
-    let cases: Vec<_> = parse_cases(&fixtures)
+    let cases: Vec<_> = build_parse_cases(&fixtures)
         .into_iter()
         .filter(|case| !case.styles.contains(NumberStyles::ALLOW_HEX_SPECIFIER))
         .collect();
@@ -78,12 +96,12 @@ fn should_parse_doubles_like_the_game() {
     let differences: Vec<String> = cases
         .iter()
         .zip(&outcomes)
-        .filter_map(|(case, &actual)| {
+        .filter_map(|(case, &actual_value)| {
             let (text, styles) = (case.text, case.styles);
-            let expected = case.number.as_deref().map(double);
+            let expected_value = case.number.as_deref().map(to_double);
 
-            (!same_or_both_missing(actual, expected)).then(|| {
-                format!("double.TryParse({text:?}, {styles:?}): game {expected:?}, ours {actual:?}")
+            (!is_same_or_both_none(actual_value, expected_value)).then(|| {
+                format!("double.TryParse({text:?}, {styles:?}): game {expected_value:?}, ours {actual_value:?}")
             })
         })
         .collect();
@@ -94,7 +112,7 @@ fn should_parse_doubles_like_the_game() {
 #[test]
 fn should_parse_integers_like_the_game() {
     let fixtures: ParseFixtures = load("parse.json");
-    let cases = parse_cases(&fixtures);
+    let cases = build_parse_cases(&fixtures);
     let outcomes: Vec<Option<i32>> = cases
         .iter()
         .map(|case| parse_i32(case.text, case.styles))
@@ -102,11 +120,11 @@ fn should_parse_integers_like_the_game() {
     let differences: Vec<String> = cases
         .iter()
         .zip(&outcomes)
-        .filter(|(case, actual)| **actual != case.integer)
-        .map(|(case, actual)| {
+        .filter(|(case, actual_value)| **actual_value != case.integer)
+        .map(|(case, actual_value)| {
             let (text, styles, integer) = (case.text, case.styles, case.integer);
 
-            format!("int.TryParse({text:?}, {styles:?}): game {integer:?}, ours {actual:?}")
+            format!("int.TryParse({text:?}, {styles:?}): game {integer:?}, ours {actual_value:?}")
         })
         .collect();
 
@@ -121,8 +139,8 @@ fn should_round_to_even_like_the_game() {
         .iter()
         .map(|row| {
             (
-                double(row[0].as_str().expect("bits")),
-                double(row[1].as_str().expect("bits")),
+                to_double(row[0].as_str().expect("bits")),
+                to_double(row[1].as_str().expect("bits")),
             )
         })
         .collect();
@@ -133,9 +151,9 @@ fn should_round_to_even_like_the_game() {
     let differences: Vec<String> = cases
         .iter()
         .zip(&outcomes)
-        .filter(|((_, expected), actual)| !same(**actual, *expected))
-        .map(|((value, expected), actual)| {
-            format!("Math.Round({value:e}): game {expected:e}, ours {actual:e}")
+        .filter(|((_, expected_value), actual_value)| !is_same(**actual_value, *expected_value))
+        .map(|((value, expected_value), actual_value)| {
+            format!("Math.Round({value:e}): game {expected_value:e}, ours {actual_value:e}")
         })
         .collect();
 
@@ -150,7 +168,7 @@ fn should_hash_doubles_like_the_game() {
         .iter()
         .map(|row| {
             (
-                double(row[0].as_str().expect("bits")),
+                to_double(row[0].as_str().expect("bits")),
                 row[2].as_i64().expect("a hash"),
             )
         })
@@ -162,9 +180,9 @@ fn should_hash_doubles_like_the_game() {
     let differences: Vec<String> = cases
         .iter()
         .zip(&outcomes)
-        .filter(|((_, expected), actual)| *actual != expected)
-        .map(|((value, expected), actual)| {
-            format!("{value:e}.GetHashCode(): game {expected}, ours {actual}")
+        .filter(|((_, expected_value), actual_value)| *actual_value != expected_value)
+        .map(|((value, expected_value), actual_value)| {
+            format!("{value:e}.GetHashCode(): game {expected_value}, ours {actual_value}")
         })
         .collect();
 
@@ -178,13 +196,15 @@ fn should_round_to_digits_like_the_game() {
         .values
         .iter()
         .flat_map(|row| {
-            let value = double(row[0].as_str().expect("bits"));
+            let value = to_double(row[0].as_str().expect("bits"));
 
             fixtures
                 .digits
                 .iter()
                 .zip(&row[3..])
-                .map(move |(&digits, expected)| (value, digits, expected.as_str().map(double)))
+                .map(move |(&digits, expected_value)| {
+                    (value, digits, expected_value.as_str().map(to_double))
+                })
         })
         .collect();
     let outcomes: Vec<Option<f64>> = cases
@@ -194,9 +214,13 @@ fn should_round_to_digits_like_the_game() {
     let differences: Vec<String> = cases
         .iter()
         .zip(&outcomes)
-        .filter(|((_, _, expected), actual)| !same_or_both_missing(**actual, *expected))
-        .map(|((value, digits, expected), actual)| {
-            format!("Math.Round({value:e}, {digits}): game {expected:?}, ours {actual:?}")
+        .filter(|((_, _, expected_value), actual_value)| {
+            !is_same_or_both_none(**actual_value, *expected_value)
+        })
+        .map(|((value, digits, expected_value), actual_value)| {
+            format!(
+                "Math.Round({value:e}, {digits}): game {expected_value:?}, ours {actual_value:?}"
+            )
         })
         .collect();
 

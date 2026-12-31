@@ -1,7 +1,7 @@
 [package]
 name = "greybel-documents-fs-provider"
 description = "Serves greybel-documents from the file system"
-version = "0.1.1"
+version = "0.2.2"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -12,8 +12,12 @@ autotests = false
 doctest = false
 
 [dependencies]
+duplex-core.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
 greybel-documents.workspace = true
-globset.workspace = true
+greybel-documents-host-provider = { workspace = true, features = ["protocol"] }
+path-slash.workspace = true
 
 [dev-dependencies]
 greybel-test-support.workspace = true

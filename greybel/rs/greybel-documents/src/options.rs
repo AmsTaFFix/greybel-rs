@@ -1,10 +1,13 @@
 use greybel_core::ParserOptions;
 
+use crate::provider::PathResolution;
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DocumentOptions {
     pub parser: ParserOptions,
     pub unsafe_mode: bool,
     pub native_imports: NativeImportMode,
+    pub resolution: PathResolution,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]

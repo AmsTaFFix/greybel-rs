@@ -1,5 +1,5 @@
-// get_greybel_util() builds networks the game would generate on its own.
-admin = get_greybel_util()
+// __get_internal_greybel() builds networks the game would generate on its own.
+admin = __get_internal_greybel()
 print typeof(admin)
 print admin.seed
 print admin.networks

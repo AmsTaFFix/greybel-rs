@@ -1,12 +1,14 @@
 # greyhack-test-support-client
 
-Rust client for the test-only Grey Hack fixture/setup/query/script bridge. It
-speaks `protocols/greyhack-test-support`, not the game's message-hook protocol.
-The test-support plugin owns a second TCP listener; `greyhack-test-support
-game run|start` reports it as `testPort`.
+Rust client for the test-only Grey Hack fixture, setup, query and script
+bridge. It speaks `protocols/greyhack-test-support`, not the message-hook
+protocol, on the test-support plugin's second listener, which
+`greyhack-test-support game run|start` reports as `testPort`. The bridge exists
+only in isolated test games.
 
-See [Game testing](../../../docs/game-testing.md) for runner prerequisites,
-shared sessions and proxy tests.
+See [Game testing](../../../docs/game-testing.md) for prerequisites and shared
+sessions, and the [.NET harness](../../dotnet/greyhack-test-support/README.md)
+for the runner and the bridge.
 
 ## Use
 
@@ -28,7 +30,7 @@ assert_eq!(state.content, "hello");
 let execution = client
     .execute("print(\"hello\")", "/project/test.src", "/project", "test")
     .await?;
-assert!(!execution.failed);
+assert!(!execution.is_failed);
 
 let network = client.create_network("45.45.45.45").await?;
 assert_eq!(network.public_ip, "45.45.45.45");
@@ -42,10 +44,10 @@ client.shutdown();
 Requests are correlated by ID, unmatched late replies are dropped, and
 operations run on Unity's main thread. Player setups are serialized.
 
-`setup_player()` recreates the computer with username and password `test`/`test`,
-machine name `fixture`, `tuto_ok = false`, `enable_gift = true` and 4096 MB RAM. `connect_network`
-joins through the game's Wi-Fi RPCs. Later scripts run as the fixture user.
-The bridge exists only in isolated test games.
+`setup_player()` recreates the computer with username and password
+`test`/`test`, machine name `fixture`, `tuto_ok = false`, `enable_gift = true`
+and 4096 MB RAM; later scripts run as that user. `connect_network` joins through
+the game's Wi-Fi RPCs.
 
 ## Test and regenerate
 
@@ -54,14 +56,7 @@ From `greybel/rs`:
 ```sh
 cargo test -p greyhack-test-support-client --features game
 cargo test -p greyhack-test-support-client --features game --test main parity_
-UPDATE_CS=1 cargo test -p greyhack-test-support-client --test main cs::
 ```
 
-Game tests need .NET, Grey Hack and logged-in Steam. By default, tests share up
-to `GREYHACK_TEST_COPIES` sessions (default 4), each reserved by a cross-process
-lock. Set `GREYHACK_TEST_REUSE=0` for isolated children and `BEPINEX=6` for
-BepInEx 6. Stop a shared session with `greyhack-test-support game stop` and the
-same work folder; idle sessions also expire.
-
-The [.NET harness README](../../dotnet/greyhack-test-support/README.md) lists
-the runner commands and bridge constraints.
+The plugin's `TestSupportProtocol.g.cs` comes from `typeport generate cs` at
+the repository root.

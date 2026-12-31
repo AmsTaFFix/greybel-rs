@@ -1,7 +1,7 @@
 import { memo } from 'preact/compat';
 import { useContext } from 'preact/hooks';
 
-import { Link, MemberKind, type Member } from '../protocol.generated.js';
+import { Link, MemberKind, type Member } from '../api-reference.client.generated.js';
 import { Description } from './description.js';
 import { Example } from './example.js';
 import { ReferenceContext, getAnchorId } from './reference-context.js';

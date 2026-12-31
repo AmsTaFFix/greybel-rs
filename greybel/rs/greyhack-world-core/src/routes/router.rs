@@ -1,4 +1,4 @@
-//! Operations on router objects (`RouterIntrinsics`).
+//! Grey Hack `RouterIntrinsics`.
 
 use greyhack_world_programs::protocol::{
     DevicePortList, FirewallEntry, Port, PortService, RouterBssidName, RouterDevicePorts,
@@ -7,7 +7,7 @@ use greyhack_world_programs::protocol::{
 };
 use greyhack_world_router::{RouteContext, RouteTable};
 
-use super::port::snapshot;
+use super::port::convert_port;
 use crate::objects::ObjectTableExt;
 use crate::routes::conversions::IntoProtocol;
 use crate::routes::{OperationError, Result};
@@ -31,7 +31,7 @@ fn register_router_identity<
         async |ctx: &RouteContext<'_, W>, call, message: RouterPublicIp| {
             let world = &*ctx.modules;
 
-            on_router(
+            read_router(
                 world,
                 ctx.trees.objects(call.tree).router(message.router)?,
                 |router| router.public_ip.clone(),
@@ -43,7 +43,7 @@ fn register_router_identity<
         async |ctx: &RouteContext<'_, W>, call, message: RouterLocalIp| {
             let world = &*ctx.modules;
 
-            on_router(
+            read_router(
                 world,
                 ctx.trees.objects(call.tree).router(message.router)?,
                 |router| router.local_ip.clone(),
@@ -59,7 +59,7 @@ fn register_router_identity<
                 .module::<crate::CoreModule>()
                 .networks
                 .routers
-                .essid_name(ctx.trees.objects(call.tree).router(message.router)?)
+                .read_essid_name(ctx.trees.objects(call.tree).router(message.router)?)
                 .await?)
         },
     );
@@ -71,7 +71,7 @@ fn register_router_identity<
                 .module::<crate::CoreModule>()
                 .networks
                 .routers
-                .bssid_name(ctx.trees.objects(call.tree).router(message.router)?)
+                .read_bssid_name(ctx.trees.objects(call.tree).router(message.router)?)
                 .await?)
         },
     );
@@ -83,7 +83,7 @@ fn register_router_identity<
                 .module::<crate::CoreModule>()
                 .networks
                 .routers
-                .kernel_version(ctx.trees.objects(call.tree).router(message.router)?)
+                .read_kernel_version(ctx.trees.objects(call.tree).router(message.router)?)
                 .await?)
         },
     );
@@ -95,7 +95,7 @@ fn register_router_identity<
                 .module::<crate::CoreModule>()
                 .networks
                 .settings
-                .net_speed(ctx.trees.objects(call.tree).router(message.router)?)
+                .read_net_speed(ctx.trees.objects(call.tree).router(message.router)?)
                 .await?)
         },
     );
@@ -141,9 +141,9 @@ fn register_router_ports<
                 .module::<crate::CoreModule>()
                 .networks
                 .routers
-                .visible_table_ports(ctx.trees.objects(call.tree).router(message.router)?)
+                .list_visible_table_ports(ctx.trees.objects(call.tree).router(message.router)?)
                 .await?
-                .map(|ports| ports.iter().map(table_snapshot).collect()))
+                .map(|ports| ports.iter().map(convert_table_port).collect()))
         },
     );
     routes.read::<_, _, W, crate::WorldError>(
@@ -154,13 +154,13 @@ fn register_router_ports<
                 .module::<crate::CoreModule>()
                 .networks
                 .routers
-                .table_port(
+                .find_table_port(
                     ctx.trees.objects(call.tree).router(message.router)?,
                     message.port,
                 )
                 .await?
                 .as_ref()
-                .map(table_snapshot))
+                .map(convert_table_port))
         },
     );
     routes.read::<_, _, W, crate::WorldError>(
@@ -180,17 +180,17 @@ fn register_router_ports<
                     .module::<crate::CoreModule>()
                     .networks
                     .routers
-                    .device_ports(
+                    .find_device_ports(
                         ctx.trees.objects(call.tree).router(message.router)?,
                         &message.address,
                         computer,
                     )
                     .await?
                 {
-                    PortLookup::Missing => DevicePortList::Null,
+                    PortLookup::Null => DevicePortList::Null,
                     PortLookup::Unreachable => DevicePortList::Unreachable,
                     PortLookup::Ports(ports) => {
-                        DevicePortList::Ports(ports.iter().map(table_snapshot).collect())
+                        DevicePortList::Ports(ports.iter().map(convert_table_port).collect())
                     }
                 },
             )
@@ -198,8 +198,7 @@ fn register_router_ports<
     );
 }
 
-/// Applies `read` to `router` if it exists; otherwise returns `None`.
-async fn on_router<T>(
+async fn read_router<T>(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     router: RouterId,
     read: impl FnOnce(&Router) -> T,
@@ -208,13 +207,12 @@ async fn on_router<T>(
         .module::<crate::CoreModule>()
         .networks
         .routers
-        .router(router)
+        .find_router(router)
         .await?
         .map(|router| read(&router)))
 }
 
-/// Looks up the service and library version at `lan_ip`/`internal_port` through `router`
-/// (`Router.GetPortVersion`).
+/// Grey Hack `Router.GetPortVersion`.
 async fn port_info(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     router: RouterId,
@@ -225,7 +223,7 @@ async fn port_info(
         .module::<crate::CoreModule>()
         .networks
         .routers
-        .port_service(router, lan_ip, internal_port)
+        .find_port_service(router, lan_ip, internal_port)
         .await?
         .map(|(service, version)| PortService {
             service: service.name().to_owned(),
@@ -233,7 +231,6 @@ async fn port_info(
         }))
 }
 
-/// Lists the router's firewall rules.
 async fn firewall_rules(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     router: RouterId,
@@ -242,7 +239,7 @@ async fn firewall_rules(
         .module::<crate::CoreModule>()
         .networks
         .routers
-        .router(router)
+        .find_router(router)
         .await?
         .is_none()
     {
@@ -254,7 +251,7 @@ async fn firewall_rules(
             .module::<crate::CoreModule>()
             .networks
             .router_config
-            .firewall_rules(router)
+            .list_firewall_rules(router)
             .await?
             .into_iter()
             .map(IntoProtocol::into_protocol)
@@ -262,8 +259,7 @@ async fn firewall_rules(
     ))
 }
 
-/// Lists the router's LAN (`Router.GetComputersIPs`): reachable computers using it as gateway, followed by
-/// all network routers and switches.
+/// Reachable computers using it as gateway, then all network routers and switches (`Router.GetComputersIPs`).
 async fn devices_lan_ip(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     router: RouterId,
@@ -272,7 +268,7 @@ async fn devices_lan_ip(
         .module::<crate::CoreModule>()
         .networks
         .routers
-        .router(router)
+        .find_router(router)
         .await?
     else {
         return Ok(None);
@@ -282,16 +278,15 @@ async fn devices_lan_ip(
         .module::<crate::CoreModule>()
         .networks
         .lan
-        .lan(router.network)
+        .build_lan(router.network)
         .await?
-        .map(|lan| lan.router_lan(&router.local_ip, true)))
+        .map(|lan| lan.collect_router_lan_addresses(&router.local_ip, true)))
 }
 
-/// Converts a router table entry to protocol form using its public port number.
-fn table_snapshot(port: &TablePort) -> Port {
+fn convert_table_port(port: &TablePort) -> Port {
     Port {
         number: port.number,
         internal_port: port.port.number,
-        ..snapshot(&port.port, &port.lan_ip)
+        ..convert_port(&port.port, &port.lan_ip)
     }
 }

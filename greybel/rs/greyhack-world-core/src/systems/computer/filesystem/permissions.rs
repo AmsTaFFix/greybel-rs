@@ -1,14 +1,12 @@
-//! File traversal, access, permission, and ownership operations.
-
 use std::rc::Rc;
 
 use greyhack_world_modules::Dep;
 
 use crate::storage::NodeRepository;
-use crate::systems::{FileLookup, FilePermissionService as FilePermissionsService, UserService};
+use crate::systems::{FileLookup, UserService};
 use crate::{ComputerId, FileFailure, Node, Result, User};
 
-/// Checks ancestor traversal with the lookup service shared by both permission callers.
+/// Shared by both permission callers.
 pub(crate) async fn can_access(
     node: &Node,
     user: Option<&User>,
@@ -20,7 +18,7 @@ pub(crate) async fn can_access(
     let mut parent = node.parent;
 
     while let Some(id) = parent {
-        let Some(folder) = lookup.node(node.computer, id).await? else {
+        let Some(folder) = lookup.find_node(node.computer, id).await? else {
             return Ok(false);
         };
 
@@ -34,21 +32,12 @@ pub(crate) async fn can_access(
     Ok(true)
 }
 
-impl FilePermissionsService {
-    /// Returns whether `user` can traverse every ancestor of `node` (`Fichero.TienePermisoAcceso`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
+impl FilePermissionService {
+    /// Grey Hack `Fichero.TienePermisoAcceso`.
     pub async fn can_access(&self, node: &Node, user: Option<&User>) -> Result<bool> {
         can_access(node, user, &self.lookup).await
     }
 
-    /// Returns whether `user` has `permission` on `node` and can traverse to it.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
     pub async fn has_node_permission(
         &self,
         node: &Node,
@@ -66,30 +55,20 @@ impl FilePermissionsService {
         })
     }
 
-    /// Returns whether the user named `user` on `computer` has `permission` on `node` and can traverse
-    /// to it. A missing user has no permission.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn user_has_permission(
+    pub async fn has_user_permission(
         &self,
         computer: ComputerId,
         user: &str,
         node: &Node,
         permission: greyhack_behaviour::Permission,
     ) -> Result<bool> {
-        let user = self.users.user(computer, user).await?;
+        let user = self.users.find_user(computer, user).await?;
 
         self.has_node_permission(node, permission, user.as_ref())
             .await
     }
 
-    /// Returns whether folder contents may be modified (`Carpeta.PuedeModificarContenido`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
+    /// Grey Hack `Carpeta.PuedeModificarContenido`.
     pub async fn can_modify_contents(&self, folder: &Node, user: Option<&User>) -> Result<bool> {
         Ok(self
             .has_node_permission(folder, greyhack_behaviour::Permission::Write, user)
@@ -99,12 +78,7 @@ impl FilePermissionsService {
                 .await?)
     }
 
-    /// Applies an `UpdatePermisos` change to `node` and, with `recursive`, permitted descendants.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database error; the inner error reports malformed input or a change `user`
-    /// cannot make on `node`.
+    /// Grey Hack `UpdatePermisos`.
     pub async fn change_permissions(
         &self,
         node: &Node,
@@ -129,7 +103,11 @@ impl FilePermissionsService {
         self.node_rows.save_node(&copy).await?;
 
         if recursive {
-            for mut below in self.node_rows.tree_below(node.computer, &node.path).await? {
+            for mut below in self
+                .node_rows
+                .list_tree_below(node.computer, &node.path)
+                .await?
+            {
                 let Some(permissions) = below.permissions.with_change(change) else {
                     continue;
                 };
@@ -145,12 +123,7 @@ impl FilePermissionsService {
         Ok(Ok(()))
     }
 
-    /// Changes `node` owner or group (`SetOwner` / `SetGrupo`) and, with `recursive`, all
-    /// descendants.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
+    /// Grey Hack `SetOwner` / `SetGrupo`.
     pub async fn set_owner(
         &self,
         node: &Node,
@@ -162,14 +135,18 @@ impl FilePermissionsService {
         let mut nodes = vec![node.clone()];
 
         if recursive {
-            nodes.extend(self.node_rows.tree_below(node.computer, &node.path).await?);
+            nodes.extend(
+                self.node_rows
+                    .list_tree_below(node.computer, &node.path)
+                    .await?,
+            );
         }
 
         for (index, mut node) in nodes.into_iter().enumerate() {
-            let allowed = self.can_access(&node, user).await?
+            let permissible = self.can_access(&node, user).await?
                 && user.is_some_and(|user| {
                     (user.is_root() || user.name == node.owner)
-                        && !node.protected
+                        && !node.is_protected
                         && owner.is_none_or(|owner| user.is_root() || owner == node.owner)
                         && group.is_none_or(|group| {
                             user.is_root()
@@ -178,7 +155,7 @@ impl FilePermissionsService {
                         })
                 });
 
-            if !allowed {
+            if !permissible {
                 if index == 0 {
                     return Ok(Err(FileFailure::NoPermission));
                 }
@@ -201,7 +178,6 @@ impl FilePermissionsService {
     }
 }
 
-/// File ownership and permission rules.
 pub struct FilePermissionService {
     pub(crate) node_rows: Rc<NodeRepository>,
     pub(crate) users: Dep<UserService>,
@@ -215,8 +191,8 @@ impl FilePermissionService {
     ) -> Self {
         Self {
             node_rows,
-            users: registry.get(),
-            lookup: registry.get(),
+            users: registry.request(),
+            lookup: registry.request(),
         }
     }
 }

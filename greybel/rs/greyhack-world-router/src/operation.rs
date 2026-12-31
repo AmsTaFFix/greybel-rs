@@ -1,5 +1,3 @@
-//! Operation messages that identify their originating program.
-
 use greyhack_world_programs::protocol::{
     AdminAcceptMission, AdminAccessCctv, AdminAddComputer, AdminAddNetCard, AdminAddNpc,
     AdminAddSmartAppliance, AdminAnswerZeroDay, AdminBuyDebugOffer, AdminBuyExploit,
@@ -56,9 +54,7 @@ use greyhack_world_programs::protocol::{
     WalletResetPassword, WalletSellCoin, WalletShowNodes,
 };
 
-/// Program message carrying its source program ID.
 pub trait Operation {
-    /// Source program ID, or `None` for a program-start message.
     fn program(&self) -> Option<ProgramId>;
 }
 
@@ -68,19 +64,17 @@ impl Operation for StartProgram<'_> {
     }
 }
 
-/// Implements [`Operation`] for messages with a `program` field, handling borrowed-text messages before
-/// owned messages.
 macro_rules! operations {
-    (borrowed: [$($borrowed:ident),* $(,)?], owned: [$($owned:ident),* $(,)?] $(,)?) => {
+    (borrowed_operations: [$($borrowed_operation:ident),* $(,)?], owned_operations: [$($owned_operation:ident),* $(,)?] $(,)?) => {
         $(
-            impl Operation for $borrowed<'_> {
+            impl Operation for $borrowed_operation<'_> {
                 fn program(&self) -> Option<ProgramId> {
                     Some(self.program)
                 }
             }
         )*
         $(
-            impl Operation for $owned {
+            impl Operation for $owned_operation {
                 fn program(&self) -> Option<ProgramId> {
                     Some(self.program)
                 }
@@ -90,7 +84,7 @@ macro_rules! operations {
 }
 
 operations!(
-    borrowed: [
+    borrowed_operations: [
         FileSetContent,
         FileCopy,
         FileMove,
@@ -228,7 +222,7 @@ operations!(
         AdminReleaseLibraryVersion,
         AdminReportExploit,
     ],
-    owned: [
+    owned_operations: [
         AdminCreateZeroDayChain,
         AdminCreateProceduralMission,
         AdminRequestZeroDayMission,

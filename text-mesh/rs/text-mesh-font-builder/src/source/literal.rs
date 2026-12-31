@@ -7,15 +7,15 @@ pub(crate) enum Literal {
 }
 
 impl Literal {
-    pub(crate) const fn float(value: f32) -> Self {
+    pub(crate) const fn from_float(value: f32) -> Self {
         Self::Float(value)
     }
 
-    pub(crate) const fn char(value: char) -> Self {
+    pub(crate) const fn from_char(value: char) -> Self {
         Self::Char(value)
     }
 
-    pub(crate) fn borrowed_str(value: &str) -> Self {
+    pub(crate) fn from_borrowed_str(value: &str) -> Self {
         Self::Str(value.to_owned())
     }
 }

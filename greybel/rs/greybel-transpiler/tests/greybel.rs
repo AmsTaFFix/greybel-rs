@@ -1,5 +1,3 @@
-//! Snapshot tests for `tests/fixtures/greybel/`. Update with `INSTA_UPDATE=always cargo test`.
-
 use greybel_documents_fs_provider::FsProvider;
 use greybel_documents_memory_provider::MemoryProvider;
 use greybel_test_support::future::block_on;
@@ -7,16 +5,16 @@ use greybel_transpiler::{
     BeautifyOptions, BuildMode, MultilineStringStyle, TranspileOptions, Transpiler, UglifyOptions,
 };
 
-use crate::support::greybel::{fixtures, modes, options, project};
-use crate::support::unobfuscated;
+use crate::support::greybel::{build_modes, create_fixtures, options, transpile_project};
+use crate::support::without_obfuscation;
 
 #[test]
 fn should_transpile_every_script_in_every_mode() {
     insta::glob!("fixtures/greybel/scripts/*.src", |path| {
         let source = std::fs::read_to_string(path).expect("script");
-        let modes = modes();
+        let modes = build_modes();
 
-        let out = fixtures().sections(modes, |options| {
+        let out = create_fixtures().render_sections(modes, |options| {
             Transpiler::new(&options).transpile(&source)
         });
 
@@ -27,33 +25,36 @@ fn should_transpile_every_script_in_every_mode() {
 #[test]
 fn should_bundle_every_script_in_every_mode() {
     insta::glob!("fixtures/greybel/{scripts,special}/*.src", |path| {
-        let modes = modes().map(|(title, options)| (title, unobfuscated(options)));
+        let modes = build_modes().map(|(title, options)| (title, without_obfuscation(options)));
 
-        let out = fixtures().sections(modes, |options| project(path, &options));
+        let out =
+            create_fixtures().render_sections(modes, |options| transpile_project(path, &options));
 
         insta::assert_snapshot!(out);
     });
 }
 
-/// Tests that strict mode rejects syntax sugar unsupported by the game.
 #[test]
 fn should_reject_unsupported_sugar_in_strict_mode() {
     insta::glob!("fixtures/greybel/scripts/strict-mode.src", |path| {
         let source = std::fs::read_to_string(path).expect("script");
-        let cases = modes().into_iter().take(3).flat_map(|(title, options)| {
-            let options = TranspileOptions {
-                strict_mode: true,
-                ..unobfuscated(options)
-            };
-            [
-                (format!("direct, {title}"), (false, options.clone())),
-                (format!("bundle, {title}"), (true, options)),
-            ]
-        });
+        let cases = build_modes()
+            .into_iter()
+            .take(3)
+            .flat_map(|(title, options)| {
+                let options = TranspileOptions {
+                    strict_mode: true,
+                    ..without_obfuscation(options)
+                };
+                [
+                    (format!("direct, {title}"), (false, options.clone())),
+                    (format!("bundle, {title}"), (true, options)),
+                ]
+            });
 
-        let out = fixtures().sections(cases, |(bundle, options)| {
-            if bundle {
-                project(path, &options)
+        let out = create_fixtures().render_sections(cases, |(is_bundle, options)| {
+            if is_bundle {
+                transpile_project(path, &options)
             } else {
                 Transpiler::new(&options).transpile(&source)
             }
@@ -66,23 +67,22 @@ fn should_reject_unsupported_sugar_in_strict_mode() {
 #[test]
 fn should_transpile_the_same_with_an_async_provider() {
     insta::glob!("fixtures/greybel/{scripts,special}/*.src", |path| {
-        let options = unobfuscated(options(BuildMode::Uglify(UglifyOptions::default())));
-        let entry = FsProvider::uri(path);
+        let options = without_obfuscation(options(BuildMode::Uglify(UglifyOptions::default())));
+        let entry = FsProvider::create_uri(path);
         let transpiler = Transpiler::new(&options);
-        let sync = transpiler.transpile_project(&entry, &FsProvider::default());
+        let sync_result = transpiler.transpile_project(&entry, &FsProvider::default());
 
-        let asynchronous =
+        let async_result =
             block_on(transpiler.transpile_project_async(&entry, &FsProvider::default()));
 
         assert_eq!(
-            sync.map_err(|error| error.to_string()),
-            asynchronous.map_err(|error| error.to_string()),
+            sync_result.map_err(|error| error.to_string()),
+            async_result.map_err(|error| error.to_string()),
             "{entry}"
         );
     });
 }
 
-/// Formatting keeps a string's line breaks; only output for the game joins them with `char(10)`.
 #[test]
 fn should_retain_multiline_strings_when_asked() {
     let source = "a = \"one\ntwo\"\n";
@@ -99,12 +99,39 @@ fn should_retain_multiline_strings_when_asked() {
     assert_eq!(output, "a = \"one\ntwo\"");
 }
 
-/// `Join` writes a string with line breaks as a call of `__MSTR` with its lines.
+#[test]
+fn should_replace_multiline_strings_in_project_builds() {
+    let mut provider = MemoryProvider::new();
+
+    provider.insert("/project/main.src", "print \"one\ntwo\"");
+
+    let outputs = Transpiler::new(&without_obfuscation(TranspileOptions {
+        dialect: greybel_core::Dialect::GreyScript,
+        ..TranspileOptions::default()
+    }))
+    .transpile_project(&MemoryProvider::create_uri("/project/main.src"), &provider)
+    .expect("a project build");
+
+    assert_eq!(
+        outputs[0].code,
+        "print(\"one¶two\".replace(\"¶\",char(10)))"
+    );
+
+    greybel_core::Ast::parse(
+        &outputs[0].code,
+        greybel_core::ParserOptions {
+            strict_mode: true,
+            ..greybel_core::ParserOptions::new(greybel_core::Dialect::GreyScript)
+        },
+    )
+    .expect("Grey Hack accepts the built source");
+}
+
 #[test]
 fn should_join_multiline_strings_when_asked() {
     let source = "a = \"one\n\ntwo\"\nprint \"x\ny\".len\n";
     let options = TranspileOptions {
-        multiline_strings: MultilineStringStyle::Join,
+        multiline_string_style: MultilineStringStyle::Join,
         ..TranspileOptions::default()
     };
 
@@ -118,8 +145,47 @@ fn should_join_multiline_strings_when_asked() {
     );
 }
 
-/// `const enum` entries are written as values in every file of a build and before the enum, except in a file that
-/// also uses the enum's name as a variable.
+#[test]
+fn should_refuse_export_outside_a_module() {
+    let mut provider = MemoryProvider::new();
+
+    provider.insert(
+        "/project/entry.src",
+        "export result = function()\n\treturn 42\nend function\nprint(result)",
+    );
+    provider.insert(
+        "/project/main.src",
+        "#import lib from \"lib.src\"\nprint lib.result + lib.size",
+    );
+    provider.insert(
+        "/project/lib.src",
+        "#include \"lib_part.src\"\nexport result = 42",
+    );
+    provider.insert("/project/lib_part.src", "export size = 1");
+    provider.insert("/project/including.src", "#include \"part.src\"");
+    provider.insert("/project/part.src", "x = 1\nexport class Part\nend class");
+
+    let options = TranspileOptions::default();
+    let transpiler = Transpiler::new(&options);
+    let build = |path: &str| {
+        transpiler
+            .transpile_project(&MemoryProvider::create_uri(path), &provider)
+            .map(|outputs| outputs.len())
+            .map_err(|error| error.to_string())
+    };
+    let message = "`export` only works in a module loaded with `#import`; here it runs in the main program, which has no `module`.";
+
+    assert_eq!(
+        build("/project/entry.src"),
+        Err(format!("/project/entry.src:1:1: {message}"))
+    );
+    assert_eq!(
+        build("/project/including.src"),
+        Err(format!("/project/part.src:2:1: {message}"))
+    );
+    assert_eq!(build("/project/main.src"), Ok(1));
+}
+
 #[test]
 fn should_write_const_enum_values_across_files() {
     let mut provider = MemoryProvider::new();
@@ -138,24 +204,22 @@ fn should_write_const_enum_values_across_files() {
         "print Port.Name\nf = function(Port)\n  return Port.Ssh\nend function",
     );
 
-    let outputs = Transpiler::new(&unobfuscated(TranspileOptions {
+    let outputs = Transpiler::new(&without_obfuscation(TranspileOptions {
         dialect: greybel_core::Dialect::GreyScript,
         ..TranspileOptions::default()
     }))
-    .transpile_project(&MemoryProvider::uri("/project/main.src"), &provider)
+    .transpile_project(&MemoryProvider::create_uri("/project/main.src"), &provider)
     .expect("a build");
-    let (main, lib, other) = (&outputs[0].code, &outputs[1].code, &outputs[2].code);
+    let (main_code, lib_code, other_code) = (&outputs[0].code, &outputs[1].code, &outputs[2].code);
 
-    assert!(main.contains("print(22)"), "{main}");
-    assert!(lib.contains("print(\"web\")"), "{lib}");
+    assert!(main_code.contains("print(22)"), "{main_code}");
+    assert!(lib_code.contains("print(\"web\")"), "{lib_code}");
     assert!(
-        other.contains("print(Port.Name)") && other.contains("return Port.Ssh"),
-        "{other}"
+        other_code.contains("print(Port.Name)") && other_code.contains("return Port.Ssh"),
+        "{other_code}"
     );
 }
 
-/// Uglify calls a general API function through a global alias when that saves characters, except one the build
-/// assigns, takes as a parameter or writes through `globals`.
 #[test]
 fn should_call_natives_through_aliases_in_uglify_builds() {
     let source = "f = function(range)\n  return range\nend function\nprint \"a\"\nprint \"b\"\nprint(@print)\nprint(range(1, 2) + range(3, 4) + range(5, 6))\nglobals.typeof = 1\nprint(typeof(1) + typeof(2) + typeof(3) + typeof(4))\nprint(get_shell)\n";

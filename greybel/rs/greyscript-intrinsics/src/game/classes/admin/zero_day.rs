@@ -9,11 +9,11 @@ use crate::protocol::{
     DebugOfferInfo, MailAccountInfo, ZeroDayMission, ZeroDayOffer,
 };
 
-fn offer_value(vm: &mut Vm, offer: ZeroDayOffer) -> Value {
+fn create_offer_value(vm: &mut Vm, offer: ZeroDayOffer) -> Value {
     match offer {
         ZeroDayOffer::Null => Value::Null,
         ZeroDayOffer::Failure(text) => Value::from(text),
-        ZeroDayOffer::Offer(offer) => offer_map(vm, offer),
+        ZeroDayOffer::Offer(offer) => create_offer_map(vm, offer),
     }
 }
 
@@ -21,7 +21,7 @@ fn offer_value(vm: &mut Vm, offer: ZeroDayOffer) -> Value {
     clippy::cast_precision_loss,
     reason = "GreyScript numbers are IEEE-754 doubles, as in the game"
 )]
-fn offer_map(vm: &mut Vm, offer: DebugOfferInfo) -> Value {
+fn create_offer_map(vm: &mut Vm, offer: DebugOfferInfo) -> Value {
     Value::Map(vm.heap_mut().add_map_from([
         (Value::from("seller"), Value::from(offer.seller)),
         (Value::from("user"), Value::from(offer.user)),
@@ -39,7 +39,7 @@ fn offer_map(vm: &mut Vm, offer: DebugOfferInfo) -> Value {
     clippy::cast_possible_truncation,
     reason = "Prices use the game's numeric-to-integer truncation"
 )]
-fn integer(value: f64) -> i64 {
+fn to_integer(value: f64) -> i64 {
     value as i64
 }
 
@@ -48,11 +48,11 @@ fn integer(value: f64) -> i64 {
     clippy::cast_sign_loss,
     reason = "Seeds use the game's numeric-to-integer conversion"
 )]
-fn unsigned(value: f64) -> u64 {
+fn to_u64(value: f64) -> u64 {
     value as u64
 }
 
-fn optional_text(
+fn parse_optional_text(
     value: Option<&Value>,
     name: &'static str,
 ) -> Result<Option<String>, IntrinsicError> {
@@ -79,12 +79,12 @@ pub fn debug_offer(
         return Ok(NativeOutput::ready(Value::Null));
     }
 
-    let user = optional_text(user, NAME)?.unwrap_or_default();
-    let password = optional_text(password, NAME)?.unwrap_or_default();
+    let user = parse_optional_text(user, NAME)?.unwrap_or_default();
+    let password = parse_optional_text(password, NAME)?.unwrap_or_default();
     let price = price.map_or(Ok(0), |value| {
         value
             .as_number()
-            .map(integer)
+            .map(to_integer)
             .ok_or(IntrinsicError::InvalidArguments(NAME))
     })?;
     let message = AdminDebugOffer {
@@ -97,7 +97,7 @@ pub fn debug_offer(
     Ok(respond(
         vm,
         server(vm)?.send_admin_debug_offer(&message),
-        |vm, offer: ZeroDayOffer| Ok::<_, IntrinsicError>(offer_value(vm, offer)),
+        |vm, offer: ZeroDayOffer| Ok::<_, IntrinsicError>(create_offer_value(vm, offer)),
     ))
 }
 
@@ -120,13 +120,13 @@ pub fn buy_debug_offer(
     let message = AdminBuyDebugOffer {
         program: program(vm)?,
         seller: seller.into(),
-        price: integer(price),
+        price: to_integer(price),
     };
 
     Ok(respond(
         vm,
         server(vm)?.send_admin_buy_debug_offer(&message),
-        |vm, offer: ZeroDayOffer| Ok::<_, IntrinsicError>(offer_value(vm, offer)),
+        |vm, offer: ZeroDayOffer| Ok::<_, IntrinsicError>(create_offer_value(vm, offer)),
     ))
 }
 
@@ -162,7 +162,7 @@ pub fn create_procedural_mission(
     let seed = seed.map_or(Ok(0), |value| {
         value
             .as_number()
-            .map(unsigned)
+            .map(to_u64)
             .ok_or(IntrinsicError::InvalidArguments(NAME))
     })?;
 
@@ -220,7 +220,7 @@ pub fn answer_zero_day(
         return Ok(NativeOutput::ready(Value::Null));
     }
 
-    let (Some(public_ip), Some(user), Some(from_mail), Some(answer)) = (
+    let (Some(public_ip), Some(user), Some(from_mail), Some(alignment)) = (
         public_ip.as_str(),
         user.as_str(),
         from_mail.as_str(),
@@ -228,22 +228,24 @@ pub fn answer_zero_day(
     ) else {
         return Err(IntrinsicError::InvalidArguments(NAME));
     };
-    if answer != "GOOD" && answer != "BAD" {
+
+    if alignment != "GOOD" && alignment != "BAD" {
         return Err(IntrinsicError::InvalidArguments(NAME));
     }
+
     let message = AdminAnswerZeroDay {
         program: program(vm)?,
         public_ip: public_ip.into(),
         user: user.into(),
         from_mail: from_mail.into(),
-        answer: answer.into(),
+        answer: alignment.into(),
     };
 
     Ok(respond(
         vm,
         server(vm)?.send_admin_answer_zero_day(&message),
-        |_, answer: Option<String>| {
-            Ok::<_, IntrinsicError>(answer.map_or(Value::Null, Value::from))
+        |_, response: Option<String>| {
+            Ok::<_, IntrinsicError>(response.map_or(Value::Null, Value::from))
         },
     ))
 }

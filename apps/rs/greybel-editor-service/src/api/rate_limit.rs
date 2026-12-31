@@ -6,7 +6,6 @@ use axum::extract::Request;
 
 use super::ClientAddress;
 
-/// Allows each client `limit` saves per `window` (a fixed window per client IP), in memory.
 #[derive(Clone)]
 pub struct RateLimiter {
     limit: u32,
@@ -24,8 +23,6 @@ struct SaveWindow {
 impl RateLimiter {
     const PRUNE_SIZE: usize = 10_000;
 
-    /// `client_ip_header` names the header a proxy sets to the client's IP, such as App Platform's
-    /// `do-connecting-ip`; without it, or when a request lacks it, the connection's address counts.
     pub fn new(limit: u32, window: Duration, client_ip_header: Option<String>) -> Self {
         Self {
             limit,
@@ -39,7 +36,6 @@ impl RateLimiter {
         &self.client
     }
 
-    /// Counts a save of the client of `request`, or returns how long it has to wait.
     pub fn check(&self, request: &Request) -> Result<(), Duration> {
         self.check_client(&self.client.find(request), Instant::now())
     }

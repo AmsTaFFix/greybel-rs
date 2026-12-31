@@ -1,0 +1,10 @@
+window = create_window("progress", 320, 240)
+window.add_progress("empty", 0)
+window.add_progress("half", 0.5)
+window.add_progress("full", 1)
+colored = window.add_progress("colored", 0.75)
+colored.set_color("#3366FF")
+window.show
+while true
+	window.wait_event
+end while

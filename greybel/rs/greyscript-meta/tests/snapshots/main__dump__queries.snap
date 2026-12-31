@@ -31,6 +31,18 @@ File:
       origin: general
       search:
         - general
+__get_internal_greybel:
+  all:
+    origin: ~
+    search: []
+  any:
+    origin: ~
+    search: []
+  each:
+    general:
+      origin: general
+      search:
+        - general
 abs:
   all:
     origin: ~
@@ -125,6 +137,93 @@ active_user:
       origin: general
       search:
         - general
+add_button:
+  all:
+    origin: window
+    search:
+      - window
+      - container
+  any:
+    origin: window
+    search:
+      - window
+      - container
+  each:
+    any:
+      origin: window
+      search:
+        - window
+        - container
+    container:
+      origin: container
+      search:
+        - container
+    general:
+      origin: general
+      search:
+        - general
+    window:
+      origin: window
+      search:
+        - window
+add_checkbox:
+  all:
+    origin: window
+    search:
+      - window
+      - container
+  any:
+    origin: window
+    search:
+      - window
+      - container
+  each:
+    any:
+      origin: window
+      search:
+        - window
+        - container
+    container:
+      origin: container
+      search:
+        - container
+    general:
+      origin: general
+      search:
+        - general
+    window:
+      origin: window
+      search:
+        - window
+add_column:
+  all:
+    origin: window
+    search:
+      - window
+      - container
+  any:
+    origin: window
+    search:
+      - window
+      - container
+  each:
+    any:
+      origin: window
+      search:
+        - window
+        - container
+    container:
+      origin: container
+      search:
+        - container
+    general:
+      origin: general
+      search:
+        - general
+    window:
+      origin: window
+      search:
+        - window
 add_computer:
   all:
     origin: adminNetwork
@@ -143,6 +242,122 @@ add_computer:
       origin: adminNetwork
       search:
         - adminNetwork
+add_dropdown:
+  all:
+    origin: window
+    search:
+      - window
+      - container
+  any:
+    origin: window
+    search:
+      - window
+      - container
+  each:
+    any:
+      origin: window
+      search:
+        - window
+        - container
+    container:
+      origin: container
+      search:
+        - container
+    general:
+      origin: general
+      search:
+        - general
+    window:
+      origin: window
+      search:
+        - window
+add_input:
+  all:
+    origin: window
+    search:
+      - window
+      - container
+  any:
+    origin: window
+    search:
+      - window
+      - container
+  each:
+    any:
+      origin: window
+      search:
+        - window
+        - container
+    container:
+      origin: container
+      search:
+        - container
+    general:
+      origin: general
+      search:
+        - general
+    window:
+      origin: window
+      search:
+        - window
+add_label:
+  all:
+    origin: window
+    search:
+      - window
+      - container
+  any:
+    origin: window
+    search:
+      - window
+      - container
+  each:
+    any:
+      origin: window
+      search:
+        - window
+        - container
+    container:
+      origin: container
+      search:
+        - container
+    general:
+      origin: general
+      search:
+        - general
+    window:
+      origin: window
+      search:
+        - window
+add_list:
+  all:
+    origin: window
+    search:
+      - window
+      - container
+  any:
+    origin: window
+    search:
+      - window
+      - container
+  each:
+    any:
+      origin: window
+      search:
+        - window
+        - container
+    container:
+      origin: container
+      search:
+        - container
+    general:
+      origin: general
+      search:
+        - general
+    window:
+      origin: window
+      search:
+        - window
 add_net_card:
   all:
     origin: adminComputer
@@ -179,6 +394,35 @@ add_npc:
       origin: adminComputer
       search:
         - adminComputer
+add_progress:
+  all:
+    origin: window
+    search:
+      - window
+      - container
+  any:
+    origin: window
+    search:
+      - window
+      - container
+  each:
+    any:
+      origin: window
+      search:
+        - window
+        - container
+    container:
+      origin: container
+      search:
+        - container
+    general:
+      origin: general
+      search:
+        - general
+    window:
+      origin: window
+      search:
+        - window
 add_repo:
   all:
     origin: aptClient
@@ -201,6 +445,35 @@ add_repo:
       origin: general
       search:
         - general
+add_row:
+  all:
+    origin: window
+    search:
+      - window
+      - container
+  any:
+    origin: window
+    search:
+      - window
+      - container
+  each:
+    any:
+      origin: window
+      search:
+        - window
+        - container
+    container:
+      origin: container
+      search:
+        - container
+    general:
+      origin: general
+      search:
+        - general
+    window:
+      origin: window
+      search:
+        - window
 add_smart_appliance:
   all:
     origin: adminComputer
@@ -219,6 +492,35 @@ add_smart_appliance:
       origin: adminComputer
       search:
         - adminComputer
+add_textarea:
+  all:
+    origin: window
+    search:
+      - window
+      - container
+  any:
+    origin: window
+    search:
+      - window
+      - container
+  each:
+    any:
+      origin: window
+      search:
+        - window
+        - container
+    container:
+      origin: container
+      search:
+        - container
+    general:
+      origin: general
+      search:
+        - general
+    window:
+      origin: window
+      search:
+        - window
 aircrack:
   all:
     origin: crypto
@@ -723,6 +1025,24 @@ clear_screen:
       origin: general
       search:
         - general
+close:
+  all:
+    origin: window
+    search:
+      - window
+  any:
+    origin: window
+    search:
+      - window
+  each:
+    any:
+      origin: window
+      search:
+        - window
+    window:
+      origin: window
+      search:
+        - window
 close_program:
   all:
     origin: computer
@@ -741,6 +1061,18 @@ close_program:
       origin: computer
       search:
         - computer
+    general:
+      origin: general
+      search:
+        - general
+close_window:
+  all:
+    origin: ~
+    search: []
+  any:
+    origin: ~
+    search: []
+  each:
     general:
       origin: general
       search:
@@ -1165,6 +1497,18 @@ create_wallet:
       origin: blockchain
       search:
         - blockchain
+    general:
+      origin: general
+      search:
+        - general
+create_window:
+  all:
+    origin: ~
+    search: []
+  any:
+    origin: ~
+    search: []
+  each:
     general:
       origin: general
       search:
@@ -2130,18 +2474,6 @@ get_global_offers:
       origin: wallet
       search:
         - wallet
-get_greybel_util:
-  all:
-    origin: ~
-    search: []
-  any:
-    origin: ~
-    search: []
-  each:
-    general:
-      origin: general
-      search:
-        - general
 get_info:
   all:
     origin: subWallet
@@ -2555,6 +2887,28 @@ get_user:
       origin: subWallet
       search:
         - subWallet
+get_value:
+  all:
+    origin: widget
+    search:
+      - widget
+  any:
+    origin: widget
+    search:
+      - widget
+  each:
+    any:
+      origin: widget
+      search:
+        - widget
+    general:
+      origin: general
+      search:
+        - general
+    widget:
+      origin: widget
+      search:
+        - widget
 grant_coins:
   all:
     origin: admin
@@ -2668,6 +3022,10 @@ hasIndex:
       origin: map
       search:
         - map
+    container:
+      origin: map
+      search:
+        - map
     crypto:
       origin: map
       search:
@@ -2757,6 +3115,18 @@ hasIndex:
       search:
         - map
     wallet:
+      origin: map
+      search:
+        - map
+    widget:
+      origin: map
+      search:
+        - map
+    window:
+      origin: map
+      search:
+        - map
+    windowEvent:
       origin: map
       search:
         - map
@@ -2896,6 +3266,24 @@ host_computer:
       origin: shell
       search:
         - shell
+id:
+  all:
+    origin: windowEvent
+    search:
+      - windowEvent
+  any:
+    origin: windowEvent
+    search:
+      - windowEvent
+  each:
+    any:
+      origin: windowEvent
+      search:
+        - windowEvent
+    windowEvent:
+      origin: windowEvent
+      search:
+        - windowEvent
 import_code:
   all:
     origin: ~
@@ -2964,6 +3352,10 @@ indexOf:
       origin: map
       search:
         - map
+    container:
+      origin: map
+      search:
+        - map
     crypto:
       origin: map
       search:
@@ -3053,6 +3445,18 @@ indexOf:
       search:
         - map
     wallet:
+      origin: map
+      search:
+        - map
+    widget:
+      origin: map
+      search:
+        - map
+    window:
+      origin: map
+      search:
+        - map
+    windowEvent:
       origin: map
       search:
         - map
@@ -3100,6 +3504,10 @@ indexes:
       origin: map
       search:
         - map
+    container:
+      origin: map
+      search:
+        - map
     crypto:
       origin: map
       search:
@@ -3189,6 +3597,18 @@ indexes:
       search:
         - map
     wallet:
+      origin: map
+      search:
+        - map
+    widget:
+      origin: map
+      search:
+        - map
+    window:
+      origin: map
+      search:
+        - map
+    windowEvent:
       origin: map
       search:
         - map
@@ -3726,6 +4146,10 @@ len:
       origin: map
       search:
         - map
+    container:
+      origin: map
+      search:
+        - map
     crypto:
       origin: map
       search:
@@ -3815,6 +4239,18 @@ len:
       search:
         - map
     wallet:
+      origin: map
+      search:
+        - map
+    widget:
+      origin: map
+      search:
+        - map
+    window:
+      origin: map
+      search:
+        - map
+    windowEvent:
       origin: map
       search:
         - map
@@ -4659,6 +5095,28 @@ player_success:
       origin: general
       search:
         - general
+poll_event:
+  all:
+    origin: window
+    search:
+      - window
+  any:
+    origin: window
+    search:
+      - window
+  each:
+    any:
+      origin: window
+      search:
+        - window
+    general:
+      origin: general
+      search:
+        - general
+    window:
+      origin: window
+      search:
+        - window
 poll_input:
   all:
     origin: ~
@@ -4709,6 +5167,10 @@ pop:
       search:
         - map
     computer:
+      origin: map
+      search:
+        - map
+    container:
       origin: map
       search:
         - map
@@ -4797,6 +5259,18 @@ pop:
       search:
         - map
     wallet:
+      origin: map
+      search:
+        - map
+    widget:
+      origin: map
+      search:
+        - map
+    window:
+      origin: map
+      search:
+        - map
+    windowEvent:
       origin: map
       search:
         - map
@@ -4950,6 +5424,10 @@ pull:
       origin: map
       search:
         - map
+    container:
+      origin: map
+      search:
+        - map
     crypto:
       origin: map
       search:
@@ -5035,6 +5513,18 @@ pull:
       search:
         - map
     wallet:
+      origin: map
+      search:
+        - map
+    widget:
+      origin: map
+      search:
+        - map
+    window:
+      origin: map
+      search:
+        - map
+    windowEvent:
       origin: map
       search:
         - map
@@ -5079,6 +5569,10 @@ push:
       origin: map
       search:
         - map
+    container:
+      origin: map
+      search:
+        - map
     crypto:
       origin: map
       search:
@@ -5164,6 +5658,18 @@ push:
       search:
         - map
     wallet:
+      origin: map
+      search:
+        - map
+    widget:
+      origin: map
+      search:
+        - map
+    window:
+      origin: map
+      search:
+        - map
+    windowEvent:
       origin: map
       search:
         - map
@@ -5285,6 +5791,8 @@ remove:
       - list
       - map
       - adminNetwork
+      - container
+      - widget
   any:
     origin: any
     search:
@@ -5292,6 +5800,8 @@ remove:
       - list
       - map
       - adminNetwork
+      - container
+      - widget
   each:
     admin:
       origin: map
@@ -5312,6 +5822,8 @@ remove:
         - list
         - map
         - adminNetwork
+        - container
+        - widget
     aptClient:
       origin: map
       search:
@@ -5324,6 +5836,10 @@ remove:
       origin: map
       search:
         - map
+    container:
+      origin: container
+      search:
+        - container
     crypto:
       origin: map
       search:
@@ -5416,6 +5932,30 @@ remove:
       origin: map
       search:
         - map
+    widget:
+      origin: widget
+      search:
+        - widget
+    window:
+      origin: map
+      search:
+        - map
+    windowEvent:
+      origin: map
+      search:
+        - map
+remove_widget:
+  all:
+    origin: ~
+    search: []
+  any:
+    origin: ~
+    search: []
+  each:
+    general:
+      origin: general
+      search:
+        - general
 rename:
   all:
     origin: file
@@ -5489,6 +6029,10 @@ replace:
       origin: map
       search:
         - map
+    container:
+      origin: map
+      search:
+        - map
     crypto:
       origin: map
       search:
@@ -5578,6 +6122,18 @@ replace:
       search:
         - map
     wallet:
+      origin: map
+      search:
+        - map
+    widget:
+      origin: map
+      search:
+        - map
+    window:
+      origin: map
+      search:
+        - map
+    windowEvent:
       origin: map
       search:
         - map
@@ -6068,6 +6624,35 @@ set_alarm:
       origin: smartAppliance
       search:
         - smartAppliance
+set_color:
+  all:
+    origin: container
+    search:
+      - container
+      - widget
+  any:
+    origin: container
+    search:
+      - container
+      - widget
+  each:
+    any:
+      origin: container
+      search:
+        - container
+        - widget
+    container:
+      origin: container
+      search:
+        - container
+    general:
+      origin: general
+      search:
+        - general
+    widget:
+      origin: widget
+      search:
+        - widget
 set_company_shares:
   all:
     origin: adminNetwork
@@ -6148,6 +6733,28 @@ set_date:
       origin: admin
       search:
         - admin
+set_enabled:
+  all:
+    origin: widget
+    search:
+      - widget
+  any:
+    origin: widget
+    search:
+      - widget
+  each:
+    any:
+      origin: widget
+      search:
+        - widget
+    general:
+      origin: general
+      search:
+        - general
+    widget:
+      origin: widget
+      search:
+        - widget
 set_group:
   all:
     origin: file
@@ -6192,6 +6799,28 @@ set_info:
       origin: subWallet
       search:
         - subWallet
+set_items:
+  all:
+    origin: widget
+    search:
+      - widget
+  any:
+    origin: widget
+    search:
+      - widget
+  each:
+    any:
+      origin: widget
+      search:
+        - widget
+    general:
+      origin: general
+      search:
+        - general
+    widget:
+      origin: widget
+      search:
+        - widget
 set_library_version:
   all:
     origin: adminComputer
@@ -6308,6 +6937,79 @@ set_reward:
       origin: general
       search:
         - general
+set_text:
+  all:
+    origin: widget
+    search:
+      - widget
+  any:
+    origin: widget
+    search:
+      - widget
+  each:
+    any:
+      origin: widget
+      search:
+        - widget
+    general:
+      origin: general
+      search:
+        - general
+    widget:
+      origin: widget
+      search:
+        - widget
+set_value:
+  all:
+    origin: widget
+    search:
+      - widget
+  any:
+    origin: widget
+    search:
+      - widget
+  each:
+    any:
+      origin: widget
+      search:
+        - widget
+    general:
+      origin: general
+      search:
+        - general
+    widget:
+      origin: widget
+      search:
+        - widget
+set_visible:
+  all:
+    origin: container
+    search:
+      - container
+      - widget
+  any:
+    origin: container
+    search:
+      - container
+      - widget
+  each:
+    any:
+      origin: container
+      search:
+        - container
+        - widget
+    container:
+      origin: container
+      search:
+        - container
+    general:
+      origin: general
+      search:
+        - general
+    widget:
+      origin: widget
+      search:
+        - widget
 shell:
   all:
     origin: adminComputer
@@ -6331,15 +7033,18 @@ show:
     origin: aptClient
     search:
       - aptClient
+      - window
   any:
     origin: aptClient
     search:
       - aptClient
+      - window
   each:
     any:
       origin: aptClient
       search:
         - aptClient
+        - window
     aptClient:
       origin: aptClient
       search:
@@ -6348,6 +7053,10 @@ show:
       origin: general
       search:
         - general
+    window:
+      origin: window
+      search:
+        - window
 show_history:
   all:
     origin: blockchain
@@ -6414,6 +7123,18 @@ show_procs:
       origin: general
       search:
         - general
+show_window:
+  all:
+    origin: ~
+    search: []
+  any:
+    origin: ~
+    search: []
+  each:
+    general:
+      origin: general
+      search:
+        - general
 shuffle:
   all:
     origin: any
@@ -6452,6 +7173,10 @@ shuffle:
       search:
         - map
     computer:
+      origin: map
+      search:
+        - map
+    container:
       origin: map
       search:
         - map
@@ -6540,6 +7265,18 @@ shuffle:
       search:
         - map
     wallet:
+      origin: map
+      search:
+        - map
+    widget:
+      origin: map
+      search:
+        - map
+    window:
+      origin: map
+      search:
+        - map
+    windowEvent:
       origin: map
       search:
         - map
@@ -6875,6 +7612,10 @@ sum:
       origin: map
       search:
         - map
+    container:
+      origin: map
+      search:
+        - map
     crypto:
       origin: map
       search:
@@ -6960,6 +7701,18 @@ sum:
       search:
         - map
     wallet:
+      origin: map
+      search:
+        - map
+    widget:
+      origin: map
+      search:
+        - map
+    window:
+      origin: map
+      search:
+        - map
+    windowEvent:
       origin: map
       search:
         - map
@@ -7133,6 +7886,24 @@ trim:
       origin: string
       search:
         - string
+type:
+  all:
+    origin: windowEvent
+    search:
+      - windowEvent
+  any:
+    origin: windowEvent
+    search:
+      - windowEvent
+  each:
+    any:
+      origin: windowEvent
+      search:
+        - windowEvent
+    windowEvent:
+      origin: windowEvent
+      search:
+        - windowEvent
 typeof:
   all:
     origin: ~
@@ -7334,12 +8105,14 @@ values:
       - string
       - list
       - map
+      - windowEvent
   any:
     origin: any
     search:
       - string
       - list
       - map
+      - windowEvent
   each:
     admin:
       origin: map
@@ -7359,6 +8132,7 @@ values:
         - string
         - list
         - map
+        - windowEvent
     aptClient:
       origin: map
       search:
@@ -7368,6 +8142,10 @@ values:
       search:
         - map
     computer:
+      origin: map
+      search:
+        - map
+    container:
       origin: map
       search:
         - map
@@ -7463,6 +8241,18 @@ values:
       origin: map
       search:
         - map
+    widget:
+      origin: map
+      search:
+        - map
+    window:
+      origin: map
+      search:
+        - map
+    windowEvent:
+      origin: windowEvent
+      search:
+        - windowEvent
 version:
   all:
     origin: metaLib
@@ -7515,6 +8305,28 @@ wait:
       origin: general
       search:
         - general
+wait_event:
+  all:
+    origin: window
+    search:
+      - window
+  any:
+    origin: window
+    search:
+      - window
+  each:
+    any:
+      origin: window
+      search:
+        - window
+    general:
+      origin: general
+      search:
+        - general
+    window:
+      origin: window
+      search:
+        - window
 wallet_username:
   all:
     origin: subWallet

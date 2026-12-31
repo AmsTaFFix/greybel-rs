@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { Reference, type Overview, type Section } from '../protocol.generated.js';
-import type { ReaderChannel } from '../reader.generated.js';
+import { Reference, type Overview, type Section } from '../api-reference.client.generated.js';
+import type { ReaderChannel } from '../api-reference.client.generated.js';
 
 export interface ReferenceContent {
   readonly overview?: Overview;

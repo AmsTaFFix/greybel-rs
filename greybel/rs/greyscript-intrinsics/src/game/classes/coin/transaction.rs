@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::coin_id;
+use super::find_coin_id;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::CoinTransaction;
@@ -13,7 +13,7 @@ pub fn transaction(
     #[name = "subWalletDest"] destination: &Value,
     #[name = "valAmount"] amount: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let Some(id) = coin_id(vm, this) else {
+    let Some(id) = find_coin_id(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let (Some(origin), Some(destination), Some(amount)) =
@@ -32,6 +32,6 @@ pub fn transaction(
     Ok(respond(
         vm,
         server(vm)?.send_coin_transaction(&message),
-        |_, outcome| outcome.response("transaction"),
+        |_, outcome| outcome.into_value("transaction"),
     ))
 }

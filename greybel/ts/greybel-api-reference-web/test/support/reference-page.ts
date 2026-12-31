@@ -11,8 +11,6 @@ const SCRIPT = new URL('../../dist-test/index.iife.js', import.meta.url);
 const WASM = new URL('../../dist-test/greybel-api-reference-web.wasm', import.meta.url);
 const CLIENT = fileURLToPath(new URL('./client.ts', import.meta.url));
 
-/** The API reference page in Chromium, with its test editor. */
-/** Mermaid's files on jsDelivr, which tests serve from the installed `mermaid` package instead. */
 const MERMAID_DIST = MERMAID_URL.slice(0, MERMAID_URL.lastIndexOf('/') + 1);
 const MERMAID_FILES = new URL('../../node_modules/mermaid/dist/', import.meta.url);
 
@@ -63,10 +61,14 @@ export class ReferencePage {
     });
   }
 
-  /** Selects the guide's tab, once its chapters are available. */
   async openGuide(): Promise<void> {
     await this.page.locator('.tab', { hasText: 'Guide' }).click();
     await this.page.locator('section.chapter').first().waitFor();
+  }
+
+  async openLibraries(): Promise<void> {
+    await this.page.locator('.tab', { hasText: 'Greybel libraries' }).click();
+    await this.page.locator('#panel-libraries').waitFor();
   }
 
   getOpenedDocument(): Promise<{ content: string }> {

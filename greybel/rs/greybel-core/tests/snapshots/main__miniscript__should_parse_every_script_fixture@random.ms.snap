@@ -27,12 +27,12 @@ Chunk[1:1-62:39][
 		AssignmentStatement[23:2-23:11][Identifier[23:2-23:4][me] = Identifier[23:7-23:11][self]]
 		AssignmentStatement[24:2-24:16][Identifier[24:2-24:6][pool] = MemberExpression[24:9-24:16][Identifier[24:9-24:11][me].Identifier[24:12-24:16][pool]]]
 		IfStatement[25:2-25:34][
-			IfShortcutClause[25:2-25:34][BinaryExpression[25:6-25:17][Identifier[25:6-25:9][inc] == Literal[25:13-25:17][null]]
+			IfShorthandClause[25:2-25:34][BinaryExpression[25:6-25:17][Identifier[25:6-25:9][inc] == Literal[25:13-25:17][null]]
 				AssignmentStatement[25:24-25:34][Identifier[25:24-25:27][inc] = Literal[25:30-25:34][true]]
 			]
 		]
 		IfStatement[26:2-26:46][
-			IfShortcutClause[26:2-26:46][BinaryExpression[26:6-26:18][Identifier[26:6-26:10][seed] == Literal[26:14-26:18][null]]
+			IfShorthandClause[26:2-26:46][BinaryExpression[26:6-26:18][Identifier[26:6-26:10][seed] == Literal[26:14-26:18][null]]
 				AssignmentStatement[26:25-26:46][Identifier[26:25-26:29][seed] = MemberExpression[26:32-26:46][Identifier[26:32-26:34][me].Identifier[26:35-26:46][defaultSeed]]]
 			]
 		]
@@ -40,7 +40,7 @@ Chunk[1:1-62:39][
 			IfClause[27:2-34:8][CallExpression[27:6-27:25][MemberExpression[27:6-27:19][Identifier[27:6-27:10][pool].Identifier[27:11-27:19][hasIndex]](Identifier[27:20-27:24][seed])]
 				AssignmentStatement[28:3-28:18][Identifier[28:3-28:5][ps] = IndexExpression[28:8-28:18][Identifier[28:8-28:12][pool][Identifier[28:13-28:17][seed]]]]
 				IfStatement[29:3-29:36][
-					IfShortcutClause[29:3-29:36][NegationExpression[29:7-29:14][not Identifier[29:11-29:14][inc]]
+					IfShorthandClause[29:3-29:36][NegationExpression[29:7-29:14][not Identifier[29:11-29:14][inc]]
 						ReturnStatement[29:21-29:36][MemberExpression[29:28-29:36][Identifier[29:28-29:30][ps].Identifier[29:31-29:36][value]]]
 					]
 				]
@@ -65,7 +65,7 @@ Chunk[1:1-62:39][
 			AssignmentStatement[51:3-51:20][Identifier[51:3-51:8][index] = BinaryExpression[51:11-51:20][Identifier[51:11-51:16][index] + Literal[51:19-51:20][1]]]
 		]
 		IfStatement[53:2-53:49][
-			IfShortcutClause[53:2-53:49][BinaryExpression[53:6-53:22][Identifier[53:6-53:14][keepPool] != Literal[53:18-53:22][true]]
+			IfShorthandClause[53:2-53:49][BinaryExpression[53:6-53:22][Identifier[53:6-53:14][keepPool] != Literal[53:18-53:22][true]]
 				CallExpression[53:29-53:49][MemberExpression[53:29-53:43][MemberExpression[53:29-53:36][Identifier[53:29-53:31][me].Identifier[53:32-53:36][pool]].Identifier[53:37-53:43][remove]](Identifier[53:44-53:48][seed])]
 			]
 		]

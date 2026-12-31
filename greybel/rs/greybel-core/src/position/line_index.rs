@@ -1,5 +1,5 @@
 use super::{Position, Range, Span};
-use crate::lexer::{CARRIAGE_RETURN, LINE_FEED, TAB, is_end_of_line, is_windows_newline};
+use crate::lexer::{CARRIAGE_RETURN, LINE_FEED, Lexer, TAB};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum PositionEncoding {
@@ -64,7 +64,7 @@ impl Measure {
     fn bytes(self) -> u32 {
         match self {
             Measure::Tab => 1,
-            Measure::NonAscii(c) => offset(c.len_utf8()),
+            Measure::NonAscii(c) => Span::to_offset(c.len_utf8()),
         }
     }
 
@@ -86,10 +86,6 @@ pub struct LineIndex {
     line_starts: Vec<u32>,
     line_ends: Vec<u32>,
     measures: Vec<(u32, Measure)>,
-}
-
-fn offset(index: usize) -> u32 {
-    u32::try_from(index).expect("sources are smaller than 4 GiB")
 }
 
 impl LineIndex {
@@ -117,25 +113,29 @@ impl LineIndex {
                     .next()
                     .expect("index is a char boundary");
 
-                measures.push((offset(index), Measure::NonAscii(c)));
+                measures.push((Span::to_offset(index), Measure::NonAscii(c)));
                 index += c.len_utf8();
-            } else if is_end_of_line(byte) {
-                line_ends.push(offset(index));
+            } else if Lexer::is_end_of_line(byte) {
+                line_ends.push(Span::to_offset(index));
 
                 let next = bytes.get(index + 1).copied().unwrap_or(0);
 
-                index += if is_windows_newline(byte, next) { 2 } else { 1 };
-                line_starts.push(offset(index));
+                index += if Lexer::is_windows_newline(byte, next) {
+                    2
+                } else {
+                    1
+                };
+                line_starts.push(Span::to_offset(index));
             } else {
                 if byte == TAB {
-                    measures.push((offset(index), Measure::Tab));
+                    measures.push((Span::to_offset(index), Measure::Tab));
                 }
 
                 index += 1;
             }
         }
 
-        line_ends.push(offset(source.len()));
+        line_ends.push(Span::to_offset(source.len()));
 
         Self {
             line_starts,
@@ -172,7 +172,7 @@ impl LineIndex {
 
     #[must_use]
     pub fn line_count(&self) -> u32 {
-        offset(self.line_starts.len())
+        Span::to_offset(self.line_starts.len())
     }
 
     #[must_use]
@@ -247,6 +247,16 @@ impl LineIndex {
         };
 
         Range::new(self.position(span.start, columns), end)
+    }
+
+    #[must_use]
+    pub fn format_location(&self, span: Span, columns: ColumnSettings) -> String {
+        let range = self.range(span, columns);
+
+        format!(
+            "{}:{}-{}:{}",
+            range.start.line, range.start.character, range.end.line, range.end.character
+        )
     }
 }
 

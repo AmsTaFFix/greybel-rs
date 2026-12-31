@@ -3,10 +3,9 @@ use futures_util::FutureExt;
 use crate::program::{EvaluatedText, Evaluator};
 use crate::protocol::EvaluationFailure;
 
-/// Test evaluator returning 42 for `x`, `"n""eo"` for `name`, and an undefined-identifier failure otherwise.
-pub(super) struct Values;
+pub(super) struct ValueEvaluator;
 
-impl Evaluator for Values {
+impl Evaluator for ValueEvaluator {
     async fn evaluate_text(
         &mut self,
         code: &str,
@@ -27,8 +26,8 @@ impl Evaluator for Values {
     }
 }
 
-pub(super) fn interpolated(message: &str) -> String {
-    Values
+pub(super) fn interpolate_message(message: &str) -> String {
+    ValueEvaluator
         .interpolate(message)
         .now_or_never()
         .expect("evaluates at once")

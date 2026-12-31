@@ -1,5 +1,3 @@
-//! Computers: processes, accounts, permissions, files, startup, logs, libraries, packages, and firewalls.
-
 pub(crate) mod apt;
 pub(crate) mod computers;
 pub(crate) mod credentials;

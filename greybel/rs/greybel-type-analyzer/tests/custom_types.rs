@@ -1,13 +1,12 @@
-//! Custom types (`@type`, `@vtype`) and generics.
-
 use greybel_documents_memory_provider::MemoryProvider;
 use greybel_type_analyzer::{Analyzer, DiagnosticKind, Dialect};
 
-use crate::support::custom_types::{greeter, instance_of_custom_type};
+use crate::support::custom_types::{with_custom_type_instance, with_greeter};
 use crate::support::features::completion_labels;
 use crate::support::workspace::load;
 use crate::support::{
-    PATH, globals_in, greyscript, locals, main_global, miniscript, uri, with_document,
+    PATH, globals_in, greyscript_globals, locals, main_global, miniscript_globals, uri,
+    with_document,
 };
 
 #[test]
@@ -24,7 +23,7 @@ fn should_see_the_entries_of_a_returned_custom_type() {
 
         abc = bar.xxx"#;
 
-    let types = greyscript(source, &["abc", "foo", "bar"]);
+    let types = greyscript_globals(source, &["abc", "foo", "bar"]);
 
     assert_eq!(types, ["string", "test", "function(): test"]);
 }
@@ -51,7 +50,7 @@ fn should_describe_entries_with_properties() {
         end function
         abc = bar.moo"#;
 
-    let types = greyscript(source, &["item", "abc"]);
+    let types = greyscript_globals(source, &["item", "abc"]);
 
     assert_eq!(types, ["string", "number"]);
 }
@@ -79,7 +78,7 @@ fn should_describe_a_property_map_with_nested_paths() {
         moo = bar.moo
         indexed = bar.moo["bar"]"#;
 
-    let types = greyscript(source, &["abc", "inherited", "teq", "moo", "indexed"]);
+    let types = greyscript_globals(source, &["abc", "inherited", "teq", "moo", "indexed"]);
 
     assert_eq!(types, ["list<any>", "list<any>", "teq", "map", "list<any>"]);
 }
@@ -94,7 +93,7 @@ fn should_share_entries_across_declarations_of_a_type() {
         another = {}
         x = another.xxx"#;
 
-    let types = miniscript(source, &["x", "another"]);
+    let types = miniscript_globals(source, &["x", "another"]);
 
     assert_eq!(types, ["string", "Foo"]);
 }
@@ -103,12 +102,12 @@ fn should_share_entries_across_declarations_of_a_type() {
 fn should_reference_and_inherit_custom_types() {
     let source = r#"// @type Outer
         // @property {Inner} child
-        outer = {}
+        outerType = {}
 
         // @type Inner
         // @property {number} value
         inner = {}
-        x = outer.child.value
+        x = outerType.child.value
 
         // @type Parent
         // @property {string} label
@@ -117,7 +116,7 @@ fn should_reference_and_inherit_custom_types() {
         Child = new parent
         y = Child.label"#;
 
-    let types = miniscript(source, &["x", "y"]);
+    let types = miniscript_globals(source, &["x", "y"]);
 
     assert_eq!(types, ["number", "string"]);
 }
@@ -145,7 +144,7 @@ fn should_keep_the_return_tags_of_custom_type_methods() {
         abc = test.test
         virtual = test.virtualMoo"#;
 
-    let types = greyscript(source, &["abc", "test", "virtual"]);
+    let types = greyscript_globals(source, &["abc", "test", "virtual"]);
 
     assert_eq!(types, ["number", "Foo", "string"]);
 }
@@ -218,7 +217,7 @@ fn should_resolve_virtual_types_without_a_map() {
         nested = foo.ct.moo
         invoked = foo.make().moo"#;
 
-    let types = miniscript(
+    let types = miniscript_globals(
         source,
         &["test", "called", "number", "nested", "invoked", "bar"],
     );
@@ -238,7 +237,7 @@ fn should_resolve_virtual_types_without_a_map() {
 
 #[test]
 fn should_type_calls_of_declared_functions() {
-    let (workspace, _) = greeter();
+    let (workspace, _) = with_greeter();
 
     let msg = main_global(&workspace, "msg");
 
@@ -247,11 +246,13 @@ fn should_type_calls_of_declared_functions() {
 
 #[test]
 fn should_help_with_the_signature_of_declared_functions() {
-    let (workspace, positions) = greeter();
+    let (workspace, positions) = with_greeter();
 
     let help = Analyzer::new(&workspace).signature_help(&uri(PATH), positions[1]);
 
-    let help = help.expect("inside a call");
+    let [help] = help.as_slice() else {
+        panic!("one signature inside a call: {help:?}");
+    };
 
     assert_eq!(help.label, "greet(name: string): string");
     assert_eq!(
@@ -260,6 +261,7 @@ fn should_help_with_the_signature_of_declared_functions() {
     );
     assert_eq!(
         help.documentation
+            .clone()
             .and_then(|doc| doc.description)
             .as_deref(),
         Some("Says hello.")
@@ -268,7 +270,7 @@ fn should_help_with_the_signature_of_declared_functions() {
 
 #[test]
 fn should_complete_properties_before_declared_functions() {
-    let (workspace, positions) = greeter();
+    let (workspace, positions) = with_greeter();
 
     let completions = Analyzer::new(&workspace).completions(&uri(PATH), positions[0]);
 
@@ -280,13 +282,13 @@ fn should_complete_properties_before_declared_functions() {
 #[test]
 fn should_type_a_variable_by_a_type_tag_naming_an_api_class() {
     let source = "// @type shell\nresult = get_shell\nfoo = result";
-    let braced = "// @type {list<string>}\nresult = []";
+    let braced_type = "// @type {list<string>}\nresult = []";
 
-    let named = greyscript(source, &["result", "foo"]);
-    let braced = greyscript(braced, &["result"]);
+    let named_type = greyscript_globals(source, &["result", "foo"]);
+    let braced_type = greyscript_globals(braced_type, &["result"]);
 
-    assert_eq!(named, ["shell", "shell"]);
-    assert_eq!(braced, ["list<string>"]);
+    assert_eq!(named_type, ["shell", "shell"]);
+    assert_eq!(braced_type, ["list<string>"]);
 }
 
 #[test]
@@ -315,7 +317,7 @@ fn should_bind_templates_at_each_call() {
         end function
         both = first([1], "a")"#;
 
-    let types = miniscript(source, &["n", "s", "result", "unbound", "both"]);
+    let types = miniscript_globals(source, &["n", "s", "result", "unbound", "both"]);
 
     assert_eq!(
         types,
@@ -380,7 +382,7 @@ fn should_specialize_generic_custom_types_per_use() {
         top = stack.pop
         again = stack.push("a").pop()"#;
 
-    let types = miniscript(
+    let types = miniscript_globals(
         source,
         &["label", "items", "n", "nameBox", "deep", "top", "again"],
     );
@@ -437,8 +439,8 @@ fn should_return_any_from_function_properties() {
         test = null
         x = test.MyMethod";
 
-    let custom = miniscript(custom, &["x"]);
-    let native = greyscript(native, &["test", "x"]);
+    let custom = miniscript_globals(custom, &["x"]);
+    let native = greyscript_globals(native, &["test", "x"]);
 
     assert_eq!(custom, ["any"]);
     assert_eq!(native, ["crypto", "any"]);
@@ -446,9 +448,9 @@ fn should_return_any_from_function_properties() {
 
 #[test]
 fn should_list_the_entries_of_an_instances_type_as_members() {
-    let (workspace, at) = instance_of_custom_type();
+    let (workspace, positions) = with_custom_type_instance();
 
-    let labels = completion_labels(&workspace, PATH, at[0]);
+    let labels = completion_labels(&workspace, PATH, positions[0]);
 
     assert_eq!(
         labels,
@@ -475,7 +477,7 @@ fn should_list_the_entries_of_an_instances_type_as_members() {
 
 #[test]
 fn should_type_methods_of_an_instance_by_their_return_tags() {
-    let (workspace, _) = instance_of_custom_type();
+    let (workspace, _) = with_custom_type_instance();
 
     let abc = main_global(&workspace, "abc");
 

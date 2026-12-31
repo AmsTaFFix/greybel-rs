@@ -1,7 +1,6 @@
-//! Program implementations for editor launches in simulated and game environments.
-
 use std::fmt::Write as _;
 
+mod assets;
 mod binary;
 #[cfg(feature = "game")]
 mod game;
@@ -14,14 +13,12 @@ pub use mock::PLAYER_USER;
 
 use crate::protocol::EvaluationFailure;
 
-/// Rendered expression value with its type name.
 pub(crate) struct EvaluatedText {
     pub text: String,
     pub type_name: String,
 }
 
 impl EvaluatedText {
-    /// Removes surrounding string quotes and unescapes doubled quotes; omits changes to other rendered values.
     fn log_text(&self) -> String {
         if self.type_name != "string" {
             return self.text.clone();
@@ -34,16 +31,12 @@ impl EvaluatedText {
     }
 }
 
-/// Evaluates breakpoint conditions and log-message expressions in stopped programs.
 pub(crate) trait Evaluator {
-    /// Evaluates `code` to a rendered expression value, or `None` for statements.
     async fn evaluate_text(
         &mut self,
         code: &str,
     ) -> Result<Option<EvaluatedText>, EvaluationFailure>;
 
-    /// Expands `{expression}` placeholders in `message`. Strings are unquoted, other values render normally, errors
-    /// become `{error: <message>}`, and doubled braces emit literal braces.
     async fn interpolate(&mut self, message: &str) -> String {
         let mut text = String::new();
         let mut remainder = message;

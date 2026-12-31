@@ -6,7 +6,8 @@ pub use types::{CallHierarchyCall, CallHierarchyItem};
 
 use crate::analysis::Analysis;
 use crate::analyzer::Analyzer;
-use crate::ide::SymbolKind;
+use crate::ide::navigation::{ImportFlow, LinkScope};
+use crate::ide::{Context, SymbolKind};
 use crate::model::{DocumentIndex, Site};
 use crate::types::FunctionRef;
 
@@ -19,22 +20,55 @@ struct Caller {
 impl<'w> Analyzer<'w> {
     #[must_use]
     pub fn prepare_call_hierarchy(&self, uri: &Uri, position: Position) -> Vec<CallHierarchyItem> {
-        self.function_at(uri, position)
-            .and_then(|(analysis, site)| self.item(analysis, Caller::function(site)))
-            .into_iter()
-            .collect()
+        let mut items: Vec<CallHierarchyItem> = Vec::new();
+
+        for (analysis, site) in self.functions_at(uri, position) {
+            if let Some(item) = self.build_item(analysis, Caller::from_site(site))
+                && !items.contains(&item)
+            {
+                items.push(item);
+            }
+        }
+
+        items
     }
 
     #[must_use]
     pub fn incoming_calls(&self, uri: &Uri, position: Position) -> Vec<CallHierarchyCall> {
-        let Some((analysis, function)) = self.function_at(uri, position) else {
-            return Vec::new();
-        };
+        let calls = self
+            .functions_at(uri, position)
+            .into_iter()
+            .map(|(analysis, function)| self.incoming_calls_in(analysis, function, uri, position));
+
+        Self::merge_program_calls(calls)
+    }
+
+    #[must_use]
+    pub fn outgoing_calls(&self, uri: &Uri, position: Position) -> Vec<CallHierarchyCall> {
+        let calls = self
+            .functions_at(uri, position)
+            .into_iter()
+            .map(|(analysis, function)| self.outgoing_calls_in(analysis, function));
+
+        Self::merge_program_calls(calls)
+    }
+
+    fn incoming_calls_in(
+        self,
+        analysis: &Analysis,
+        function: Site,
+        uri: &Uri,
+        position: Position,
+    ) -> Vec<CallHierarchyCall> {
         let Some(variable) = self.assigned_variable(analysis, function) else {
             return Vec::new();
         };
         let references = analysis.references();
-        let slots = references.slots(variable).to_vec();
+        let mut slots = references.slots(variable).to_vec();
+
+        if let Some(ast) = self.document_ast(analysis, variable.document) {
+            Context::add_export_member_slots(ast, analysis, variable, &mut slots);
+        }
 
         if slots.is_empty() {
             return self.member_incoming_calls(analysis, uri, position);
@@ -42,7 +76,7 @@ impl<'w> Analyzer<'w> {
 
         let mut calls: Vec<(Caller, Vec<Range>)> = Vec::new();
 
-        for site in references.find_referring_sites(&slots) {
+        for site in references.find_reference_sites(&slots) {
             if slots
                 .iter()
                 .any(|&slot| references.definition_sites(slot).contains(&site))
@@ -54,7 +88,7 @@ impl<'w> Analyzer<'w> {
                 continue;
             };
 
-            if Self::is_address(ast, site.node) {
+            if ast.span(site.node).is_empty() || Self::is_address(ast, site.node) {
                 continue;
             }
 
@@ -66,14 +100,10 @@ impl<'w> Analyzer<'w> {
             Self::add_call(&mut calls, caller, Self::range(ast, ast.span(site.node)));
         }
 
-        self.calls(analysis, calls)
+        self.build_calls(analysis, calls)
     }
 
-    #[must_use]
-    pub fn outgoing_calls(&self, uri: &Uri, position: Position) -> Vec<CallHierarchyCall> {
-        let Some((analysis, function)) = self.function_at(uri, position) else {
-            return Vec::new();
-        };
+    fn outgoing_calls_in(self, analysis: &Analysis, function: Site) -> Vec<CallHierarchyCall> {
         let Some(ast) = self.document_ast(analysis, function.document) else {
             return Vec::new();
         };
@@ -104,20 +134,18 @@ impl<'w> Analyzer<'w> {
                 continue;
             }
 
-            if let Some(callee) = Self::callee(analysis, site) {
+            for callee in Self::callees(analysis, ast, site) {
                 Self::add_call(
                     &mut calls,
-                    Caller::function(callee),
+                    Caller::from_site(callee),
                     Self::range(ast, ast.span(node)),
                 );
             }
         }
 
-        self.calls(analysis, calls)
+        self.build_calls(analysis, calls)
     }
 
-    /// Callers of a function stored in a map member, such as `App.utils.format = function`: its references other
-    /// than its definitions, grouped by the function they are in.
     fn member_incoming_calls(
         self,
         analysis: &Analysis,
@@ -127,8 +155,11 @@ impl<'w> Analyzer<'w> {
         let db = self.workspace().db();
         let definitions = self.definition(uri, position);
         let mut calls: Vec<(Caller, Vec<Range>)> = Vec::new();
+        let references = self
+            .reference_set(uri, position, ImportFlow::Value, LinkScope::Own)
+            .locations;
 
-        for location in self.references(uri, position) {
+        for location in Self::sort_locations(references) {
             if definitions.contains(&location) {
                 continue;
             }
@@ -166,13 +197,52 @@ impl<'w> Analyzer<'w> {
             Self::add_call(&mut calls, caller, location.range);
         }
 
-        self.calls(analysis, calls)
+        self.build_calls(analysis, calls)
     }
 
-    fn function_at(self, uri: &Uri, position: Position) -> Option<(&'w Analysis, Site)> {
-        let (file, ast, offset) = self.locate(uri, position)?;
-        let (analysis, document) = self.entry_analysis(file)?;
+    fn merge_program_calls(
+        programs: impl Iterator<Item = Vec<CallHierarchyCall>>,
+    ) -> Vec<CallHierarchyCall> {
+        let mut calls: Vec<CallHierarchyCall> = Vec::new();
 
+        for call in programs.flatten() {
+            let Some(entry) = calls.iter_mut().find(|entry| entry.item == call.item) else {
+                calls.push(call);
+
+                continue;
+            };
+
+            for range in call.ranges {
+                if !entry.ranges.contains(&range) {
+                    entry.ranges.push(range);
+                }
+            }
+        }
+
+        calls
+    }
+
+    fn functions_at(self, uri: &Uri, position: Position) -> Vec<(&'w Analysis, Site)> {
+        let Some((file, ast, offset)) = self.locate(uri, position) else {
+            return Vec::new();
+        };
+
+        self.entry_analyses(file)
+            .into_iter()
+            .flat_map(|(_, analysis, document)| {
+                Self::functions_in(ast, analysis, document, offset)
+                    .into_iter()
+                    .map(move |function| (analysis, function))
+            })
+            .collect()
+    }
+
+    fn functions_in(
+        ast: &Ast,
+        analysis: &Analysis,
+        document: DocumentIndex,
+        offset: u32,
+    ) -> Vec<Site> {
         for node in ast.path_at(offset).into_iter().rev() {
             if let NodeKind::Assignment(assignment) = ast.kind(node) {
                 let variable = ast.span(assignment.variable);
@@ -181,38 +251,48 @@ impl<'w> Analyzer<'w> {
                     && offset <= variable.end
                     && matches!(ast.kind(assignment.init), NodeKind::Function(_))
                 {
-                    return Some((
-                        analysis,
-                        Site {
-                            document,
-                            node: assignment.init,
-                        },
-                    ));
+                    return vec![Site {
+                        document,
+                        node: assignment.init,
+                    }];
                 }
             }
 
-            if let Some(callee) = Self::callee(analysis, Site { document, node }) {
-                return Some((analysis, callee));
+            let callees = Self::callees(analysis, ast, Site { document, node });
+
+            if !callees.is_empty() {
+                return callees;
             }
         }
 
-        None
+        Vec::new()
     }
 
-    fn callee(analysis: &Analysis, site: Site) -> Option<Site> {
+    fn callees(analysis: &Analysis, ast: &Ast, site: Site) -> Vec<Site> {
         let model = analysis.model();
+        let slots = analysis.references().slots(site);
+        let mut callees = Vec::new();
 
-        analysis.references().slots(site).iter().find_map(|&slot| {
-            let ty = model.known_slot_type(slot)?;
-
-            analysis
+        for slot in Self::dispatch_slots(analysis, site.document, ast, site.node, slots) {
+            let Some(ty) = model.known_slot_type(slot) else {
+                continue;
+            };
+            let bodies = analysis
                 .types()
                 .function_refs(ty)
-                .find_map(|function| match function {
+                .filter_map(|function| match function {
                     FunctionRef::Body(id) => Some(model.function(id).site),
                     _ => None,
-                })
-        })
+                });
+
+            for body in bodies {
+                if !callees.contains(&body) {
+                    callees.push(body);
+                }
+            }
+        }
+
+        callees
     }
 
     fn assigned_variable(self, analysis: &Analysis, function: Site) -> Option<Site> {
@@ -232,7 +312,7 @@ impl<'w> Analyzer<'w> {
             })
     }
 
-    fn item(self, analysis: &Analysis, caller: Caller) -> Option<CallHierarchyItem> {
+    fn build_item(self, analysis: &Analysis, caller: Caller) -> Option<CallHierarchyItem> {
         let file = *analysis.documents().get(caller.document as usize)?;
         let db = self.workspace().db();
         let ast = file.parse(db).ast()?;
@@ -275,7 +355,7 @@ impl<'w> Analyzer<'w> {
         })
     }
 
-    fn calls(
+    fn build_calls(
         self,
         analysis: &Analysis,
         calls: Vec<(Caller, Vec<Range>)>,
@@ -284,7 +364,7 @@ impl<'w> Analyzer<'w> {
             .into_iter()
             .filter_map(|(caller, ranges)| {
                 Some(CallHierarchyCall {
-                    item: self.item(analysis, caller)?,
+                    item: self.build_item(analysis, caller)?,
                     ranges,
                 })
             })
@@ -342,7 +422,7 @@ impl<'w> Analyzer<'w> {
 }
 
 impl Caller {
-    const fn function(site: Site) -> Self {
+    const fn from_site(site: Site) -> Self {
         Self {
             document: site.document,
             function: Some(site.node),

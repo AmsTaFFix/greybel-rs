@@ -8,7 +8,7 @@ use crate::position::Span;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NilLiteral {
     pub(super) span: Span,
-    pub(super) after_space: bool,
+    pub(super) has_whitespace_before: bool,
 }
 
 impl NilLiteral {
@@ -25,7 +25,7 @@ impl Token for NilLiteral {
     }
 
     fn has_whitespace_before(&self) -> bool {
-        self.after_space
+        self.has_whitespace_before
     }
 
     fn value<'s>(&self, _source: &'s str) -> Cow<'s, str> {

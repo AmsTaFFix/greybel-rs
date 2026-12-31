@@ -1,13 +1,13 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::file;
+use super::find_file;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::FileGroup;
 
 #[native(method)]
 pub fn group(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let Some(file) = file(vm, this, "group") else {
+    let Some(file) = find_file(vm, this, "group") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = FileGroup {

@@ -1,4 +1,4 @@
-import type { Overview, SearchResult } from '../protocol.generated.js';
+import type { Overview, SearchResult } from '../api-reference.client.generated.js';
 
 export interface Visibility {
   readonly hiddenTypes: ReadonlySet<string>;
@@ -7,7 +7,6 @@ export interface Visibility {
 
 export const ALL_VISIBLE: Visibility = { hiddenTypes: new Set(), hiddenMembers: new Map() };
 
-/** API contents whose visibility depends on a search result. */
 export class ApiSearch {
   readonly #overview: Overview;
 
@@ -29,7 +28,7 @@ export class ApiSearch {
     const hiddenTypes = new Set<string>();
     const hiddenMembers = new Map<string, Set<string>>();
 
-    for (const entry of this.#overview.contents) {
+    for (const entry of [...this.#overview.contents, ...this.#overview.libraries]) {
       const entryMatches = memberMatches.get(entry.name);
 
       hiddenMembers.set(entry.name, new Set(entry.members.filter((name) => !(entryMatches?.has(name) ?? false))));

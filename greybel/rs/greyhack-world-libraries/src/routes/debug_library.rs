@@ -1,5 +1,3 @@
-//! Inspection, patching, testing, and payload generation for debug libraries.
-
 use greyhack_world_core::{
     Access, AccessHandle, AccessKind, FileHandle, FileRef, ObjectTableExt as _,
 };
@@ -135,7 +133,7 @@ fn register_debug_library_payload<
             let payload = world
                 .module::<crate::LibraryModule>()
                 .debug
-                .debug_library_payload(
+                .create_debug_library_payload(
                     library.access.computer,
                     &library.path,
                     &message.mem_zone,

@@ -10,16 +10,16 @@ struct VisitSet {
 
 impl Heap {
     #[must_use]
-    pub fn equal(&self, a: &Value, b: &Value) -> bool {
+    pub fn is_equal(&self, a: &Value, b: &Value) -> bool {
         match (a, b) {
             (Value::List(_), Value::List(_)) | (Value::Map(_), Value::Map(_)) => {
-                self.equal_contents(a, b, &mut VisitSet::default())
+                self.has_equal_contents(a, b, &mut VisitSet::default())
             }
-            _ => self.equal_shallow(a, b),
+            _ => self.is_shallow_equal(a, b),
         }
     }
 
-    fn equal_shallow(&self, a: &Value, b: &Value) -> bool {
+    fn is_shallow_equal(&self, a: &Value, b: &Value) -> bool {
         match (a, b) {
             (Value::Null, Value::Null) => true,
             (Value::Number(x), Value::Number(y)) => x == y,
@@ -31,7 +31,7 @@ impl Heap {
         }
     }
 
-    fn equal_contents(&self, a: &Value, b: &Value, visit_set: &mut VisitSet) -> bool {
+    fn has_equal_contents(&self, a: &Value, b: &Value, visit_set: &mut VisitSet) -> bool {
         match (a, b) {
             (Value::List(x), Value::List(y)) => {
                 if x == y || !visit_set.lists.insert((*x, *y)) {
@@ -43,7 +43,7 @@ impl Heap {
                 x.len() == y.len()
                     && x.iter()
                         .zip(y)
-                        .all(|(a, b)| self.equal_contents(a, b, visit_set))
+                        .all(|(a, b)| self.has_equal_contents(a, b, visit_set))
             }
             (Value::Map(x), Value::Map(y)) => {
                 if x == y {
@@ -64,10 +64,10 @@ impl Heap {
                     && left.entries(self).iter().all(|(key, value)| {
                         right
                             .get(self, key)
-                            .is_some_and(|other| self.equal_contents(value, other, visit_set))
+                            .is_some_and(|other| self.has_equal_contents(value, other, visit_set))
                     })
             }
-            _ => self.equal_shallow(a, b),
+            _ => self.is_shallow_equal(a, b),
         }
     }
 }

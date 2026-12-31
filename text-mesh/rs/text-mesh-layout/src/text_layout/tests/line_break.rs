@@ -16,7 +16,7 @@ fn should_classify_space_separators_like_dotnet() {
 fn should_read_the_leading_and_following_characters_of_tmp_settings() {
     let codes = ['(', '\u{300c}', ')', '\u{3002}', 'a'].map(u32::from);
 
-    let classes = codes.map(|code| (LineBreak::is_leading(code), LineBreak::is_following(code)));
+    let classes = codes.map(|code| (LineBreak::is_prefix(code), LineBreak::is_suffix(code)));
 
     assert_eq!(
         classes,

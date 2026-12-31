@@ -1,0 +1,18 @@
+---
+source: greybel-transpiler/tests/greybel.rs
+expression: out
+input_file: greybel-transpiler/tests/fixtures/greybel/scripts/export-include.src
+---
+=== default
+#import m from "../dependencies/exports-with-includes.src";
+print(m)
+=== uglify
+globals.I=globals
+#import J from "../dependencies/exports-with-includes.src";
+print(J)
+=== beautify
+#import m from "../dependencies/exports-with-includes.src";
+print m
+=== beautify, dev mode, keep parentheses, 10 spaces
+#import m from "../dependencies/exports-with-includes.src";
+print(m)

@@ -1,9 +1,11 @@
 use greybel_core::{NodeId, NodeKind, UnaryOp};
+use greybel_symbols::names::{GLOBALS, LOCALS, OUTER};
 use meta_utils::BaseType;
 
 use super::Inference;
-use super::reference::LiteralKey;
-use crate::model::{KeyRef, MapId, MapOrigin, Site, SlotId};
+use super::constant::ConstantKey;
+use crate::diagnostic::DiagnosticKind;
+use crate::model::{KeyRef, MapId, MapOrigin, NameId, ScopeId, Site, SlotId};
 use crate::types::{FunctionRef, Type, TypeId};
 
 impl Inference<'_> {
@@ -11,38 +13,33 @@ impl Inference<'_> {
         let ast = self.ast();
 
         match ast.kind(target) {
-            NodeKind::Identifier(identifier) => {
-                let name = ast.resolve(identifier.name);
-                let slot = self
-                    .model
-                    .insert_variable_by_id(self.current_scope, self.atom_name(identifier.name));
-
-                self.validate_native_override(target, name);
-                self.add_assignment(self.current_scope, slot);
-                self.assign_variable(target, slot, value);
-            }
+            NodeKind::Identifier(_) => self.assign_identifier(target, value),
             NodeKind::Member(member) => {
                 let name = self.identifier_name(member.identifier).unwrap_or_default();
-
-                if let Some(scope) = self.scope_for_name(member.base) {
-                    let slot = match self.identifier_name_id(member.identifier) {
-                        Some(name) => self.model.insert_variable_by_id(scope, name),
-                        None => self.model.insert_variable(scope, name),
-                    };
-
-                    self.validate_native_override(member.identifier, name);
-                    self.add_assignment(scope, slot);
-                    self.assign_variable(member.identifier, slot, value);
-
-                    let ty = self.model.slot_type(slot);
-
-                    self.register_node_type(target, ty);
-
-                    return;
-                }
-
                 let base = self.infer_value(member.base);
                 let key = KeyRef::String(name);
+                let scopes = self.scopes_for_type(base);
+
+                if !scopes.is_empty() {
+                    self.validate_native_override(member.identifier, name);
+
+                    for scope in scopes {
+                        let name = self
+                            .identifier_name_id(member.identifier)
+                            .unwrap_or_else(|| self.model.insert_name(name));
+                        let slot = self.assign_scope_variable(scope, name);
+
+                        self.assign_variable(member.identifier, slot, value);
+                    }
+
+                    if self.scope_for_type(base).is_some() {
+                        let ty = self.lookup().member_type(base, key);
+
+                        self.register_node_type(target, ty);
+
+                        return;
+                    }
+                }
 
                 self.validate_private_member(member.identifier, base, name);
                 self.validate_readonly_member(member.identifier, base, name);
@@ -52,7 +49,7 @@ impl Inference<'_> {
 
                 let name = self.identifier_name_id(member.identifier);
 
-                self.assign_member(target, name, value);
+                self.assign_member(target, name, value, base);
 
                 let slots = self.lookup().entry_slots(base, key);
 
@@ -65,43 +62,66 @@ impl Inference<'_> {
                 self.register_node_type(target, ty);
             }
             NodeKind::Index(index) => {
-                match self.scope_for_name(index.base) {
-                    Some(scope) if scope == self.current_scope => self.flow.clear_all(),
-                    Some(_) => self.add_unknown_assignment(),
-                    None => {}
+                let base = self.infer_value(index.base);
+                let scopes = self.scopes_for_type(base);
+
+                if scopes.contains(&self.position.scope) {
+                    self.flow.state.clear_all();
+                } else if !scopes.is_empty() {
+                    self.flow.add_unknown_assignment(
+                        &self.program,
+                        &self.model,
+                        self.position.scope,
+                    );
                 }
 
-                let base = self.infer_value(index.base);
-                let key = match self.literal_key(index.index) {
-                    Some(key) => {
+                let key = match self.constant_keys(index.index) {
+                    Some(keys) => {
                         self.infer_value(index.index);
-                        self.assign_entry(base, key.as_key_ref(), value);
-                        self.add_instance_entry(base, key.as_key_ref(), value);
 
-                        if let LiteralKey::String(text) = &key {
-                            let name = self.model.insert_name(text);
+                        let mut key_types = Vec::with_capacity(keys.len());
 
-                            self.assign_member(target, Some(name), value);
+                        for key in keys {
+                            if let ConstantKey::String(text) = &key {
+                                let name = self.model.insert_name(text);
+
+                                if !scopes.is_empty() {
+                                    self.validate_native_override(index.index, text);
+
+                                    for &scope in &scopes {
+                                        let slot = self.assign_scope_variable(scope, name);
+
+                                        self.assign_variable_value(index.index, slot, value);
+                                    }
+                                }
+
+                                self.assign_member(target, Some(name), value, base);
+                            }
+
+                            self.assign_entry(base, key.as_key_ref(), value);
+                            self.add_instance_entry(base, key.as_key_ref(), value);
+
+                            let slots = self.lookup().entry_slots(base, key.as_key_ref());
+
+                            self.add_definition(index.index, &slots);
+                            key_types.push(match key {
+                                ConstantKey::String(_) => TypeId::STRING,
+                                ConstantKey::Number(_) => TypeId::NUMBER,
+                            });
                         }
 
-                        let slots = self.lookup().entry_slots(base, key.as_key_ref());
-
-                        self.add_definition(index.index, &slots);
                         self.bind_receiver(init, base);
 
-                        match key {
-                            LiteralKey::String(_) => TypeId::STRING,
-                            LiteralKey::Number(_) => TypeId::NUMBER,
-                        }
+                        self.types.union_all(key_types)
                     }
                     None => {
                         let key = self.infer_value(index.index);
 
                         if self.has_members(base) {
-                            self.assign_member(target, None, value);
+                            self.assign_member(target, None, value, base);
                         }
 
-                        self.assign_dynamic_entry(base, key, value);
+                        self.assign_dynamic_entry(index.index, base, key, value);
 
                         key
                     }
@@ -116,16 +136,50 @@ impl Inference<'_> {
         }
     }
 
-    pub(super) fn assign_variable(&mut self, node: NodeId, slot: SlotId, value: TypeId) {
-        self.widen(slot, value);
+    fn assign_identifier(&mut self, target: NodeId, value: TypeId) {
+        let ast = self.ast();
+        let NodeKind::Identifier(identifier) = ast.kind(target) else {
+            unreachable!("identifier assignment targets are identifiers")
+        };
+        let name = ast.resolve(identifier.name);
 
-        if value == TypeId::UNKNOWN {
-            self.flow.clear(slot);
-        } else {
-            self.flow.assign(slot, value);
+        if matches!(name, GLOBALS | LOCALS) {
+            self.report(
+                DiagnosticKind::ScopeAssignment,
+                target,
+                format!("can't assign to {name}"),
+            );
+
+            return;
         }
 
-        self.add_definition(node, &[slot]);
+        if name == OUTER {
+            self.report(
+                DiagnosticKind::OuterAssignment,
+                target,
+                "Assigning \"outer\" stores a local variable, but reading \"outer\" still gives the enclosing scope.".to_owned(),
+            );
+        }
+
+        let slot = self
+            .model
+            .insert_variable_by_id(self.position.scope, self.atom_name(identifier.name));
+
+        self.validate_native_override(target, name);
+        self.flow.add_assignment(self.position.scope, slot);
+        self.assign_variable(target, slot, value);
+    }
+
+    fn assign_scope_variable(&mut self, scope: ScopeId, name: NameId) -> SlotId {
+        let slot = self.model.insert_variable_by_id(scope, name);
+
+        self.flow.add_assignment(scope, slot);
+
+        slot
+    }
+
+    pub(super) fn assign_variable(&mut self, node: NodeId, slot: SlotId, value: TypeId) {
+        self.assign_variable_value(node, slot, value);
 
         let ty = if value == TypeId::UNKNOWN {
             self.model.slot_type(slot)
@@ -134,6 +188,18 @@ impl Inference<'_> {
         };
 
         self.register_node_type(node, ty);
+    }
+
+    fn assign_variable_value(&mut self, node: NodeId, slot: SlotId, value: TypeId) {
+        self.widen(slot, value);
+
+        if value == TypeId::UNKNOWN {
+            self.flow.state.clear(slot);
+        } else {
+            self.flow.state.assign(slot, value);
+        }
+
+        self.add_definition(node, &[slot]);
     }
 
     fn has_members(&self, ty: TypeId) -> bool {
@@ -175,18 +241,18 @@ impl Inference<'_> {
     }
 
     pub(super) fn custom_map_at(&mut self, node: NodeId, init: NodeId) -> Option<(Site, MapId)> {
-        let makes_map = match self.ast().kind(init) {
+        let is_map_creation = match self.ast().kind(init) {
             NodeKind::Map(_) => true,
             NodeKind::Unary(unary) => unary.operator == UnaryOp::New,
             _ => false,
         };
 
-        if !makes_map {
+        if !is_map_creation {
             return None;
         }
 
         let named_type = self.custom_type_at(node)?;
 
-        Some((self.site(init), self.types.object_map(named_type)?))
+        Some((self.position.site(init), self.types.object_map(named_type)?))
     }
 }

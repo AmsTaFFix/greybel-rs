@@ -1,6 +1,6 @@
 {
   "$meta": {
-    "description": "A `smartAppliance` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB). The `classID` used for this object is `\"SmartAppliance\"`."
+    "description": "A `smartAppliance` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB)."
   },
   "model": {
     "description": "Returns a `string` with the appliance model ID.",

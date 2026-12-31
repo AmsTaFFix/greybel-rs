@@ -1,0 +1,15 @@
+# 1.0
+
++ core core
++ protocol protocol
++ protocol settings protocol
++ peer provider
++ peer client
++ enum MouseAction
++ enum MouseButton
++ enum ScrollUnit
++ union KeyAction
++ enum MessageLevel
++ enum LoadStage
++ struct LoadFailure
++ enum LogLevel

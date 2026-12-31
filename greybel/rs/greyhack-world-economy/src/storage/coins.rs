@@ -1,12 +1,9 @@
-//! Storage for coins, their price history, and pending trades.
-
 use greyhack_world_core::{CoinId, Database, Result};
 use greyhack_world_storage::sql::{FromRow, RowView, execute, fetch_all, fetch_opt, insert};
 use turso::params;
 
 use crate::{Coin, PriceRecord};
 
-/// Coin columns in [`Coin`] [`FromRow`] order.
 macro_rules! coin_columns {
     () => {
         "id, name, creator_user, creator_password_hash, address, mining_cycle, reward, mined_coins, max_supply, \
@@ -41,8 +38,6 @@ impl FromRow for PriceRecord {
     }
 }
 
-/// Queries of [`Database`] for economy coins.
-/// Queries of the tables owned by this area.
 pub(crate) struct CoinRepository {
     db: Database,
     computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
@@ -83,7 +78,7 @@ impl CoinRepository {
         .await?)
     }
 
-    pub(crate) async fn coins_of_creator(&self, creator_user: &str) -> Result<Vec<Coin>> {
+    pub(crate) async fn creator_coins(&self, creator_user: &str) -> Result<Vec<Coin>> {
         Ok(fetch_all(
             &self.db.connection(),
             concat!(

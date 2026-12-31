@@ -1,11 +1,8 @@
-//! Builds the default `hackshop.org` repository using the world seed.
-
 use greyhack_behaviour::{DEFAULT_REPOSITORY, FIRST_VERSION, LibraryKind, Rng};
 use greyhack_world_core::Result;
-use greyhack_world_libraries::{Generator, Library, LibraryGeneration as _};
+use greyhack_world_libraries::{Library, LibraryFileService, LibraryGeneration as _};
 use greyhack_world_services::{Package, Repository};
 
-/// Default repository whose generated libraries still need persistent identities.
 pub struct RepositoryDraft {
     address: String,
     packages: Vec<PackageDraft>,
@@ -19,11 +16,9 @@ struct PackageDraft {
 }
 
 impl RepositoryDraft {
-    /// Generates default `hackshop.org` packages, including `nmap` and exploitation libraries with
-    /// weakness data.
     #[must_use]
-    pub fn default_repository(rng: &mut Rng) -> Self {
-        let library = |rng: &mut Rng, kind: LibraryKind, description: &str| PackageDraft {
+    pub fn generate_default(rng: &mut Rng) -> Self {
+        let create_package = |rng: &mut Rng, kind: LibraryKind, description: &str| PackageDraft {
             name: kind.file_name(),
             version: FIRST_VERSION.to_owned(),
             description: description.to_owned(),
@@ -33,17 +28,17 @@ impl RepositoryDraft {
         Self {
             address: DEFAULT_REPOSITORY.to_owned(),
             packages: vec![
-                library(
+                create_package(
                     rng,
                     LibraryKind::Metaxploit,
                     "The essential tool for every security researcher.",
                 ),
-                library(
+                create_package(
                     rng,
                     LibraryKind::Crypto,
                     "Password and encryption utilities.",
                 ),
-                library(rng, LibraryKind::Blockchain, "Work with coins and wallets."),
+                create_package(rng, LibraryKind::Blockchain, "Work with coins and wallets."),
                 PackageDraft {
                     name: "nmap".to_owned(),
                     version: FIRST_VERSION.to_owned(),
@@ -54,13 +49,12 @@ impl RepositoryDraft {
         }
     }
 
-    /// Stores generated libraries and converts the draft to its ID-based repository entity.
-    pub async fn store(self, generator: &Generator) -> Result<Repository> {
+    pub async fn store(self, generator: &LibraryFileService) -> Result<Repository> {
         let mut packages = Vec::new();
 
         for package in self.packages {
             let library = match package.library {
-                Some(library) => Some(generator.library_id(&library).await?),
+                Some(library) => Some(generator.find_or_create_library_id(&library).await?),
                 None => None,
             };
 

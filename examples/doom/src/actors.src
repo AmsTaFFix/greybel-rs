@@ -1,0 +1,433 @@
+// Everything that stands or moves in the map is an Actor: it has a position,
+// momentum, a sprite and an animation, and falls, slides along walls and
+// bumps into other solid actors as Doom's things do. Subclasses add what
+// shoots, flies or can be picked up; this file has the effects, missiles and
+// decorations, monsters.src the monsters, pickups.src the items.
+//
+// Positions are map units (y grows downward), angles degrees clockwise from
+// +x, and time is in tics (35 per second).
+
+#include_once "lib/math.src"
+#include type "interfaces.src"
+
+const GRAVITY = 1
+const FRICTION = 0.90625
+const STOP_SPEED = 0.0625
+const MAX_MOMENTUM = 30
+const MAX_STEP = 24
+
+// An animation sequence lists its frames as <letter><tics>, where * marks a
+// frame shown at full brightness and :action names an action to run when the
+// frame starts, and ends with >next, the sequence that follows (>stop holds
+// the last frame, >remove takes the actor away). A frame of -1 tics is held.
+//   "A4* B4* >fly" alternates two bright frames.
+export parse_sequences = function(sequences: map<string, string>): map
+	result = {}
+	for entry in sequences
+		frames = []
+		next = "stop"
+		for token in entry.value.split(" ")
+			if token[0] == ">" then
+				next = token[1:]
+				continue
+			end if
+			action = null
+			colon = token.indexOf(":")
+			if colon != null then
+				action = token[colon + 1:]
+				token = token[:colon]
+			end if
+			bright = token[-1] == "*"
+			if bright then token = token[:-1]
+			frames.push({"frame": token[0], "tics": token[1:].to_int, "bright": bright, "action": action})
+		end for
+		result[entry.key] = {"frames": frames, "next": next}
+	end for
+	return result
+end function
+
+// Something that plays the sequences of its class: an actor, or a weapon in
+// the player's view and its muzzle flash.
+export class Animated
+	static sequences = {}
+
+	// Starts a sequence, running the actions of its first frames.
+	set_sequence(name: string)
+		self.sequence = self.sequences[name]
+		self.frame_index = 0
+		self.enter_frame
+	end function
+
+	enter_frame()
+		while true
+			step = self.sequence.frames[self.frame_index]
+			self.frame = step.frame
+			self.bright = step.bright
+			self.tics = step.tics
+			sequence = self.sequence
+			if step.action != null then
+				self.act(step.action)
+				if self.is_removed or self.sequence != sequence then return
+			end if
+			if self.tics != 0 then return
+			if not self.advance then return
+		end while
+	end function
+
+	// Moves to the next frame without running it; false when the sequence
+	// stopped or removed its owner instead.
+	advance(): number
+		self.frame_index += 1
+		if self.frame_index < self.sequence.frames.len then return true
+		next = self.sequence.next
+		if next == "remove" then
+			self.remove
+			return false
+		end if
+		if next == "stop" then
+			self.frame_index -= 1
+			self.tics = -1
+			return false
+		end if
+		self.sequence = self.sequences[next]
+		self.frame_index = 0
+		return true
+	end function
+
+	// Counts down the frame's tics and moves on when they run out.
+	animate()
+		if self.tics < 0 or self.is_removed then return
+		self.tics -= 1
+		if self.tics <= 0 and self.advance then self.enter_frame
+	end function
+
+	// Runs the action that a frame of a sequence names.
+	act(_action: string)
+	end function
+
+	remove()
+		self.is_removed = 1
+	end function
+end class
+
+export class Actor extends Animated
+	static sprite = ""
+	static radius = 20
+	static height = 16
+	static is_solid = 0
+	static is_shootable = 0
+	static is_monster = 0
+	static is_missile = 0
+	static is_pickup = 0
+	// Floating actors ignore gravity: missiles, puffs, flying monsters.
+	static is_floating = 0
+	static spawn_health = 0
+	static sequences = parse_sequences({"spawn": "A-1"})
+
+	constructor(game: World, x: number, y: number, z: number, angle: number)
+		self.game = game
+		game.last_id += 1
+		self.id = game.last_id
+		self.x = x
+		self.y = y
+		self.z = z
+		self.angle = angle
+		self.momentum_x = 0
+		self.momentum_y = 0
+		self.momentum_z = 0
+		self.health = self.spawn_health
+		self.target = null
+		self.is_removed = 0
+		self.frame = "A"
+		self.bright = 0
+		self.tics = -1
+		self.sequence = null
+		self.frame_index = 0
+		self.sector = game.map.sector_at(x, y)
+		self.floor_z = self.sector.floor
+		self.ceiling_z = self.sector.ceiling
+		if z == null then self.z = self.floor_z
+		return self
+	end function
+
+	// One tic: momentum, gravity and the animation.
+	tic()
+		if self.momentum_x != 0 or self.momentum_y != 0 then
+			self.move_xy
+			if self.is_removed then return
+		end if
+		if self.z != self.floor_z or self.momentum_z != 0 then self.move_z
+		self.animate
+	end function
+
+	// Moves to x, y if the actor fits there: no wall or solid actor in the
+	// way, room for its height, and a step up of at most 24 units.
+	try_move(x: number, y: number): number
+		place = self.game.map.check_lines(x, y, self.radius, self.is_monster)
+		if place == null then return false
+		if self.is_solid then
+			blocker = self.game.blocking_actor(self, x, y)
+			if blocker != null then
+				self.bump(blocker)
+				return false
+			end if
+		end if
+		if self.is_missile then
+			if self.z < place.floor or self.z + self.height > place.ceiling then return false
+		else
+			if place.ceiling - place.floor < self.height then return false
+			if not self.is_floating and (place.ceiling - self.z < self.height or place.floor - self.z > MAX_STEP) then return false
+			if self.is_monster and not self.is_floating and place.floor - place.drop > MAX_STEP then return false
+		end if
+		self.x = x
+		self.y = y
+		self.sector = place.sector
+		self.floor_z = place.floor
+		self.ceiling_z = place.ceiling
+		if self.hasIndex("block") then self.game.relink(self)
+		return true
+	end function
+
+	// Called when a move runs into a solid actor.
+	bump(_other: Actor)
+	end function
+
+	// Called when the momentum runs into a wall or actor.
+	hit_wall()
+		self.momentum_x = 0
+		self.momentum_y = 0
+	end function
+
+	// Moves by the momentum, in two steps when it is fast, sliding along
+	// what blocks one axis, then slows down by friction on the floor. Two
+	// steps above 15 units of momentum keep it from crossing a wall
+	// between collision tests.
+	move_xy()
+		self.momentum_x = clamp(self.momentum_x, -MAX_MOMENTUM, MAX_MOMENTUM)
+		self.momentum_y = clamp(self.momentum_y, -MAX_MOMENTUM, MAX_MOMENTUM)
+		steps = 1
+		if abs(self.momentum_x) > 15 or abs(self.momentum_y) > 15 then steps = 2
+		step_x = self.momentum_x / steps
+		step_y = self.momentum_y / steps
+		for i in range(1, steps)
+			if self.try_move(self.x + step_x, self.y + step_y) then continue
+			if self.is_missile then
+				self.hit_wall
+				return
+			end if
+			if self.try_move(self.x + step_x, self.y) then
+				self.momentum_y = 0
+				step_y = 0
+			else if self.try_move(self.x, self.y + step_y) then
+				self.momentum_x = 0
+				step_x = 0
+			else
+				self.hit_wall
+				break
+			end if
+		end for
+		if self.is_missile or (self.z > self.floor_z and not self.is_floating) then return
+		self.momentum_x *= FRICTION
+		self.momentum_y *= FRICTION
+		if abs(self.momentum_x) < STOP_SPEED and abs(self.momentum_y) < STOP_SPEED then
+			self.momentum_x = 0
+			self.momentum_y = 0
+		end if
+	end function
+
+	// Gravity, or for floating actors their vertical momentum, kept between
+	// the floor and the ceiling.
+	move_z()
+		if self.is_floating then
+			self.z += self.momentum_z
+			if self.z < self.floor_z then
+				self.z = self.floor_z
+				if self.is_missile then self.hit_wall
+			else if self.z + self.height > self.ceiling_z then
+				self.z = self.ceiling_z - self.height
+				if self.is_missile then self.hit_wall
+			end if
+			return
+		end if
+		if self.z > self.floor_z then
+			self.momentum_z -= GRAVITY
+			self.z += self.momentum_z
+		end if
+		if self.z <= self.floor_z then
+			self.z = self.floor_z
+			self.momentum_z = 0
+		end if
+	end function
+
+	// Follows the floor and ceiling of its sector when they move.
+	follow_sector()
+		place = self.game.map.check_lines(self.x, self.y, self.radius, 0)
+		if place == null then return
+		on_floor = self.z <= self.floor_z
+		self.floor_z = place.floor
+		self.ceiling_z = place.ceiling
+		if on_floor or self.z < self.floor_z then self.z = self.floor_z
+	end function
+
+	// Takes damage from `source` (null for the floor) and dies at 0 health.
+	damage(amount: number, source: Actor|null)
+		if not self.is_shootable or self.health <= 0 then return
+		self.health -= amount
+		if self.health <= 0 then self.die(source)
+	end function
+
+	die(_source: Actor|null)
+		self.is_shootable = 0
+		self.is_solid = 0
+		if self.sequences.hasIndex("death") then self.set_sequence("death") else self.remove
+	end function
+
+	// Pushes the actor away from a point, `force` divided by its mass.
+	thrust_from(x: number, y: number, force: number)
+		angle = angle_to(x, y, self.x, self.y) * DEG
+		self.momentum_x += cos(angle) * force
+		self.momentum_y += sin(angle) * force
+	end function
+
+	// Launches a missile of `kind` from the actor toward `target`.
+	shoot_missile(kind: Missile, target: Actor, angle_offset: number = 0): Missile
+		angle = angle_to(self.x, self.y, target.x, target.y) + angle_offset
+		missile = kind.create(self.game, self.x, self.y, self.z + 32, angle)
+		flight_tics = max(1, distance(self.x, self.y, target.x, target.y) / missile.speed)
+		missile.launch(self, angle, (target.z + target.height / 2 - missile.z) / flight_tics)
+		return missile
+	end function
+end class
+
+// Bullet puffs and blood, which play their sequence once and disappear.
+export class Puff extends Actor
+	static sprite = "PUFF"
+	static is_floating = 1
+	static sequences = parse_sequences({"spawn": "A4* B4 C4 D4 >remove"})
+
+	constructor(game: World, x: number, y: number, z: number)
+		super.constructor(game, x, y, z, 0)
+		self.momentum_z = 1
+		self.set_sequence("spawn")
+	end function
+end class
+
+export class Blood extends Actor
+	static sprite = "BLUD"
+	static sequences = parse_sequences({"spawn": "C8 B8 A8 >remove"})
+
+	constructor(game: World, x: number, y: number, z: number)
+		super.constructor(game, x, y, z, 0)
+		self.momentum_z = 2
+		self.set_sequence("spawn")
+	end function
+end class
+
+// A missile flies at `speed` until it hits something, then damages what it
+// hit by `damage` times a roll from 1 to 8 and plays its explosion.
+export class Missile extends Actor
+	static radius = 6
+	static height = 8
+	static is_solid = 1
+	static is_missile = 1
+	static is_floating = 1
+	static speed = 10
+	static damage = 3
+	static splash = 0
+
+	launch(owner: Actor, angle: number, climb: number)
+		self.owner = owner
+		self.momentum_x = cos(angle * DEG) * self.speed
+		self.momentum_y = sin(angle * DEG) * self.speed
+		self.momentum_z = climb
+		self.impact_target = null
+		self.set_sequence("fly")
+		self.game.add(self)
+	end function
+
+	bump(other: Actor)
+		if other == self.owner then return
+		self.impact_target = other
+	end function
+
+	hit_wall()
+		if self.impact_target != null and self.impact_target.is_shootable then self.impact_target.damage((random_byte % 8 + 1) * self.damage, self.owner)
+		if self.splash > 0 then self.game.splash_damage(self, self.owner, self.splash)
+		self.is_missile = 0
+		self.is_solid = 0
+		self.momentum_x = 0
+		self.momentum_y = 0
+		self.momentum_z = 0
+		self.set_sequence("explode")
+	end function
+
+	try_move(x: number, y: number): number
+		if super.try_move(x, y) then return true
+		// a missile that hits the sky disappears without exploding
+		line_sector = self.game.map.sector_at(x, y)
+		if line_sector.is_sky and self.z > line_sector.ceiling - self.height then self.remove
+		return false
+	end function
+end class
+
+export class ImpBall extends Missile
+	static sprite = "BAL1"
+	static sequences = parse_sequences({"fly": "A4* B4* >fly", "explode": "C6* D6* E6* >remove"})
+end class
+
+export class Rocket extends Missile
+	static sprite = "MISL"
+	static speed = 20
+	static radius = 11
+	static damage = 20
+	static splash = 128
+	static sequences = parse_sequences({"fly": "A1* >fly", "explode": "B8* C6* D4* >remove"})
+end class
+
+export class PlasmaBall extends Missile
+	static sprite = "PLSS"
+	static speed = 25
+	static radius = 13
+	static damage = 5
+	static sequences = parse_sequences({"fly": "A6* B6* >fly", "explode": "A4* B4* C4* D4* E4* >remove"})
+
+	hit_wall()
+		super.hit_wall
+		self.sprite = "PLSE"
+	end function
+end class
+
+// Decorations of one sprite, with a held frame or frames that repeat as
+// `kind` describes them: its sprite, sequences, radius and whether it is solid.
+export class Decoration extends Actor
+	constructor(game: World, x: number, y: number, angle: number, kind: map)
+		super.constructor(game, x, y, null, angle)
+		self.sprite = kind.sprite
+		self.sequences = kind.sequences
+		self.radius = kind.radius
+		self.is_solid = kind.is_solid
+		if self.is_solid then self.height = 56
+		self.set_sequence("spawn")
+	end function
+end class
+
+// A barrel blows up when shot, hurting what stands within 128 units.
+export class Barrel extends Actor
+	static sprite = "BAR1"
+	static radius = 10
+	static height = 42
+	static is_solid = 1
+	static is_shootable = 1
+	static spawn_health = 20
+	static sequences = parse_sequences({"spawn": "A6 B6 >spawn", "death": "A5* B5* C5* D10*:explode E10* >remove"})
+
+	die(source: Actor|null)
+		self.attacker = source
+		self.sprite = "BEXP"
+		super.die(source)
+	end function
+
+	act(action: string)
+		if action == "explode" then self.game.splash_damage(self, self.attacker, 128)
+	end function
+end class

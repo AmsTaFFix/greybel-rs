@@ -1,5 +1,3 @@
-//! Shell builds, remote connections, program launches, and program-end effects.
-
 pub mod build;
 pub mod connect;
 pub mod launch;

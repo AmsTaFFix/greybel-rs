@@ -1,5 +1,3 @@
-//! Wallets and per-coin balances, and what scripts do to them through `WalletIntrinsics`.
-
 use greyhack_behaviour::{
     LOWERCASE_ALPHANUMERIC, SECONDS_PER_DAY, check_new_wallet, check_wallet_password, hash_password,
 };
@@ -8,16 +6,14 @@ use greyhack_world_core::{ComputerId, Result};
 use crate::model::{Wallet, WalletId};
 use crate::services::failure::EconomyFailure;
 
-/// Characters in a wallet PIN (`BlockchainSystem.Wallet.GetPin`).
 const WALLET_PIN_LENGTH: u32 = 5;
 
-/// Methods of [`World`] for economy wallets.
 impl WalletService {
-    pub fn wallet_pin(&self) -> String {
+    pub fn generate_wallet_pin(&self) -> String {
         self.world
             .world_mut()
             .rng
-            .text(LOWERCASE_ALPHANUMERIC, WALLET_PIN_LENGTH)
+            .draw_text(LOWERCASE_ALPHANUMERIC, WALLET_PIN_LENGTH)
     }
 
     pub async fn wallet(&self, id: WalletId) -> Result<Option<Wallet>> {
@@ -42,7 +38,7 @@ impl WalletService {
         self.wallets.wallet_by_user(user).await
     }
 
-    pub async fn wallet_on_bank(&self, number: &str) -> Result<Option<Wallet>> {
+    pub async fn wallet_by_bank(&self, number: &str) -> Result<Option<Wallet>> {
         self.wallets.wallet_by_bank(number).await
     }
 
@@ -116,9 +112,9 @@ impl WalletService {
         self.wallets.set_balance(wallet, coin.id, amount).await
     }
 
-    pub async fn bank_number_on(&self, computer: ComputerId) -> Result<Option<String>> {
-        match self.computers.person_on(computer).await? {
-            Some(person) => self.bank.bank_number_of(person).await,
+    pub async fn computer_bank_number(&self, computer: ComputerId) -> Result<Option<String>> {
+        match self.computers.find_person_on(computer).await? {
+            Some(person) => self.bank.bank_number(person).await,
             None => Ok(None),
         }
     }
@@ -133,19 +129,19 @@ impl WalletService {
             return Ok(Err(EconomyFailure::Refusal(refusal)));
         }
 
-        let Some(bank) = self.bank_number_on(host).await? else {
+        let Some(bank) = self.computer_bank_number(host).await? else {
             return Ok(Err(EconomyFailure::NoBankAccount));
         };
 
         if self.wallet_by_user(user).await?.is_some() {
-            return Ok(Err(EconomyFailure::WalletUserExists));
+            return Ok(Err(EconomyFailure::DuplicateWalletUser));
         }
 
-        if self.wallet_on_bank(&bank).await?.is_some() {
-            return Ok(Err(EconomyFailure::OneWalletPerPlayer));
+        if self.wallet_by_bank(&bank).await?.is_some() {
+            return Ok(Err(EconomyFailure::DuplicatePlayerWallet));
         }
 
-        let pin = self.wallet_pin();
+        let pin = self.generate_wallet_pin();
         let id = self.add_wallet(user, password, &pin, &bank).await?;
         let next_reset = self.world.time_seconds().saturating_add(SECONDS_PER_DAY);
 
@@ -180,7 +176,7 @@ impl WalletService {
         let Some(mut wallet) = self.wallet(wallet).await? else {
             return Ok(Err(EconomyFailure::UnknownWallet));
         };
-        let owner_bank = self.bank_number_on(host).await?;
+        let owner_bank = self.computer_bank_number(host).await?;
 
         if owner_bank.as_deref() != Some(wallet.bank.as_str()) {
             return Ok(Err(EconomyFailure::NotOwner));
@@ -198,7 +194,6 @@ impl WalletService {
     }
 }
 
-/// A world service with only its declared dependencies.
 pub struct WalletService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) wallets: std::rc::Rc<crate::storage::WalletRepository>,

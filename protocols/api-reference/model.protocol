@@ -1,0 +1,195 @@
+use core 2.0;
+
+protocol ApiReference = "greybel-api-reference" {
+    provider Documentation {
+        message Reference {} -> Stream(Overview, _)<Section>
+        /// Case-insensitive; an empty query matches every item.
+        message Search {
+            query: string(..=256),
+            excluded_tags: list<string(..=64)>(..=32),
+        } -> SearchResult
+        /// `#TYPE` and `#TYPE_MEMBER` links target sections; other `#` anchors target the page.
+        message Render {
+            markdown: string(..=60KiB),
+        } -> list<Block>
+    }
+
+    client Reader {}
+}
+
+struct Overview {
+    tags: list<string>,
+    /// The game's API.
+    contents: list<Entry>,
+    /// Greybel's library modules, each followed by the types it declares, then the classes of Greybel's
+    /// interpreter.
+    libraries: list<Entry> = [],
+}
+
+struct Entry {
+    name: string,
+    members: list<string>,
+    /// The library module that declares this type, such as `greybel:scene` for `ImageColumn`.
+    module?: string,
+}
+
+/// Members sorted by name. A library module's section, named like `greybel:scene`, has its exported functions as
+/// members.
+struct Section {
+    name: string,
+    extends?: string,
+    description: list<Block>,
+    example: list<Token>,
+    members: list<Member>,
+    /// The type a library type stands for, such as `[number, number]`.
+    alias?: TypeText,
+    /// The name a library module's code gives the value it exports, such as `gfx`.
+    binding?: string,
+    /// The alternatives of the value's type that a library module without functions of its own exports, such as
+    /// `admin` and `null`.
+    exports: list<TypeText> = [],
+}
+
+struct Member {
+    name: string,
+    tags: list<string>,
+    kind: MemberKind,
+    description: list<Block>,
+    example: list<Token>,
+}
+
+union MemberKind {
+    Function {
+        arguments: list<Argument>,
+        returns: list<TypeText>,
+        return_variations: list<Literal>,
+    },
+    Value {
+        type: TypeText,
+    },
+}
+
+struct Argument {
+    name: string,
+    optional: bool,
+    types: list<TypeText>,
+    default?: Literal,
+}
+
+struct TypeText {
+    parts: list<TypePart>,
+}
+
+union TypePart {
+    Text {
+        text: string,
+    },
+    Name {
+        name: string,
+    },
+}
+
+union Literal {
+    String {
+        value: string,
+    },
+    Number {
+        value: f64,
+    },
+}
+
+union Block {
+    Paragraph {
+        spans: list<Span>,
+    },
+    List {
+        items: list<ListItem>,
+    },
+    Heading {
+        level: u8(1..=6),
+        spans: list<Span>,
+    },
+    /// Without `language`, highlighted GreyScript; with language, one plain token in that language.
+    Code {
+        tokens: list<Token>,
+        language?: string,
+    },
+    Table {
+        head: list<TableCell>,
+        rows: list<TableRow>,
+    },
+}
+
+struct ListItem {
+    spans: list<Span>,
+}
+
+struct TableRow {
+    cells: list<TableCell>,
+}
+
+struct TableCell {
+    spans: list<Span>,
+}
+
+/// `\n` marks line breaks.
+struct Span {
+    text: string,
+    style: Style,
+    link?: Link,
+}
+
+enum Style {
+    Plain,
+    Emphasis,
+    Strong,
+    Code,
+}
+
+union Link {
+    Type {
+        name: string,
+    },
+    Member {
+        owner: string,
+        name: string,
+    },
+    Web {
+        url: string,
+    },
+    Page {
+        anchor: string,
+    },
+}
+
+/// Concatenated token text reproduces the example source.
+struct Token {
+    text: string,
+    highlight: Highlight,
+    link?: Link,
+}
+
+enum Highlight {
+    Plain,
+    Keyword,
+    String,
+    Number,
+    /// `true`, `false` or `null`.
+    Constant,
+    Comment,
+    Name,
+    Operator,
+    Type,
+    /// Grey Hack's editor colors API function names apart from other names.
+    Library,
+}
+
+struct SearchResult {
+    types: list<string>,
+    members: list<MemberPath>,
+}
+
+struct MemberPath {
+    owner: string,
+    name: string,
+}

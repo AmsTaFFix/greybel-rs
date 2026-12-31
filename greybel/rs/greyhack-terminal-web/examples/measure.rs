@@ -1,9 +1,4 @@
-//! Measures the WebGL renderings of a `compare` page against its Unity captures in headless Chrome.
-//!
-//!     cargo run --release -p greyhack-terminal-web --example measure -- target/compare.html
-//!
-//! `--chrome` names the Chrome binary, `--save` writes the renderings as PNGs to a folder, and `--gpu` renders on
-//! the GPU instead of SwiftShader.
+//! `--chrome` names the Chrome binary, `--save` writes the renderings as PNGs, `--gpu` renders on the GPU.
 
 use std::fmt::Write as _;
 use std::io::Cursor;
@@ -16,7 +11,6 @@ use serde_json::Value;
 
 const CHROME: &str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const USAGE: &str = "usage: measure <page.html> [--chrome <path>] [--save <folder>] [--gpu]";
-/// The largest channel difference, out of 255, that still counts as a match; `compare.js` shades the same pixels.
 const TOLERANCE: u8 = 8;
 
 struct Options {
@@ -51,7 +45,6 @@ impl Options {
     }
 }
 
-/// An image as top-down RGB pixels, alpha dropped.
 struct Image {
     width: u32,
     height: u32,
@@ -126,19 +119,15 @@ impl Image {
     }
 }
 
-/// How a rendering differs from its capture over the area both cover, from the top left.
 #[derive(Clone, Copy)]
 struct Difference {
-    /// The mean channel difference, out of 255.
     mean: f64,
-    /// The largest channel difference.
     peak: u8,
-    /// The percentage of pixels with a channel differing by more than [`TOLERANCE`].
     over: f64,
 }
 
 impl Difference {
-    fn of(capture: &Image, image: &Image) -> Self {
+    fn from_images(capture: &Image, image: &Image) -> Self {
         let width = capture.width.min(image.width);
         let height = capture.height.min(image.height);
         let mut sum = 0u64;
@@ -172,7 +161,7 @@ impl Difference {
         }
     }
 
-    fn mean_of(differences: &[Self]) -> Self {
+    fn from_differences(differences: &[Self]) -> Self {
         #[expect(clippy::cast_precision_loss)]
         let count = differences.len() as f64;
 
@@ -205,7 +194,6 @@ impl Difference {
     }
 }
 
-/// A `compare` page: its Unity captures and, once Chrome has run its script, the WebGL renderings.
 struct ComparePage<'o> {
     options: &'o Options,
     html: String,
@@ -218,7 +206,6 @@ impl<'o> ComparePage<'o> {
         Self { options, html }
     }
 
-    /// Returns each section's Unity capture as base64 PNG, keyed by section index; `None` when it was missing.
     fn captures(&self) -> Vec<(u64, Option<&str>)> {
         self.html
             .split("<section id=\"case-")
@@ -238,8 +225,7 @@ impl<'o> ComparePage<'o> {
             .collect()
     }
 
-    /// Runs the page in headless Chrome and returns the renderings `compare.js` wrote to `#renderings`.
-    fn renderings(&self) -> Vec<Value> {
+    fn render_page(&self) -> Vec<Value> {
         let profile = std::env::temp_dir().join(format!("greyhack-measure-{}", std::process::id()));
         let mut chrome = Command::new(&self.options.chrome);
 
@@ -252,7 +238,7 @@ impl<'o> ComparePage<'o> {
 
         let output = chrome
             .args(["--virtual-time-budget=60000", "--dump-dom"])
-            .arg(Self::file_url(&self.options.page))
+            .arg(Self::create_file_url(&self.options.page))
             .output()
             .unwrap_or_else(|error| panic!("{}: {error}", self.options.chrome.display()));
         let _ = std::fs::remove_dir_all(&profile);
@@ -278,7 +264,7 @@ impl<'o> ComparePage<'o> {
         }
     }
 
-    fn file_url(path: &Path) -> String {
+    fn create_file_url(path: &Path) -> String {
         let mut url = String::from("file://");
 
         for &byte in path.to_str().expect("the page path is UTF-8").as_bytes() {
@@ -294,7 +280,7 @@ impl<'o> ComparePage<'o> {
 
     fn measure(&self) {
         let captures = self.captures();
-        let renderings = self.renderings();
+        let renderings = self.render_page();
         let mut totals: Vec<(&str, Vec<Difference>)> = Vec::new();
 
         println!(
@@ -340,7 +326,7 @@ impl<'o> ComparePage<'o> {
                     capture.width, capture.height, image.width, image.height
                 )
             };
-            let difference = Difference::of(&capture, &image);
+            let difference = Difference::from_images(&capture, &image);
 
             difference.print(&name, &size);
 
@@ -351,7 +337,7 @@ impl<'o> ComparePage<'o> {
         }
 
         for (target, differences) in &totals {
-            Difference::mean_of(differences).print(&format!("all {target}"), "");
+            Difference::from_differences(differences).print(&format!("all {target}"), "");
         }
     }
 }

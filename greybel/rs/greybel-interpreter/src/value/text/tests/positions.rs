@@ -16,16 +16,16 @@ fn should_find_in_units() {
         ("abcabc", "c", 3, PositionEncoding::Utf16),
         ("abc", "x", 0, PositionEncoding::Utf16),
     ];
-    let found =
+    let positions =
         cases.map(|(text, search_text, from, encoding)| find(text, search_text, from, encoding));
 
-    assert_eq!(found[0], Some(4));
-    assert_eq!(found[1], Some(7));
-    assert_eq!(found[2], Some(3));
-    assert_eq!(found[3], Some(5));
-    assert_eq!(found[4], Some(4));
-    assert_eq!(found[5], Some(5));
-    assert_eq!(found[6], None);
+    assert_eq!(positions[0], Some(4));
+    assert_eq!(positions[1], Some(7));
+    assert_eq!(positions[2], Some(3));
+    assert_eq!(positions[3], Some(5));
+    assert_eq!(positions[4], Some(4));
+    assert_eq!(positions[5], Some(5));
+    assert_eq!(positions[6], None);
 }
 
 #[test]
@@ -47,15 +47,15 @@ fn should_count_utf16_code_units() {
 #[test]
 fn should_slice_utf16_code_units() {
     let text = Sample::new(TEXT, PositionEncoding::Utf16);
-    let sliced = text.slice(1..4);
+    let slice = text.slice(1..4);
 
-    assert_eq!(sliced, "é😀");
+    assert_eq!(slice, "é😀");
 }
 
 #[test]
 fn should_index_utf16_code_units() {
     let text = Sample::new(TEXT, PositionEncoding::Utf16);
-    let unit = text.at(4);
+    let unit = text.unit(4);
 
     assert_eq!(unit, "b");
 }
@@ -63,7 +63,7 @@ fn should_index_utf16_code_units() {
 #[test]
 fn should_read_half_a_surrogate_pair_as_a_replacement() {
     let text = Sample::new("😀", PositionEncoding::Utf16);
-    let unit = text.at(0);
+    let unit = text.unit(0);
 
     assert_eq!(unit, "\u{FFFD}");
 }
@@ -71,17 +71,17 @@ fn should_read_half_a_surrogate_pair_as_a_replacement() {
 #[test]
 fn should_repeat_utf16_text_a_fraction_of_times() {
     let ab = Sample::new("ab", PositionEncoding::Utf16);
-    let repeated = ab.repeat(2.5);
+    let repetition = ab.repeat(2.5);
 
-    assert_eq!(repeated.as_deref(), Some("ababa"));
+    assert_eq!(repetition.as_deref(), Some("ababa"));
 }
 
 #[test]
 fn should_not_repeat_text_nan_times() {
     let ab = Sample::new("ab", PositionEncoding::Utf16);
-    let repeated = ab.repeat(f64::NAN);
+    let repetition = ab.repeat(f64::NAN);
 
-    assert_eq!(repeated, None);
+    assert_eq!(repetition, None);
 }
 
 #[test]
@@ -95,15 +95,15 @@ fn should_count_utf8_bytes() {
 #[test]
 fn should_slice_utf8_bytes() {
     let text = Sample::new(TEXT, PositionEncoding::Utf8);
-    let sliced = text.slice(1..3);
+    let slice = text.slice(1..3);
 
-    assert_eq!(sliced, "é");
+    assert_eq!(slice, "é");
 }
 
 #[test]
 fn should_index_utf8_bytes() {
     let text = Sample::new(TEXT, PositionEncoding::Utf8);
-    let unit = text.at(7);
+    let unit = text.unit(7);
 
     assert_eq!(unit, "b");
 }
@@ -111,7 +111,7 @@ fn should_index_utf8_bytes() {
 #[test]
 fn should_read_part_of_a_utf8_sequence_as_a_replacement() {
     let text = Sample::new(TEXT, PositionEncoding::Utf8);
-    let unit = text.at(1);
+    let unit = text.unit(1);
 
     assert_eq!(unit, "\u{FFFD}");
 }
@@ -119,9 +119,9 @@ fn should_read_part_of_a_utf8_sequence_as_a_replacement() {
 #[test]
 fn should_repeat_utf8_text_a_fraction_of_times() {
     let text = Sample::new("é", PositionEncoding::Utf8);
-    let repeated = text.repeat(1.5);
+    let repetition = text.repeat(1.5);
 
-    assert_eq!(repeated.as_deref(), Some("é\u{FFFD}"));
+    assert_eq!(repetition.as_deref(), Some("é\u{FFFD}"));
 }
 
 #[test]
@@ -135,15 +135,15 @@ fn should_count_utf32_characters() {
 #[test]
 fn should_slice_utf32_characters() {
     let text = Sample::new(TEXT, PositionEncoding::Utf32);
-    let sliced = text.slice(1..3);
+    let slice = text.slice(1..3);
 
-    assert_eq!(sliced, "é😀");
+    assert_eq!(slice, "é😀");
 }
 
 #[test]
 fn should_index_utf32_characters() {
     let text = Sample::new(TEXT, PositionEncoding::Utf32);
-    let unit = text.at(2);
+    let unit = text.unit(2);
 
     assert_eq!(unit, "😀");
 }
@@ -151,9 +151,9 @@ fn should_index_utf32_characters() {
 #[test]
 fn should_repeat_utf32_text_a_fraction_of_times() {
     let text = Sample::new("😀b", PositionEncoding::Utf32);
-    let repeated = text.repeat(1.5);
+    let repetition = text.repeat(1.5);
 
-    assert_eq!(repeated.as_deref(), Some("😀b😀"));
+    assert_eq!(repetition.as_deref(), Some("😀b😀"));
 }
 
 #[test]
@@ -175,8 +175,8 @@ fn should_slice_ascii_as_unicode_is_sliced() {
         })
         .collect();
 
-    for (sliced, unicode) in &slices {
-        assert_eq!(&**sliced, &**unicode);
-        assert_eq!(sliced.is_ascii(), str::is_ascii(sliced));
+    for (slice, unicode) in &slices {
+        assert_eq!(&**slice, &**unicode);
+        assert_eq!(slice.is_ascii(), str::is_ascii(slice));
     }
 }

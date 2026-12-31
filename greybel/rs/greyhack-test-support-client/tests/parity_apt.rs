@@ -1,21 +1,19 @@
-//! apt: the official and a custom repository.
-
-use greybel_test_support::game::Game;
+use greybel_test_support::game::headless::Game;
 use greyhack_behaviour::{APT_CACHE_PATH, APT_SOURCES_PATH, Reward, ServiceId};
 use greyhack_test_support_client::protocol::test_support::LanNodeKind;
 
 use crate::support::game::{
-    fixture_target, hackshop_repository, join_fixture, setup_player, test_client,
+    connect_test_client, create_hackshop_repository, find_fixture_target, join_fixture,
+    setup_player,
 };
-use crate::support::parity::{assert_succeeded, compare_in, compare_labeled};
-use crate::support::parity_apt::player_file;
-use crate::support::remote::script_string;
+use crate::support::parity::{assert_success, compare_in_snapshot, compare_with_label};
+use crate::support::parity_apt::find_player_file;
+use crate::support::remote::format_script_string;
 
-/// Repository listing, search, source editing, update, upgrade checks and package installation.
 #[tokio::test]
 async fn should_match_intrinsics_for_apt_repositories() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
     client
@@ -41,19 +39,14 @@ async fn should_match_intrinsics_for_apt_repositories() {
         address = snapshot.public_ip
     )];
 
-    compare_in(&client, &user, &snapshot, &scripts).await;
+    compare_in_snapshot(&client, &user, &snapshot, &scripts).await;
     client.shutdown();
 }
 
-/// A repository service's own catalog, packages and upgrade comparisons through a custom source. The repository is the
-/// HackShop's: `Router.PostGenComputer` replaces its catalog with the files of `/Public/htdocs/downloads`, so the
-/// `helloworld` package `Service_repod.ConfigService` gives a repository a player installs is not there, and
-/// `AptClientIntrinsics.install` answers "not found in the server" and installs nothing. The script installs what the
-/// shop serves: a program (`scanlib`) and a library (`metaxploit.so`).
 #[tokio::test]
 async fn should_match_intrinsics_for_a_custom_apt_repository() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
     client
@@ -65,8 +58,8 @@ async fn should_match_intrinsics_for_a_custom_apt_repository() {
         .await
         .unwrap();
 
-    let shop = hackshop_repository(&client).await;
-    let target = fixture_target(&shop, "repository");
+    let shop = create_hackshop_repository(&client).await;
+    let target = find_fixture_target(&shop, "repository");
     let address = target.local_ip.clone();
     let port = target.services[1].internal_port;
     let snapshot = join_fixture(&client, &shop).await;
@@ -94,17 +87,14 @@ async fn should_match_intrinsics_for_a_custom_apt_repository() {
         "apt = include_lib(\"/lib/aptclient.so\"); pc = get_shell.host_computer; print apt.add_repo(\"{address}\", {port}); print apt.update; print apt.show(\"{address}\"); print apt.search(\"scan\"); print apt.install(\"scanlib\", home_dir); file = pc.File(home_dir + \"/scanlib\"); print [file != null, file.is_binary, file.get_content]; print apt.check_upgrade(file.path); print file.set_content(\"older\"); print apt.check_upgrade(file.path); print apt.install(\"metaxploit.so\", home_dir); lib = pc.File(home_dir + \"/metaxploit.so\"); print [lib != null, lib.is_binary]; print apt.check_upgrade(lib.path); print apt.install(\"blockchain.so\", home_dir); print pc.File(home_dir + \"/blockchain.so\") != null; print apt.check_upgrade(home_dir + \"/blockchain.so\")"
     );
 
-    assert_succeeded(&compare_in(&client, &user, &snapshot, &[script]).await);
+    assert_success(&compare_in_snapshot(&client, &user, &snapshot, &[script]).await);
     client.shutdown();
 }
 
-/// The failures of `check_upgrade` in the order of its checks (`AptClientIntrinsics.check_upgrade`): no cache yet, an
-/// empty name, a library the official server has and the computer does not, and a name no source has. The no-network
-/// refusal comes first of all and needs a computer without a network, which the game fixtures do not make.
 #[tokio::test]
 async fn should_match_intrinsics_for_the_failures_of_check_upgrade() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
     client
@@ -118,7 +108,7 @@ async fn should_match_intrinsics_for_the_failures_of_check_upgrade() {
 
     let snapshot = client.network_state().await.unwrap();
     let script = "apt = include_lib(\"/lib/aptclient.so\"); print apt.check_upgrade(home_dir + \"/blockchain.so\"); print apt.update; print apt.check_upgrade(\"\"); print apt.check_upgrade(home_dir + \"/blockchain.so\"); print apt.check_upgrade(home_dir + \"/ghostpkg.so\")";
-    let outcomes = compare_in(&client, &user, &snapshot, &[script.to_owned()]).await;
+    let outcomes = compare_in_snapshot(&client, &user, &snapshot, &[script.to_owned()]).await;
     let output = outcomes[0].output.as_deref().expect("the script ran");
 
     assert!(output.contains("aptcache.bin not found"), "{output}");
@@ -134,11 +124,10 @@ async fn should_match_intrinsics_for_the_failures_of_check_upgrade() {
     client.shutdown();
 }
 
-/// Local apt cache and source-file corruption, with each failure state isolated by its own snapshot.
 #[tokio::test]
 async fn should_match_intrinsics_for_local_apt_corruption() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
     client
@@ -157,30 +146,30 @@ async fn should_match_intrinsics_for_local_apt_corruption() {
         "apt_cache_empty",
     ] {
         let snapshot = client.network_state().await.unwrap();
-        let prepare = "apt = include_lib(\"/lib/aptclient.so\"); print apt.update".to_owned();
+        let prepare_script =
+            "apt = include_lib(\"/lib/aptclient.so\"); print apt.update".to_owned();
 
-        compare_labeled(
+        compare_with_label(
             &client,
             &user,
             &snapshot,
             &format!("{fixture}:prepare-cache"),
-            &[prepare],
+            &[prepare_script],
         )
         .await;
 
-        // Updating and deleting in one script lets the game delete an older cache before the newly written one becomes
-        // visible. Separate the two steps and verify both states in the snapshots used for the comparison.
-        let prepared = client.network_state().await.unwrap();
+        // Separate update and deletion because the game may delete an older cache before the new one is visible.
+        let prepared_snapshot = client.network_state().await.unwrap();
 
         assert!(
-            player_file(&prepared, APT_CACHE_PATH).is_some(),
+            find_player_file(&prepared_snapshot, APT_CACHE_PATH).is_some(),
             "{fixture}: apt.update created the cache before the fixture"
         );
 
         client.configure_computer("", fixture).await.unwrap();
 
         let snapshot = client.network_state().await.unwrap();
-        let cache = player_file(&snapshot, APT_CACHE_PATH);
+        let cache = find_player_file(&snapshot, APT_CACHE_PATH);
 
         match fixture {
             "apt_cache_missing" => assert!(cache.is_none(), "the fixture deleted the new cache"),
@@ -190,7 +179,7 @@ async fn should_match_intrinsics_for_local_apt_corruption() {
 
         let script = "apt = include_lib(\"/lib/aptclient.so\"); print apt.check_upgrade(home_dir + \"/blockchain.so\"); print apt.install(\"blockchain.so\", home_dir); print apt.search(\"blockchain\"); print apt.show(\"official_server\")".to_owned();
 
-        compare_labeled(&client, &user, &snapshot, fixture, &[script]).await;
+        compare_with_label(&client, &user, &snapshot, fixture, &[script]).await;
     }
 
     for fixture in [
@@ -202,7 +191,7 @@ async fn should_match_intrinsics_for_local_apt_corruption() {
         client.configure_computer("", fixture).await.unwrap();
 
         let snapshot = client.network_state().await.unwrap();
-        let sources = player_file(&snapshot, APT_SOURCES_PATH);
+        let sources = find_player_file(&snapshot, APT_SOURCES_PATH);
 
         match fixture {
             "apt_sources_missing" => assert!(sources.is_none()),
@@ -229,17 +218,16 @@ async fn should_match_intrinsics_for_local_apt_corruption() {
             "apt = include_lib(\"/lib/aptclient.so\"); print apt.add_repo(\"1.2.3.4\", 8080); print apt.del_repo(\"1.2.3.4\"); print apt.update".to_owned()
         };
 
-        compare_labeled(&client, &user, &snapshot, fixture, &[script]).await;
+        compare_with_label(&client, &user, &snapshot, fixture, &[script]).await;
     }
 
     client.shutdown();
 }
 
-/// Repository catalog, package and service failures after the player has a valid cache of that source.
 #[tokio::test]
 async fn should_match_intrinsics_for_repository_corruption() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
     client
@@ -261,8 +249,8 @@ async fn should_match_intrinsics_for_repository_corruption() {
         "repository_malformed_package",
         "repository_service_down",
     ] {
-        let shop = hackshop_repository(&client).await;
-        let target = fixture_target(&shop, "repository");
+        let shop = create_hackshop_repository(&client).await;
+        let target = find_fixture_target(&shop, "repository");
         let address = target.local_ip.clone();
         let port = target.services[1].internal_port;
         let empty_sources = "{\"official_server\":false,\"sourceList\":{}}";
@@ -275,7 +263,7 @@ async fn should_match_intrinsics_for_repository_corruption() {
         let snapshot = join_fixture(&client, &shop).await;
 
         assert_eq!(
-            player_file(&snapshot, "/etc/apt/sources.txt").map(|file| file.content.as_str()),
+            find_player_file(&snapshot, "/etc/apt/sources.txt").map(|file| file.content.as_str()),
             Some(empty_sources),
             "{fixture}: reset sources before the valid-cache comparison"
         );
@@ -283,16 +271,16 @@ async fn should_match_intrinsics_for_repository_corruption() {
             client.fire_npc(&shop.public_ip, &admin.user).await.unwrap();
         }
 
-        let valid = format!(
+        let valid_cache_script = format!(
             "apt = include_lib(\"/lib/aptclient.so\"); print apt.add_repo(\"{address}\", {port}); print apt.add_repo(\"{address}\", {port}); print apt.update; print apt.check_upgrade(home_dir + \"/missing.so\")"
         );
 
-        compare_labeled(
+        compare_with_label(
             &client,
             &user,
             &snapshot,
             &format!("{fixture}:valid-cache"),
-            &[valid],
+            &[valid_cache_script],
         )
         .await;
 
@@ -304,14 +292,14 @@ async fn should_match_intrinsics_for_repository_corruption() {
             snapshot
                 .admin
                 .as_ref()
-                .is_none_or(|admin| admin.dead_or_fired),
+                .is_none_or(|admin| admin.is_dead_or_fired),
             "{fixture}"
         );
 
-        let sources = script_string(&format!(
+        let sources = format_script_string(&format!(
             "{{\"official_server\":false,\"sourceList\":{{\"{address}\":{port}}}}}"
         ));
-        let local = if matches!(
+        let local_path = if matches!(
             fixture,
             "repository_empty_package" | "repository_malformed_package"
         ) {
@@ -320,20 +308,19 @@ async fn should_match_intrinsics_for_repository_corruption() {
             "home_dir + \"/metaxploit.so\""
         };
         let script = format!(
-            "pc = get_shell.host_computer; pc.touch(\"/etc/apt\", \"sources.txt\"); pc.File(\"/etc/apt/sources.txt\").set_content({sources}); apt = include_lib(\"/lib/aptclient.so\"); print apt.check_upgrade({local}); print apt.install(\"metaxploit.so\", home_dir); print apt.update"
+            "pc = get_shell.host_computer; pc.touch(\"/etc/apt\", \"sources.txt\"); pc.File(\"/etc/apt/sources.txt\").set_content({sources}); apt = include_lib(\"/lib/aptclient.so\"); print apt.check_upgrade({local_path}); print apt.install(\"metaxploit.so\", home_dir); print apt.update"
         );
 
-        compare_labeled(&client, &user, &snapshot, fixture, &[script]).await;
+        compare_with_label(&client, &user, &snapshot, fixture, &[script]).await;
     }
 
     client.shutdown();
 }
 
-/// Offline calls and wrong-self calls of every apt method.
 #[tokio::test]
 async fn should_match_intrinsics_for_apt_offline_and_wrong_self() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
     client
@@ -355,7 +342,7 @@ async fn should_match_intrinsics_for_apt_offline_and_wrong_self() {
     let snapshot = client.network_state().await.unwrap();
     let script = "apt = include_lib(\"/lib/aptclient.so\"); print apt.check_upgrade(\"x\"); print apt.install(\"x\", home_dir); print apt.add_repo(\"1.2.3.4\"); print apt.del_repo(\"1.2.3.4\"); print apt.search(\"x\"); print apt.show(\"x\"); print apt.update; print [check_upgrade(1, \"x\"), install(1, \"x\", home_dir), add_repo(1, \"x\"), del_repo(1, \"x\"), search(1, \"x\"), show(1, \"x\"), update(1)]".to_owned();
 
-    compare_labeled(
+    compare_with_label(
         &client,
         &user,
         &snapshot,
@@ -366,11 +353,10 @@ async fn should_match_intrinsics_for_apt_offline_and_wrong_self() {
     client.shutdown();
 }
 
-/// Installation failures for a missing destination, denied destination and full disk.
 #[tokio::test]
 async fn should_match_intrinsics_for_apt_install_failures() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
     client
@@ -383,15 +369,16 @@ async fn should_match_intrinsics_for_apt_install_failures() {
         .unwrap();
 
     for fixture in ["missing_destination", "home_readonly", "full_disk"] {
-        let prepare = "apt = include_lib(\"/lib/aptclient.so\"); print apt.update".to_owned();
+        let prepare_script =
+            "apt = include_lib(\"/lib/aptclient.so\"); print apt.update".to_owned();
         let snapshot = client.network_state().await.unwrap();
 
-        compare_labeled(
+        compare_with_label(
             &client,
             &user,
             &snapshot,
             &format!("{fixture}:prepare"),
-            &[prepare],
+            &[prepare_script],
         )
         .await;
 
@@ -409,7 +396,7 @@ async fn should_match_intrinsics_for_apt_install_failures() {
             "apt = include_lib(\"/lib/aptclient.so\"); print apt.install(\"blockchain.so\", {destination})"
         );
 
-        compare_labeled(&client, &user, &snapshot, fixture, &[script]).await;
+        compare_with_label(&client, &user, &snapshot, fixture, &[script]).await;
     }
 
     client.shutdown();

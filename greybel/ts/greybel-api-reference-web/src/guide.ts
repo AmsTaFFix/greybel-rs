@@ -1,4 +1,4 @@
-/** Guide manifest from `guide/guide.json`, listing paths relative to `guide/`. */
+/** Paths are relative to `guide/`. */
 interface GuideEntry {
   readonly title: string;
   readonly introduction?: string;
@@ -6,12 +6,11 @@ interface GuideEntry {
 }
 
 export interface Chapter {
-  /** Chapter anchor ID: `guide-` plus the filename used by its links. */
+  /** `guide-` plus the filename its links use. */
   readonly anchor: string;
   readonly markdown: string;
 }
 
-/** Page guide with its manifest and chapter Markdown. */
 export class Guide {
   readonly #manifest: GuideEntry;
   readonly #markdown: Readonly<Record<string, string>>;

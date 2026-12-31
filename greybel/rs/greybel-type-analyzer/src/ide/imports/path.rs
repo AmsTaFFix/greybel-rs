@@ -11,7 +11,7 @@ pub(crate) struct ImportTarget<'a> {
 }
 
 impl<'a> ImportTarget<'a> {
-    pub(crate) fn at(source: &'a str, offset: usize, dialect: Dialect) -> Option<Self> {
+    pub(crate) fn parse(source: &'a str, offset: usize, dialect: Dialect) -> Option<Self> {
         if dialect == Dialect::MiniScript {
             return None;
         }
@@ -25,8 +25,13 @@ impl<'a> ImportTarget<'a> {
 
         let quote = line.rfind('"')?;
         let before = line[..quote].trim();
-        let kind = if before == Keyword::Include.as_str() {
+        let kind = if Self::is_keyword(before, &[Keyword::Include, Keyword::IncludeWithComment]) {
             ImportKind::Include
+        } else if Self::is_keyword(
+            before,
+            &[Keyword::IncludeOnce, Keyword::IncludeOnceWithComment],
+        ) {
+            ImportKind::IncludeOnce
         } else if Self::is_type_include(before) {
             ImportKind::TypeInclude
         } else if Self::is_import(before) {
@@ -48,34 +53,39 @@ impl<'a> ImportTarget<'a> {
         })
     }
 
-    fn is_type_include(before: &str) -> bool {
-        const INCLUDE: &str = Keyword::Include.as_str();
+    fn is_keyword(before: &str, keywords: &[Keyword]) -> bool {
+        keywords.iter().any(|keyword| before == keyword.as_str())
+    }
 
+    fn is_type_include(before: &str) -> bool {
         let words: Vec<&str> = before.split_whitespace().collect();
 
-        matches!(words[..], [INCLUDE, TYPE])
+        matches!(words[..], [include, TYPE] if Self::is_keyword(include, &[Keyword::Include, Keyword::IncludeWithComment]))
     }
 
     fn is_import(before: &str) -> bool {
-        const IMPORT: &str = Keyword::Import.as_str();
-
         let words: Vec<&str> = before.split_whitespace().collect();
 
-        matches!(words[..], [IMPORT, _, FROM])
+        matches!(words[..], [import, _, FROM] if Self::is_keyword(import, &[Keyword::Import, Keyword::ImportWithComment]))
     }
 }
 
 pub(crate) struct RelativePath;
 
 impl RelativePath {
-    pub(crate) fn between(from_path: &Uri, to_path: &Uri) -> Option<String> {
+    pub(crate) fn resolve(from_path: &Uri, to_path: &Uri) -> Option<String> {
         let same_root =
             from_path.scheme() == to_path.scheme() && from_path.authority() == to_path.authority();
 
-        same_root.then(|| Self::between_paths(from_path.path(), to_path.path()))
+        same_root.then(|| {
+            Self::resolve_paths(
+                from_path.comparable_path().as_ref(),
+                to_path.comparable_path().as_ref(),
+            )
+        })
     }
 
-    fn between_paths(from_path: &str, to_path: &str) -> String {
+    fn resolve_paths(from_path: &str, to_path: &str) -> String {
         let directory: Vec<&str> = Self::segments(from_path);
         let directory = &directory[..directory.len().saturating_sub(1)];
         let destination_segments = Self::segments(to_path);

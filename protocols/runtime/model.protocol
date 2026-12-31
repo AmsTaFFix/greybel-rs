@@ -1,0 +1,397 @@
+use core 2.0;
+
+/// Uses the io protocol for stdin/stdout and the documents protocol for files on the same transport.
+protocol Runtime = "greybel-runtime" {
+    provider Runner {
+        /// Responds after the program exits; retains configured breakpoints.
+        message Launch {
+            entry: string,
+            /// Defaults to the entry folder.
+            root?: string,
+            /// Extensions to try in declaration order when an import omits one.
+            extensions: list<string>,
+            environment: Environment,
+            debug: bool,
+            stop_on_entry: bool,
+            params: list<string>,
+            /// Values for `#envar`.
+            variables: record<string>,
+            strict_mode: bool,
+            /// The simulated world builds it in the user's home folder so the program can launch itself.
+            program_name: string,
+            /// Names as in `greybel.json`; absent turns none off.
+            disabled_syntax?: list<string>,
+            /// Absent writes `Replace`.
+            multiline_strings?: MultilineStringStyle,
+            /// What to profile, as `PROFILE_FUNCTIONS` and `PROFILE_LINES` bits; absent or 0 profiles nothing.
+            profile?: u8,
+            /// Grey Hack draws terminal images. Simulated runs ignore this option.
+            game_capture?: GameCapture,
+            /// Attaches pause control without statement breakpoints or debugger statements.
+            pausable?: bool,
+            /// The page responds to the IO protocol's `ReadGuiEvents` before each read of window events, for events
+            /// scheduled by reads. Simulated runs only; absent sends none.
+            gui_reads?: bool,
+            /// Project files written into the world, or imported into the game, before the program starts.
+            assets?: AssetSettings,
+            /// The simulated terminal's text area in UI pixels that `greybel:terminal`'s `size` reports; absent is
+            /// 1000 × 600. Runs in Grey Hack report the game's terminal.
+            terminal_size?: TerminalArea,
+            /// Greybel features the run enables; absent enables all. Without `TerminalExtension` the terminal is
+            /// vanilla Grey Hack: no terminal-extension responses or command execution, and command lines print as text.
+            features?: list<Feature>,
+            /// Images packed into upload files that go with the assets, as a build packs them; the program reads the
+            /// modules the entries generate now instead of the project's copies.
+            pack?: PackSettings,
+            /// Grey Hack's streaming modes whose `CensorAddress` the page applies to script-window text and items in
+            /// a simulated run; absent censors nothing.
+            streaming?: list<StreamingMode>,
+            /// Milliseconds a key without a repeat counts as down after its last character, for a page whose
+            /// `KeyPollResult` has no `active_keys`; absent is 300.
+            key_release_delay?: u32,
+        } -> Result<Exit, LaunchFailure>
+        /// Replaces all breakpoints in `uri`; results are in the same order.
+        message SetBreakpoints {
+            uri: string,
+            breakpoints: list<SourceBreakpoint>,
+        } -> list<Breakpoint>
+        message Continue {}
+        message Step {
+            mode: StepMode,
+        }
+        message Pause {}
+        /// Stops the program and completes [`Launch`] with [`Exit::Termination`].
+        message Terminate {}
+        /// Innermost frame first.
+        message StackTrace {} -> Result<list<StackFrame>, InspectionFailure>
+        message Scopes {
+            frame: u32,
+        } -> Result<list<Scope>, InspectionFailure>
+        message Variables {
+            reference: u32,
+        } -> Result<list<Variable>, InspectionFailure>
+        /// Evaluates in the innermost stopped frame; null for non-expressions.
+        message Evaluate {
+            code: string,
+        } -> Result<Evaluation?, EvaluationFailure>
+        message SetVariable {
+            reference: u32,
+            name: string,
+            value: string,
+        } -> Result<Variable, EvaluationFailure>
+        /// The editor's terminal window changed size while a simulated program runs: `greybel:terminal`'s `size`
+        /// reports it from now on, as Grey Hack reports a resized terminal. Runs in Grey Hack ignore it.
+        message ResizeTerminal {
+            size: TerminalArea,
+        }
+        /// Returns the current game terminal, or the final image after the run.
+        message CaptureGameTerminal {
+            width: u32,
+            height: u32,
+        } -> Result<GameImage, GameCaptureFailure>
+    }
+
+    client Editor {
+        message StopNotice {
+            reason: StopReason,
+            location?: SourceLocation,
+        }
+        message LogMessage {
+            text: string,
+            location?: SourceLocation,
+            /// Present when the message notes a project `build.pack` module that differs from the module its entry's
+            /// files generate, so a client can show the note once per module and content.
+            pack_module?: PackModuleDifference,
+        }
+        /// The program continues despite the mismatch.
+        message HookVersionNotice {
+            version: string,
+            target_version: string,
+        }
+        /// Sent before the launch response when profiling was requested.
+        message ProfileReport {
+            functions: list<FunctionProfile>,
+            /// Present when `PROFILE_LINES` was requested and the run measured lines.
+            lines?: list<LineProfile>,
+        }
+        /// The breakpoints of one file checked against the compiled program, sent after it compiles.
+        message BreakpointResolution {
+            uri: string,
+            breakpoints: list<Breakpoint>,
+        }
+        /// The game's window was covered, as macOS reports it, for `covered_microseconds` of an in-game run's
+        /// `run_microseconds`; sent before the launch response when the message hook reports it.
+        message GameWindowCover {
+            covered_microseconds: u64,
+            run_microseconds: u64,
+        }
+        /// How often the breakpoints of one file were reached, sent before the launch response of a debug run.
+        message BreakpointReport {
+            uri: string,
+            breakpoints: list<BreakpointCount>,
+        }
+    }
+}
+
+struct TerminalArea {
+    width: u32,
+    height: u32,
+}
+
+/// Capture size and whether the report of each game frame that drew output carries Grey Hack's image of the terminal
+/// (greybel-io `GameFrame.png`).
+struct GameCapture {
+    width: u32,
+    height: u32,
+    frames: bool,
+}
+
+struct GameImage {
+    png: bytes,
+}
+
+union GameCaptureFailure {
+    Unavailable {
+        message: string,
+    },
+}
+
+union Environment {
+    Mock {
+        seed: string,
+        /// In MiB, matching Grey Hack's out-of-memory behavior; call nesting is unlimited.
+        memory_limit: u32,
+        /// Absent runs as the player's user.
+        user?: RunUser,
+    },
+    /// Single-player Grey Hack only, through the local message hook.
+    Game {
+        port: u16,
+    },
+}
+
+union LaunchFailure {
+    /// This runtime is already running another program.
+    Busy,
+    /// Requested environment cannot be used on this host, such as Grey Hack in a browser.
+    Unavailable,
+    /// Message hook or world server cannot be reached, or no single-player game is running.
+    Unreachable {
+        message: string,
+    },
+    Invalid {
+        message: string,
+        location?: SourceLocation,
+    },
+}
+
+union Exit {
+    Completion,
+    Crash {
+        message: string,
+        /// Innermost call first.
+        stack: list<SourceLocation>,
+    },
+    Termination,
+}
+
+enum StopReason {
+    Entry,
+    Breakpoint,
+    Debugger,
+    /// Grey Hack advances each step to the next line; step-out continues execution.
+    Step,
+    Pause,
+}
+
+enum StepMode {
+    Into,
+    Over,
+    Out,
+}
+
+enum InspectionFailure {
+    /// There is no stopped program to inspect.
+    ActiveProgram,
+    /// References remain valid only until execution resumes.
+    Unknown,
+}
+
+union EvaluationFailure {
+    /// There is no stopped program to inspect.
+    ActiveProgram,
+    CodeError {
+        message: string,
+    },
+}
+
+/// Line and character are one-based.
+/// `Launch.profile` bit: times each function's calls.
+const PROFILE_FUNCTIONS: u8 = 1;
+/// `Launch.profile` bit: times each source line. Simulated runs only.
+const PROFILE_LINES: u8 = 2;
+
+struct SourceLocation {
+    uri: string,
+    line: u32,
+    character: u32,
+}
+
+struct FunctionProfile {
+    name: string,
+    location?: SourceLocation,
+    calls: u32,
+    total_microseconds: u64,
+    self_microseconds: u64,
+    wait_microseconds: u64,
+    /// Microseconds from profiling start to this function's latest call.
+    last_call_microseconds: u64,
+    /// The calls and times after the program first showed output.
+    after_first_output?: CallMeasurement,
+}
+
+struct CallMeasurement {
+    calls: u32,
+    total_microseconds: u64,
+    self_microseconds: u64,
+    wait_microseconds: u64,
+}
+
+/// Time spent executing one source line, without the waits of `wait`, input and similar calls.
+struct AssetSettings {
+    /// Glob patterns relative to the launch's root folder.
+    files: list<string>,
+    exclude: list<string>,
+    /// Absolute in-game folder; each asset retains its path relative to the root folder within it.
+    ingame_folder: string,
+    /// Project-relative module of `build.assets.bundle`: the assets go into the world joined into bundle files, and
+    /// the program imports the module they generate instead of the project's copy.
+    bundle_module?: string,
+}
+
+struct PackSettings {
+    /// Absolute in-game folder of the upload files, the assets' folder.
+    ingame_folder: string,
+    entries: list<PackEntry>,
+}
+
+/// PNG images as terminal-extension `Image` commands, compressed, in upload files of at most 160,000 characters.
+struct PackEntry {
+    /// Glob patterns relative to the launch's root folder; the images follow the sorted paths, numbered from 0.
+    files: list<string>,
+    /// Text file relative to the root folder: `RRGGBB` or `RRGGBBAA` colors separated by spaces or line breaks.
+    palette: string,
+    /// The first upload file's name; later ones are numbered before the extension, such as `walls.2.pak`.
+    output: string,
+    /// GreyScript file relative to the root folder that lists the upload files and creates their `scene.ImagePack`.
+    module: string,
+    /// DEFLATE level, 0 (stored) to 9.
+    level: u8,
+}
+
+/// A project `build.pack` module that differs from the module its entry's files generate; the run used the generated
+/// one.
+struct PackModuleDifference {
+    /// The module's path relative to the root folder, as in its `PackEntry`.
+    path: string,
+    /// FNV-1a hash of the module the entry's files generate.
+    content_hash: u64,
+}
+
+struct LineProfile {
+    uri: string,
+    /// Numbered from 1.
+    line: u32,
+    /// Times execution entered the line from another line.
+    hits: u64,
+    self_microseconds: u64,
+}
+
+struct SourceBreakpoint {
+    /// Numbered from 1.
+    line: u32,
+    condition?: string,
+    /// Evaluated after the condition passes; supports `5`, `>= 5`, `== 5`, `> 5`, `< 5`, `<= 5`, `% 5`.
+    hit_condition?: string,
+    /// Logs without stopping; `{expression}` placeholders are evaluated.
+    log_message?: string,
+}
+
+struct Breakpoint {
+    /// Numbered from 1.
+    line: u32,
+    /// Whether the compiled program has a statement on `line` (always true before it compiles).
+    verified: bool,
+    message?: string,
+    /// The line the editor set; `line` is the statement it resolved to.
+    request_line?: u32,
+}
+
+struct BreakpointCount {
+    /// The line the editor set.
+    request_line: u32,
+    /// Times execution reached the breakpoint's statement.
+    reach_count: u32,
+    /// Times its condition was true when it was reached, or `reach_count` without a condition.
+    hit_count: u32,
+}
+
+struct StackFrame {
+    /// Valid while execution remains stopped.
+    id: u32,
+    name: string,
+    location?: SourceLocation,
+}
+
+struct Scope {
+    name: string,
+    reference: u32,
+}
+
+struct Variable {
+    name: string,
+    /// Value formatted as the program would print it.
+    value: string,
+    /// Runtime type name: `null`, `number`, `string`, `list`, `map`, or `function`.
+    type_name: string,
+    /// 0 for values without list/map items.
+    reference: u32,
+    evaluate_name?: string,
+}
+
+struct Evaluation {
+    /// Value formatted as the program would print it.
+    value: string,
+    type_name: string,
+    /// 0 for values without list/map items.
+    reference: u32,
+}
+
+enum RunUser {
+    User,
+    Root,
+}
+
+/// Grey Hack's parser does not accept strings with line breaks.
+enum MultilineStringStyle {
+    /// `"a¶b".replace("¶",char(10))`, with a marker character the string doesn't contain.
+    Replace,
+    /// `"a"+__NL+"b"` with `__NL=char(10)`.
+    Concatenation,
+    /// `__MSTR(["a","b"])`, which joins the lines with `char(10)`.
+    Join,
+}
+
+/// A Greybel feature a simulated run enables.
+enum Feature {
+    /// The terminal extension: `greybel:terminal` command responses and execution.
+    TerminalExtension,
+}
+
+/// A streaming mode of Grey Hack's settings, which censors part of each address of its kind.
+enum StreamingMode {
+    Ip,
+    Url,
+    Email,
+    Bank,
+}

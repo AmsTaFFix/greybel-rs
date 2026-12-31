@@ -1,5 +1,3 @@
-//! Package sources: repositories, the sources file, and the official cache.
-
 use greyhack_behaviour::{
     APT_CACHE_NAME, APT_CACHE_PATH, APT_SOURCES_PATH, AptSource, DOWNLOADS_PATH, FIRST_VERSION,
     FileKind, ServiceId, format_apt_sources, is_valid_ip, parse_apt_official, parse_apt_sources,
@@ -7,11 +5,10 @@ use greyhack_behaviour::{
 use greyhack_world_core::systems::network::connect::ServiceCheck;
 use greyhack_world_core::{ComputerId, Result, WorldError};
 
-use super::json_deserializes_to_null;
+use super::is_null_json;
 use crate::services::Apt;
 use crate::{AptFailure, Package, Repository, RepositoryConfig};
 
-/// Methods of [`World`] for services apt sources.
 impl Apt {
     pub async fn repository(&self, address: &str) -> Result<Option<Repository>> {
         if !self.repositories.has_repository(address).await? {
@@ -24,8 +21,8 @@ impl Apt {
             let mut version = FIRST_VERSION.to_owned();
 
             if let Some(kind) = kind.map(|greyhack_world_storage::sql::Code(kind)| kind)
-                && let Some(id) = self.files.latest_library(kind).await?
-                && let Some(library) = self.files.libraries.library_identity(id).await?
+                && let Some(id) = self.files.find_latest_library(kind).await?
+                && let Some(library) = self.files.libraries.find_library_identity(id).await?
             {
                 version = library.version;
             }
@@ -53,8 +50,8 @@ impl Apt {
         let mut version = FIRST_VERSION.to_owned();
 
         if let Some(kind) = kind.map(|greyhack_world_storage::sql::Code(kind)| kind)
-            && let Some(id) = self.files.latest_library(kind).await?
-            && let Some(identity) = self.files.libraries.library_identity(id).await?
+            && let Some(id) = self.files.find_latest_library(kind).await?
+            && let Some(identity) = self.files.libraries.find_library_identity(id).await?
         {
             version = identity.version;
             library = Some(id);
@@ -68,28 +65,28 @@ impl Apt {
         }))
     }
 
-    pub async fn apt_sources(&self, computer: ComputerId) -> Result<Vec<AptSource>> {
+    pub async fn read_apt_sources(&self, computer: ComputerId) -> Result<Vec<AptSource>> {
         let content = self
             .files
             .lookup
-            .content(computer, APT_SOURCES_PATH, true)
+            .read_content(computer, APT_SOURCES_PATH, true)
             .await?;
 
-        if content.as_deref().is_some_and(json_deserializes_to_null) {
+        if content.as_deref().is_some_and(is_null_json) {
             return Err(WorldError::GameCrash);
         }
 
         Ok(content.map_or_else(Vec::new, |content| parse_apt_sources(&content)))
     }
 
-    pub async fn apt_cache_content(
+    pub async fn read_apt_cache_content(
         &self,
         computer: ComputerId,
     ) -> Result<Result<String, AptFailure>> {
         let Some(cache) = self
             .files
             .lookup
-            .file(computer, APT_CACHE_PATH, true)
+            .find_file(computer, APT_CACHE_PATH, true)
             .await?
         else {
             return Ok(Err(AptFailure::NoCache));
@@ -105,16 +102,16 @@ impl Apt {
         Ok(Ok(data.content.clone()))
     }
 
-    pub async fn apt_cache_official(
+    pub async fn read_apt_cache_official(
         &self,
         computer: ComputerId,
     ) -> Result<Result<bool, AptFailure>> {
-        let content = match self.apt_cache_content(computer).await? {
+        let content = match self.read_apt_cache_content(computer).await? {
             Ok(content) => content,
             Err(failure) => return Ok(Err(failure)),
         };
 
-        if json_deserializes_to_null(&content) {
+        if is_null_json(&content) {
             return Err(WorldError::GameCrash);
         }
 
@@ -123,47 +120,51 @@ impl Apt {
             .map(|_| parse_apt_official(&content)))
     }
 
-    pub async fn apt_official(&self, computer: ComputerId) -> Result<bool> {
+    pub async fn read_apt_official(&self, computer: ComputerId) -> Result<bool> {
         let content = self
             .files
             .lookup
-            .content(computer, APT_SOURCES_PATH, true)
+            .read_content(computer, APT_SOURCES_PATH, true)
             .await?;
 
-        if content.as_deref().is_some_and(json_deserializes_to_null) {
+        if content.as_deref().is_some_and(is_null_json) {
             return Err(WorldError::GameCrash);
         }
 
         Ok(content.is_some_and(|content| parse_apt_official(&content)))
     }
 
-    pub async fn source_address(&self, source: &AptSource) -> Result<Option<String>> {
+    pub async fn resolve_source_address(&self, source: &AptSource) -> Result<Option<String>> {
         if is_valid_ip(&source.address) {
             return Ok(Some(source.address.clone()));
         }
 
-        self.networks.routers.lookup(&source.address).await
+        self.networks.routers.resolve_domain(&source.address).await
     }
 
-    pub async fn remote_repository(
+    pub async fn fetch_remote_repository(
         &self,
-        from: ComputerId,
+        source_computer: ComputerId,
         source: &AptSource,
         terminal_computers: &[ComputerId],
     ) -> Result<Result<(ComputerId, RepositoryConfig), AptFailure>> {
-        let Some(address) = self.source_address(source).await? else {
+        let Some(address) = self.resolve_source_address(source).await? else {
             return Ok(Err(AptFailure::UnknownRepository(source.address.clone())));
         };
         let target = match self
             .networks
             .connect
-            .connect_computer(from, &address, source.port)
+            .connect_computer(source_computer, &address, source.port)
             .await?
         {
             Ok(target) => target,
             Err(failure) => return Ok(Err(AptFailure::Connection(failure))),
         };
-        let public = self.networks.topology.public_ip(from).await?;
+        let public = self
+            .networks
+            .topology
+            .read_public_ip(source_computer)
+            .await?;
 
         if let Some(failure) = self
             .networks
@@ -185,7 +186,7 @@ impl Apt {
         let Some(node) = self
             .files
             .lookup
-            .file(target, ServiceId::Repository.config_path(), true)
+            .find_file(target, ServiceId::Repository.config_path(), true)
             .await?
         else {
             return Ok(Err(AptFailure::MissingConfig));
@@ -194,7 +195,7 @@ impl Apt {
             return Ok(Err(AptFailure::MissingConfig));
         };
 
-        if json_deserializes_to_null(&data.content) {
+        if is_null_json(&data.content) {
             return Err(WorldError::GameCrash);
         }
 
@@ -205,7 +206,7 @@ impl Apt {
         Ok(Ok((target, config)))
     }
 
-    pub async fn source_package(
+    pub async fn resolve_source_package(
         &self,
         computer: ComputerId,
         source: &AptSource,
@@ -213,15 +214,15 @@ impl Apt {
         terminal_computers: &[ComputerId],
     ) -> Result<Result<(ComputerId, String), AptFailure>> {
         let (server, config) = match self
-            .remote_repository(computer, source, terminal_computers)
+            .fetch_remote_repository(computer, source, terminal_computers)
             .await?
         {
             Ok(repository) => repository,
             Err(failure) => return Ok(Err(failure)),
         };
 
-        self.installs
-            .update_hackshop_libs(server, DOWNLOADS_PATH)
+        self.installer
+            .update_hackshop_libraries(server, DOWNLOADS_PATH)
             .await?;
 
         Ok(Ok((server, format!("{}/{name}", config.path_repo))))
@@ -231,7 +232,7 @@ impl Apt {
         let Some(node) = self
             .files
             .lookup
-            .file(computer, APT_SOURCES_PATH, true)
+            .find_file(computer, APT_SOURCES_PATH, true)
             .await?
         else {
             return Ok(Some(AptFailure::MissingSources));
@@ -244,7 +245,7 @@ impl Apt {
             return Ok(Some(AptFailure::BinarySources));
         }
 
-        if json_deserializes_to_null(&data.content) {
+        if is_null_json(&data.content) {
             return Err(WorldError::GameCrash);
         }
 
@@ -269,19 +270,19 @@ impl Apt {
             return Ok(Err(AptFailure::InvalidAddress(repository.to_owned())));
         }
 
-        let mut repositories = self.apt_sources(computer).await?;
+        let mut sources = self.read_apt_sources(computer).await?;
 
-        if repositories.iter().any(|repo| repo.address == repository) {
+        if sources.iter().any(|repo| repo.address == repository) {
             return Ok(Err(AptFailure::ListedRepository(repository.to_owned())));
         }
 
-        let official = self.apt_official(computer).await?;
+        let is_official_server = self.read_apt_official(computer).await?;
 
-        repositories.push(AptSource {
+        sources.push(AptSource {
             address: repository.to_owned(),
             port,
         });
-        self.write_apt_sources(computer, &repositories, official)
+        self.write_apt_sources(computer, &sources, is_official_server)
             .await?;
 
         Ok(Ok(()))
@@ -296,16 +297,16 @@ impl Apt {
             return Ok(Err(failure));
         }
 
-        let mut repositories = self.apt_sources(computer).await?;
+        let mut sources = self.read_apt_sources(computer).await?;
 
-        if !repositories.iter().any(|repo| repo.address == repository) {
+        if !sources.iter().any(|repo| repo.address == repository) {
             return Ok(Err(AptFailure::UnlistedRepository(repository.to_owned())));
         }
 
-        let official = self.apt_official(computer).await?;
+        let is_official_server = self.read_apt_official(computer).await?;
 
-        repositories.retain(|repo| repo.address != repository);
-        self.write_apt_sources(computer, &repositories, official)
+        sources.retain(|repo| repo.address != repository);
+        self.write_apt_sources(computer, &sources, is_official_server)
             .await?;
 
         Ok(Ok(()))
@@ -316,17 +317,17 @@ impl Apt {
     pub async fn write_apt_sources(
         &self,
         computer: ComputerId,
-        repositories: &[AptSource],
-        official: bool,
+        sources: &[AptSource],
+        is_official_server: bool,
     ) -> Result<()> {
         if let Some(mut node) = self
             .files
             .lookup
-            .file(computer, APT_SOURCES_PATH, true)
+            .find_file(computer, APT_SOURCES_PATH, true)
             .await?
         {
             if let Some(data) = node.data_mut() {
-                data.set_content(&format_apt_sources(repositories, official));
+                data.set_content(&format_apt_sources(sources, is_official_server));
             }
 
             self.files.changes.save_node(&node).await?;

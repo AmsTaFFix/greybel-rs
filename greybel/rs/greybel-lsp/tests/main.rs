@@ -1,9 +1,12 @@
+mod cancellation;
 mod configuration;
 mod documents;
 mod features;
 mod highlight;
-mod imported_files;
+mod import_search;
+mod library;
 mod lifecycle;
-mod project;
+mod projects;
+mod residency;
 mod support;
 mod workspace;

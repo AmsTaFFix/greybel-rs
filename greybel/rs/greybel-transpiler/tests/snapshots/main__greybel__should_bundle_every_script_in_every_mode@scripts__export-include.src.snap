@@ -1,0 +1,139 @@
+---
+source: greybel-transpiler/tests/greybel.rs
+expression: out
+input_file: greybel-transpiler/tests/fixtures/greybel/scripts/export-include.src
+---
+=== default
+MODULES={}
+EXPORTED={}
+__REQUIRE_EVAL=function(cb,ns)
+if EXPORTED.hasIndex(ns) then return EXPORTED[ns]
+result=cb(ns)
+if result==null then result={"exports":null}
+if not result.hasIndex("exports") then result.exports=null
+EXPORTED[ns]=result
+return result
+end function
+__REQUIRE=function(ns)
+if not MODULES.hasIndex(ns) then
+print("Module "+ns+" cannot be found...")
+return null
+end if
+return @__REQUIRE_EVAL(@MODULES[ns],ns).exports
+end function
+MODULES["B"]=function(r)
+module={"exports":{}}
+a=1
+module.exports.a=@a
+b=2
+module.exports.b=@b
+
+twice=function(n)
+return n*2
+end function
+module.exports.twice=@twice
+
+C=3
+module.exports.C=@C
+return module
+end function
+m = __REQUIRE("B")
+print(m)
+=== uglify
+globals.I=globals
+M={}
+D={}
+F=function(cb,ns)
+if D.hasIndex(ns) then return D[ns]
+result=cb(ns)
+if result==null then result={"exports":null}
+if not result.hasIndex("exports") then result.exports=null
+D[ns]=result
+return result
+end function
+E=function(ns)
+if not M.hasIndex(ns) then
+print("Module "+ns+" cannot be found...")
+return null
+end if
+return @F(@M[ns],ns).exports
+end function
+M["B"]=function(r)
+H={"exports":{}}
+K=1
+H.exports.a=@K
+P=2
+H.exports.b=@P
+N=function(O)
+return O*2
+end function
+H.exports.twice=@N
+L=3
+H.exports.C=@L
+return H
+end function
+J=E("B")
+print(J)
+=== beautify
+MODULES = {}
+EXPORTED = {}
+__REQUIRE_EVAL = function(cb, ns)
+	if EXPORTED.hasIndex(ns) then return EXPORTED[ns]
+	result = cb(ns)
+	if result == null then result = { "exports": null }
+	if not result.hasIndex("exports") then result.exports = null
+	EXPORTED[ns] = result
+	return result
+end function
+__REQUIRE = function(ns)
+	if not MODULES.hasIndex(ns) then
+		print "Module " + ns + " cannot be found..."
+		return null
+	end if
+	return @__REQUIRE_EVAL(@MODULES[ns], ns).exports
+end function
+MODULES["B"] = function(r)
+	module = { "exports": {} }
+	a = 1
+module.exports.a = @a
+b = 2
+module.exports.b = @b
+
+twice = function(n)
+	return n * 2
+end function
+module.exports.twice = @twice
+
+C = 3
+module.exports.C = @C
+	return module
+end function
+m = __REQUIRE("B")
+print m
+=== beautify, dev mode, keep parentheses, 10 spaces
+MODULES = {}
+EXPORTED = {}
+__REQUIRE_EVAL = function(cb, ns)
+          if EXPORTED.hasIndex(ns) then return EXPORTED[ns]
+          result = cb(ns)
+          if result == null then result = { "exports": null }
+          if not result.hasIndex("exports") then result.exports = null
+          EXPORTED[ns] = result
+          return result
+end function
+__REQUIRE = function(ns)
+          if not MODULES.hasIndex(ns) then
+                    print("Module " + ns + " cannot be found...")
+                    return null
+          end if
+          return @__REQUIRE_EVAL(@MODULES[ns], ns).exports
+end function
+MODULES["B"] = function(r)
+          module = { "exports": {} }
+          export a = 1
+#include "exports-included.src";
+export const C = 3
+          return module
+end function
+#import m from "../dependencies/exports-with-includes.src";
+print(m)

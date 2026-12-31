@@ -1,6 +1,6 @@
 {
   "$meta": {
-    "description": "A `ftpComputer` object can be obtained by using [host_computer](#FTPSHELL_HOST_COMPUTER). The `classID` used for this object is `\"ftpComputer\"`."
+    "description": "A `ftpComputer` object can be obtained by using [host_computer](#FTPSHELL_HOST_COMPUTER)."
   },
   "get_name": {
     "description": "Returns the hostname of the machine.",

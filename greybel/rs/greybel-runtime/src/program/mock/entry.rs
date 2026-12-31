@@ -1,19 +1,15 @@
 use greybel_interpreter::{Heap, Value};
 
-/// Maximum rendered value characters; longer values receive a trailing ellipsis.
 const VALUE_LENGTH: usize = 512;
 
-/// Named debugger value and optional expression for reading its scope or collection entry.
 pub(super) struct Entry {
     pub(super) name: String,
-    /// Optional expression for reading the value in the innermost frame.
     pub(super) evaluate_name: Option<String>,
     pub(super) value: Value,
 }
 
 impl Entry {
-    /// Converts map entries to debugger entries with string/numeric-key accessors under optional `parent`.
-    pub(super) fn of_map<'v>(
+    pub(super) fn from_map<'v>(
         heap: &Heap,
         entries: impl Iterator<Item = (&'v Value, &'v Value)>,
         parent: Option<&str>,
@@ -23,7 +19,7 @@ impl Entry {
                 let (name, accessor) = match key {
                     Value::String(_) => {
                         let name = heap.display(key).to_string();
-                        let accessor = Self::string_accessor(&name);
+                        let accessor = Self::format_string_accessor(&name);
 
                         (name, Some(accessor))
                     }
@@ -47,12 +43,10 @@ impl Entry {
             .collect()
     }
 
-    /// Builds a MiniScript `["key"]` accessor, doubling embedded quotes.
-    pub(super) fn string_accessor(key: &str) -> String {
+    pub(super) fn format_string_accessor(key: &str) -> String {
         format!("[\"{}\"]", key.replace('"', "\"\""))
     }
 
-    /// Renders values with quoted strings and doubled internal quotes; truncates after 512 characters with "...".
     pub(super) fn display(heap: &Heap, value: &Value) -> String {
         let text = match value {
             Value::String(text) => format!("\"{}\"", text.replace('"', "\"\"")),

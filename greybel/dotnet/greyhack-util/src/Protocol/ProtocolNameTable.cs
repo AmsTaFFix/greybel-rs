@@ -6,8 +6,6 @@ internal static class ProtocolNameTable
 {
     private static readonly HashSet<string> GeneratedMembers =
     [
-        "Write",
-        "Read",
         "MessageType",
         "GetMessageType",
         "Equals",

@@ -1,0 +1,195 @@
+---
+source: greybel-transpiler/tests/greybel.rs
+expression: out
+input_file: greybel-transpiler/tests/fixtures/greybel/scripts/class-ids.src
+---
+=== default
+Animal={}
+Animal.__classID="Animal"
+Animal.constructor=function(name)
+if self.__classID then self.classID=self.__classID
+self.name=name
+return self
+end function
+Animal.create=function(name)
+return (new self).constructor(@name)
+end function
+Dog=new Animal
+Dog.__classID="Dog"
+Dog.constructor=function(name)
+if self.__classID then self.classID=self.__classID
+super.constructor(name)
+return self
+end function
+Dog.create=function(name)
+return (new self).constructor(@name)
+end function
+Puppy=new Dog
+Puppy.__classID="Puppy"
+Stray=new Dog
+Stray.__classID=null
+Mutt=new Stray
+Mutt.__classID="Mutt"
+lib={}
+lib.Item={}
+lib.Item.__classID=null
+lib.Item.constructor=function
+if self.__classID then self.classID=self.__classID
+self.count=0
+return self
+end function
+lib.Item.create=function
+return (new self).constructor
+end function
+Box={}
+Box.__classID=null
+Box.constructor=function
+if self.__classID then self.classID=self.__classID
+return self
+end function
+Box.create=function
+return (new self).constructor
+end function
+print([Dog.create("d").classID,Puppy.create("p").classID,Mutt.create("m").classID])
+print([Stray.create("s").hasIndex("classID"),lib.Item.create.hasIndex("classID"),Box.create.hasIndex("classID")])
+=== uglify
+globals.I=globals
+I.V="classID"
+J={}
+J.__classID="Animal"
+J.constructor=function(T)
+if self.__classID then self.classID=self.__classID
+self.name=T
+return self
+end function
+J.create=function(T)
+return (new self).constructor(@T)
+end function
+K=new J
+K.__classID="Dog"
+K.constructor=function(T)
+if self.__classID then self.classID=self.__classID
+super.constructor(T)
+return self
+end function
+K.create=function(T)
+return (new self).constructor(@T)
+end function
+L=new K
+L.__classID="Puppy"
+M=new K
+M.__classID=null
+N=new M
+N.__classID="Mutt"
+O={}
+O.Item={}
+O.Item.__classID=null
+O.Item.constructor=function
+if self.__classID then self.classID=self.__classID
+self.count=0
+return self
+end function
+O.Item.create=function
+return (new self).constructor
+end function
+Q={}
+Q.__classID=null
+Q.constructor=function
+if self.__classID then self.classID=self.__classID
+return self
+end function
+Q.create=function
+return (new self).constructor
+end function
+print([K.create("d").classID,L.create("p").classID,N.create("m").classID])
+print([M.create("s").hasIndex(V),O.Item.create.hasIndex(V),Q.create.hasIndex(V)])
+=== beautify
+Animal = {}
+Animal.__classID = "Animal"
+Animal.constructor = function(name)
+	if self.__classID then self.classID = self.__classID
+	self.name = name
+	return self
+end function
+Animal.create = function(name)
+	return (new self).constructor(@name)
+end function
+Dog = new Animal
+Dog.__classID = "Dog"
+Dog.constructor = function(name)
+	if self.__classID then self.classID = self.__classID
+	super.constructor name
+	return self
+end function
+Dog.create = function(name)
+	return (new self).constructor(@name)
+end function
+Puppy = new Dog
+Puppy.__classID = "Puppy"
+Stray = new Dog
+Stray.__classID = null
+Mutt = new Stray
+Mutt.__classID = "Mutt"
+lib = {}
+lib.Item = {}
+lib.Item.__classID = null
+lib.Item.constructor = function
+	if self.__classID then self.classID = self.__classID
+	self.count = 0
+	return self
+end function
+lib.Item.create = function
+	return (new self).constructor
+end function
+Box = {}
+Box.__classID = null
+Box.constructor = function
+	if self.__classID then self.classID = self.__classID
+	return self
+end function
+Box.create = function
+	return (new self).constructor
+end function
+print [
+	Dog.create("d").classID,
+	Puppy.create("p").classID,
+	Mutt.create("m").classID,
+]
+print [
+	Stray.create("s").hasIndex("classID"),
+	lib.Item.create.hasIndex("classID"),
+	Box.create.hasIndex("classID"),
+]
+=== beautify, dev mode, keep parentheses, 10 spaces
+class Animal
+          constructor(name)
+                    self.name = name
+          end function
+end class
+class Dog extends Animal
+          constructor(name)
+                    super.constructor(name)
+          end function
+end class
+class Puppy extends Dog
+end class
+Stray = class extends Dog
+end class
+class Mutt extends Stray
+end class
+lib = {}
+lib.Item = class
+          count = 0
+end class
+Box = class
+end class
+print([
+          Dog.create("d").classID,
+          Puppy.create("p").classID,
+          Mutt.create("m").classID,
+])
+print([
+          Stray.create("s").hasIndex("classID"),
+          lib.Item.create.hasIndex("classID"),
+          Box.create.hasIndex("classID"),
+])

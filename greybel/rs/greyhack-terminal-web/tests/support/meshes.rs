@@ -1,5 +1,3 @@
-//! Unity/TMP mesh references for shared text-mesh cases using Grey Hack's setup.
-
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
@@ -16,21 +14,17 @@ use text_mesh_webgl::SpriteSheet;
 
 pub const KNOWN_DIFFERENCES: &[KnownDifference] = &[];
 
-/// Builds the shared `MeshReference` using Grey Hack's setup, fonts, original atlases, and sprite sheet, matching the
-/// Unity emulator's inputs.
-pub fn reference() -> MeshReference<'static> {
+pub fn create_reference() -> MeshReference<'static> {
     MeshReference {
         fixtures: Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"),
-        setup: game_setup,
-        terminal: terminal(),
+        setup: create_game_setup,
+        terminal: create_terminal(),
         fonts: fonts(),
         sprites: &SPRITES,
     }
 }
 
-/// Writes the game setup into a temporary `text-mesh.json` layout with `fonts/`, `atlases/`, and `sprites/`, then
-/// returns the setup path.
-pub fn game_setup() -> PathBuf {
+pub fn create_game_setup() -> PathBuf {
     let folder = std::env::temp_dir().join(format!("greyhack-setup-{}", std::process::id()));
     let write = |path: &Path, data: &[u8]| {
         std::fs::create_dir_all(path.parent().expect("a file in a folder"))
@@ -47,7 +41,7 @@ pub fn game_setup() -> PathBuf {
             &folder
                 .join("atlases")
                 .join(format!("{}.{}.png", atlas.font, atlas.index)),
-            &png_file(
+            &encode_png(
                 atlas.width,
                 atlas.height,
                 png::ColorType::Grayscale,
@@ -62,7 +56,7 @@ pub fn game_setup() -> PathBuf {
         &folder
             .join("sprites")
             .join(format!("{}.png", TERMINAL_TEXT.font_set.sprites.name)),
-        &png_file(sheet.width, sheet.height, png::ColorType::Rgba, sheet.rgba),
+        &encode_png(sheet.width, sheet.height, png::ColorType::Rgba, sheet.rgba),
     );
 
     let setup = folder.join("text-mesh.json");
@@ -72,8 +66,7 @@ pub fn game_setup() -> PathBuf {
     setup
 }
 
-/// Encodes top-down pixel rows as an 8-bit PNG in the format expected by the Unity reference project.
-fn png_file(width: u16, height: u16, color: png::ColorType, pixels: &[u8]) -> Vec<u8> {
+fn encode_png(width: u16, height: u16, color: png::ColorType, pixels: &[u8]) -> Vec<u8> {
     let mut file = Vec::new();
     let mut encoder = png::Encoder::new(&mut file, u32::from(width), u32::from(height));
 
@@ -90,30 +83,26 @@ fn png_file(width: u16, height: u16, color: png::ColorType, pixels: &[u8]) -> Ve
     file
 }
 
-/// Returns the game terminal configuration excluding its fonts.
-pub fn terminal() -> Terminal<'static> {
+pub fn create_terminal() -> Terminal<'static> {
     Terminal {
         assets: &TEXT_ASSETS,
         settings: &TERMINAL_TEXT.settings,
-        component: TERMINAL_THEME.component(&TEXT_ASSETS),
+        component: TERMINAL_THEME.create_component(&TEXT_ASSETS),
         frame: TERMINAL_TEXT.frame,
         text: TERMINAL_THEME.text,
     }
 }
 
-/// Returns the game font set with the original atlases used by the Unity emulator.
 pub fn fonts() -> &'static FontSet {
     &TERMINAL_TEXT.font_set
 }
 
-/// Returns the game sprite sheet used by the Unity emulator.
-pub fn sprite_sheet() -> SpriteSheet {
+pub fn create_sprite_sheet() -> SpriteSheet {
     SpriteSheet::from_asset(&TERMINAL_TEXT.font_set.sprites).expect("the game's sprite sheet")
 }
 
-static SPRITES: LazyLock<SpriteSheet> = LazyLock::new(sprite_sheet);
+static SPRITES: LazyLock<SpriteSheet> = LazyLock::new(create_sprite_sheet);
 
-/// Lays out each source line in the game terminal with `fonts` and `width`, returning items and geometry.
 pub fn lay_out(fonts: &FontSet, source: &str, width: f32) -> Vec<(TerminalItem, LayoutGeometry)> {
-    terminal().lay_out(fonts, source, width)
+    create_terminal().lay_out(fonts, source, width)
 }

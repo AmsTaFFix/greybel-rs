@@ -7,6 +7,7 @@ by Grey Hack. The Rust `mono-regex` crate links it with the `dotnet` feature.
 ./build.sh                 # host platform
 ./build.sh all             # all supported desktop RIDs
 ./build.sh linux-x64       # one or more explicit RIDs
+./build.sh --host-rid      # prints the host platform's RID
 # Or from mono/dotnet:
 make regex
 make regex RIDS=all

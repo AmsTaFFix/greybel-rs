@@ -1,12 +1,11 @@
 use greyhack_world::World;
 use greyhack_world_core::Router;
 
-use super::{routers, world_options};
+use super::{create_world_options, read_routers};
 
-/// A generated world with its networks' main routers.
-pub async fn world() -> (World, Vec<Router>) {
-    let world = World::generate(&world_options(5, 12)).await.unwrap();
-    let mains = routers(&world).await;
+pub async fn generate_world() -> (World, Vec<Router>) {
+    let world = World::generate(&create_world_options(5, 12)).await.unwrap();
+    let main_routers = read_routers(&world).await;
 
-    (world, mains)
+    (world, main_routers)
 }

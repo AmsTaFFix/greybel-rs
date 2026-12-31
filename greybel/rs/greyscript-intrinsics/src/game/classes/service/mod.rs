@@ -1,9 +1,7 @@
-//! `service` objects from `include_lib("/lib/lib<name>.so")`, one file per method.
-
 use greybel_interpreter::{Native, Value, Vm};
 
 use crate::game::client::receiver;
-use crate::game::client::receiver::receiver;
+use crate::game::client::receiver::find_receiver;
 use crate::protocol::ObjectId;
 
 mod install;
@@ -16,7 +14,6 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ("stop_service", &stop::stop_service::NATIVE),
 ];
 
-/// Returns the server identity of service object `this`.
-fn service(vm: &Vm, this: &Value) -> Option<ObjectId> {
-    receiver::<receiver::Service>(vm, this).map(|service| service.reference())
+fn find_service(vm: &Vm, this: &Value) -> Option<ObjectId> {
+    find_receiver::<receiver::Service>(vm, this).map(|service| service.reference())
 }

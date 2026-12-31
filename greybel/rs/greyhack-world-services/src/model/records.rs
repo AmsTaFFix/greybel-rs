@@ -1,11 +1,7 @@
-//! JSON records stored by police, university, and company SQL services. Models `ContentFichas`,
-//! `Ficha`, `FichaPolicial`, and `FichaEstudiantes` with English field names.
-
-use greyhack_behaviour::{ServiceId, enum_def};
+use greyhack_behaviour::{ServiceId, define_enum};
 use serde::{Deserialize, Serialize};
 
-enum_def! {
-    /// Record type (`Ficha.TypeFichas`).
+define_enum! {
     #[derive(Default, Serialize, Deserialize)]
     #[serde(into = "i64", try_from = "i64")]
     pub enum RecordKind {
@@ -17,8 +13,7 @@ enum_def! {
     }
 }
 
-enum_def! {
-    /// Police-record offense (`FichaPolicial.Crimen`).
+define_enum! {
     #[derive(Default, Serialize, Deserialize)]
     #[serde(into = "i64", try_from = "i64")]
     pub enum Crime {
@@ -35,8 +30,7 @@ enum_def! {
     }
 }
 
-enum_def! {
-    /// Student-record subject (`FichaEstudiantes.TipoAsignatura`).
+define_enum! {
     #[derive(Default, Serialize, Deserialize)]
     #[serde(into = "i64", try_from = "i64")]
     pub enum Subject {
@@ -48,7 +42,6 @@ enum_def! {
     }
 }
 
-/// Records database (`ContentFichas`).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RecordDatabase {
@@ -56,8 +49,6 @@ pub struct RecordDatabase {
 }
 
 impl RecordDatabase {
-    /// Parses a database using `FichaJsonConverter` rules. Record `kind` selects populated lists;
-    /// unknown kinds and malformed content return `None`.
     #[must_use]
     pub fn parse(content: &str) -> Option<Self> {
         let mut database: Self = serde_json::from_str(content).ok()?;
@@ -73,31 +64,26 @@ impl RecordDatabase {
         Some(database)
     }
 
-    /// Serialized database contents.
     #[must_use]
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("records serialize")
     }
 
-    /// Replaces the record for the same person (`ContentFichas.UpdateFicha`). Returns false if its
-    /// ID is absent.
     pub fn update(&mut self, record: Record) -> bool {
-        let Some(current) = self
+        let Some(current_record) = self
             .records
             .iter_mut()
-            .find(|current| current.person_id == record.person_id)
+            .find(|current_record| current_record.person_id == record.person_id)
         else {
             return false;
         };
 
-        *current = record;
+        *current_record = record;
 
         true
     }
 }
 
-/// Record (`Ficha` and subclasses). Police records use `offenses`, student records use `grades`,
-/// and other kinds use neither.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Record {
@@ -111,9 +97,7 @@ pub struct Record {
     pub schedule: String,
     pub license_plate: String,
     pub local_ip: String,
-    /// Job status from `NpcInfo.WorkStatus`.
     pub work_performance: i32,
-    /// Job role (`JobRole`).
     pub job_role: i32,
     pub late_work_strikes: i32,
     pub dead: bool,
@@ -125,11 +109,8 @@ pub struct Record {
 }
 
 impl Record {
-    /// Parses a record submitted to `service` using `FileHelperServer.UpdateFichaServerRpc` rules.
-    /// The service selects populated lists regardless of record `kind`. Malformed content returns
-    /// `None`.
     #[must_use]
-    pub fn parse_for(service: ServiceId, content: &str) -> Option<Self> {
+    pub fn parse_service_record(service: ServiceId, content: &str) -> Option<Self> {
         let mut record: Self = serde_json::from_str(content).ok()?;
 
         record.conform(match service {
@@ -141,8 +122,6 @@ impl Record {
         Some(record)
     }
 
-    /// Stores only lists associated with `kind`, matching deserialization into that record class.
-    /// Missing lists become empty and other lists are omitted.
     fn conform(&mut self, kind: RecordKind) {
         let offenses = self.offenses.take();
         let grades = self.grades.take();
@@ -155,7 +134,6 @@ impl Record {
     }
 }
 
-/// Police-record offense (`FichaPolicial.Delito`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Offense {
@@ -164,7 +142,6 @@ pub struct Offense {
     pub start_year: i32,
 }
 
-/// Student grade for one subject (`FichaEstudiantes.Asignatura`); `mark` passes at 5.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Grade {
@@ -172,7 +149,6 @@ pub struct Grade {
     pub mark: f32,
 }
 
-/// One component of a record face image (`InfoFace.Face`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FacePart {
@@ -191,7 +167,6 @@ impl Default for FacePart {
     }
 }
 
-/// Two-dimensional vector (Unity `Vector2`).
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Vector {

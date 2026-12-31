@@ -13,10 +13,12 @@ pub enum FunctionBody {
     Native {
         call: NativeFn,
         label: Option<&'static str>,
+        profile_label: Option<&'static str>,
     },
     AsyncNative {
         call: AsyncNativeFn,
         label: Option<&'static str>,
+        profile_label: Option<&'static str>,
     },
 }
 

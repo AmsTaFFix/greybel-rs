@@ -2,18 +2,16 @@ use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
 use crate::error::IntrinsicError;
 use crate::game::client::receiver;
-use crate::game::client::receiver::{receiver_for, receiver_or_crash};
+use crate::game::client::receiver::{find_method_receiver, resolve_receiver};
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::RouterPortInfo;
 
-/// Returns the port's current service and library version as resolved by the router.
-/// Returns `unknown unknown` when neither resolves (`Router.GetPortVersion`).
 #[native(method)]
 pub fn port_info(vm: &mut Vm, this: &Value, port: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let Some(port) = receiver_for::<receiver::Port>(vm, port, "port_number") else {
+    let Some(port) = find_method_receiver::<receiver::Port>(vm, port, "port_number") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
-    let Some(router) = receiver_or_crash::<receiver::Router>(vm, this)? else {
+    let Some(router) = resolve_receiver::<receiver::Router>(vm, this)? else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let router = router.reference();

@@ -1,46 +1,38 @@
-//! Operation responses deferred until scheduled work finishes.
-
 use greyhack_world_effects::{WorkEnvelope, WorkId};
 use greyhack_world_programs::protocol::ProgramId;
 use tokio::sync::oneshot;
 
 use super::{ServerState, ServerWorld};
 
-/// Pending operation associated with scheduled work.
 pub(crate) struct DeferredJob {
-    /// Connection that owns the waiting program.
     pub(crate) connection: u32,
-    /// Waiting program ID.
     pub(crate) program: ProgramId,
-    /// Sends the type-erased completion to the typed waiting operation.
-    end: oneshot::Sender<WorkEnvelope>,
+    envelope_sender: oneshot::Sender<WorkEnvelope>,
 }
 
 impl ServerState {
-    /// Defers a cycle-driver wait without selecting its result type at the server boundary.
     pub(crate) fn defer_envelope(
         &self,
         connection: u32,
         program: ProgramId,
         work: WorkId,
     ) -> oneshot::Receiver<WorkEnvelope> {
-        let (end, receiver) = oneshot::channel();
+        let (envelope_sender, receiver) = oneshot::channel();
 
         self.deferred_jobs.borrow_mut().insert(
             work,
             DeferredJob {
                 connection,
                 program,
-                end,
+                envelope_sender,
             },
         );
 
         receiver
     }
 
-    /// Sends each completion to its deferred operation after its owners clear tree state.
-    pub(super) fn resolve_jobs(&self, state: &mut ServerWorld, ends: Vec<WorkEnvelope>) {
-        if ends.is_empty() {
+    pub(super) fn resolve_jobs(&self, state: &mut ServerWorld, envelopes: Vec<WorkEnvelope>) {
+        if envelopes.is_empty() {
             return;
         }
 
@@ -48,26 +40,25 @@ impl ServerState {
             .world
             .registry
             .capabilities()
-            .all::<dyn greyhack_world_effects::WorkOwner>();
+            .resolve_all::<dyn greyhack_world_effects::WorkOwner>();
 
         state.trees.for_each_mut(|_, tree| {
-            for end in &ends {
+            for envelope in &envelopes {
                 for owner in &owners {
-                    owner.clear_tree(end.id, tree.state_map_mut());
+                    owner.clear_tree(envelope.id, tree.state_map_mut());
                 }
             }
         });
 
         let mut jobs = self.deferred_jobs.borrow_mut();
 
-        for end in ends {
-            if let Some(job) = jobs.remove(&end.id) {
-                let _ = job.end.send(end);
+        for envelope in envelopes {
+            if let Some(job) = jobs.remove(&envelope.id) {
+                let _ = job.envelope_sender.send(envelope);
             }
         }
     }
 
-    /// Cancels jobs selected by `cancels` and their scheduled work, failing their operations.
     pub(crate) async fn cancel_jobs(
         &self,
         state: &mut ServerWorld,
@@ -92,7 +83,7 @@ impl ServerState {
             .world
             .registry
             .capabilities()
-            .all::<dyn greyhack_world_effects::WorkOwner>();
+            .resolve_all::<dyn greyhack_world_effects::WorkOwner>();
 
         state.trees.for_each_mut(|_, tree| {
             for &id in &cancellations {

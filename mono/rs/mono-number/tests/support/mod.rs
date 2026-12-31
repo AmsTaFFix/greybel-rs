@@ -10,23 +10,21 @@ pub fn load<T: for<'de> Deserialize<'de>>(name: &str) -> T {
     serde_json::from_str(&text).expect("a valid fixture")
 }
 
-pub fn double(bits: &str) -> f64 {
+pub fn to_double(bits: &str) -> f64 {
     f64::from_bits(u64::from_str_radix(bits, 16).expect("hex bits"))
 }
 
-pub fn float(bits: &str) -> f32 {
+pub fn to_float(bits: &str) -> f32 {
     f32::from_bits(u32::from_str_radix(bits, 16).expect("hex bits"))
 }
 
-/// Same bits, or both NaN.
-pub fn same(a: f64, b: f64) -> bool {
-    a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+pub fn is_same(left: f64, right: f64) -> bool {
+    left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())
 }
 
-/// Same bits or both NaN when both are there, or both missing.
-pub fn same_or_both_missing(actual: Option<f64>, expected: Option<f64>) -> bool {
-    match (actual, expected) {
-        (Some(a), Some(b)) => same(a, b),
+pub fn is_same_or_both_none(actual_value: Option<f64>, expected_value: Option<f64>) -> bool {
+    match (actual_value, expected_value) {
+        (Some(left), Some(right)) => is_same(left, right),
         (None, None) => true,
         _ => false,
     }
@@ -66,17 +64,14 @@ pub struct MathFixtures {
     pub values: Vec<Vec<serde_json::Value>>,
 }
 
-/// One value printed with one format: its bits, the format's index and
-/// text, and what the game printed.
 pub struct FormatCase<'f> {
     pub bits: &'f str,
-    pub format: usize,
+    pub format_index: usize,
     pub text: &'f str,
-    pub expected: &'f Option<String>,
+    pub expected_text: &'f Option<String>,
 }
 
-/// Every value of `rows` with every one of `formats`.
-pub fn format_cases<'f>(
+pub fn build_format_cases<'f>(
     formats: &'f [String],
     rows: &'f [Vec<Option<String>>],
 ) -> Vec<FormatCase<'f>> {
@@ -84,21 +79,18 @@ pub fn format_cases<'f>(
         .flat_map(|row| {
             let bits = row[0].as_deref().expect("bits");
 
-            formats
-                .iter()
-                .enumerate()
-                .zip(&row[1..])
-                .map(move |((format, text), expected)| FormatCase {
+            formats.iter().enumerate().zip(&row[1..]).map(
+                move |((format_index, text), expected_text)| FormatCase {
                     bits,
-                    format,
+                    format_index,
                     text,
-                    expected,
-                })
+                    expected_text,
+                },
+            )
         })
         .collect()
 }
 
-/// One text parsed with one style, and the game's double and integer.
 pub struct ParseCase<'f> {
     pub text: &'f str,
     pub styles: mono_number::NumberStyles,
@@ -106,8 +98,7 @@ pub struct ParseCase<'f> {
     pub integer: Option<i32>,
 }
 
-/// Every text of the parse fixtures with every style.
-pub fn parse_cases(fixtures: &ParseFixtures) -> Vec<ParseCase<'_>> {
+pub fn build_parse_cases(fixtures: &ParseFixtures) -> Vec<ParseCase<'_>> {
     fixtures
         .texts
         .iter()

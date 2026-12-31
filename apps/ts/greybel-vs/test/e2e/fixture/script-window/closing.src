@@ -1,0 +1,7 @@
+window = create_window("Closing", 300, 200)
+window.add_button("close", "Close")
+window.show
+event = window.wait_event
+window.close
+print("closed by " + event.id)
+user_input("Press Enter")

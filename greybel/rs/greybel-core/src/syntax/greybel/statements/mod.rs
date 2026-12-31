@@ -15,4 +15,4 @@ pub(crate) use destructuring_assignment::DestructuringExpansion;
 pub use enumeration::Enum;
 pub use export::Export;
 pub use switch::{EndSwitchRule, Switch, SwitchCase};
-pub use type_statement::{TypeBody, TypeMember, TypeStatement};
+pub use type_statement::{MethodParameter, TypeBody, TypeMember, TypeStatement};

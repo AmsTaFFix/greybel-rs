@@ -1,8 +1,8 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::reference;
+use super::find_reference;
 use crate::error::IntrinsicError;
-use crate::game::client::failure::unit_test_text;
+use crate::game::client::failure::format_unit_test_report;
 use crate::game::client::object;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::DebugLibraryUnitTesting;
@@ -13,14 +13,14 @@ pub fn unit_testing(
     this: &Value,
     error_lines: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(Value::Null));
     }
 
     let Value::List(lines) = error_lines else {
         return Ok(NativeOutput::ready(Value::Null));
     };
-    let Some(reference) = reference(vm, this) else {
+    let Some(reference) = find_reference(vm, this) else {
         return Ok(NativeOutput::ready("error: file not found"));
     };
     let error_lines = lines
@@ -37,6 +37,6 @@ pub fn unit_testing(
     Ok(respond(
         vm,
         server(vm)?.send_debug_library_unit_testing(&message),
-        |_, report| unit_test_text(&report),
+        |_, report| format_unit_test_report(&report),
     ))
 }

@@ -1,13 +1,10 @@
-//! Typed collections of module capabilities.
-
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::registry::ServiceHolder;
+use crate::registry::ServiceEntry;
 
-/// Typed capabilities contributed by any number of modules.
 #[derive(Default)]
 pub struct CapabilityRegistry {
     values: RefCell<HashMap<TypeId, Vec<Rc<dyn Any>>>>,
@@ -19,12 +16,11 @@ impl CapabilityRegistry {
             .borrow_mut()
             .entry(TypeId::of::<T>())
             .or_default()
-            .push(Rc::new(ServiceHolder(value)));
+            .push(Rc::new(ServiceEntry(value)));
     }
 
-    /// Returns all capabilities registered as `T`, in registration order.
     #[must_use]
-    pub fn all<T: ?Sized + 'static>(&self) -> Vec<Rc<T>> {
+    pub fn resolve_all<T: ?Sized + 'static>(&self) -> Vec<Rc<T>> {
         self.values
             .borrow()
             .get(&TypeId::of::<T>())
@@ -33,7 +29,7 @@ impl CapabilityRegistry {
             .map(|value| {
                 value
                     .clone()
-                    .downcast::<ServiceHolder<T>>()
+                    .downcast::<ServiceEntry<T>>()
                     .expect("capabilities are indexed by their registered type")
                     .0
                     .clone()

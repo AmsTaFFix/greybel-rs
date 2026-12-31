@@ -8,7 +8,7 @@ use crate::ide::{NameComparison, TextEdit};
 pub(super) struct IgnoreCodeSuggestion;
 
 impl QuickFix for IgnoreCodeSuggestion {
-    fn applies(&self, kind: DiagnosticKind) -> bool {
+    fn is_applicable(&self, kind: DiagnosticKind) -> bool {
         kind == DiagnosticKind::InvalidAnnotation
     }
 

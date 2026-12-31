@@ -49,7 +49,7 @@ impl<'a> Query<'a> {
     }
 
     #[must_use]
-    pub fn is_deprecated(&self, ty: TypeId) -> bool {
+    pub fn has_deprecation(&self, ty: TypeId) -> bool {
         self.analysis.model().deprecation(&self.types, ty).is_some()
     }
 

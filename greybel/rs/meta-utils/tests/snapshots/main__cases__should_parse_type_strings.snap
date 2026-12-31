@@ -178,7 +178,11 @@ expression: cases
     error: "expected `>` at 8"
 - input: list<string>|number
   output:
-    error: unexpected text after the type at 12
+    json:
+      - type: list
+        valueType: string
+      - number
+    string: list<string>|number
 - input: äöü
   output:
     error: expected a type name at 0

@@ -1,0 +1,10 @@
+# 1.0
+
++ import typedef
++ import greybel
++ struct LanguageServerSettings
++ struct FeatureSwitches
++ struct InlayHintSwitches
++ struct InitializationOptions
++ enum Dialect
++ tag value Dialect

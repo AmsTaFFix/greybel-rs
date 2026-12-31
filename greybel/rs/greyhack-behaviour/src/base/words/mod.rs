@@ -1,6 +1,3 @@
-//! Word generation from first-name lists and [`MarkovNameGenerator`] models trained on them
-//! (`WordGenerator`).
-
 mod gender;
 mod markov;
 
@@ -12,7 +9,6 @@ pub(crate) use markov::MarkovNameGenerator;
 pub use self::gender::Gender;
 use crate::Rng;
 
-/// Generated word category (`WordGenerator.word`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Word {
     Surname,
@@ -63,7 +59,6 @@ impl Word {
         &GENERATORS[self as usize]
     }
 
-    /// Generates a word using caller-provided random indices.
     pub fn generate_with_index(self, index: impl FnMut(usize) -> usize) -> String {
         self.generator()
             .next_name_with(index)
@@ -71,8 +66,6 @@ impl Word {
             .to_owned()
     }
 
-    /// Generates a word without leading or trailing apostrophes or hyphens. Lowercases half of
-    /// passwords.
     pub fn generate(self, rng: &mut Rng) -> String {
         let word = self
             .generator()
@@ -80,7 +73,7 @@ impl Word {
             .trim_matches(['\'', '-'])
             .to_owned();
 
-        if self == Self::Password && rng.range(0, 1) == 1 {
+        if self == Self::Password && rng.draw_in_range(0, 1) == 1 {
             word.to_lowercase()
         } else {
             word

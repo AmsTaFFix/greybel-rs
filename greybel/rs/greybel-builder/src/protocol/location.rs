@@ -4,9 +4,7 @@ use greybel_documents::{AsyncResourceProvider, DocumentError};
 use super::SourceLocation;
 
 impl SourceLocation {
-    /// Reads the target of a parse error and converts its span to a line and character. Returns `None` for other
-    /// errors or unreadable sources.
-    pub(crate) async fn of_syntax_error(
+    pub(crate) async fn from_syntax_error(
         error: &DocumentError,
         provider: &impl AsyncResourceProvider,
     ) -> Option<Self> {

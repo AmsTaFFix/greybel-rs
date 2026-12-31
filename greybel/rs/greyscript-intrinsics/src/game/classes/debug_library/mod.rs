@@ -1,8 +1,6 @@
-//! Debug-library object support and patch inspection.
-
 use greybel_interpreter::{Native, Value, Vm};
 
-use crate::game::client::receiver::{self, receiver};
+use crate::game::client::receiver::{self, find_receiver};
 use crate::runtime::Handle;
 
 mod apply_patch;
@@ -17,7 +15,6 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ("payload", &payload::payload::NATIVE),
 ];
 
-/// Returns the debug-library helper behind a game map when the map has that type.
-fn reference<'v>(vm: &'v Vm, this: &Value) -> Option<&'v Handle> {
-    receiver::<receiver::DebugLibrary>(vm, this)
+fn find_reference<'v>(vm: &'v Vm, this: &Value) -> Option<&'v Handle> {
+    find_receiver::<receiver::DebugLibrary>(vm, this)
 }

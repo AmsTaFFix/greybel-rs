@@ -1,7 +1,7 @@
 [package]
 name = "greybel-runtime"
 description = "GreyScript runtime and debugger with editor duplex protocols and simulated or game-hosted execution"
-version = "0.1.1"
+version = "1.0.2"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -12,48 +12,101 @@ autotests = false
 doctest = false
 
 [dependencies]
-scheduler.workspace = true
 duplex-core.workspace = true
-greybel-core.workspace = true
-greybel-documents.workspace = true
-greybel-documents-host-provider.workspace = true
-greybel-interpreter.workspace = true
-greybel-io.workspace = true
-greybel-io-web.workspace = true
-greybel-source-map.workspace = true
-greybel-transpiler.workspace = true
-greyscript-intrinsics.workspace = true
-greyhack-behaviour.workspace = true
-futures-util.workspace = true
-thiserror.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-client = { workspace = true, optional = true }
+duplex-scheduler = { workspace = true, optional = true }
+greybel-core = { workspace = true, optional = true }
+greybel-documents = { workspace = true, optional = true }
+greybel-documents-host-provider = { workspace = true, optional = true, features = ["program"] }
+greybel-interpreter = { workspace = true, optional = true }
+greybel-io = { workspace = true, optional = true }
+greybel-terminal-extension = { workspace = true, optional = true }
+greybel-io-web = { workspace = true, optional = true, features = ["program"] }
+greybel-source-map = { workspace = true, optional = true }
+greybel-transpiler = { workspace = true, optional = true }
+greybel-bundler = { workspace = true, optional = true }
+greybel-deploy = { workspace = true, optional = true }
+greyscript-intrinsics = { workspace = true, optional = true }
+greyhack-behaviour = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true, features = ["alloc"] }
+thiserror = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["sync"] }
 greyhack-message-hook-client = { workspace = true, optional = true }
+greyhack-script-window = { workspace = true, optional = true }
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typedef-core.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-duplex-driver-stdio.workspace = true
-tokio = { workspace = true, features = ["net", "time", "process", "io-util"] }
+clap = { workspace = true, optional = true }
+duplex-client-driver-worker = { workspace = true, optional = true, features = ["child"] }
+duplex-provider-driver-worker = { workspace = true, optional = true, features = ["child"] }
+duplex-client-driver-stream = { workspace = true, optional = true }
+duplex-provider-driver-stream = { workspace = true, optional = true }
+greybel-daemon-client = { workspace = true, optional = true }
+duplex-scheduler = { workspace = true, optional = true, features = ["tokio"] }
+tokio = { workspace = true, optional = true, features = ["net", "time", "process", "io-util", "rt"] }
 
 [features]
-# Runs programs in Grey Hack, through its message hook plugin: native only.
-game = ["dep:greyhack-message-hook-client", "tokio/time"]
-# Tests against Grey Hack itself, run headless by greybel/dotnet/greyhack-test-support: they need the game installed
-# (GREY_HACK_PATH), the .NET SDK and Steam logged in. A feature of its own, as other crates of the workspace turn on `game`.
+default = ["program"]
+protocol = []
+program = [
+    "protocol",
+    "dep:duplex-client",
+    "dep:duplex-scheduler",
+    "dep:greybel-core",
+    "dep:greybel-documents",
+    "dep:greybel-documents-host-provider",
+    "dep:greybel-interpreter",
+    "dep:greybel-io",
+    "dep:greybel-terminal-extension",
+    "dep:greybel-io-web",
+    "dep:greybel-source-map",
+    "dep:greybel-transpiler",
+    "dep:greybel-bundler",
+    "dep:greybel-deploy",
+    "dep:greyscript-intrinsics",
+    "dep:greyhack-behaviour",
+    "dep:futures-util",
+    "dep:thiserror",
+    "dep:tokio",
+    "dep:duplex-client-driver-worker", "dep:duplex-provider-driver-worker",
+    "dep:duplex-client-driver-stream", "dep:duplex-provider-driver-stream",
+    "dep:clap",
+    "dep:greybel-daemon-client",
+]
+game = ["program", "greybel-deploy/game", "dep:greyhack-message-hook-client", "dep:greyhack-script-window", "tokio/time"]
+# Requires GREY_HACK_PATH, the .NET SDK, and a logged-in Steam session.
 game-tests = ["game"]
 
 [dev-dependencies]
-greybel-runtime-world.workspace = true
-scheduler = { workspace = true, features = ["tokio"] }
-duplex-test-support = { workspace = true, features = ["tokio"] }
-duplex-ts.workspace = true
+duplex-client.workspace = true
+greybel-daemon-client.workspace = true
+duplex-scheduler = { workspace = true, features = ["tokio"] }
 greybel-documents-memory-provider.workspace = true
-greybel-test-support = { workspace = true, features = ["file-editor", "game", "terminal"] }
-tokio = { workspace = true, features = ["rt", "time"] }
+greybel-library.workspace = true
+greybel-scene-render.workspace = true
+greybel-terminal-extension.workspace = true
+greybel-test-support = { workspace = true, features = ["file-editor", "game", "memory", "message-hook", "runtime-world", "terminal"] }
+greyhack-terminal-text = { workspace = true, features = ["image"] }
+greyhack-test-support-client.workspace = true
+png.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "macros"] }
+typecast-core.workspace = true
+typecast-termbase.workspace = true
+typecast-termbase-greyscript.workspace = true
+typecast-termbase-layout.workspace = true
+typedef-core.workspace = true
+typedef-schema.workspace = true
 
 [[test]]
 name = "main"
 path = "tests/main.rs"
 
-# Built and spawned by the TypeScript `greybel-runtime` package's tests.
 [[example]]
 name = "stdio-runtime"
 path = "examples/stdio-runtime.rs"

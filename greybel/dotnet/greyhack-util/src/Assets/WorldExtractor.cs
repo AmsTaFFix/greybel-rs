@@ -80,6 +80,6 @@ internal static class WorldExtractor
 
     public static byte[] ReadContents(GameAsset asset) => asset.Fields["m_Script"].AsByteArray;
 
-    private static GameAsset Require(GameAsset? asset, string what) =>
-        asset ?? throw new InvalidDataException($"GlobalText points to no {what}");
+    private static GameAsset Require(GameAsset? asset, string assetDescription) =>
+        asset ?? throw new InvalidDataException($"GlobalText points to no {assetDescription}");
 }

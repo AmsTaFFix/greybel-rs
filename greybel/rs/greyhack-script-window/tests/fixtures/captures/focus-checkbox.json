@@ -1,0 +1,71 @@
+{
+  "content": [
+    24,
+    59,
+    328,
+    193
+  ],
+  "dialog": [
+    8,
+    8,
+    360,
+    260
+  ],
+  "fixture": "focus",
+  "focus": "checkbox",
+  "screen": [
+    630,
+    488,
+    376,
+    276
+  ],
+  "size": [
+    360,
+    260
+  ],
+  "title": "focus",
+  "widgets": [
+    {
+      "area": [
+        24,
+        59,
+        328,
+        30
+      ],
+      "id": "input",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Input",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        97,
+        328,
+        30
+      ],
+      "id": "button",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "Button",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        135,
+        328,
+        22
+      ],
+      "id": "checkbox",
+      "isEnabled": true,
+      "isFocused": true,
+      "isVisible": true,
+      "kind": "Checkbox",
+      "parent": ""
+    }
+  ]
+}

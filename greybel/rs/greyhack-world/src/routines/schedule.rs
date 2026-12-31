@@ -1,5 +1,3 @@
-//! Routine queue execution and reporting.
-
 use std::rc::Rc;
 
 use greyhack_behaviour::TIME_SCALE;
@@ -13,15 +11,15 @@ impl RoutineService {
         self.routines.routines().await
     }
 
-    pub async fn next_due_at(&self) -> Result<Option<u64>> {
-        self.routines.next_routine_at().await
+    pub async fn next_due_time(&self) -> Result<Option<u64>> {
+        self.routines.next_routine_time().await
     }
 
-    pub async fn run_due(self: &Rc<Self>, budget: usize) -> Result<TickReport> {
-        let mut report = self.report();
+    pub async fn run_due_routines(self: &Rc<Self>, budget: usize) -> Result<TickReport> {
+        let mut report = self.create_report();
 
         for _ in 0..budget {
-            if !self.run_next_due(&mut report).await? {
+            if !self.run_next_due_routine(&mut report).await? {
                 break;
             }
         }
@@ -29,13 +27,13 @@ impl RoutineService {
         Ok(report)
     }
 
-    pub async fn run_next_due(self: &Rc<Self>, report: &mut TickReport) -> Result<bool> {
+    pub async fn run_next_due_routine(self: &Rc<Self>, report: &mut TickReport) -> Result<bool> {
         let conn = self.world.db().connection();
         let window = Window {
-            now: self.world.time_seconds(),
-            raise_after: TIME_SCALE,
+            current_time: self.world.time_seconds(),
+            priority_raise_interval: TIME_SCALE,
         };
-        let Some(entry) = self.scheduler.run_next_due(&conn, window).await? else {
+        let Some(entry) = self.scheduler.run_next_due_entry(&conn, window).await? else {
             return Ok(false);
         };
 
@@ -44,7 +42,7 @@ impl RoutineService {
         Ok(true)
     }
 
-    pub fn report(&self) -> TickReport {
+    pub fn create_report(&self) -> TickReport {
         TickReport {
             at: self.world.time_seconds(),
             date: self.world.date(),
@@ -54,7 +52,6 @@ impl RoutineService {
         }
     }
 
-    /// Cancels routine `id` and reports whether it existed.
     pub(crate) async fn cancel(&self, id: RoutineId) -> Result<bool> {
         let present = self
             .scheduler
@@ -68,8 +65,7 @@ impl RoutineService {
         Ok(present)
     }
 
-    /// Runs computer cleanup through every registered routine kind in registration order.
-    pub async fn cancel_routines_on(&self, computers: &[ComputerId]) -> Result<()> {
+    pub async fn cancel_computer_routines(&self, computers: &[ComputerId]) -> Result<()> {
         let computers: Vec<u32> = computers.iter().map(|computer| computer.0).collect();
 
         Ok(self
@@ -111,7 +107,6 @@ impl RoutineService {
     }
 }
 
-/// Executes registered routines and advances their world clock.
 pub struct RoutineService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) routines: Rc<crate::storage::RoutineRepository>,
@@ -135,7 +130,7 @@ impl RoutineService {
 impl greyhack_world_effects::WorkOwner for RoutineService {
     fn cancel(&self, id: WorkId) -> greyhack_world_effects::WorkCancelFuture<'_> {
         Box::pin(async move {
-            RoutineService::cancel(self, RoutineId::new(id.get()))
+            RoutineService::cancel(self, RoutineId::new(id.value()))
                 .await
                 .map_err(greyhack_world_effects::EventError::new)
         })

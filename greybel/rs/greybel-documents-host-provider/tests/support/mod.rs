@@ -1,70 +1,67 @@
-//! Shared helpers for `greybel-documents-host-provider` integration tests.
-
 #![allow(dead_code)]
 
 use std::rc::Rc;
 
-use duplex_core::Channel;
-use duplex_test_support::{Memory, MemoryQueue};
+use duplex_channel::Channel;
 use greybel_documents::{PathResolution, Uri};
 use greybel_documents_host_provider::HostProvider;
-use greybel_documents_host_provider::protocol::{Editor, ReadFile};
-use greybel_test_support::file_editor::FileEditor;
+use greybel_documents_host_provider::protocol::client::Server;
+use greybel_documents_host_provider::protocol::provider::{Editor, ReadFile};
+use greybel_test_support::editor::files::FileEditor;
+use greybel_test_support::memory::{Memory, MemoryQueue};
 
-/// Host provider connected to an editor serving `files`, retaining the editor channel for the harness lifetime.
-pub struct Connected {
+/// The editor channel stays open for the harness lifetime.
+pub struct HostHarness {
     pub provider: HostProvider<Memory>,
     pub files: Rc<FileEditor>,
     queue: MemoryQueue,
     editor: Channel<Editor, Memory>,
 }
 
-impl Connected {
-    /// Drives `future` while delivering queued memory batches until it is ready.
+impl HostHarness {
     pub fn drive<F: Future>(&self, future: F) -> F::Output {
         self.queue.drive(future)
     }
 }
 
-pub fn connected(files: &[(&str, &str)]) -> Connected {
-    connected_resolving(files, &["src"])
+pub fn connect(files: &[(&str, &str)]) -> HostHarness {
+    connect_with_resolution(files, &["src"])
 }
 
-/// Creates a connected provider using `extensions` for import resolution and `file:///work` as its root.
-pub fn connected_resolving(files: &[(&str, &str)], extensions: &[&str]) -> Connected {
-    let (editor, provider, queue) = Memory::connected_pair::<Editor>();
+pub fn connect_with_resolution(files: &[(&str, &str)], extensions: &[&str]) -> HostHarness {
+    let (provider, editor, queue) = Memory::create_channel_pair::<Server, Editor>();
     let files = FileEditor::serve(&editor, files);
-    let provider = HostProvider::new(provider, PathResolution::new(extensions.iter().copied()))
-        .with_folders([uri("file:///work")]);
+    let provider = HostProvider::new(
+        provider.into_channel(),
+        PathResolution::new(extensions.iter().copied()),
+    )
+    .with_folders([parse_uri("file:///work")]);
 
-    Connected {
+    HostHarness {
         provider,
         files,
         queue,
-        editor,
+        editor: editor.into_channel(),
     }
 }
 
-/// Creates a connected provider serving [`FILES`] with both `src` and `ms` extensions.
-pub fn connected_with_extensions() -> Connected {
-    connected_resolving(FILES, &["src", "ms"])
+pub fn connect_with_extensions() -> HostHarness {
+    connect_with_resolution(FILES, &["src", "ms"])
 }
 
-/// Creates a provider whose editor drops every `ReadFile` responder to simulate request failure.
-pub fn connected_to_a_failing_editor()
--> (HostProvider<Memory>, MemoryQueue, Channel<Editor, Memory>) {
-    let (editor, provider, queue) = Memory::connected_pair::<Editor>();
+pub fn connect_to_failing_editor() -> (HostProvider<Memory>, MemoryQueue, Channel<Editor, Memory>) {
+    let (provider, editor, queue) = Memory::create_channel_pair::<Server, Editor>();
 
     editor.handle(|_: ReadFile, response, _next| drop(response));
 
     (
-        HostProvider::new(provider, PathResolution::new(["src"])),
+        HostProvider::new(provider.into_channel(), PathResolution::new(["src"])),
         queue,
-        editor,
+        editor.into_channel(),
     )
 }
 
-pub fn uri(value: &str) -> Uri {
+pub fn parse_uri(value: &str) -> Uri {
     Uri::parse(value).expect("a URI")
 }
 

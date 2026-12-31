@@ -1,100 +1,115 @@
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use duplex_scheduler::{Clock, TokioScheduler};
+use greybel_daemon_client::{LaunchError, ProgramLauncher};
 use greybel_documents::{PathResolution, Uri};
 use greybel_documents_fs_provider::FsProvider;
-use greybel_io::{BufferedStdout, Stdout};
+use greybel_io::{BufferedStdout, Io, Stdout, TextScreen};
 use greybel_io_terminal::TerminalStdin;
-use greybel_runtime::protocol::{LogMessage, StopNotice};
-use greybel_runtime::{Controller, Host, Io, Runtime, WorldFuture};
-use greybel_runtime_world::WorldSource;
+use greybel_runtime::protocol::{
+    Environment, GameWindowCover, HookVersionNotice, LogMessage, StopNotice,
+};
+use greybel_runtime_client::{RuntimeClient, RuntimeReport, RuntimeWorld};
 use greyhack_terminal_text::LineSplitRule;
-use scheduler::{Clock, TokioScheduler};
+use greyhack_terminal_video::FrameFeed;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use super::screen::RichTextScreen;
-use crate::report;
+use super::window::CliWindowHost;
+use crate::report::{self, HookVersionWarning};
 
-/// Process-backed runtime host providing filesystem and memory documents, terminal I/O, and debugger stop delivery.
-pub struct TerminalHost {
-    memory: Arc<BTreeMap<Uri, String>>,
-    stops: UnboundedSender<StopNotice>,
-    /// Clock and timer scheduler for programs and generated worlds.
-    scheduler: TokioScheduler,
-    world: Rc<WorldSource>,
-    split_rule: LineSplitRule,
+pub struct TerminalRuntime {
+    pub launcher: ProgramLauncher,
+    pub world: RuntimeWorld,
+    pub memory: Arc<BTreeMap<Uri, String>>,
+    pub root: Uri,
+    pub split_rule: LineSplitRule,
+    pub capture: Option<Rc<RefCell<TextScreen>>>,
+    pub feed: Option<FrameFeed>,
+    pub is_extension_active: bool,
+    pub windows: Rc<CliWindowHost>,
 }
 
-impl TerminalHost {
-    /// Starts a terminal runtime on the current `LocalSet` and returns its controller and debugger stop receiver.
-    /// Programs read `memory` before the filesystem, find their world through `world`, and split long output lines by
-    /// `split_rule`.
-    pub fn start(
-        memory: Arc<BTreeMap<Uri, String>>,
-        world: WorldSource,
-        split_rule: LineSplitRule,
-    ) -> (Controller<Self>, UnboundedReceiver<StopNotice>) {
+impl TerminalRuntime {
+    pub async fn start(
+        self,
+        environment: &Environment,
+    ) -> Result<(RuntimeClient, UnboundedReceiver<StopNotice>, Rc<Cell<bool>>), LaunchError> {
         let (stops, receiver) = mpsc::unbounded_channel();
-        let (runtime, controller) = Runtime::with_host(Self {
-            memory,
-            stops,
-            scheduler: TokioScheduler::new(),
-            world: Rc::new(world),
-            split_rule,
-        });
+        let clock: Rc<dyn Clock> = Rc::new(TokioScheduler::new());
+        let has_game_frame = Rc::new(Cell::new(false));
+        let screen = RichTextScreen::new(self.split_rule, self.capture)
+            .with_feed(self.feed, &has_game_frame);
 
-        tokio::task::spawn_local(runtime.serve());
+        screen.set_extension_active(self.is_extension_active);
+        screen.set_failure_visible(matches!(environment, Environment::Mock { .. }));
 
-        (controller, receiver)
+        let stdout: Rc<dyn Stdout> = Rc::new(BufferedStdout::new(screen, clock));
+
+        if matches!(environment, Environment::Game { .. }) {
+            stdout.use_game_frames();
+        }
+
+        let stdin = Rc::new(TerminalStdin::new(Rc::clone(&stdout)));
+        let documents =
+            FsProvider::new(PathResolution::new(Vec::<String>::new()).with_folders([self.root]))
+                .with_memory(self.memory);
+        let seed = match environment {
+            Environment::Mock { seed, .. } => Some(seed.as_ref()),
+            Environment::Game { .. } => None,
+        };
+        let runtime = RuntimeClient::start(
+            &self.launcher,
+            &self.world,
+            seed,
+            Io {
+                stdout,
+                stdin,
+                gui: self.windows,
+            },
+            documents,
+            Rc::new(TerminalReport { stops }),
+        )
+        .await?;
+
+        Ok((runtime, receiver, has_game_frame))
     }
 }
 
-impl Host for TerminalHost {
-    type Provider = FsProvider;
+struct TerminalReport {
+    stops: UnboundedSender<StopNotice>,
+}
 
-    fn provider(&self, resolution: PathResolution) -> FsProvider {
-        FsProvider::new(resolution).with_memory(Arc::clone(&self.memory))
+impl RuntimeReport for TerminalReport {
+    fn stop(&self, notice: StopNotice) {
+        let _ = self.stops.send(notice);
     }
 
-    fn io(&self) -> Io {
-        let stdout: Rc<dyn Stdout> = Rc::new(BufferedStdout::new(
-            RichTextScreen::new(self.split_rule),
-            self.clock(),
-        ));
-        let stdin = Rc::new(TerminalStdin::new(Rc::clone(&stdout)));
-
-        Io { stdout, stdin }
-    }
-
-    fn clock(&self) -> Rc<dyn Clock> {
-        Rc::new(self.scheduler.clone())
-    }
-
-    fn world(&self, seed: &str) -> WorldFuture {
-        let (source, seed, clock) = (Rc::clone(&self.world), seed.to_owned(), self.clock());
-
-        Box::pin(async move {
-            source
-                .launch_world(&seed, clock, |failure| {
-                    eprintln!("The program runs in a world of its own: {failure}.");
-                })
-                .await
-        })
-    }
-
-    fn report_stop(&self, notice: &StopNotice) {
-        let _ = self.stops.send(notice.clone());
-    }
-
-    fn report_log(&self, message: &LogMessage<'_>) {
+    fn log(&self, message: &LogMessage<'_>) {
         match &message.location {
             Some(location) => eprintln!(
                 "{}: {}",
-                report::place(&location.uri, location.line, location.character),
+                report::SourcePlace::new(&location.uri, location.line, location.character),
                 message.text
             ),
             None => eprintln!("{}", message.text),
         }
+    }
+
+    fn report_game_window_cover(&self, cover: &GameWindowCover) {
+        if let Some(note) = cover.describe() {
+            eprintln!("{note}");
+        }
+    }
+
+    fn report_hook_version(&self, notice: &HookVersionNotice<'_>) {
+        HookVersionWarning {
+            version: &notice.version,
+            target_version: &notice.target_version,
+        }
+        .report();
     }
 }

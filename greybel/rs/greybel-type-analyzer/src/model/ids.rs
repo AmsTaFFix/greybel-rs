@@ -11,6 +11,7 @@ index_type! {
     NameId: "names";
     GenericInstanceId: "specializations";
     CallContextId: "call contexts";
+    TypeNameId: "type names";
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

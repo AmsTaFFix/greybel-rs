@@ -41,21 +41,19 @@ pub(super) const HEADER: &str = "MODULES={}
 \treturn @__REQUIRE_EVAL(@MODULES[ns],ns).exports
 \tend function";
 
-/// The function or variable that builds write strings with line breaks with.
 pub(crate) fn multiline_string_helper(options: &TranspileOptions) -> &'static str {
-    match options.multiline_strings {
+    match options.multiline_string_style {
         MultilineStringStyle::Concatenation | MultilineStringStyle::Replace => LINE_BREAK,
         MultilineStringStyle::Join => MULTILINE_STRING,
     }
 }
 
-/// Definition of the multiline-string function, emitted first when any string contains a line break.
 const MULTILINE_STRING_FUNCTION: &str = "__MSTR=function(lines)
 \treturn lines.join(char(10))
 \tend function";
 
 pub(super) const MODULE: &str = "MODULES[\"__MODULE_NAME__\"]=function(r)
-\tmodule={}
+\tmodule={\"exports\":{}}
 \t\"__MODULE_CODE__\"
 \treturn module
 \tend function";
@@ -69,8 +67,8 @@ pub(crate) fn emit_multiline_string_function<'a, E: Emitter>(
     options: &TranspileOptions,
 ) -> Result<Option<String>> {
     let helper = multiline_string_helper(options);
-    let rewrites = options.multiline_strings != MultilineStringStyle::Replace
-        && LineBreakStyle::of(options, helper).rewrites()
+    let has_rewrites = options.multiline_string_style != MultilineStringStyle::Replace
+        && LineBreakStyle::from_options(options, helper).rewrites()
         && asts.any(|ast| {
             !ast.injects.is_empty()
                 || ast.literals.iter().any(|&id| {
@@ -79,11 +77,11 @@ pub(crate) fn emit_multiline_string_function<'a, E: Emitter>(
                 })
         });
 
-    if !rewrites {
+    if !has_rewrites {
         return Ok(None);
     }
 
-    match options.multiline_strings {
+    match options.multiline_string_style {
         MultilineStringStyle::Join => {
             emit_boilerplate(emitter, MULTILINE_STRING_FUNCTION, options).map(Some)
         }
@@ -138,23 +136,23 @@ impl Template {
 
     pub(super) fn fill(&self, namespace: &str, code: &Part) -> Part {
         let text = &self.text;
-        let mut out = String::with_capacity(text.len() + namespace.len() + code.text.len());
+        let mut output_text = String::with_capacity(text.len() + namespace.len() + code.text.len());
 
-        out.push_str(&text[..self.name_range.start]);
-        out.push('"');
-        out.push_str(namespace);
-        out.push('"');
-        out.push_str(&text[self.name_range.end..self.code_range.start]);
+        output_text.push_str(&text[..self.name_range.start]);
+        output_text.push('"');
+        output_text.push_str(namespace);
+        output_text.push('"');
+        output_text.push_str(&text[self.name_range.end..self.code_range.start]);
 
-        let before = out.matches('\n').count();
+        let lines_before = output_text.matches('\n').count();
 
-        out.push_str(&code.text);
-        out.push_str(&text[self.code_range.end..]);
+        output_text.push_str(&code.text);
+        output_text.push_str(&text[self.code_range.end..]);
 
-        let mut origins = vec![None; before];
+        let mut origins = vec![None; lines_before];
 
         origins.extend_from_slice(&code.origins);
 
-        Part::new(out, &origins)
+        Part::new(output_text, &origins)
     }
 }

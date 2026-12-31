@@ -1,12 +1,10 @@
 use greyhack_behaviour::NetworkKind;
 
-use crate::support::npcs_jobs::world_with;
+use crate::support::npcs_jobs::create_world_with_network;
 
-/// A person takes the mail address the game gave them, which a mission NPC's is not `surname@domain`
-/// (`NpcInfo.UpdateNpcInfo`'s `mailUserAlias`): their account is renamed with its password and mails.
 #[tokio::test]
 async fn should_rename_the_mail_account_of_a_person_with_its_mails() {
-    let (world, network) = world_with(NetworkKind::Supermarket).await;
+    let (world, network) = create_world_with_network(NetworkKind::Supermarket).await;
     let admin = world
         .modules
         .npcs
@@ -24,7 +22,7 @@ async fn should_rename_the_mail_account_of_a_person_with_its_mails() {
         .unwrap()
         .unwrap();
     let alias = format!("Alias@{}", address.split('@').nth(1).unwrap());
-    let before = world
+    let account_before = world
         .modules
         .npcs
         .mail
@@ -48,7 +46,7 @@ async fn should_rename_the_mail_account_of_a_person_with_its_mails() {
         .await
         .unwrap();
 
-    let after = world
+    let account_after = world
         .modules
         .npcs
         .mail
@@ -67,19 +65,22 @@ async fn should_rename_the_mail_account_of_a_person_with_its_mails() {
             .unwrap()
             .is_none()
     );
-    assert_eq!(after.password_hash, before.password_hash);
-    assert!(after.inbox.iter().any(|mail| mail.subject == "Hello"));
+    assert_eq!(account_after.password_hash, account_before.password_hash);
+    assert!(
+        account_after
+            .inbox
+            .iter()
+            .any(|mail| mail.subject == "Hello")
+    );
     assert_eq!(
         world.modules.npcs.mail.mail_address(admin).await.unwrap(),
         Some(alias)
     );
 }
 
-/// An NPC's mail address is its account's name unless the game gives it another (`NpcInfo.NpcInfo`,
-/// `NpcInfo.UpdateNpcInfo`).
 #[tokio::test]
 async fn should_give_an_npc_the_mail_address_of_the_name_it_keeps() {
-    let (world, network) = world_with(NetworkKind::Supermarket).await;
+    let (world, network) = create_world_with_network(NetworkKind::Supermarket).await;
     let admin = world
         .modules
         .npcs

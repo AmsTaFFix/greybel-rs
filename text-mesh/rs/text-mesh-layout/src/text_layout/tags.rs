@@ -46,7 +46,7 @@ pub(crate) struct TagState {
     pub line_height: Option<f32>,
     pub justification: Alignment,
     pub justifications: ValueStack<Alignment>,
-    pub non_breaking: bool,
+    pub no_break: bool,
     pub character_spacing: f32,
     pub mono_spacing: f32,
 }
@@ -64,7 +64,7 @@ impl TagState {
             line_height: None,
             justification: alignment,
             justifications: ValueStack::new(alignment),
-            non_breaking: false,
+            no_break: false,
             character_spacing: 0.0,
             mono_spacing: 0.0,
         }
@@ -80,7 +80,7 @@ impl TagState {
         matches!(self.justification, Alignment::Justified | Alignment::Flush)
     }
 
-    pub(crate) fn position(&mut self, x: Length, margin_width: f32) {
+    pub(crate) fn set_position(&mut self, x: Length, margin_width: f32) {
         self.x_advance = Self::resolve(x, margin_width);
     }
 
@@ -105,19 +105,19 @@ impl TagState {
             LayoutChange::LineIndentEnd => self.line_indent = 0.0,
             LayoutChange::Margin { left, right } => {
                 let width = self.width.unwrap_or(0.0);
-                let margin = |length| match length {
+                let resolve_margin = |length| match length {
                     Length::Pixels(value) => value,
                     Length::Percentage(value) => (margin_width - width) * value / 100.0,
                 };
 
                 if let Some(left) = left {
-                    let value: f32 = margin(left);
+                    let value: f32 = resolve_margin(left);
 
                     self.margin_left = if value >= 0.0 { value } else { 0.0 };
                 }
 
                 if let Some(right) = right {
-                    let value: f32 = margin(right);
+                    let value: f32 = resolve_margin(right);
 
                     self.margin_right = if value >= 0.0 { value } else { 0.0 };
                 }
@@ -146,7 +146,7 @@ impl TagState {
                 self.justifications.add(alignment);
             }
             LayoutChange::AlignEnd => self.justification = self.justifications.remove(),
-            LayoutChange::NoBreak(is_enabled) => self.non_breaking = is_enabled,
+            LayoutChange::NoBreak(is_enabled) => self.no_break = is_enabled,
         }
     }
 

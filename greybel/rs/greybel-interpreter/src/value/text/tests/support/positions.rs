@@ -28,8 +28,8 @@ impl Sample {
         self.text.units(self.encoding).slice(range).to_string()
     }
 
-    pub fn at(&self, index: usize) -> String {
-        self.text.units(self.encoding).at(index).to_string()
+    pub fn unit(&self, index: usize) -> String {
+        self.text.units(self.encoding).unit(index).to_string()
     }
 
     pub fn repeat(&self, factor: f64) -> Option<String> {

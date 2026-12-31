@@ -1,5 +1,3 @@
-//! Storage for bank accounts and their transactions.
-
 use greyhack_world_core::{Database, PersonId, Result};
 use greyhack_world_storage::sql::{FromRow, RowView, execute, fetch_all, fetch_opt, fetch_value};
 use turso::params;
@@ -29,8 +27,6 @@ impl FromRow for BankTransaction {
     }
 }
 
-/// Queries of [`Database`] for economy banks.
-/// Queries of the tables owned by this area.
 pub(crate) struct BankRepository {
     db: Database,
     computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,

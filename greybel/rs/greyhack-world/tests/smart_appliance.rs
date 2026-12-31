@@ -1,10 +1,10 @@
 use greyhack_world_smart_devices::ApplianceFailure;
 
-use crate::support::smart_appliance::appliance_and_camera;
+use crate::support::smart_appliance::create_appliance_and_camera;
 
 #[tokio::test]
 async fn should_refuse_override_values_other_than_the_models() {
-    let (world, appliance, _) = appliance_and_camera().await;
+    let (world, appliance, _) = create_appliance_and_camera().await;
 
     assert_eq!(
         world
@@ -30,7 +30,7 @@ async fn should_refuse_override_values_other_than_the_models() {
 
 #[tokio::test]
 async fn should_warn_while_the_alarm_is_on_then_break_once_it_is_off() {
-    let (world, appliance, camera) = appliance_and_camera().await;
+    let (world, appliance, camera) = create_appliance_and_camera().await;
 
     assert_eq!(
         world
@@ -63,22 +63,22 @@ async fn should_warn_while_the_alarm_is_on_then_break_once_it_is_off() {
         Ok(())
     );
 
-    let smart = world
+    let smart_appliance = world
         .modules
         .smart_devices
         .appliances
-        .smart(appliance)
+        .smart_settings(appliance)
         .await
         .unwrap()
         .unwrap();
 
-    assert!(smart.is_broken(world.handle.time_seconds()));
+    assert!(smart_appliance.is_in_recovery(world.handle.time_seconds()));
     assert_eq!(
         (
-            smart.alarm,
-            smart.power,
-            smart.temperature,
-            smart.override_enabled
+            smart_appliance.alarm,
+            smart_appliance.power,
+            smart_appliance.temperature,
+            smart_appliance.override_enabled
         ),
         (true, 0, 0, false)
     );
@@ -106,7 +106,7 @@ async fn should_warn_while_the_alarm_is_on_then_break_once_it_is_off() {
 
 #[tokio::test]
 async fn should_repair_the_appliance_a_day_after_the_accident() {
-    let (world, appliance, camera) = appliance_and_camera().await;
+    let (world, appliance, camera) = create_appliance_and_camera().await;
 
     assert_eq!(
         world
@@ -135,11 +135,11 @@ async fn should_repair_the_appliance_a_day_after_the_accident() {
             .modules
             .smart_devices
             .appliances
-            .smart(appliance)
+            .smart_settings(appliance)
             .await
             .unwrap()
             .unwrap()
-            .is_broken(world.handle.time_seconds())
+            .is_in_recovery(world.handle.time_seconds())
     );
     assert!(
         world

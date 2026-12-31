@@ -14,7 +14,7 @@ impl Inference<'_> {
             else {
                 continue;
             };
-            let ast = self.documents[site.document as usize].ast;
+            let ast = self.program.ast(site.document);
             let name = ast.name(site.node).unwrap_or("This function");
             let mut message = format!("\"{name}\" is deprecated.");
 
@@ -29,7 +29,7 @@ impl Inference<'_> {
         for (site, message) in uses {
             self.report_in(
                 site.document,
-                DiagnosticKind::Deprecated,
+                DiagnosticKind::DeprecatedUse,
                 site.node,
                 message,
             );

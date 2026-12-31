@@ -1,50 +1,44 @@
-//! Extracts game objects from native `self` values, with optional method checks.
-
 use greybel_interpreter::{Value, Vm};
 
 use super::object::{self, Access, GameObject};
 use crate::error::IntrinsicError;
 use crate::runtime::Handle;
 
-/// Extracts one [`GameObject`] payload variant from native `self`.
-/// Implemented by marker types declared in `receivers!`.
 pub(in crate::game) trait Receiver {
     type Data;
 
     fn data(object: &GameObject) -> Option<&Self::Data>;
 }
 
-/// Returns the game object behind `this` without checking a method name.
-pub(in crate::game) fn receiver<'v, R: Receiver>(vm: &'v Vm, this: &Value) -> Option<&'v R::Data> {
-    R::data(object::any(vm, this)?)
+pub(in crate::game) fn find_receiver<'v, R: Receiver>(
+    vm: &'v Vm,
+    this: &Value,
+) -> Option<&'v R::Data> {
+    R::data(object::find_object(vm, this)?)
 }
 
-/// Extracts the requested object from a game map.
-/// Wrong-class objects and type maps crash where Grey Hack dereferences a missing helper; non-game maps and non-maps return null.
-pub(in crate::game) fn receiver_or_crash<'v, R: Receiver>(
+pub(in crate::game) fn resolve_receiver<'v, R: Receiver>(
     vm: &'v Vm,
     this: &Value,
 ) -> Result<Option<&'v R::Data>, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(None);
     }
 
-    match object::any(vm, this).and_then(R::data) {
+    match object::find_object(vm, this).and_then(R::data) {
         Some(data) => Ok(Some(data)),
         None => Err(IntrinsicError::GameCrash),
     }
 }
 
-/// Returns the game object behind `this` only if its type provides `method`.
-pub(in crate::game) fn receiver_for<'v, R: Receiver>(
+pub(in crate::game) fn find_method_receiver<'v, R: Receiver>(
     vm: &'v Vm,
     this: &Value,
     method: &str,
 ) -> Option<&'v R::Data> {
-    R::data(object::this(vm, this, method)?)
+    R::data(object::find_method_object(vm, this, method)?)
 }
 
-/// Declares a marker type and payload type for each [`GameObject`] variant.
 macro_rules! receivers {
     ($($marker:ident => $data:ty, $pattern:pat => $payload:expr;)*) => {
         $(
@@ -84,6 +78,7 @@ receivers! {
     DebugLibrary  => Handle,           GameObject::DebugLibrary(library) => library;
     SmartAppliance => Handle,          GameObject::SmartAppliance(appliance) => appliance;
     TrafficNet    => Handle,           GameObject::TrafficNet(traffic) => traffic;
+    Gui           => u64,              GameObject::Gui(serial) => serial;
     AdminNetwork  => String,           GameObject::AdminNetwork(public_ip) => public_ip;
     AdminComputer => object::ComputerAddress, GameObject::AdminComputer(address) => address;
 }

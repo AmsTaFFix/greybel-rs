@@ -1,23 +1,20 @@
 using System;
 using GreyHackTestSupport.Plugin.Bridge.Game;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Fixtures;
 
-/// <summary>Controls smart appliances on the player's network.</summary>
 internal sealed class ApplianceFixture(Player player, ClockFixture clock)
 {
-    /// <summary>Relocks override settings for the smart appliance at <c>request.LocalIp</c>.</summary>
     public Reply LockAppliance(LockApplianceRpc request)
     {
         Computer appliance = player.GetLanComputer(request.LocalIp);
 
         GameField.ApplianceOverrideSettings.SetValue(appliance.GetConfigOS(), false);
         Database.Singleton.SyncConfigOS(appliance);
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 
-    /// <summary>Breaks an appliance or puts its next valid override inside the accident window.</summary>
     public Reply Configure(ConfigureApplianceRpc request)
     {
         SmartAppliance appliance = player.GetLanComputer(request.LocalIp) as SmartAppliance;
@@ -53,6 +50,6 @@ internal sealed class ApplianceFixture(Player player, ClockFixture clock)
         }
 
         Database.Singleton.SyncConfigOS(appliance);
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 }

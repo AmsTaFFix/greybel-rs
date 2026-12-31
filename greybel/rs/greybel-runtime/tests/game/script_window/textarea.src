@@ -1,0 +1,11 @@
+window = create_window("textarea", 360, 300)
+text = []
+for line in range(1, 12)
+	text.push("Text area line " + line)
+end for
+window.add_textarea("long", text.join(char(10)), 4)
+window.add_textarea("empty", "", 3)
+window.show
+while true
+	window.wait_event
+end while

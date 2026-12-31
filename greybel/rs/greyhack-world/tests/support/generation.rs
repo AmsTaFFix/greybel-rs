@@ -1,13 +1,12 @@
-use greyhack_behaviour::{NetworkKind, WorldSeed, kind_for_ip};
+use greyhack_behaviour::{NetworkKind, WorldSeed, derive_kind_for_ip};
 use greyhack_world::World;
 use greyhack_world_core::{ComputerId, RouterId};
 use greyhack_world_creation::NetworkOptions;
 
-/// A public address the world gives network kind `kind` (`IpGenerator.GetNetworkType`).
 pub fn address_for_kind(seed: &WorldSeed, kind: NetworkKind) -> String {
     (1..=u16::MAX)
         .map(|n| format!("8.8.{}.{}", n >> 8, n & 0xff))
-        .find(|address| kind_for_ip(seed, address) == kind)
+        .find(|address| derive_kind_for_ip(seed, address) == kind)
         .unwrap_or_else(|| panic!("no test address for {kind:?}"))
 }
 
@@ -34,7 +33,7 @@ pub async fn add_typed_network(
         .core
         .networks
         .topology
-        .devices(router)
+        .list_devices(router)
         .await
         .unwrap()[0];
 

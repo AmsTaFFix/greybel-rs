@@ -1,3 +1,3 @@
-# cargo insta test runs the tests with cargo-nextest (insta's "auto" picks cargo test).
+# insta's "auto" picks cargo test, not nextest.
 test:
   runner: nextest

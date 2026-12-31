@@ -18,9 +18,9 @@ print greet("Ada", 1) // Hello, Ada (1)
 
 - `@description` is the description, when the comment doesn't start with it.
 - `@example` shows code, on its line and the lines after it.
-- `@param {Type} name text` (also `@params`) types and describes a parameter.
+- `@param {Type} name text` (also `@params`) types and describes a parameter. `Type` can be a map used as a class, also one an imported module exports: `SaveSlots` or `save_slots.SaveSlots` after `#import save_slots from "save_slots.src"`.
 - `@returns {Type} text` (also `@return`) types and describes the result.
-- `@template T` names a type parameter, used in other tags as `T`: `@param {list<T>} items` and `@returns {T}` make the result's type follow the argument's.
+- `@template T` names a type parameter, used in other tags as `T`: `@param {list<T>} items` and `@returns {T}` make the result's type follow the argument's. A single capital letter, or a name used in more than one tag, is a type parameter also without `@template`.
 - `@deprecated text` marks the function as no longer to be used. Each call is reported with the text, and editors show it struck through.
 - `@mutates name` says the function adds to the list or map passed as `name`, so the caller's variable gets the added item types. Without a name it means `self`.
 
@@ -36,6 +36,8 @@ names = []
 add(names, "Ada")
 print names.len // 1
 ```
+
+Tags without effect are reported as `invalid-annotation`: a type name that names nothing, a `@param` for a name that isn't a parameter, and `@param` or `@returns` in a comment that isn't directly above a function.
 
 ## Types
 

@@ -2,11 +2,16 @@ using GreyHackTestSupport.Setup;
 
 namespace GreyHackTestSupport.Game;
 
-/// <summary>Game run settings: work location, BepInEx version, ports (0 selects a free port), and boot timeout.</summary>
 internal sealed record GameOptions(
     WorkFolder WorkFolder,
     BepInExMajor Major,
     int Port,
     int TestPort,
-    TimeSpan Timeout
+    TimeSpan Timeout,
+    GameDisplay Display,
+    /// <summary>
+    /// Names as greyhack-setup's <c>--features</c> takes them; an empty list enables none, and null retains the
+    /// message hook's setting.
+    /// </summary>
+    IReadOnlyList<string>? Features
 );

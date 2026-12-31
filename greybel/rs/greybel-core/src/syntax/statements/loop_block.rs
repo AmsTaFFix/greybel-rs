@@ -30,7 +30,7 @@ impl<L: LoopNode> PendingLoop<L> {
     pub fn open(parser: &mut Parser<'_>, node: NodeId) {
         parser.attach_pending_comments(node);
 
-        let body = parser.stream.nodes.list_buffer();
+        let body = parser.stream.nodes.take_list_buffer();
 
         parser.stream.blocks.push(Self::new(node, body));
         parser.stream.scopes.enter_loop(node);

@@ -85,8 +85,12 @@ impl PatternError {
 }
 
 impl fmt::Display for PatternError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "parsing \"{}\" - {}", self.source_text, self.reason)
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "parsing \"{}\" - {}",
+            self.source_text, self.reason
+        )
     }
 }
 

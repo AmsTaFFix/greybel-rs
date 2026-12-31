@@ -1,13 +1,5 @@
 #![deny(clippy::await_holding_refcell_ref)]
 
-//! The Grey Hack player domain: account and network lookups, directory and library loading,
-//! capture-the-flag accounts and events, procedural-mission offers, and third-strike game over.
-//!
-//! [`PlayerModule`] registers the CTF schema, services, and the guild-strike subscriber. The
-//! composition root registers [`routes::register`] for its concrete world. Public entities,
-//! object handles, failures, and services are re-exported at the crate root; the CTF repository
-//! remains private to the domain.
-
 pub mod model;
 pub mod objects;
 pub mod routes;
@@ -28,16 +20,11 @@ pub use services::{
 };
 use storage::CtfRepository;
 
-/// Player-facing services built from core and every lower domain they use.
 #[derive(Clone)]
 pub struct PlayerModule {
-    /// Player account, router, folder, library, mail, and CTF lookups.
     pub player: Rc<PlayerService>,
-    /// CTF accounts, events, participation, completion, and ratings.
     pub ctf: Rc<Ctf>,
-    /// Procedural-mission acceptance and contract delivery.
     pub mission_offers: Rc<MissionOfferService>,
-    /// Third-strike removal of the player and their world state.
     pub game_over: Rc<GameOver>,
 }
 
@@ -46,9 +33,9 @@ impl PlayerModule {
         let world: &WorldRef = registry.world();
         let ctf = Rc::new(Ctf::new(
             Rc::new(CtfRepository::new(world.db().clone())),
-            registry.get(),
-            registry.get(),
-            registry.get(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
         ));
 
         Self {
@@ -56,15 +43,14 @@ impl PlayerModule {
             ctf: ctf.clone(),
             mission_offers: Rc::new(MissionOfferService::new(
                 world,
-                registry.get(),
-                registry.get(),
-                registry.get(),
+                registry.request(),
+                registry.request(),
+                registry.request(),
             )),
             game_over: Rc::new(GameOver::new(world, registry)),
         }
     }
 
-    /// Returns the player schema in CTF table creation order.
     #[must_use]
     pub fn schema() -> DomainSchema {
         DomainSchema::new(<Self as Module>::NAME, [storage::schema::ctf::GROUP])

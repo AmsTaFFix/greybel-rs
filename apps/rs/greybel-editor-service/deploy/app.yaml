@@ -1,6 +1,3 @@
-# DigitalOcean App Platform spec: doctl apps update <app-id> --spec apps/rs/greybel-editor-service/deploy/app.yaml
-# Replace the existing app's spec to keep its address. Set DATABASE_URL in the console as an encrypted variable,
-# or bind the managed database: DATABASE_URL: ${<database-component>.DATABASE_URL}.
 name: editor
 services:
   - name: greybel-editor-service
@@ -8,7 +5,7 @@ services:
       repo: ayecue/greybel-rs
       branch: main
       deploy_on_push: false
-    source_dir: apps/rs/greybel-editor-service
+    source_dir: /
     dockerfile_path: apps/rs/greybel-editor-service/Dockerfile
     http_port: 8080
     instance_count: 1

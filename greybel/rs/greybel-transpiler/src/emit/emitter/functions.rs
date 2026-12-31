@@ -10,54 +10,58 @@ use crate::error::Result;
 pub(crate) trait EmitFunctions: Emitter {
     fn emit_deferred_functions(
         &mut self,
-        s: &mut EmitState<'_>,
+        state: &mut EmitState<'_>,
         functions: &[NodeId],
     ) -> Result<()> {
         for &function in functions {
-            let NodeKind::Function(node) = s.kind(function) else {
+            let NodeKind::Function(node) = state.kind(function) else {
                 continue;
             };
 
-            s.eol();
-            self.emit_function_body(s, node)?;
-            s.keyword(Keyword::EndFunction);
+            state.push_eol();
+            self.emit_function_body(state, node)?;
+            state.push_keyword(Keyword::EndFunction);
         }
 
         Ok(())
     }
 
-    fn emit_function_body(&mut self, s: &mut EmitState<'_>, node: &Function) -> Result<()> {
-        self.emit_expression_defaults(s, node)?;
+    fn emit_function_body(&mut self, state: &mut EmitState<'_>, node: &Function) -> Result<()> {
+        self.emit_expression_defaults(state, node)?;
 
-        self.emit_body(s, s.ast().list(node.body))
+        self.emit_body(state, state.ast().list(node.body))
     }
 
-    fn emit_expression_defaults(&mut self, s: &mut EmitState<'_>, node: &Function) -> Result<()> {
-        for &parameter in s.ast().list(node.parameters) {
-            let Some(assignment) = s.expression_default(parameter) else {
+    fn emit_expression_defaults(
+        &mut self,
+        state: &mut EmitState<'_>,
+        node: &Function,
+    ) -> Result<()> {
+        for &parameter in state.ast().list(node.parameters) {
+            let Some(assignment) = state.expression_default(parameter) else {
                 continue;
             };
 
-            self.begin_line(s);
-            s.keyword(Keyword::If);
-            s.push(" ");
-            s.push(UnaryOp::AddressOf.as_str());
-            self.emit(s, assignment.variable, EmitFlags::default())?;
-            s.push_fmt(format_args!(
+            self.begin_line(state);
+            state.push_keyword(Keyword::If);
+            state.push(" ");
+            state.push(UnaryOp::AddressOf.as_str());
+            self.emit(state, assignment.variable, EmitFlags::default())?;
+            state.push_fmt(format_args!(
                 "{0}{1}{0}{NULL} ",
                 Self::INFIX_PADDING,
                 BinaryOp::Equal.as_str()
             ));
-            s.keyword(Keyword::Then);
-            s.push(" ");
-            self.emit(s, assignment.variable, EmitFlags::default())?;
-            s.push_fmt(format_args!(
+            state.push_keyword(Keyword::Then);
+            state.push(" ");
+            self.emit(state, assignment.variable, EmitFlags::default())?;
+            state.push_fmt(format_args!(
                 "{0}{1}{0}",
                 Self::INFIX_PADDING,
                 Punct::Assign
             ));
-            self.emit(s, assignment.init, EmitFlags::default())?;
-            s.eol();
+            self.emit(state, assignment.init, EmitFlags::default())?;
+            state.push_eol();
         }
 
         Ok(())
@@ -65,61 +69,67 @@ pub(crate) trait EmitFunctions: Emitter {
 
     fn emit_name(
         &mut self,
-        s: &mut EmitState<'_>,
+        state: &mut EmitState<'_>,
         id: NodeId,
         node: &Identifier,
         flags: EmitFlags,
     ) -> Result<()> {
-        self.emit_identifier(s, node, flags)?;
-        self.emit_written_type(s, id);
+        self.emit_identifier(state, node, flags)?;
+        self.emit_written_type(state, id);
 
         Ok(())
     }
 
-    fn emit_templates(&mut self, s: &mut EmitState<'_>, function: NodeId) {
-        if let Some(names) = s.written_templates(function) {
-            s.push_fmt(format_args!("<{names}>"));
+    fn emit_templates(&mut self, state: &mut EmitState<'_>, function: NodeId) {
+        if let Some(template_text) = state.written_templates(function) {
+            state.push_fmt(format_args!("<{template_text}>"));
         }
     }
 
-    fn emit_return_type(&mut self, s: &mut EmitState<'_>, function: NodeId) {
-        if let Some(ty) = s.written_returns(function) {
-            s.push_fmt(format_args!(": {ty}"));
+    fn emit_return_type(&mut self, state: &mut EmitState<'_>, function: NodeId) {
+        if let Some(return_type) = state.written_returns(function) {
+            state.push_fmt(format_args!(": {return_type}"));
         }
     }
 
     fn emit_arrow(
         &mut self,
-        s: &mut EmitState<'_>,
+        state: &mut EmitState<'_>,
         node: &Function,
         flags: EmitFlags,
     ) -> Result<()> {
-        s.punct(Punct::LParen);
+        state.push_punct(Punct::LParen);
 
-        for (index, &parameter) in s.ast().list(node.parameters).to_vec().iter().enumerate() {
+        for (index, &parameter) in state
+            .ast()
+            .list(node.parameters)
+            .to_vec()
+            .iter()
+            .enumerate()
+        {
             if index > 0 {
-                s.push(Self::ARGUMENT_SEPARATOR);
+                state.push(Self::ARGUMENT_SEPARATOR);
             }
 
-            self.emit(s, parameter, EmitFlags::default())?;
+            self.emit(state, parameter, EmitFlags::default())?;
         }
 
-        s.punct(Punct::RParen);
-        s.push(" ");
-        s.punct(Punct::Arrow);
+        state.push_punct(Punct::RParen);
+        state.push(" ");
+        state.push_punct(Punct::Arrow);
 
         if node.arrow == Some(ArrowBody::Expression) {
-            let body = s.ast().list(node.body);
+            let body = state.ast().list(node.body);
 
             if let Some(&statement) = body.first()
                 && let NodeKind::Return(Return {
                     argument: Some(argument),
-                }) = s.kind(statement)
+                }) = state.kind(statement)
             {
                 let argument = *argument;
 
-                s.push(" ");
-                self.emit(s, argument, EmitFlags::default())?;
+                state.push(" ");
+                self.emit(state, argument, EmitFlags::default())?;
             }
 
             return Ok(());
@@ -129,7 +139,7 @@ pub(crate) trait EmitFunctions: Emitter {
             return Ok(());
         }
 
-        self.emit_arrow_body(s, node)
+        self.emit_arrow_body(state, node)
     }
 }
 

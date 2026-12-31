@@ -4,12 +4,17 @@ use crate::support::parse;
 fn should_take_the_rest_of_the_line_as_the_statement() {
     let sources = ["x = 1 2", "x = fooand true", "return 1 2", "x = 1; y = 2"];
 
-    let [two_values, glued_operator, two_returns, separated] = sources.map(parse);
+    let [
+        two_values,
+        unspaced_operator,
+        two_returns,
+        semicolon_separated,
+    ] = sources.map(parse);
 
     assert!(two_values.is_err());
-    assert!(glued_operator.is_err());
+    assert!(unspaced_operator.is_err());
     assert!(two_returns.is_err());
-    assert!(separated.is_ok());
+    assert!(semicolon_separated.is_ok());
 }
 
 #[test]

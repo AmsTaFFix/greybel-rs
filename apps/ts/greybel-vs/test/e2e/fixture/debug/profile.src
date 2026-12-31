@@ -1,0 +1,2 @@
+mode = #envar MODE
+print(mode)

@@ -19,11 +19,13 @@ isText=function(value)
 return value isa string
 end function
 Box={}
+Box.__classID="Box"
 Box.grow=function(by)
 self.size=self.size+by
 return self
 end function
 Box.constructor=function
+if self.__classID then self.classID=self.__classID
 self.size=1
 return self
 end function
@@ -50,11 +52,13 @@ O=function(Q)
 return Q isa string
 end function
 P={}
+P.__classID="Box"
 P.grow=function(Y)
 self.size=self.size+Y
 return self
 end function
 P.constructor=function
+if self.__classID then self.classID=self.__classID
 self.size=1
 return self
 end function
@@ -83,11 +87,13 @@ isText = function(value)
 	return value isa string
 end function
 Box = {}
+Box.__classID = "Box"
 Box.grow = function(by)
 	self.size += by
 	return self
 end function
 Box.constructor = function
+	if self.__classID then self.classID = self.__classID
 	self.size = 1
 	return self
 end function

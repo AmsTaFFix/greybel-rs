@@ -24,10 +24,15 @@ fn should_combine_isa_with_other_levels() {
         "x = not a isa b",
     ];
 
-    let [parenthesized, comparison, and, not] = sources.map(parse);
+    let [
+        parenthesized_result,
+        comparison_result,
+        and_result,
+        not_result,
+    ] = sources.map(parse);
 
-    assert!(parenthesized.is_ok());
-    assert!(comparison.is_ok());
-    assert!(and.is_ok());
-    assert!(not.is_ok());
+    assert!(parenthesized_result.is_ok());
+    assert!(comparison_result.is_ok());
+    assert!(and_result.is_ok());
+    assert!(not_result.is_ok());
 }

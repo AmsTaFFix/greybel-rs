@@ -1,0 +1,185 @@
+/* Colors of Grey Hack's code editor. */
+:root {
+  --background: #040719;
+  --surface: #0b1030;
+  --border: #1e2652;
+  --text: #e6e8f0;
+  --muted: #9aa0b8;
+  --accent: #42c8ef;
+  --keyword: #f92672;
+  --string: #dadb69;
+
+  color-scheme: dark;
+}
+
+html,
+body {
+  margin: 0;
+  color: var(--text);
+  background: var(--background);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  line-height: 1.5;
+}
+
+#home {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 48px 24px 32px;
+}
+
+a {
+  color: var(--accent);
+}
+
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 40px;
+}
+
+.hero h1 {
+  margin: 0;
+  font-size: 2.5rem;
+  letter-spacing: 0.02em;
+}
+
+.hero p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 1.1rem;
+}
+
+h2 {
+  margin: 0 0 16px;
+  color: var(--keyword);
+  font-size: 1.1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+section {
+  margin-bottom: 40px;
+}
+
+.resources,
+.products {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 16px;
+}
+
+/* Prevents open release notes from stretching other cards. */
+.products {
+  align-items: start;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.card h3 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.card p {
+  margin: 0;
+}
+
+.resource {
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color 0.15s,
+    transform 0.15s;
+}
+
+.resource:hover,
+.resource:focus-visible {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+
+.resource .action {
+  margin-top: auto;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.product > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.version {
+  color: var(--string);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  text-decoration: none;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: auto;
+}
+
+.note {
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+details summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.notes {
+  max-height: 260px;
+  margin-top: 8px;
+  overflow-y: auto;
+  font-size: 0.9rem;
+}
+
+.notes h1,
+.notes h2,
+.notes h3 {
+  margin: 12px 0 4px;
+  color: var(--text);
+  font-size: 1rem;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.notes ul {
+  padding-left: 20px;
+}
+
+.notes code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.9rem;
+}

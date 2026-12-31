@@ -5,10 +5,8 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>GreyHackTestSupport.Plugin</RootNamespace>
     <AssemblyName>GreyHackTestSupport</AssemblyName>
-    <!-- PluginInfo.PLUGIN_VERSION, from the version (../../Directory.Build.targets). -->
     <PluginInfoNamespace>GreyHackTestSupport.Plugin</PluginInfoNamespace>
   </PropertyGroup>
-  <!-- One build per BepInEx major, as the message hook: Debug-BepInEx5 (or Debug), Debug-BepInEx6 (defines BEPINEX6). -->
   <PropertyGroup>
     <Configurations>Debug;Debug-BepInEx5;Debug-BepInEx6</Configurations>
   </PropertyGroup>
@@ -29,6 +27,18 @@
     <ProjectReference Include="..\..\greyhack-message-hook\src\GreyHackMessageHook.csproj" />
     <Reference Include="Assembly-CSharp">
       <HintPath>$(GreyHackManagedPath)/Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="OSA">
+      <HintPath>$(GreyHackManagedPath)/OSA.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(GreyHackManagedPath)/UnityEngine.UI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Unity.TextMeshPro">
+      <HintPath>$(GreyHackManagedPath)/Unity.TextMeshPro.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>

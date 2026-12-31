@@ -1,5 +1,3 @@
-//! Base script object handles and their game identity rules.
-
 use std::any::Any;
 
 use greyhack_world_programs::protocol::ObjectId;
@@ -10,24 +8,22 @@ use greyhack_world_programs::{
 
 use crate::{ComputerId, NodeId, RouterId, WorldError};
 
-/// Object table used by computer-based program trees.
 pub type ObjectTable = TreeObjects<ComputerId>;
 
-/// Computer and user credentials for an object (`HelperValComputer`).
+/// Grey Hack `HelperValComputer`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Access {
     pub computer: ComputerId,
     pub user: String,
-    /// Marks FTP access, which exposes fewer methods.
+    /// FTP access exposes fewer methods.
     pub ftp: bool,
-    /// Public address of the computer the player came from (`HelperValComputer.prevBounceIP`).
+    /// The computer the player came from (`HelperValComputer.prevBounceIP`).
     pub prev_ip: String,
-    /// Number of connections between the player's computer and this one
-    /// (`HelperValComputer.numBounces`).
+    /// Connections between the player's computer and this one (`HelperValComputer.numBounces`).
     pub bounces: u32,
 }
 
-/// File `node` accessed as `access`, with its last observed `path` (`HelperValFile.pathFile`).
+/// `path` is the last observed path (`HelperValFile.pathFile`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FileRef {
     pub access: Access,
@@ -35,21 +31,16 @@ pub struct FileRef {
     pub path: String,
 }
 
-/// Whether computer access also has shell methods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccessKind {
-    /// Shell access.
     Shell,
-    /// Computer-only access.
     Computer,
 }
 
-/// Shell or computer access, which share one game identity (`HelperScript.AddComputer`).
+/// Shell and computer registrations share one game identity (`HelperScript.AddComputer`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccessHandle {
-    /// Computer and user credentials.
     pub access: Access,
-    /// Methods exposed by this registration.
     pub kind: AccessKind,
 }
 
@@ -57,10 +48,10 @@ impl Handle<ComputerId> for AccessHandle {
     const CLASS: ObjectClass = ObjectClass::Computer;
 
     fn identity(&self) -> ObjectIdentity {
-        ObjectIdentity::of(Self::CLASS, &self.access)
+        ObjectIdentity::from_value(Self::CLASS, &self.access)
     }
 
-    fn same_identity(&self, other: &dyn Any) -> bool {
+    fn has_same_identity(&self, other: &dyn Any) -> bool {
         other
             .downcast_ref::<Self>()
             .is_some_and(|other| self.access == other.access)
@@ -70,12 +61,12 @@ impl Handle<ComputerId> for AccessHandle {
         Some(ObjectReach::Computer(self.access.computer))
     }
 
-    fn replaces(&self) -> bool {
+    fn is_replacement(&self) -> bool {
         self.kind == AccessKind::Shell
     }
 }
 
-/// Reverse-shell client shell, with one object per process (`Shell.reversePID`).
+/// One object per process (`Shell.reversePID`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ReverseShellHandle(pub Access, pub u32);
 
@@ -83,10 +74,10 @@ impl Handle<ComputerId> for ReverseShellHandle {
     const CLASS: ObjectClass = ObjectClass::Shell;
 
     fn identity(&self) -> ObjectIdentity {
-        ObjectIdentity::of(Self::CLASS, self)
+        ObjectIdentity::from_value(Self::CLASS, self)
     }
 
-    fn same_identity(&self, other: &dyn Any) -> bool {
+    fn has_same_identity(&self, other: &dyn Any) -> bool {
         other.downcast_ref::<Self>() == Some(self)
     }
 
@@ -95,7 +86,6 @@ impl Handle<ComputerId> for ReverseShellHandle {
     }
 }
 
-/// File object handle.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FileHandle(pub FileRef);
 
@@ -103,10 +93,10 @@ impl Handle<ComputerId> for FileHandle {
     const CLASS: ObjectClass = ObjectClass::File;
 
     fn identity(&self) -> ObjectIdentity {
-        ObjectIdentity::of(Self::CLASS, self)
+        ObjectIdentity::from_value(Self::CLASS, self)
     }
 
-    fn same_identity(&self, other: &dyn Any) -> bool {
+    fn has_same_identity(&self, other: &dyn Any) -> bool {
         other.downcast_ref::<Self>() == Some(self)
     }
 
@@ -115,7 +105,6 @@ impl Handle<ComputerId> for FileHandle {
     }
 }
 
-/// Router object handle.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RouterHandle(pub RouterId);
 
@@ -123,10 +112,10 @@ impl Handle<ComputerId> for RouterHandle {
     const CLASS: ObjectClass = ObjectClass::Router;
 
     fn identity(&self) -> ObjectIdentity {
-        ObjectIdentity::of(Self::CLASS, self)
+        ObjectIdentity::from_value(Self::CLASS, self)
     }
 
-    fn same_identity(&self, other: &dyn Any) -> bool {
+    fn has_same_identity(&self, other: &dyn Any) -> bool {
         other.downcast_ref::<Self>() == Some(self)
     }
 
@@ -135,23 +124,14 @@ impl Handle<ComputerId> for RouterHandle {
     }
 }
 
-/// Typed base-object lookup on a connection's object table.
 pub trait ObjectTableExt {
-    /// Returns file access.
     fn file(&self, id: ObjectId) -> RouteResult<FileRef, WorldError>;
-    /// Returns mutable file access for path updates.
     fn file_mut(&mut self, id: ObjectId) -> RouteResult<FileRef, WorldError>;
-    /// Replaces file access after a synchronous path update.
     fn set_file(&mut self, id: ObjectId, file: FileRef) -> RouteResult<(), WorldError>;
-    /// Returns router identity.
     fn router(&self, id: ObjectId) -> RouteResult<RouterId, WorldError>;
-    /// Returns shell access, including reverse shells.
     fn shell(&self, id: ObjectId) -> RouteResult<Access, WorldError>;
-    /// Returns a reverse shell's access and client process.
     fn reverse_shell(&self, id: ObjectId) -> RouteResult<ReverseShellHandle, WorldError>;
-    /// Returns computer access from either a computer object or a shell.
     fn computer(&self, id: ObjectId) -> RouteResult<Access, WorldError>;
-    /// Returns the computer and user access for a script session.
     fn session(&self, id: ObjectId) -> RouteResult<Access, WorldError>;
 }
 

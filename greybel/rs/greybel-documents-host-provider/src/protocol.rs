@@ -1,3 +1,7 @@
-//! Client-side documents protocol bindings used by language-server host providers.
+pub mod client {
+    pub use crate::bindings::documents_client::*;
+}
 
-duplex_core::include_protocol!("$PROTOCOLS/documents", major = 1, role = client);
+pub mod provider {
+    pub use crate::bindings::documents_provider::*;
+}

@@ -16,9 +16,7 @@ static SPRITES: LazyLock<SpriteSheet> = LazyLock::new(|| {
         .expect("the test setup's sprite sheet")
 });
 
-/// The meshes TMP drew every case with through the test setup, with its fonts and the atlases Unity baked, which the
-/// reference project draws with too.
-pub fn reference() -> MeshReference<'static> {
+pub fn create_reference() -> MeshReference<'static> {
     let setup = text_mesh_test_support::setup();
 
     MeshReference {

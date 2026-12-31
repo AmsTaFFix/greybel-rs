@@ -1,18 +1,23 @@
 use greybel_symbols::contextual_keywords::{
-    CONSTRUCTOR, CREATE, EXTENDS, IMPLEMENTS, PRIVATE, STATIC,
+    CLASS, CONSTRUCTOR, CREATE, EXTENDS, IMPLEMENTS, PRIVATE, STATIC,
 };
-use greybel_symbols::names::SELF;
+use greybel_symbols::names::{CLASS_ID, CLASS_ID_FIELD, SELF, SUPER};
 use rustc_hash::FxHashSet;
 
-use crate::ast::{AstNode, DumpContext, NodeFieldContainer, NodeId, NodeKind, NodeList, NodeStore};
+use super::Export;
+use crate::ast::{
+    AstNode, DescendantIter, DumpContext, NodeFieldContainer, NodeId, NodeKind, NodeList,
+    NodeStore, TextSpan,
+};
 use crate::diagnostics::GreybelDiagnostic;
 use crate::error::ParseResult;
-use crate::lexer::{Keyword, Punct, is_identifier_start};
-use crate::parser::{Expect, ExprContext, KeywordStatement, Parser, PendingBlock};
+use crate::lexer::{Keyword, Lexer, Punct};
+use crate::parser::{Expectation, ExprContext, KeywordStatement, Parser, PendingBlock};
 use crate::position::Span;
 use crate::syntax::{
-    Assignment, Call, Function, Identifier, IdentifierKind, Invalid, Map, Member, Parenthesis,
-    Return, Unary, UnaryOp, Unknown,
+    Assignment, Call, Function, Identifier, IdentifierKind, If, IfClause, IfClauseKind,
+    InvalidCodeExpression, Literal, LiteralValue, Map, Member, Parenthesis, Return, Unary, UnaryOp,
+    UnknownExpression,
 };
 
 #[derive(Debug, Clone, PartialEq, NodeFieldContainer)]
@@ -25,6 +30,14 @@ pub struct Class {
     pub members: Vec<ClassMember>,
     pub body: NodeList,
     pub constructor: Option<WrittenConstructor>,
+    pub is_anonymous: bool,
+    pub has_export: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ClassForm {
+    is_anonymous: bool,
+    has_export: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,15 +70,15 @@ impl AstNode for Class {
 }
 
 impl Class {
-    pub(crate) fn open(parser: &mut Parser<'_>) -> ParseResult<()> {
-        let start = parser.token().span();
+    pub(crate) fn open(parser: &mut Parser<'_>, export: Option<Span>) -> ParseResult<()> {
+        let start = export.unwrap_or_else(|| parser.token().span());
 
         parser.advance()?;
 
         let name = parser.parse_expr_with(
             None,
             ExprContext {
-                as_lval: true,
+                is_lvalue: true,
                 statement_start: false,
             },
         )?;
@@ -76,6 +89,90 @@ impl Class {
             parser.report_at(GreybelDiagnostic::ClassName, span)?;
         }
 
+        Self::open_body(
+            parser,
+            start,
+            name,
+            ClassForm {
+                is_anonymous: false,
+                has_export: export.is_some(),
+            },
+        )
+    }
+
+    pub(crate) fn open_anonymous(parser: &mut Parser<'_>, export: Option<Span>) -> ParseResult<()> {
+        let start = export.unwrap_or_else(|| parser.token().span());
+        let target = parser.parse_expr_with(
+            None,
+            ExprContext {
+                is_lvalue: true,
+                statement_start: false,
+            },
+        )?;
+
+        Assignment::check_target(parser, target)?;
+
+        let is_name = matches!(
+            parser.stream.nodes.get(target).kind,
+            NodeKind::Identifier(_)
+        );
+
+        if export.is_some() && !is_name {
+            let span = parser.span_from(&start);
+
+            parser.raise_at(GreybelDiagnostic::ExportWithoutAssignment, span)?;
+        }
+
+        parser.require(Expectation::Punct(Punct::Assign), None)?;
+
+        if !Self::is_at_word(parser, CLASS) {
+            let span = parser.token().span();
+
+            return parser.raise_at(GreybelDiagnostic::ClassExpression, span);
+        }
+
+        parser.advance()?;
+
+        Self::open_body(
+            parser,
+            start,
+            target,
+            ClassForm {
+                is_anonymous: true,
+                has_export: export.is_some() && is_name,
+            },
+        )
+    }
+
+    pub(crate) fn is_at_expression(parser: &Parser<'_>) -> bool {
+        if !Self::is_at_word(parser, CLASS) {
+            return false;
+        }
+
+        let after =
+            parser.source()[parser.token().span().end as usize..].trim_start_matches([' ', '\t']);
+        let is_word = |word: &str| {
+            after.strip_prefix(word).is_some_and(|tail| {
+                !tail
+                    .bytes()
+                    .next()
+                    .is_some_and(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            })
+        };
+
+        after.is_empty()
+            || after.starts_with(['\n', '\r'])
+            || after.starts_with("//")
+            || is_word(EXTENDS)
+            || is_word(IMPLEMENTS)
+    }
+
+    fn open_body(
+        parser: &mut Parser<'_>,
+        start: Span,
+        name: NodeId,
+        form: ClassForm,
+    ) -> ParseResult<()> {
         let base = if Self::is_at_word(parser, EXTENDS) {
             parser.advance()?;
 
@@ -100,7 +197,7 @@ impl Class {
                 implements.push(parser.token().span());
                 parser.advance()?;
 
-                if !parser.consume(Expect::Punct(Punct::Comma))? {
+                if !parser.consume(Expectation::Punct(Punct::Comma))? {
                     break;
                 }
             }
@@ -116,6 +213,8 @@ impl Class {
                 members: Vec::new(),
                 body: NodeList::EMPTY,
                 constructor: None,
+                is_anonymous: form.is_anonymous,
+                has_export: form.has_export,
             },
             start.open(),
         );
@@ -127,9 +226,10 @@ impl Class {
             name,
             base,
             implements,
+            form,
             names: FxHashSet::default(),
-            private: FxHashSet::default(),
-            statics: FxHashSet::default(),
+            private_names: FxHashSet::default(),
+            static_names: FxHashSet::default(),
             methods: FxHashSet::default(),
             body: Vec::new(),
         });
@@ -141,11 +241,11 @@ impl Class {
         let (mut private, mut is_static) = (false, false);
 
         loop {
-            if !private && Self::is_at_word(parser, PRIVATE) && Self::is_followed_by_name(parser) {
+            if !private && Self::is_at_word(parser, PRIVATE) && Self::has_following_name(parser) {
                 private = true;
             } else if !is_static
                 && Self::is_at_word(parser, STATIC)
-                && Self::is_followed_by_name(parser)
+                && Self::has_following_name(parser)
             {
                 is_static = true;
             } else {
@@ -160,11 +260,19 @@ impl Class {
             return Self::reject_line(parser, start);
         };
         let name = identifier.name(parser.source()).to_owned();
+
+        if let Some(id_name) = [CLASS_ID, CLASS_ID_FIELD]
+            .into_iter()
+            .find(|&id_name| id_name == name)
+        {
+            parser.report_at(GreybelDiagnostic::ClassIdMember { name: id_name }, start)?;
+        }
+
         let after = parser.source()[start.end as usize..].trim_start_matches([' ', '\t']);
         let method = after.starts_with('(');
-        let assigns = after.starts_with('=') && !after.starts_with("==");
+        let is_assignment = after.starts_with('=') && !after.starts_with("==");
 
-        if !method && !assigns {
+        if !method && !is_assignment {
             return Self::reject_line(parser, start);
         }
 
@@ -174,11 +282,11 @@ impl Class {
         let is_new = class.names.insert(name.clone());
 
         if private {
-            class.private.insert(name.clone());
+            class.private_names.insert(name.clone());
         }
 
         if is_static {
-            class.statics.insert(name.clone());
+            class.static_names.insert(name.clone());
         }
 
         if method {
@@ -193,7 +301,7 @@ impl Class {
         let variable = Identifier::parse(parser, IdentifierKind::Property)?;
 
         if method {
-            let assignment = parser.alloc(Invalid, start.open());
+            let assignment = parser.alloc(InvalidCodeExpression, start.open());
             let function = Function::parse_method(parser, assignment)?;
 
             parser.stream.nodes.set_kind(
@@ -208,9 +316,9 @@ impl Class {
             parser.emit_statement(depth, assignment, false);
         } else {
             let assignment = Assignment::parse(parser, variable, start)?;
-            let closed = parser.stream.nodes.get(assignment).span.is_closed();
+            let is_closed = parser.stream.nodes.get(assignment).span.is_closed();
 
-            parser.emit_statement(depth, assignment, closed);
+            parser.emit_statement(depth, assignment, is_closed);
         }
 
         Ok(())
@@ -233,18 +341,18 @@ impl Class {
             .is_some_and(|identifier| identifier.name(parser.source()) == word)
     }
 
-    fn is_followed_by_name(parser: &Parser<'_>) -> bool {
+    fn has_following_name(parser: &Parser<'_>) -> bool {
         let span = parser.token().span();
         let after = &parser.source().as_bytes()[span.end as usize..];
-        let spaces = after
+        let whitespace_len = after
             .iter()
             .take_while(|&&byte| byte == b' ' || byte == b'\t')
             .count();
 
-        spaces > 0
+        whitespace_len > 0
             && after
-                .get(spaces)
-                .is_some_and(|&byte| is_identifier_start(byte))
+                .get(whitespace_len)
+                .is_some_and(|&byte| Lexer::is_identifier_start(byte))
     }
 }
 
@@ -254,9 +362,10 @@ struct PendingClass {
     name: NodeId,
     base: Option<NodeId>,
     implements: Vec<Span>,
+    form: ClassForm,
     names: FxHashSet<String>,
-    private: FxHashSet<String>,
-    statics: FxHashSet<String>,
+    private_names: FxHashSet<String>,
+    static_names: FxHashSet<String>,
     methods: FxHashSet<String>,
     body: Vec<NodeId>,
 }
@@ -274,17 +383,84 @@ impl PendingClass {
     }
 
     fn is_instance_field(&self, name: &str) -> bool {
-        !self.statics.contains(name) && !self.methods.contains(name)
+        !self.static_names.contains(name) && !self.methods.contains(name)
     }
 
-    fn requires_constructor(&self, nodes: &NodeStore) -> bool {
-        if self.base.is_none() || self.names.contains(CONSTRUCTOR) {
-            return false;
-        }
-
+    fn has_instance_fields(&self, nodes: &NodeStore) -> bool {
         self.body.iter().any(|&assignment| {
             Self::member_name(nodes, assignment).is_some_and(|name| self.is_instance_field(name))
         })
+    }
+
+    fn requires_constructor(&self, nodes: &NodeStore) -> bool {
+        self.base.is_some() && !self.names.contains(CONSTRUCTOR) && self.has_instance_fields(nodes)
+    }
+
+    fn is_super_constructor(nodes: &NodeStore, id: NodeId) -> bool {
+        let NodeKind::Member(member) = &nodes.get(id).kind else {
+            return false;
+        };
+        let is_name = |id: NodeId, name: &str| match &nodes.get(id).kind {
+            NodeKind::Identifier(identifier) => nodes.resolve(identifier.name) == name,
+            _ => false,
+        };
+
+        is_name(member.base, SUPER) && is_name(member.identifier, CONSTRUCTOR)
+    }
+
+    fn super_call(nodes: &NodeStore, statement: NodeId) -> Option<NodeId> {
+        let expression = match &nodes.get(statement).kind {
+            NodeKind::CallStatement(node) => node.expression,
+            _ => statement,
+        };
+        let callee = match &nodes.get(expression).kind {
+            NodeKind::Call(call) => call.base,
+            _ => expression,
+        };
+
+        Self::is_super_constructor(nodes, callee).then_some(callee)
+    }
+
+    fn misplaced_super_calls(&self, nodes: &NodeStore) -> Vec<Span> {
+        if self.base.is_none() || !self.has_instance_fields(nodes) {
+            return Vec::new();
+        }
+
+        let constructor = self.body.iter().find_map(|&assignment| {
+            let NodeKind::Assignment(node) = &nodes.get(assignment).kind else {
+                return None;
+            };
+
+            match &nodes.get(node.init).kind {
+                NodeKind::Function(function)
+                    if Self::member_name(nodes, assignment) == Some(CONSTRUCTOR) =>
+                {
+                    Some(nodes.list(function.body))
+                }
+                _ => None,
+            }
+        });
+        let Some(statements) = constructor else {
+            return Vec::new();
+        };
+        let first_call = statements
+            .iter()
+            .find_map(|&statement| Self::super_call(nodes, statement));
+        let mut spans = Vec::new();
+
+        for &statement in statements {
+            let mut descendants = DescendantIter::new(nodes, statement);
+
+            while let Some(id) = descendants.next() {
+                if matches!(nodes.get(id).kind, NodeKind::Function(_)) {
+                    descendants.skip_children();
+                } else if Some(id) != first_call && Self::is_super_constructor(nodes, id) {
+                    spans.push(nodes.get(id).span);
+                }
+            }
+        }
+
+        spans
     }
 
     fn identifier(parser: &mut Parser<'_>, name: &str, kind: IdentifierKind, at: u32) -> NodeId {
@@ -337,9 +513,104 @@ impl PendingClass {
             Span::empty(at),
         );
 
-        parser.scope_data_mut().returns.push(statement);
+        parser.scope_data_mut().return_statements.push(statement);
 
         statement
+    }
+
+    fn build_self_member(parser: &mut Parser<'_>, name: &str, at: u32) -> NodeId {
+        let receiver = Self::identifier(parser, SELF, IdentifierKind::Variable, at);
+        let identifier = Self::identifier(parser, name, IdentifierKind::Property, at);
+
+        parser.alloc(
+            Member {
+                base: receiver,
+                identifier,
+                optional: false,
+            },
+            Span::empty(at),
+        )
+    }
+
+    /// `if self.__classID then self.classID = self.__classID`
+    fn build_class_id_prelude(parser: &mut Parser<'_>, at: u32) -> NodeId {
+        let condition = Self::build_self_member(parser, CLASS_ID_FIELD, at);
+        let variable = Self::build_self_member(parser, CLASS_ID, at);
+        let init = Self::build_self_member(parser, CLASS_ID_FIELD, at);
+        let assignment = parser.alloc(
+            Assignment {
+                variable,
+                init,
+                shorthand: false,
+                declaration: None,
+            },
+            Span::empty(at),
+        );
+
+        parser.scope_data_mut().definitions.push(assignment);
+
+        let body = parser.stream.nodes.push_list(&[assignment]);
+        let clause = parser.alloc(
+            IfClause {
+                kind: IfClauseKind::If,
+                shorthand: true,
+                condition,
+                body,
+            },
+            Span::empty(at),
+        );
+        let clauses = parser.stream.nodes.push_list(&[clause]);
+
+        parser.alloc(
+            If {
+                shorthand: true,
+                clauses,
+            },
+            Span::empty(at),
+        )
+    }
+
+    /// `Name.__classID = "Name"`, or `null` for an anonymous class so that it doesn't inherit
+    /// the ID of its base.
+    fn build_class_id_assignment(&self, parser: &mut Parser<'_>) -> NodeId {
+        let at = self.header.start;
+        let owner = parser.stream.nodes.clone_subtree(self.name);
+        let identifier = Self::identifier(parser, CLASS_ID_FIELD, IdentifierKind::Property, at);
+        let variable = parser.alloc(
+            Member {
+                base: owner,
+                identifier,
+                optional: false,
+            },
+            Span::empty(at),
+        );
+        let (value, span) = if self.form.is_anonymous {
+            (LiteralValue::Nil, Span::empty(at))
+        } else {
+            let span = parser.stream.nodes.get(self.name).span;
+
+            (LiteralValue::String(TextSpan::new(span)), span)
+        };
+        let init = parser.alloc(
+            Literal {
+                value,
+                has_negation: false,
+            },
+            span,
+        );
+        let assignment = parser.alloc(
+            Assignment {
+                variable,
+                init,
+                shorthand: false,
+                declaration: None,
+            },
+            Span::empty(at),
+        );
+
+        parser.scope_data_mut().definitions.push(assignment);
+
+        assignment
     }
 
     fn extend_constructor(
@@ -355,8 +626,9 @@ impl PendingClass {
 
         parser.resume_scope(function);
 
-        let mut body = Self::instance_assignments(parser, fields, start);
-        let returns = parser.scope_data_mut().returns.clone();
+        let prelude = Self::build_class_id_prelude(parser, start);
+        let fields = Self::instance_assignments(parser, fields, start);
+        let returns = parser.scope_data_mut().return_statements.clone();
         let mut self_returns = Vec::new();
 
         for statement in returns {
@@ -381,8 +653,15 @@ impl PendingClass {
         let ends_with_return = statements
             .last()
             .is_some_and(|&last| matches!(parser.stream.nodes.get(last).kind, NodeKind::Return(_)));
+        let field_index = statements
+            .iter()
+            .position(|&statement| Self::super_call(&parser.stream.nodes, statement).is_some())
+            .map_or(0, |index| index + 1);
+        let mut body = vec![prelude];
 
-        body.extend(statements);
+        body.extend_from_slice(&statements[..field_index]);
+        body.extend(fields);
+        body.extend_from_slice(&statements[field_index..]);
 
         if !ends_with_return {
             body.push(Self::return_self(parser, end));
@@ -404,7 +683,7 @@ impl PendingClass {
     }
 
     fn generated_constructor(&self, parser: &mut Parser<'_>, fields: &[NodeId], at: u32) -> NodeId {
-        let assignment = parser.alloc(Invalid, Span::empty(at));
+        let assignment = parser.alloc(InvalidCodeExpression, Span::empty(at));
         let function = parser.alloc(
             Function {
                 assignment: Some(assignment),
@@ -415,8 +694,9 @@ impl PendingClass {
 
         parser.enter_scope(function);
 
-        let mut body = Self::instance_assignments(parser, fields, at);
+        let mut body = vec![Self::build_class_id_prelude(parser, at)];
 
+        body.extend(Self::instance_assignments(parser, fields, at));
         body.push(Self::return_self(parser, at));
         parser.exit_scope();
 
@@ -484,11 +764,11 @@ impl PendingClass {
                 }
                 _ => {
                     let span = parser.stream.nodes.get(copy).span;
-                    let unknown = parser.alloc(Unknown, span);
+                    let unknown_expression = parser.alloc(UnknownExpression, span);
                     let definition = parser.alloc(
                         Assignment {
                             variable: copy,
-                            init: unknown,
+                            init: unknown_expression,
                             shorthand: false,
                             declaration: None,
                         },
@@ -531,7 +811,7 @@ impl PendingClass {
     }
 
     fn create(&self, parser: &mut Parser<'_>, constructor: Option<NodeId>, at: u32) -> NodeId {
-        let assignment = parser.alloc(Invalid, Span::empty(at));
+        let assignment = parser.alloc(InvalidCodeExpression, Span::empty(at));
         let function = parser.alloc(
             Function {
                 assignment: Some(assignment),
@@ -587,7 +867,7 @@ impl PendingClass {
             Span::empty(at),
         );
 
-        parser.scope_data_mut().returns.push(statement);
+        parser.scope_data_mut().return_statements.push(statement);
         parser.exit_scope();
 
         let parameters = parser.stream.nodes.push_list(&parameters);
@@ -678,7 +958,7 @@ impl PendingBlock for PendingClass {
 
     fn complete(self: Box<Self>, parser: &mut Parser<'_>, end: &Span) {
         let head = self.head(parser);
-        let mut statements = vec![head];
+        let mut statements = vec![head, self.build_class_id_assignment(parser)];
         let mut members = Vec::new();
         let mut fields = Vec::new();
         let mut constructor = None;
@@ -693,8 +973,8 @@ impl PendingBlock for PendingClass {
                 .to_owned();
             let member = ClassMember {
                 assignment,
-                private: self.private.contains(&name),
-                is_static: self.statics.contains(&name),
+                private: self.private_names.contains(&name),
+                is_static: self.static_names.contains(&name),
                 method: self.methods.contains(&name),
             };
 
@@ -739,7 +1019,7 @@ impl PendingBlock for PendingClass {
 
         let written_constructor = match constructor {
             Some(function) => Some(Self::extend_constructor(parser, function, &fields)),
-            None if !fields.is_empty() => {
+            None if !fields.is_empty() || self.base.is_none() => {
                 let assignment = self.generated_constructor(parser, &fields, end.start);
 
                 if let NodeKind::Assignment(node) = &parser.stream.nodes.get(assignment).kind {
@@ -757,6 +1037,17 @@ impl PendingBlock for PendingClass {
             statements.push(self.create(parser, constructor, end.start));
         }
 
+        if self.form.has_export
+            && matches!(
+                parser.stream.nodes.get(self.name).kind,
+                NodeKind::Identifier(_)
+            )
+        {
+            let at = Span::empty(self.header.start);
+
+            statements.push(Export::build_export_assignment(parser, self.name, at));
+        }
+
         let statements = parser.stream.nodes.push_list(&statements);
         let body = parser.stream.nodes.push_list(&self.body);
 
@@ -771,6 +1062,8 @@ impl PendingBlock for PendingClass {
                 members,
                 body,
                 constructor: written_constructor,
+                is_anonymous: self.form.is_anonymous,
+                has_export: self.form.has_export,
             },
         );
         parser.register_line_item(self.node);
@@ -787,15 +1080,25 @@ impl KeywordStatement for EndClassRule {
 
     fn parse(&self, parser: &mut Parser<'_>, _keyword: Keyword) -> ParseResult<()> {
         parser.parse_block_end(|parser| {
-            let Some((node, requires_constructor)) = parser
+            let Some((node, requires_constructor, misplaced_super_calls)) = parser
                 .stream
                 .blocks
                 .top_mut_as::<PendingClass>()
-                .map(|class| (class.node, class.requires_constructor(&parser.stream.nodes)))
+                .map(|class| {
+                    (
+                        class.node,
+                        class.requires_constructor(&parser.stream.nodes),
+                        class.misplaced_super_calls(&parser.stream.nodes),
+                    )
+                })
             else {
-                return parser.raise_without_starter(Keyword::EndClass.as_str());
+                return parser.raise_missing_starter(Keyword::EndClass.as_str());
             };
             let end = parser.prev().span();
+
+            for span in misplaced_super_calls {
+                parser.report_at(GreybelDiagnostic::SuperCallPlacement, span)?;
+            }
 
             if requires_constructor {
                 let span = parser.stream.nodes.get(node).span.start;
@@ -817,6 +1120,6 @@ impl KeywordStatement for EndClassRule {
 impl Parser<'_> {
     #[must_use]
     pub(crate) fn is_in_class(&self) -> bool {
-        self.stream.blocks.top_is::<PendingClass>()
+        self.stream.blocks.is_top::<PendingClass>()
     }
 }

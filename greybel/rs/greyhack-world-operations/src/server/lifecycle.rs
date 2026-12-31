@@ -1,5 +1,3 @@
-//! Program and connection termination.
-
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -8,13 +6,12 @@ use greyhack_world_programs::protocol::{
     ClientEnd, EndReason, ObjectId, ProgramEnd, ProgramId, ScriptFailure,
 };
 use greyhack_world_programs::{
-    Process, ProgramEnd as TreeProgramEnd, ProgramTree, TerminalClose, TreeId,
+    Process, ProgramEnd as TreeProgramEnd, ProgramTree, TerminalConnection, TreeId,
 };
 
 use super::{ConnectionChannel, ServerState, ServerWorld};
 use crate::{OperationError, Result, connection};
 
-/// Server-side program termination and its notification channel.
 pub(crate) struct Termination {
     pub(crate) program: ProgramId,
     pub(crate) reason: EndReason,
@@ -24,16 +21,13 @@ pub(crate) struct Termination {
 }
 
 impl ServerState {
-    /// Terminates active programs whose processes disappeared on changed computers, including descendants
-    /// and deferred jobs, and queues [`ProgramEnd`]s. Uses [`EndReason::ComputerRemoval`] for removed
-    /// computers, [`EndReason::Reboot`] for computers in `reboots`, and [`EndReason::Closed`] otherwise.
     pub(super) async fn terminate_ended_programs(
         &self,
         state: &mut ServerWorld,
         reboots: &[ComputerId],
     ) {
         let computers = state.world.take_changed_computers();
-        let processes = state.trees.processes_on(&computers);
+        let processes = state.trees.processes_by_computers(&computers);
         let mut programs_by_tree: HashMap<TreeId, Vec<(ProgramId, EndReason)>> = HashMap::new();
 
         for (key, program, (computer, pid)) in processes {
@@ -43,7 +37,7 @@ impl ServerState {
                 .core
                 .computers
                 .processes
-                .process(computer, pid)
+                .find_process(computer, pid)
                 .await
             {
                 Ok(process) => process,
@@ -60,7 +54,7 @@ impl ServerState {
                 .core
                 .networks
                 .topology
-                .computer(computer)
+                .find_computer(computer)
                 .await
             {
                 Ok(Some(_)) if process.is_some() => {}
@@ -97,29 +91,29 @@ impl ServerState {
         let mut terminations = Vec::new();
 
         for (key, programs_by_tree) in programs_by_tree {
-            let ends = state
+            let program_ends = state
                 .tree_mut(key)
                 .expect("the scanned tree exists")
                 .take_terminations(&programs_by_tree);
 
-            terminations.extend(self.with_channels(key, ends));
+            terminations.extend(self.with_channels(key, program_ends));
         }
 
         self.end_terminations(state, terminations).await;
     }
 
-    /// Adds notification channels to tree termination records.
     fn with_channels(
         &self,
         key: TreeId,
-        ends: Vec<TreeProgramEnd<ComputerId>>,
+        program_ends: Vec<TreeProgramEnd<ComputerId>>,
     ) -> Vec<Termination> {
-        ends.into_iter()
-            .filter_map(|end| {
+        program_ends
+            .into_iter()
+            .filter_map(|program_end| {
                 Some(Termination {
-                    program: end.program,
-                    reason: end.reason,
-                    process: end.process,
+                    program: program_end.program,
+                    reason: program_end.reason,
+                    process: program_end.process,
                     connection: self.trees.get(key)?.connection(),
                     channel: self
                         .index
@@ -130,7 +124,6 @@ impl ServerState {
             .collect()
     }
 
-    /// Cancels jobs and processes for `terminations`, then queues their [`ProgramEnd`] notifications.
     pub(super) async fn end_terminations(
         &self,
         state: &mut ServerWorld,
@@ -171,8 +164,6 @@ impl ServerState {
             }));
     }
 
-    /// Handles runtime-requested termination of `connection`'s `program`, cancelling its process,
-    /// deferred jobs, and active descendants in the current cycle.
     pub(crate) async fn end_program(
         &self,
         state: &mut ServerWorld,
@@ -180,7 +171,7 @@ impl ServerState {
         program: ProgramId,
         reason: ClientEnd,
     ) {
-        let key = self.trees.of_program(program);
+        let key = self.trees.tree_by_program(program);
 
         if reason == ClientEnd::Exited
             && let Some(key) = key
@@ -192,7 +183,7 @@ impl ServerState {
         let Some(key) = key else {
             return;
         };
-        let Some(end) = state
+        let Some(program_end) = state
             .tree_mut(key)
             .expect("the indexed tree exists")
             .pop(program)
@@ -214,20 +205,17 @@ impl ServerState {
             .modules
             .shell
             .shells
-            .end_program_effects(end.process, u64::from(program.id))
+            .end_program_effects(program_end.process, u64::from(program.id))
             .await
         {
             self.record_failure(error);
         }
 
-        let children = self.with_channels(key, end.children);
+        let children = self.with_channels(key, program_end.children);
 
         self.end_terminations(state, children).await;
     }
 
-    /// Logs the exit of the terminal `program` on the computer it ran on, as `MainClass` does when the
-    /// terminal's bash ends with `exit` (`HelperScript.CloseRemotePrograms`). Nothing happens when the
-    /// terminal's computer or the tree's root process is programs_by_tree.
     pub(super) async fn close_terminal(
         &self,
         state: &mut ServerWorld,
@@ -249,18 +237,18 @@ impl ServerState {
             .modules
             .shell
             .shells
-            .is_terminal_running(host, (root_computer, root_pid))
+            .is_terminal_active(host, (root_computer, root_pid))
             .await?
         {
             return Ok(());
         }
 
         let player = state.world.handle.player();
-        let close = state
+        let terminal_connection = state
             .tree_mut(key)
             .expect("the indexed tree exists")
             .exit_terminal(program, player);
-        let Some(TerminalClose { source, remote }) = close else {
+        let Some(TerminalConnection { source, remote }) = terminal_connection else {
             return Ok(());
         };
 
@@ -273,31 +261,30 @@ impl ServerState {
             .await
     }
 
-    /// Closes the terminal that `connection`'s `program` runs in when an operation lost its connection:
-    /// `result` is [`ScriptFailure::ConnectionInterrupted`] (`GreyInterpreter.interruptConnection`, from
-    /// `HelperScript.CheckBreakConnecion`), or `rebooted` says the terminal's own computer rebooted
-    /// (`GreyInterpreter.exitBashReboot`). A reboot also ends the terminal's launcher and their descendants.
     pub(crate) async fn close_lost_terminal<T>(
         &self,
         state: &mut ServerWorld,
         _connection: u32,
         program: ProgramId,
         result: &Result<T>,
-        rebooted: bool,
+        has_reboot: bool,
     ) {
-        let interrupted = matches!(
+        let has_interruption = matches!(
             result,
             Err(OperationError::Script(ScriptFailure::ConnectionInterrupted))
         );
 
-        if !interrupted && !rebooted {
+        if !has_interruption && !has_reboot {
             return;
         }
 
-        let Some(key) = self.trees.of_program(program) else {
+        let Some(key) = self.trees.tree_by_program(program) else {
             return;
         };
-        let Some(terminal) = state.tree(key).and_then(|tree| tree.terminal_of(program)) else {
+        let Some(terminal) = state
+            .tree(key)
+            .and_then(|tree| tree.enclosing_terminal(program))
+        else {
             return;
         };
 
@@ -305,38 +292,32 @@ impl ServerState {
             self.record_failure(error);
         }
 
-        if rebooted {
-            let ends = {
+        if has_reboot {
+            let program_ends = {
                 let mut tree = state.tree_mut(key).expect("the indexed tree exists");
-                let mut reboot_ends = vec![(terminal, EndReason::Reboot)];
+                let mut reboot_requests = vec![(terminal, EndReason::Reboot)];
 
-                reboot_ends.extend(
-                    tree.launcher_of(terminal)
+                reboot_requests.extend(
+                    tree.terminal_launcher(terminal)
                         .map(|launcher| (launcher, EndReason::Reboot)),
                 );
 
-                tree.take_terminations(&reboot_ends)
+                tree.take_terminations(&reboot_requests)
             };
-            let terminations = self.with_channels(key, ends);
+            let terminations = self.with_channels(key, program_ends);
 
             self.end_terminations(state, terminations).await;
         }
     }
 
-    /// Sends all queued program termination notices.
     pub(super) fn send_program_ends(&self) {
-        let ends = std::mem::take(&mut *self.program_ends.borrow_mut());
+        let program_ends = std::mem::take(&mut *self.program_ends.borrow_mut());
 
-        for (end, channel) in ends {
-            let _ = channel.send_program_end(&end);
+        for (program_end, channel) in program_ends {
+            let _ = channel.send_program_end(&program_end);
         }
     }
 
-    /// Registers a runtime-started root program on `connection` with `process` and shell `session`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ScriptFailure::ProgramEnded`] after program IDs are exhausted.
     pub(crate) fn add_root(
         &self,
         state: &mut ServerWorld,
@@ -362,16 +343,15 @@ impl ServerState {
         Ok(program)
     }
 
-    /// Checks whether `connection` has any non-tombstone programs.
     pub(crate) fn has_programs(&self, connection: u32) -> bool {
         self.trees.has_programs(connection)
     }
 
-    /// Schedules cleanup after active operations: remove connection trees and end their program processes.
-    pub(super) fn end_connection(self: &Rc<Self>, connection: u32, spawn: &connection::Spawn) {
+    pub(super) fn end_connection(self: &Rc<Self>, connection: u32, spawn: &connection::Spawner) {
         let channel = self.index.borrow_mut().remove_connection(connection);
 
-        self.budgets.remove(&self.trees.on_connection(connection));
+        self.budgets
+            .remove(&self.trees.trees_by_connection(connection));
 
         drop(channel);
 

@@ -38,15 +38,19 @@ impl From<&TranspileSettings> for TranspileOptions {
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect(),
             strict_mode: settings.strict_mode,
-            syntax_features: SyntaxFeatures::except(
-                settings.disabled_syntax.iter().flatten().map(AsRef::as_ref),
+            syntax_features: SyntaxFeatures::without_names(
+                settings
+                    .syntax_exclusions
+                    .iter()
+                    .flatten()
+                    .map(AsRef::as_ref),
             ),
             excluded_names: settings
-                .excluded_names
+                .name_exclusions
                 .iter()
                 .map(ToString::to_string)
                 .collect(),
-            multiline_strings: match settings.multiline_strings {
+            multiline_string_style: match settings.multiline_strings {
                 Some(MultilineStringStyle::Join) => TranspiledStyle::Join,
                 Some(MultilineStringStyle::Concatenation) => TranspiledStyle::Concatenation,
                 Some(MultilineStringStyle::Replace) | None => TranspiledStyle::Replace,

@@ -1,5 +1,3 @@
-//! Conversions of exploit, debug, and hack shop results.
-
 pub(crate) use greyhack_world_core::routes::conversions::IntoProtocol;
 pub(crate) use greyhack_world_programs::protocol::*;
 
@@ -38,9 +36,7 @@ impl IntoProtocol for crate::UnmetRequirement {
     type Output = UnmetRequirement;
 
     fn into_protocol(self) -> Self::Output {
-        let unmet = self;
-
-        match unmet {
+        match self {
             crate::UnmetRequirement::TargetMissing => UnmetRequirement::TargetMissing,
             crate::UnmetRequirement::MissingLibrary(library) => {
                 UnmetRequirement::MissingLibrary(library)
@@ -285,7 +281,7 @@ impl IntoProtocol for crate::RshellRemoveFailure {
     }
 }
 
-pub(crate) fn rshell_failure(
+pub(crate) fn create_rshell_failure(
     failure: crate::RshellFailure,
     address: &str,
     port: u16,

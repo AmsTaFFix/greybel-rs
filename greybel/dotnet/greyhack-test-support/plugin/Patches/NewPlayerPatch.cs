@@ -5,21 +5,14 @@ using NetworkMessages;
 namespace GreyHackTestSupport.Plugin.Patches;
 
 /// <summary>
-/// Bypasses the new-player install screen. When boot displays it (<c>InstallOS.ShowUserConfig</c>), the client
-/// immediately completes <c>InstallOS.FinishInstall</c> with fixture names (<see cref="PlayerFixture"/>). Readiness is
-/// reported after the client receives the computer (<c>PlayerClientMethods.CrearPlayerPcClientRpc</c>) and finishes
-/// loading the desktop. Before startup scripts run (<c>BootUp.AnimLoadDesktop</c>,
-/// <c>PlayerHelperServer.AutorunServerRpc</c>), the desktop reconnects saved Wi-Fi
-/// (<c>PlayerComputer.AutoConnectWifi</c>); a new computer has none, so an earlier test network would otherwise be
-/// disconnected.
+/// Readiness waits for the desktop, which reconnects saved Wi-Fi before startup scripts run
+/// (<c>BootUp.AnimLoadDesktop</c>); a new computer has none, so an earlier test network would be disconnected.
 /// </summary>
 public static class NewPlayerPatch
 {
-    /// <summary>Occurs after new-player computer installation and desktop loading complete.</summary>
-    public static event Action NewComputer;
+    public static event Action NotifyNewComputer;
 
-    /// <summary>True after the client receives a new computer but before its desktop finishes loading.</summary>
-    private static volatile bool loading;
+    private static volatile bool isDesktopLoadActive;
 
     [HarmonyPatch(typeof(InstallOS), nameof(InstallOS.ShowUserConfig))]
     private static class ShowUserConfigPatch
@@ -49,7 +42,7 @@ public static class NewPlayerPatch
         private static void Postfix()
         {
             UnityEngine.Debug.Log("GreyHackTestSupport - the new player's computer is installed");
-            loading = true;
+            isDesktopLoadActive = true;
         }
     }
 
@@ -59,14 +52,14 @@ public static class NewPlayerPatch
         [HarmonyPostfix]
         private static void Postfix()
         {
-            if (!loading)
+            if (!isDesktopLoadActive)
             {
                 return;
             }
 
-            loading = false;
+            isDesktopLoadActive = false;
             UnityEngine.Debug.Log("GreyHackTestSupport - the new player's desktop is loaded");
-            NewComputer?.Invoke();
+            NotifyNewComputer?.Invoke();
         }
     }
 }

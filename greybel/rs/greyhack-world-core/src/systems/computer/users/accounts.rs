@@ -1,45 +1,28 @@
-//! Computer accounts, passwords, groups, and `/etc/passwd` management.
-
 use greyhack_behaviour::{
-    GUEST_USER, PASSWD_FOLDER, PASSWD_PATH, PermissionSet, ROOT_USER, check_account_capacity,
-    check_account_name,
+    GUEST_USER, PASSWD_FOLDER, PASSWD_FOLDER_PERMISSIONS, PASSWD_PATH, PermissionSet, ROOT_USER,
+    check_account_capacity, check_account_name,
 };
 
-use crate::systems::UserService as UsersService;
+use crate::systems::UserService;
 use crate::{ComputerId, NodeDraft, NpcLookup, Result, User, UserFailure};
 
-impl UsersService {
-    /// Returns `computer` users in creation order.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn users(&self, computer: ComputerId) -> Result<Vec<User>> {
-        self.user_rows.users(computer).await
+impl UserService {
+    pub async fn list_users(&self, computer: ComputerId) -> Result<Vec<User>> {
+        self.user_rows.list_users(computer).await
     }
 
-    /// Returns the first non-root username used by normal-user exploits.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn normal_user(&self, computer: ComputerId) -> Result<Option<String>> {
+    /// First non-root user, used by normal-user exploits.
+    pub async fn find_normal_user(&self, computer: ComputerId) -> Result<Option<String>> {
         Ok(self
             .user_rows
-            .users(computer)
+            .list_users(computer)
             .await?
             .into_iter()
             .find(|user| user.name != ROOT_USER)
             .map(|user| user.name))
     }
 
-    /// Validates `password` for `user` on `computer` (`Computer.ValidateUserPass`). On computers
-    /// neither owned by nor created for the player, also requires a living, employed NPC: the
-    /// network administrator for root, otherwise the account-owning NPC.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
+    /// Non-player computers also require a living, employed NPC (`Computer.ValidateUserPass`).
     pub async fn check_login(
         &self,
         computer: ComputerId,
@@ -50,30 +33,30 @@ impl UsersService {
             return Ok(Login::InvalidCredentials);
         }
 
-        let Some(row) = self.computer_rows.computer(computer).await? else {
+        let Some(row) = self.computer_rows.find_computer(computer).await? else {
             return Ok(Login::InvalidCredentials);
         };
 
-        if self.world.is_player(computer) || row.network_kind.is_player_made() {
+        if self.world.is_player(computer) || row.network_kind.is_player_network() {
             return Ok(Login::Valid);
         }
 
         let state = if user == ROOT_USER {
             match self
                 .network_admins
-                .network_admin_person(&self.world, row.network)
+                .find_network_admin_person(&self.world, row.network)
                 .await?
             {
                 Some(person) => {
                     self.npcs
-                        .npc_state(&self.world, NpcLookup::Person(person))
+                        .find_npc_state(&self.world, NpcLookup::Person(person))
                         .await?
                 }
                 None => None,
             }
         } else {
             self.npcs
-                .npc_state(&self.world, NpcLookup::Account { computer, user })
+                .find_npc_state(&self.world, NpcLookup::Account { computer, user })
                 .await?
         };
 
@@ -84,11 +67,6 @@ impl UsersService {
         })
     }
 
-    /// Returns whether `password` matches `user` on `computer`.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
     pub async fn check_password(
         &self,
         computer: ComputerId,
@@ -97,17 +75,11 @@ impl UsersService {
     ) -> Result<bool> {
         Ok(self
             .user_rows
-            .user(computer, user)
+            .find_user(computer, user)
             .await?
             .is_some_and(|user| user.password == password))
     }
 
-    /// Creates a user with home folder and `/etc/passwd` entry, or returns an error for
-    /// duplicate/reserved names or the user limit.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
     pub async fn add_user(
         &self,
         computer: ComputerId,
@@ -118,11 +90,11 @@ impl UsersService {
             return Ok(Err(refusal.into()));
         }
 
-        if self.user(computer, name).await?.is_some() {
-            return Ok(Err(UserFailure::UserExists(name.to_owned())));
+        if self.find_user(computer, name).await?.is_some() {
+            return Ok(Err(UserFailure::ExistingUser(name.to_owned())));
         }
 
-        if let Err(refusal) = check_account_capacity(self.user_rows.user_count(computer).await?) {
+        if let Err(refusal) = check_account_capacity(self.user_rows.count_users(computer).await?) {
             return Ok(Err(refusal.into()));
         }
 
@@ -130,18 +102,68 @@ impl UsersService {
 
         user.deletable = true;
         self.user_rows.insert_user(computer, &user).await?;
+        self.add_home(computer, name).await?;
+        self.write_passwd(computer, false).await?;
 
-        let Some(root) = self.files.lookup.root(computer).await? else {
-            return Ok(Ok(()));
+        Ok(Ok(()))
+    }
+
+    /// Grey Hack `NetworkLan.HireNpc`.
+    pub async fn replace_user(
+        &self,
+        computer: ComputerId,
+        previous: &str,
+        name: &str,
+        password: &str,
+    ) -> Result<Result<(), UserFailure>> {
+        if let Err(refusal) = check_account_name(name) {
+            return Ok(Err(refusal.into()));
+        }
+
+        if self.find_user(computer, name).await?.is_some() {
+            return Ok(Err(UserFailure::ExistingUser(name.to_owned())));
+        }
+
+        let mut user = User::new(name, password);
+
+        user.deletable = true;
+
+        if !self
+            .user_rows
+            .replace_user(computer, previous, &user)
+            .await?
+        {
+            return self.add_user(computer, name, password).await;
+        }
+
+        self.remove_home(computer, previous).await?;
+        self.add_home(computer, name).await?;
+        self.write_passwd(computer, false).await?;
+
+        Ok(Ok(()))
+    }
+
+    async fn add_home(&self, computer: ComputerId, name: &str) -> Result<()> {
+        let Some(root) = self.files.lookup.find_root(computer).await? else {
+            return Ok(());
         };
-        let home = match self.files.lookup.folder(computer, "/home", true).await? {
+        let home = match self
+            .files
+            .lookup
+            .find_folder(computer, "/home", true)
+            .await?
+        {
             Some(home) => home,
             None => {
                 self.files
                     .changes
                     .add_node(
                         &root,
-                        &NodeDraft::folder("home", ROOT_USER, PermissionSet::default_for(true)),
+                        &NodeDraft::new_folder(
+                            "home",
+                            ROOT_USER,
+                            PermissionSet::from_folder_flag(true),
+                        ),
                     )
                     .await?
             }
@@ -151,25 +173,42 @@ impl UsersService {
             .changes
             .add_node(
                 &home,
-                &NodeDraft::folder(name, name, PermissionSet::default_for(true)),
+                &NodeDraft::new_folder(name, name, PermissionSet::from_folder_flag(true)),
             )
             .await?;
 
-        for child in User::home_folders(name, PermissionSet::GROUP_FOLDER) {
+        for child in User::create_home_folders(name, PermissionSet::GROUP_FOLDER) {
             self.files.changes.add_node(&folder, &child).await?;
         }
 
-        self.write_passwd(computer, false).await?;
-
-        Ok(Ok(()))
+        Ok(())
     }
 
-    /// Deletes user `name` from `computer` and optionally its home with `remove_home`
-    /// (`DeleteUser`). Returns whether it existed.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
+    async fn remove_home(&self, computer: ComputerId, name: &str) -> Result<()> {
+        let Some(home) = self
+            .files
+            .lookup
+            .find_folder(computer, "/home", true)
+            .await?
+        else {
+            return Ok(());
+        };
+        let folder = self
+            .files
+            .lookup
+            .list_folders(&home)
+            .await?
+            .into_iter()
+            .find(|folder| folder.name() == name);
+
+        if let Some(folder) = folder {
+            self.files.changes.remove_node(&folder).await?;
+        }
+
+        Ok(())
+    }
+
+    /// Grey Hack `DeleteUser`.
     pub async fn remove_user(
         &self,
         computer: ComputerId,
@@ -180,19 +219,8 @@ impl UsersService {
             return Ok(false);
         }
 
-        if remove_home && let Some(home) = self.files.lookup.folder(computer, "/home", true).await?
-        {
-            let folder = self
-                .files
-                .lookup
-                .folders(&home)
-                .await?
-                .into_iter()
-                .find(|folder| folder.name() == name);
-
-            if let Some(folder) = folder {
-                self.files.changes.remove_node(&folder).await?;
-            }
+        if remove_home {
+            self.remove_home(computer, name).await?;
         }
 
         self.write_passwd(computer, false).await?;
@@ -200,18 +228,13 @@ impl UsersService {
         Ok(true)
     }
 
-    /// Changes the password for `name` on `computer` and regenerates `/etc/passwd`.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
     pub async fn set_password(
         &self,
         computer: ComputerId,
         name: &str,
         password: &str,
     ) -> Result<()> {
-        let Some(mut user) = self.user_rows.user(computer, name).await? else {
+        let Some(mut user) = self.user_rows.find_user(computer, name).await? else {
             return Ok(());
         };
 
@@ -221,44 +244,51 @@ impl UsersService {
         self.write_passwd(computer, true).await
     }
 
-    /// Writes one `name:md5` line per user to `/etc/passwd`. Creates missing or binary files;
-    /// `recreate` always replaces the file.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
+    /// Creating the file sets `/` and `/etc` to `drwxr-xr-x` (`Computer.GeneratePasswdFile`).
     pub async fn write_passwd(&self, computer: ComputerId, recreate: bool) -> Result<()> {
-        let users = self.user_rows.users(computer).await?;
-        let content = User::passwd_text(&users);
-        let passwd = self.files.lookup.file(computer, PASSWD_PATH, true).await?;
+        let users = self.user_rows.list_users(computer).await?;
+        let content = User::format_passwd(&users);
+        let passwd = self
+            .files
+            .lookup
+            .find_file(computer, PASSWD_PATH, true)
+            .await?;
         let mut file = match passwd {
-            Some(file) if User::passwd_is_reusable(file.data(), recreate) => file,
+            Some(file) if User::is_passwd_reusable(file.data(), recreate) => file,
             _ => {
                 if let Some(file) = passwd {
                     self.files.changes.remove_node(&file).await?;
                 }
 
-                let Some(root) = self.files.lookup.root(computer).await? else {
+                let Some(root) = self.files.lookup.find_root(computer).await? else {
                     return Ok(());
                 };
                 let etc = match self
                     .files
                     .lookup
-                    .folder(computer, PASSWD_FOLDER, true)
+                    .find_folder(computer, PASSWD_FOLDER, true)
                     .await?
                 {
                     Some(etc) => etc,
                     None => {
                         self.files
                             .changes
-                            .add_node(&root, &User::etc_folder())
+                            .add_node(&root, &User::new_etc_folder())
                             .await?
                     }
                 };
 
                 self.files
                     .changes
-                    .add_node(&etc, &User::passwd_file_draft())
+                    .set_permissions(
+                        &[&root, &etc],
+                        PermissionSet::parse(PASSWD_FOLDER_PERMISSIONS).expect("valid permissions"),
+                    )
+                    .await?;
+
+                self.files
+                    .changes
+                    .add_node(&etc, &User::new_passwd_file())
                     .await?
             }
         };
@@ -272,33 +302,19 @@ impl UsersService {
         self.files.changes.save_node(&file).await
     }
 
-    /// Returns user `name` on `computer`, including the implicit `guest` account.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn user(&self, computer: ComputerId, name: &str) -> Result<Option<User>> {
+    /// Includes the implicit `guest` account.
+    pub async fn find_user(&self, computer: ComputerId, name: &str) -> Result<Option<User>> {
         if name == GUEST_USER {
-            return Ok(Some(User::guest()));
+            return Ok(Some(User::new_guest()));
         }
 
-        self.user_rows.user(computer, name).await
+        self.user_rows.find_user(computer, name).await
     }
 
-    /// Adds `group` to `user` on `computer`. Returns whether the user exists and lacked the group.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database write error.
     pub async fn add_group(&self, computer: ComputerId, user: &str, group: &str) -> Result<bool> {
         self.user_rows.add_group(computer, user, group).await
     }
 
-    /// Removes `group` from `user` on `computer`. Returns whether the user had it.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database write error.
     pub async fn remove_group(
         &self,
         computer: ComputerId,
@@ -308,31 +324,22 @@ impl UsersService {
         self.user_rows.remove_group(computer, user, group).await
     }
 
-    /// Registers `plain` independently of an account and returns its MD5 (`Database.AddPassword`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database write error.
+    /// Grey Hack `Database.AddPassword`.
     pub async fn register_password(&self, plain: &str) -> Result<String> {
         self.user_rows.register_password(plain).await
     }
 
-    /// Returns plaintext for MD5 `hash` if previously registered (`decipher`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn password_of_hash(&self, hash: &str) -> Result<Option<String>> {
-        self.user_rows.plain_password(hash).await
+    /// Grey Hack `decipher`.
+    pub async fn find_password_of_hash(&self, hash: &str) -> Result<Option<String>> {
+        self.user_rows.find_plain_password(hash).await
     }
 }
 
-/// Credential validation result (`Computer.ValidateUserPass`).
+/// Grey Hack `Computer.ValidateUserPass`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Login {
     Valid,
-    /// The username or password is invalid.
     InvalidCredentials,
-    /// The password is valid, but the account NPC is dead or fired.
+    /// The account NPC is dead or fired.
     AccountInactive,
 }

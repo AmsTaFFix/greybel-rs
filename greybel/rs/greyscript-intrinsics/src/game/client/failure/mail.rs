@@ -1,18 +1,15 @@
-//! Grey Hack failure text for mail accounts and `MetaMail`.
-
 use super::computer::COMPUTER_UNAVAILABLE;
-use super::connection::inactive_account;
+use super::connection::read_inactive_account_text;
 use crate::protocol::MailFailure;
 
-/// Formats `MetaMailIntrinsics` and `PlayerIntrinsics.mail_login` failures.
-pub(super) fn mail_text(intrinsic: &str, failure: MailFailure) -> String {
+pub(super) fn format_mail_failure(intrinsic: &str, failure: MailFailure) -> String {
     match failure {
         MailFailure::NoInternet => format!("{intrinsic}: No internet access."),
         MailFailure::ComputerUnavailable => COMPUTER_UNAVAILABLE.to_owned(),
         MailFailure::WrongCredentials => {
             "Unable to login into account. Wrong user or password.".to_owned()
         }
-        MailFailure::AccountInactive => inactive_account(),
+        MailFailure::AccountInactive => read_inactive_account_text(),
         MailFailure::RefreshFailed => "MetaMail: Unable to refresh mail account.".to_owned(),
         MailFailure::NoAccount => "send: Unable to access mail account.".to_owned(),
         MailFailure::NotDelivered => "Mail not delivered".to_owned(),

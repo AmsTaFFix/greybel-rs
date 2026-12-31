@@ -1,0 +1,11 @@
+struct WorldListEntry {
+    seed: string,
+    /// The database file in the worlds folder.
+    file: string,
+    /// Database size in bytes; zero when the file is absent.
+    size: u64,
+    created: u32,
+    last_used: u32,
+    /// The database exists and uses the current world format.
+    is_readable: bool,
+}

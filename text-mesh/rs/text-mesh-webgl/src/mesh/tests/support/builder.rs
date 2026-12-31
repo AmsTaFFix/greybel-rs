@@ -3,14 +3,14 @@ use text_mesh_font::{FontSet, Glyph, GlyphMetrics, GlyphRect};
 use text_mesh_layout::{
     Element, ElementGeometry, ElementKind, Layout, LayoutGeometry, LineGeometry, Position, Quad,
 };
-use text_mesh_test_support::layouts::{LineMetrics, single_line};
-use text_mesh_test_support::styles::plain;
+use text_mesh_test_support::layouts::{LineMetrics, create_single_line};
+use text_mesh_test_support::styles::create_plain_style;
 
-use crate::mesh::test_support::sdf_font;
+use crate::mesh::test_support::create_sdf_font;
 
-pub fn font_set() -> FontSet {
-    let font = |name: &'static str, characters: &str| {
-        sdf_font(name).with_glyphs(characters.chars().map(|character| Glyph {
+pub fn create_font_set() -> FontSet {
+    let create_font = |name: &'static str, characters: &str| {
+        create_sdf_font(name).with_glyphs(characters.chars().map(|character| Glyph {
             character,
             metrics: GlyphMetrics::default(),
             rect: GlyphRect {
@@ -23,17 +23,20 @@ pub fn font_set() -> FontSet {
         }))
     };
 
-    text_mesh_test_support::fonts::font_set(
-        vec![font("Primary SDF", "a_"), font("Fallback SDF", "b")],
+    text_mesh_test_support::fonts::create_font_set(
+        vec![
+            create_font("Primary SDF", "a_"),
+            create_font("Fallback SDF", "b"),
+        ],
         &[1],
     )
 }
 
-pub const fn style() -> Style {
-    plain(Color::new(0, 240, 221, 255), 20.0)
+pub const fn create_style() -> Style {
+    create_plain_style(Color::new(0, 240, 221, 255), 20.0)
 }
 
-pub fn glyph(
+pub fn create_glyph(
     character: char,
     font: usize,
     origin: f32,
@@ -78,9 +81,9 @@ pub fn glyph(
     (element, geometry)
 }
 
-pub fn layout(elements: Vec<(Element, ElementGeometry)>) -> (Layout, LayoutGeometry) {
+pub fn create_layout(elements: Vec<(Element, ElementGeometry)>) -> (Layout, LayoutGeometry) {
     let last = elements.len() - 1;
-    let layout = single_line(
+    let layout = create_single_line(
         elements.iter().map(|(element, _)| *element).collect(),
         30.0,
         LineMetrics {

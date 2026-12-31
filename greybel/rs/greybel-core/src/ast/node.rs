@@ -10,9 +10,9 @@ use crate::syntax::greybel::{
 use crate::syntax::greyscript::ImportCode;
 use crate::syntax::{
     Assignment, Binary, Break, Call, CallStatement, Chunk, ComparisonGroup, Continue, ElseClause,
-    Empty, For, Function, Identifier, If, IfClause, Index, Invalid, Isa, List, ListItem, Literal,
-    Logical, Map, MapEntry, Member, Noop, Parenthesis, Return, Slice, Spread, Unary, Unknown,
-    While,
+    EmptyExpression, For, Function, Identifier, If, IfClause, Index, InvalidCodeExpression, Isa,
+    List, ListItem, Literal, Logical, Map, MapEntry, Member, Noop, Parenthesis, Return, Slice,
+    Spread, Unary, UnknownExpression, While,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -50,7 +50,7 @@ pub trait NodeFieldContainer {
 
     fn map_children(&mut self, f: &mut dyn FnMut(Child) -> Child);
 
-    fn for_each_child(&self, lists: &NodeListStorage, f: &mut impl FnMut(NodeId))
+    fn visit_children(&self, lists: &NodeListStorage, f: &mut impl FnMut(NodeId))
     where
         Self: Sized;
 
@@ -181,10 +181,10 @@ macro_rules! node_kinds {
                 }
             }
 
-            fn visit_children(&self, lists: &NodeListStorage, f: &mut impl FnMut(NodeId)) {
+            fn visit_variant_children(&self, lists: &NodeListStorage, f: &mut impl FnMut(NodeId)) {
                 match self {
-                    $(NodeKind::$inline(node) => node.for_each_child(lists, f),)*
-                    $(NodeKind::$boxed(node) => node.for_each_child(lists, f),)*
+                    $(NodeKind::$inline(node) => node.visit_children(lists, f),)*
+                    $(NodeKind::$boxed(node) => node.visit_children(lists, f),)*
                 }
             }
         }
@@ -218,9 +218,9 @@ node_kinds! {
         List,
         ListItem,
         Parenthesis,
-        Empty,
-        Unknown,
-        Invalid,
+        EmptyExpression,
+        UnknownExpression,
+        InvalidCodeExpression,
         Noop,
         Import,
         Include,
@@ -271,8 +271,8 @@ impl NodeFieldContainer for NodeKind {
         self.as_node_mut().map_children(f);
     }
 
-    fn for_each_child(&self, lists: &NodeListStorage, f: &mut impl FnMut(NodeId)) {
-        self.visit_children(lists, f);
+    fn visit_children(&self, lists: &NodeListStorage, f: &mut impl FnMut(NodeId)) {
+        self.visit_variant_children(lists, f);
     }
 
     fn as_block(&self) -> Option<&dyn Block> {

@@ -45,7 +45,7 @@ async fn should_configure_services_on_generated_computers() {
                 .core
                 .files
                 .lookup
-                .file(computer, service.config_path(), false)
+                .find_file(computer, service.config_path(), false)
                 .await
                 .unwrap()
                 .is_some()
@@ -56,7 +56,7 @@ async fn should_configure_services_on_generated_computers() {
                 .core
                 .files
                 .lookup
-                .file(computer, service.executable_path(), false)
+                .find_file(computer, service.executable_path(), false)
                 .await
                 .unwrap()
                 .is_some()
@@ -69,7 +69,7 @@ async fn should_configure_services_on_generated_computers() {
             .core
             .files
             .lookup
-            .content(computer, "/root/PoliceRecord.exe", false)
+            .read_content(computer, "/root/PoliceRecord.exe", false)
             .await
             .unwrap(),
         Some(format!(
@@ -79,7 +79,7 @@ async fn should_configure_services_on_generated_computers() {
                 .core
                 .networks
                 .topology
-                .computer(computer)
+                .find_computer(computer)
                 .await
                 .unwrap()
                 .unwrap()
@@ -98,13 +98,13 @@ async fn should_generate_police_records_and_update_one_by_person_id() {
         .core
         .networks
         .settings
-        .network(
+        .find_network(
             world
                 .modules
                 .core
                 .networks
                 .routers
-                .router(router)
+                .find_router(router)
                 .await
                 .unwrap()
                 .unwrap()
@@ -128,8 +128,8 @@ async fn should_generate_police_records_and_update_one_by_person_id() {
     let records = world
         .modules
         .services
-        .installs
-        .service_records(computer, ServiceId::Criminals)
+        .installer
+        .read_service_records(computer, ServiceId::Criminals)
         .await
         .unwrap()
         .unwrap();
@@ -139,14 +139,14 @@ async fn should_generate_police_records_and_update_one_by_person_id() {
     assert!(!records.records[0].offenses.as_ref().unwrap().is_empty());
     assert_eq!(records.records[0].grades, None);
 
-    let mut updated = records.records[0].clone();
+    let mut updated_record = records.records[0].clone();
 
-    updated.age = 99;
+    updated_record.age = 99;
     world
         .modules
         .services
-        .installs
-        .update_service_record(computer, ServiceId::Criminals, updated.clone())
+        .installer
+        .update_service_record(computer, ServiceId::Criminals, updated_record.clone())
         .await
         .unwrap()
         .unwrap();
@@ -154,13 +154,13 @@ async fn should_generate_police_records_and_update_one_by_person_id() {
     let records = world
         .modules
         .services
-        .installs
-        .service_records(computer, ServiceId::Criminals)
+        .installer
+        .read_service_records(computer, ServiceId::Criminals)
         .await
         .unwrap()
         .unwrap();
 
-    assert_eq!(records.records[0], updated);
+    assert_eq!(records.records[0], updated_record);
 }
 
 #[tokio::test]
@@ -171,8 +171,8 @@ async fn should_generate_student_records_and_viewers() {
     let records = world
         .modules
         .services
-        .installs
-        .service_records(computer, ServiceId::Students)
+        .installer
+        .read_service_records(computer, ServiceId::Students)
         .await
         .unwrap()
         .unwrap();
@@ -187,7 +187,7 @@ async fn should_generate_student_records_and_viewers() {
             .core
             .files
             .lookup
-            .file(computer, "/root/StudentsViewer.exe", false)
+            .find_file(computer, "/root/StudentsViewer.exe", false)
             .await
             .unwrap()
             .is_some()
@@ -217,7 +217,7 @@ async fn should_generate_bank_mail_and_shop_services() {
             .core
             .files
             .lookup
-            .file(bank, ServiceId::BankAccount.config_path(), false)
+            .find_file(bank, ServiceId::BankAccount.config_path(), false)
             .await
             .unwrap()
             .is_some()
@@ -228,7 +228,7 @@ async fn should_generate_bank_mail_and_shop_services() {
             .core
             .files
             .lookup
-            .content(mail, ServiceId::Smtp.config_path(), false)
+            .read_content(mail, ServiceId::Smtp.config_path(), false)
             .await
             .unwrap(),
         Some("mail.test".to_owned())
@@ -249,7 +249,7 @@ async fn should_generate_bank_mail_and_shop_services() {
             .core
             .files
             .lookup
-            .file(shop, "/Public/htdocs/downloads/decipher", false)
+            .find_file(shop, "/Public/htdocs/downloads/decipher", false)
             .await
             .unwrap()
             .is_some()
@@ -270,7 +270,7 @@ async fn should_create_device_kinds_and_npc_account_files() {
         .core
         .networks
         .routers
-        .public_addresses()
+        .list_public_addresses()
         .await
         .unwrap();
     let mut kinds = std::collections::HashSet::new();
@@ -282,7 +282,7 @@ async fn should_create_device_kinds_and_npc_account_files() {
             .core
             .networks
             .routers
-            .router_at(&address)
+            .find_router_at(&address)
             .await
             .unwrap()
         else {
@@ -294,23 +294,23 @@ async fn should_create_device_kinds_and_npc_account_files() {
             .core
             .networks
             .topology
-            .devices(router.id)
+            .list_devices(router.id)
             .await
             .unwrap()
         {
-            let row = world
+            let computer_row = world
                 .modules
                 .core
                 .networks
                 .topology
-                .computer(computer)
+                .find_computer(computer)
                 .await
                 .unwrap()
                 .unwrap();
 
-            kinds.insert(row.kind);
+            kinds.insert(computer_row.kind);
 
-            match row.kind {
+            match computer_row.kind {
                 DeviceKind::Camera => {
                     assert!(
                         world
@@ -328,7 +328,7 @@ async fn should_create_device_kinds_and_npc_account_files() {
                             .core
                             .files
                             .lookup
-                            .content(computer, "/Public/htdocs/website.html", false)
+                            .read_content(computer, "/Public/htdocs/website.html", false)
                             .await
                             .unwrap(),
                         Some(content_file("cctv").to_owned())
@@ -339,7 +339,7 @@ async fn should_create_device_kinds_and_npc_account_files() {
                             .core
                             .computers
                             .users
-                            .users(computer)
+                            .list_users(computer)
                             .await
                             .unwrap()
                             .iter()
@@ -352,7 +352,7 @@ async fn should_create_device_kinds_and_npc_account_files() {
                             .modules
                             .smart_devices
                             .appliances
-                            .smart(computer)
+                            .smart_settings(computer)
                             .await
                             .unwrap()
                             .is_some()
@@ -365,7 +365,7 @@ async fn should_create_device_kinds_and_npc_account_files() {
                             .core
                             .files
                             .lookup
-                            .file(computer, "/usr/bin/Clock.exe", false)
+                            .find_file(computer, "/usr/bin/Clock.exe", false)
                             .await
                             .unwrap()
                             .is_some()
@@ -418,7 +418,7 @@ async fn should_create_device_kinds_and_npc_account_files() {
                             .core
                             .files
                             .lookup
-                            .content(computer, &format!("{prefix}/Mail.txt"), false)
+                            .read_content(computer, &format!("{prefix}/Mail.txt"), false)
                             .await
                             .unwrap(),
                         Some(format!("{mail}:{}", mail_account.password_hash))
@@ -429,20 +429,20 @@ async fn should_create_device_kinds_and_npc_account_files() {
                             .core
                             .files
                             .lookup
-                            .content(computer, &format!("{prefix}/Bank.txt"), false)
+                            .read_content(computer, &format!("{prefix}/Bank.txt"), false)
                             .await
                             .unwrap(),
                         Some(format!("{bank}:{}", bank_account.password_hash))
                     );
 
-                    let mut phone_mail = false;
+                    let mut has_phone_mail = false;
 
                     for device in world
                         .modules
                         .core
                         .networks
                         .topology
-                        .devices(router.id)
+                        .list_devices(router.id)
                         .await
                         .unwrap()
                     {
@@ -451,7 +451,7 @@ async fn should_create_device_kinds_and_npc_account_files() {
                             .core
                             .networks
                             .topology
-                            .computer(device)
+                            .find_computer(device)
                             .await
                             .unwrap()
                             .unwrap()
@@ -462,7 +462,7 @@ async fn should_create_device_kinds_and_npc_account_files() {
                                 .core
                                 .computers
                                 .users
-                                .users(device)
+                                .list_users(device)
                                 .await
                                 .unwrap()
                                 .iter()
@@ -477,15 +477,15 @@ async fn should_create_device_kinds_and_npc_account_files() {
                                 .core
                                 .files
                                 .lookup
-                                .content(device, &format!("{prefix}/Mail.txt"), false)
+                                .read_content(device, &format!("{prefix}/Mail.txt"), false)
                                 .await
                                 .unwrap(),
                             Some(format!("{mail}:{}", mail_account.password_hash))
                         );
-                        phone_mail = true;
+                        has_phone_mail = true;
                     }
 
-                    assert!(phone_mail);
+                    assert!(has_phone_mail);
                     checked_npc = true;
                 }
             }
@@ -521,7 +521,7 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
         .core
         .networks
         .routers
-        .public_addresses()
+        .list_public_addresses()
         .await
         .unwrap()
     {
@@ -530,7 +530,7 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
             .core
             .networks
             .routers
-            .router_at(&address)
+            .find_router_at(&address)
             .await
             .unwrap()
         else {
@@ -542,7 +542,7 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
             .core
             .networks
             .topology
-            .devices(router.id)
+            .list_devices(router.id)
             .await
             .unwrap()
         {
@@ -551,7 +551,7 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
                 .core
                 .networks
                 .topology
-                .computer(device)
+                .find_computer(device)
                 .await
                 .unwrap()
                 .unwrap()
@@ -597,7 +597,7 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
         .core
         .computers
         .users
-        .users(camera)
+        .list_users(camera)
         .await
         .unwrap()
         .into_iter()
@@ -621,7 +621,7 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
             .core
             .networks
             .topology
-            .computer(camera)
+            .find_computer(camera)
             .await
             .unwrap()
             .unwrap()
@@ -633,7 +633,7 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
         .core
         .networks
         .topology
-        .router_of(camera)
+        .find_router_of(camera)
         .await
         .unwrap()
         .unwrap();
@@ -642,7 +642,7 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
         .core
         .networks
         .topology
-        .devices(router.id)
+        .list_devices(router.id)
         .await
         .unwrap()[0];
 
@@ -650,28 +650,28 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
         .modules
         .smart_devices
         .appliances
-        .save_smart(
+        .save_smart_settings(
             appliance,
             Some(&SmartApplianceSettings::new("test/FR1", 600, 20)),
         )
         .await
         .unwrap();
 
-    let mut broken = world
+    let mut broken_settings = world
         .modules
         .smart_devices
         .appliances
-        .smart(appliance)
+        .smart_settings(appliance)
         .await
         .unwrap()
         .unwrap();
 
-    broken.recovery_at = world.handle.time_seconds() + 1;
+    broken_settings.recovery_at = world.handle.time_seconds() + 1;
     world
         .modules
         .smart_devices
         .appliances
-        .save_smart(appliance, Some(&broken))
+        .save_smart_settings(appliance, Some(&broken_settings))
         .await
         .unwrap();
     assert_eq!(
@@ -688,7 +688,7 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
         .modules
         .smart_devices
         .appliances
-        .save_smart(appliance, None)
+        .save_smart_settings(appliance, None)
         .await
         .unwrap();
 
@@ -696,7 +696,7 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
         !world
             .modules
             .services
-            .installs
+            .installer
             .install_smartphone_adb(camera)
             .await
             .unwrap()
@@ -705,7 +705,7 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
         world
             .modules
             .services
-            .installs
+            .installer
             .install_smartphone_adb(phone)
             .await
             .unwrap()
@@ -726,7 +726,7 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
             .core
             .files
             .lookup
-            .file(phone, ServiceId::Adb.config_path(), false)
+            .find_file(phone, ServiceId::Adb.config_path(), false)
             .await
             .unwrap()
             .is_some()
@@ -737,7 +737,7 @@ async fn should_authenticate_cctv_and_install_adb_only_on_smartphones() {
             .core
             .files
             .lookup
-            .file(phone, ServiceId::Adb.executable_path(), false)
+            .find_file(phone, ServiceId::Adb.executable_path(), false)
             .await
             .unwrap()
             .is_some()

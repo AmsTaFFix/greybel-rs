@@ -1,6 +1,7 @@
 {
   "type": "aptClient",
   "extends": "map",
+  "classID": "aptclientLib",
   "definitions": {
     "show": {
       "id": "show",

@@ -6,47 +6,58 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish = false
+autotests = false
 
 [lib]
 doctest = false
 
+[[test]]
+name = "main"
+path = "tests/main.rs"
+required-features = ["examples"]
+
 [features]
-# Interpreter harnesses, the reference test API, and `#[native]` examples.
-interpreter = ["io", "dep:scheduler", "dep:greybel-core", "dep:greybel-documents", "dep:greybel-documents-fs-provider", "dep:greybel-documents-memory-provider", "dep:greybel-interpreter", "dep:indexmap"]
-# Program execution through the Grey Hack host.
-greyhack = ["interpreter", "world", "dep:greyscript-intrinsics", "dep:greyhack-world-operations", "dep:duplex-core", "duplex-test-support/tokio"]
-# Test-world generation, persistence, and inspection.
+binary = ["dep:typecast-binary", "dep:typecast-core"]
+local = ["dep:tokio", "tokio/rt"]
+memory = ["dep:duplex-channel", "dep:duplex-client", "dep:duplex-core", "dep:duplex-provider", "dep:duplex-scheduler", "dep:duplex-transport", "dep:typecast-binary", "dep:typecast-stream"]
+interpreter = ["io", "dep:duplex-scheduler", "dep:greybel-core", "dep:greybel-documents", "dep:greybel-documents-fs-provider", "dep:greybel-documents-memory-provider", "dep:greybel-interpreter", "dep:indexmap"]
+greyhack = ["interpreter", "local", "world", "dep:greyscript-intrinsics", "dep:greyhack-world-operations", "dep:duplex-core", "dep:duplex-transport", "dep:duplex-channel"]
+runtime-world = ["world", "dep:duplex-core", "dep:duplex-transport", "dep:duplex-channel", "dep:futures-util", "dep:greybel-interpreter", "dep:greybel-runtime", "dep:greyscript-intrinsics", "dep:greyhack-world-operations", "dep:duplex-scheduler"]
+examples = ["dep:serde_json", "dep:greybel-toolchain"]
+programs = ["examples", "dep:greybel-daemon-client", "dep:greybel-daemon-server"]
 world = ["dep:greyhack-world", "dep:greyhack-world-core", "dep:greyhack-world-economy", "dep:greyhack-world-effects", "dep:greyhack-world-libraries", "dep:greyhack-world-traces"]
-# Headless Grey Hack launched by greybel/dotnet/greyhack-test-support.
-game = ["dep:greyhack-message-hook-client", "dep:serde_json", "dep:tokio", "tokio/time"]
-# In-memory documents protocol editor.
-file-editor = ["dep:duplex-core", "dep:greybel-documents-host-provider"]
-# JSON language-client parameter builders.
+game = ["dep:greyhack-message-hook-client", "dep:tokio", "tokio/time", "dep:typecast-core", "dep:typecast-json", "dep:typedef-core"]
+message-hook = ["local", "dep:greyhack-message-hook-client", "dep:typecast-binary", "greyhack-message-hook-client/provider", "dep:duplex-core", "dep:duplex-transport", "dep:duplex-channel", "dep:duplex-provider", "dep:duplex-provider-driver-stream", "dep:tokio", "tokio/net", "tokio/sync", "tokio/macros"]
+file-editor = ["dep:duplex-core", "dep:duplex-transport", "dep:duplex-channel", "dep:greybel-documents", "dep:greybel-documents-host-provider"]
 lsp = ["dep:serde_json"]
-# In-memory io protocol terminal.
-terminal = ["io", "dep:duplex-core", "dep:greybel-io-web"]
-# Recorded and scripted standard I/O plus output fixtures.
+terminal = ["io", "dep:duplex-core", "dep:duplex-transport", "dep:duplex-channel", "dep:greybel-io-web"]
 io = ["dep:greybel-io"]
-# Metadata snapshots and consistency checks.
 meta = ["dep:meta-utils", "dep:serde_json"]
-# TextMate grammar generation from API metadata.
 textmate = ["dep:meta-utils", "dep:serde_json"]
-# Recording resource providers and graph outlines.
 documents = ["dep:greybel-documents"]
-# Parser node-depth fixtures.
 node-depth = ["dep:greybel-core"]
 
 [dependencies]
 duplex-core = { workspace = true, optional = true }
-duplex-test-support.workspace = true
+duplex-transport = { workspace = true, optional = true }
+duplex-channel = { workspace = true, optional = true }
+duplex-client = { workspace = true, optional = true }
+duplex-provider = { workspace = true, optional = true }
+duplex-provider-driver-stream = { workspace = true, optional = true }
+duplex-protocol.workspace = true
 greybel-core = { workspace = true, optional = true }
 greybel-documents = { workspace = true, optional = true }
 greybel-documents-fs-provider = { workspace = true, optional = true }
-greybel-documents-host-provider = { workspace = true, optional = true }
+greybel-documents-host-provider = { workspace = true, optional = true, features = ["protocol"] }
 greybel-documents-memory-provider = { workspace = true, optional = true }
 greybel-interpreter = { workspace = true, optional = true }
+greybel-runtime = { workspace = true, optional = true, features = ["program"] }
+greybel-daemon-client = { workspace = true, optional = true }
+greybel-daemon-server = { workspace = true, optional = true, features = ["protocol"] }
+greybel-toolchain = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true, features = ["alloc"] }
 greybel-io = { workspace = true, optional = true }
-greybel-io-web = { workspace = true, optional = true }
+greybel-io-web = { workspace = true, optional = true, features = ["protocol"] }
 greyhack-message-hook-client = { workspace = true, optional = true }
 greyscript-intrinsics = { workspace = true, optional = true }
 greyhack-world = { workspace = true, optional = true }
@@ -56,11 +67,17 @@ greyhack-world-effects = { workspace = true, optional = true }
 greyhack-world-libraries = { workspace = true, optional = true }
 greyhack-world-traces = { workspace = true, optional = true }
 greyhack-world-operations = { workspace = true, optional = true }
-scheduler = { workspace = true, optional = true, features = ["manual"] }
+duplex-scheduler = { workspace = true, optional = true, features = ["manual"] }
 indexmap = { workspace = true, optional = true }
 meta-utils = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
+typedef-schema.workspace = true
+typecast-binary = { workspace = true, optional = true }
+typecast-core = { workspace = true, optional = true }
+typecast-json = { workspace = true, optional = true }
+typecast-stream = { workspace = true, optional = true }
+typedef-core = { workspace = true, optional = true }
 
 [lints]
 workspace = true

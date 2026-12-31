@@ -1,0 +1,10 @@
+#import greybel from "greybel:util"
+#import scene from "greybel:scene"
+print("available " + greybel.init)
+scene.palette(["000000", "d03030", "30a0d0"])
+picture = scene.Image.create(2, 1, [1, 2], 0, 0)
+view = scene.Scene.create(0, 0, 2, 1, 4, "000000")
+view.add_sprite(picture, 0, 0)
+view.show
+clear_screen
+print("after the clear")

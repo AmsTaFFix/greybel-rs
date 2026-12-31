@@ -1,0 +1,1062 @@
+[
+  {
+    "files": {},
+    "name": "without greybel.json",
+    "profile": null,
+    "result": {
+      "build": "0d011866696c653a2f2f2f70726f6a6563742f6d61696e2e7372631066696c653a2f2f2f70726f6a6563742f0303737263026773026d730800000000062f726f6f742f00c08813",
+      "buildVariables": {},
+      "launch": "2140021866696c653a2f2f2f70726f6a6563742f6d61696e2e7372631066696c653a2f2f2f70726f6a6563742f0303737263026773026d73000104746573748010000000096d7970726f6772616d0001ac04",
+      "manifest": {
+        "build": {
+          "assets": {
+            "exclude": [],
+            "files": [],
+            "ingameFolder": "assets"
+          },
+          "autoCompile": true,
+          "deploy": {
+            "allowImport": false
+          },
+          "disableLiteralsOptimization": false,
+          "disableNamespacesOptimization": false,
+          "excludedNamespaces": [],
+          "ingameDirectory": "/root/",
+          "installer": {
+            "active": true,
+            "allowImport": false,
+            "maxChars": 160000
+          },
+          "mode": "Default",
+          "multilineStrings": "Replace",
+          "obfuscation": false,
+          "output": "build",
+          "outputName": null,
+          "pack": [],
+          "split": {
+            "active": false,
+            "maxChars": 160000
+          },
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "diagnostics": {},
+        "entries": [],
+        "exclude": "**/{node_modules,.*}/**",
+        "extensions": [
+          "src",
+          "gs",
+          "ms"
+        ],
+        "format": {
+          "indentation": "Tab",
+          "indentationSpaces": 2,
+          "retainParentheses": false
+        },
+        "profiles": {},
+        "run": {
+          "features": [
+            "terminal-extension"
+          ],
+          "keyReleaseDelay": 300,
+          "lineLimits": null,
+          "memoryLimit": 1024,
+          "params": [],
+          "programName": "myprogram",
+          "seed": "test",
+          "streaming": [],
+          "user": "User",
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "strictMode": false,
+        "syntax": {}
+      },
+      "root": null,
+      "runVariables": {}
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{}"
+    },
+    "name": "empty",
+    "profile": null,
+    "result": {
+      "build": "0d011866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d730800000000062f726f6f742f00c08813",
+      "buildVariables": {},
+      "launch": "2140021866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d73000104746573748010000000096d7970726f6772616d0001ac04",
+      "manifest": {
+        "build": {
+          "assets": {
+            "exclude": [],
+            "files": [],
+            "ingameFolder": "assets"
+          },
+          "autoCompile": true,
+          "deploy": {
+            "allowImport": false
+          },
+          "disableLiteralsOptimization": false,
+          "disableNamespacesOptimization": false,
+          "excludedNamespaces": [],
+          "ingameDirectory": "/root/",
+          "installer": {
+            "active": true,
+            "allowImport": false,
+            "maxChars": 160000
+          },
+          "mode": "Default",
+          "multilineStrings": "Replace",
+          "obfuscation": false,
+          "output": "build",
+          "outputName": null,
+          "pack": [],
+          "split": {
+            "active": false,
+            "maxChars": 160000
+          },
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "diagnostics": {},
+        "entries": [],
+        "exclude": "**/{node_modules,.*}/**",
+        "extensions": [
+          "src",
+          "gs",
+          "ms"
+        ],
+        "format": {
+          "indentation": "Tab",
+          "indentationSpaces": 2,
+          "retainParentheses": false
+        },
+        "profiles": {},
+        "run": {
+          "features": [
+            "terminal-extension"
+          ],
+          "keyReleaseDelay": 300,
+          "lineLimits": null,
+          "memoryLimit": 1024,
+          "params": [],
+          "programName": "myprogram",
+          "seed": "test",
+          "streaming": [],
+          "user": "User",
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "strictMode": false,
+        "syntax": {}
+      },
+      "root": "file:///project",
+      "runVariables": {}
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"$schema\": \"./greybel.schema.json\" }"
+    },
+    "name": "with a schema address",
+    "profile": null,
+    "result": {
+      "build": "0d011866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d730800000000062f726f6f742f00c08813",
+      "buildVariables": {},
+      "launch": "2140021866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d73000104746573748010000000096d7970726f6772616d0001ac04",
+      "manifest": {
+        "$schema": "./greybel.schema.json",
+        "build": {
+          "assets": {
+            "exclude": [],
+            "files": [],
+            "ingameFolder": "assets"
+          },
+          "autoCompile": true,
+          "deploy": {
+            "allowImport": false
+          },
+          "disableLiteralsOptimization": false,
+          "disableNamespacesOptimization": false,
+          "excludedNamespaces": [],
+          "ingameDirectory": "/root/",
+          "installer": {
+            "active": true,
+            "allowImport": false,
+            "maxChars": 160000
+          },
+          "mode": "Default",
+          "multilineStrings": "Replace",
+          "obfuscation": false,
+          "output": "build",
+          "outputName": null,
+          "pack": [],
+          "split": {
+            "active": false,
+            "maxChars": 160000
+          },
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "diagnostics": {},
+        "entries": [],
+        "exclude": "**/{node_modules,.*}/**",
+        "extensions": [
+          "src",
+          "gs",
+          "ms"
+        ],
+        "format": {
+          "indentation": "Tab",
+          "indentationSpaces": 2,
+          "retainParentheses": false
+        },
+        "profiles": {},
+        "run": {
+          "features": [
+            "terminal-extension"
+          ],
+          "keyReleaseDelay": 300,
+          "lineLimits": null,
+          "memoryLimit": 1024,
+          "params": [],
+          "programName": "myprogram",
+          "seed": "test",
+          "streaming": [],
+          "user": "User",
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "strictMode": false,
+        "syntax": {}
+      },
+      "root": "file:///project",
+      "runVariables": {}
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"extensions\": [\".src\", \" gs \", \"\"], \"build\": { \"outputName\": \" \" } }"
+    },
+    "name": "normalized extensions and output name",
+    "profile": null,
+    "result": {
+      "build": "0d011866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a65637402037372630267730800000000062f726f6f742f00c08813",
+      "buildVariables": {},
+      "launch": "2140021866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740203737263026773000104746573748010000000096d7970726f6772616d0001ac04",
+      "manifest": {
+        "build": {
+          "assets": {
+            "exclude": [],
+            "files": [],
+            "ingameFolder": "assets"
+          },
+          "autoCompile": true,
+          "deploy": {
+            "allowImport": false
+          },
+          "disableLiteralsOptimization": false,
+          "disableNamespacesOptimization": false,
+          "excludedNamespaces": [],
+          "ingameDirectory": "/root/",
+          "installer": {
+            "active": true,
+            "allowImport": false,
+            "maxChars": 160000
+          },
+          "mode": "Default",
+          "multilineStrings": "Replace",
+          "obfuscation": false,
+          "output": "build",
+          "outputName": null,
+          "pack": [],
+          "split": {
+            "active": false,
+            "maxChars": 160000
+          },
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "diagnostics": {},
+        "entries": [],
+        "exclude": "**/{node_modules,.*}/**",
+        "extensions": [
+          "src",
+          "gs"
+        ],
+        "format": {
+          "indentation": "Tab",
+          "indentationSpaces": 2,
+          "retainParentheses": false
+        },
+        "profiles": {},
+        "run": {
+          "features": [
+            "terminal-extension"
+          ],
+          "keyReleaseDelay": 300,
+          "lineLimits": null,
+          "memoryLimit": 1024,
+          "params": [],
+          "programName": "myprogram",
+          "seed": "test",
+          "streaming": [],
+          "user": "User",
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "strictMode": false,
+        "syntax": {}
+      },
+      "root": "file:///project",
+      "runVariables": {}
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{\n  \"entries\": [\"main.src\", \"lib/tool.src\"],\n  \"strictMode\": true,\n  \"syntax\": { \"ternary\": false, \"classes\": true },\n  \"diagnostics\": { \"unresolved-reference\": \"off\", \"deprecated\": \"error\" },\n  \"format\": { \"indentation\": \"Whitespace\" },\n  \"build\": { \"mode\": \"Beautify\", \"installer\": { \"maxChars\": 1000 } },\n  \"run\": { \"seed\": \"s\", \"user\": \"Root\", \"lineLimits\": { \"textPerLine\": 100 }, \"keyReleaseDelay\": 150 }\n}"
+    },
+    "name": "nested settings",
+    "profile": null,
+    "result": {
+      "build": "0d011866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d730e020202000001077465726e61727900062f726f6f742f00a80f",
+      "buildVariables": {},
+      "launch": "3940021866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d73000101738010010000096d7970726f6772616d01077465726e61727900019602",
+      "manifest": {
+        "build": {
+          "assets": {
+            "exclude": [],
+            "files": [],
+            "ingameFolder": "assets"
+          },
+          "autoCompile": true,
+          "deploy": {
+            "allowImport": false
+          },
+          "disableLiteralsOptimization": false,
+          "disableNamespacesOptimization": false,
+          "excludedNamespaces": [],
+          "ingameDirectory": "/root/",
+          "installer": {
+            "active": true,
+            "allowImport": false,
+            "maxChars": 1000
+          },
+          "mode": "Beautify",
+          "multilineStrings": "Replace",
+          "obfuscation": false,
+          "output": "build",
+          "outputName": null,
+          "pack": [],
+          "split": {
+            "active": false,
+            "maxChars": 160000
+          },
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "diagnostics": {
+          "deprecated": "error",
+          "unresolved-reference": "off"
+        },
+        "entries": [
+          "main.src",
+          "lib/tool.src"
+        ],
+        "exclude": "**/{node_modules,.*}/**",
+        "extensions": [
+          "src",
+          "gs",
+          "ms"
+        ],
+        "format": {
+          "indentation": "Whitespace",
+          "indentationSpaces": 2,
+          "retainParentheses": false
+        },
+        "profiles": {},
+        "run": {
+          "features": [
+            "terminal-extension"
+          ],
+          "keyReleaseDelay": 150,
+          "lineLimits": {
+            "tagsPerLine": null,
+            "textPerLine": 100
+          },
+          "memoryLimit": 1024,
+          "params": [],
+          "programName": "myprogram",
+          "seed": "s",
+          "streaming": [],
+          "user": "Root",
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "strictMode": true,
+        "syntax": {
+          "classes": true,
+          "ternary": false
+        }
+      },
+      "root": "file:///project",
+      "runVariables": {}
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{\n  \"build\": { \"excludedNamespaces\": [\"a\", \"b\"], \"installer\": { \"active\": false } },\n  \"run\": { \"params\": [\"x\"] },\n  \"profiles\": {\n    \"base\": { \"build\": { \"mode\": \"Uglify\", \"excludedNamespaces\": [\"c\"] } },\n    \"release\": { \"extends\": \"base\", \"build\": { \"installer\": { \"maxChars\": 5000 } }, \"run\": { \"seed\": \"r\" } }\n  }\n}"
+    },
+    "name": "profile chain",
+    "profile": "release",
+    "result": {
+      "build": "05011866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d730801000001016300062f726f6f742f00",
+      "buildVariables": {},
+      "launch": "2140021866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d730001017280100001017800096d7970726f6772616d0001ac04",
+      "manifest": {
+        "build": {
+          "assets": {
+            "exclude": [],
+            "files": [],
+            "ingameFolder": "assets"
+          },
+          "autoCompile": true,
+          "deploy": {
+            "allowImport": false
+          },
+          "disableLiteralsOptimization": false,
+          "disableNamespacesOptimization": false,
+          "excludedNamespaces": [
+            "c"
+          ],
+          "ingameDirectory": "/root/",
+          "installer": {
+            "active": false,
+            "allowImport": false,
+            "maxChars": 5000
+          },
+          "mode": "Uglify",
+          "multilineStrings": "Replace",
+          "obfuscation": false,
+          "output": "build",
+          "outputName": null,
+          "pack": [],
+          "split": {
+            "active": false,
+            "maxChars": 160000
+          },
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "diagnostics": {},
+        "entries": [],
+        "exclude": "**/{node_modules,.*}/**",
+        "extensions": [
+          "src",
+          "gs",
+          "ms"
+        ],
+        "format": {
+          "indentation": "Tab",
+          "indentationSpaces": 2,
+          "retainParentheses": false
+        },
+        "profiles": {
+          "base": {
+            "build": {
+              "excludedNamespaces": [
+                "c"
+              ],
+              "mode": "Uglify"
+            },
+            "extends": null,
+            "run": null
+          },
+          "release": {
+            "build": {
+              "installer": {
+                "maxChars": 5000
+              }
+            },
+            "extends": "base",
+            "run": {
+              "seed": "r"
+            }
+          }
+        },
+        "run": {
+          "features": [
+            "terminal-extension"
+          ],
+          "keyReleaseDelay": 300,
+          "lineLimits": null,
+          "memoryLimit": 1024,
+          "params": [
+            "x"
+          ],
+          "programName": "myprogram",
+          "seed": "r",
+          "streaming": [],
+          "user": "User",
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "strictMode": false,
+        "syntax": {}
+      },
+      "root": "file:///project",
+      "runVariables": {}
+    }
+  },
+  {
+    "files": {
+      ".env": "# comment\nA=file\nB=file\n\nC\nD=\n E = spaced\n",
+      "greybel.json": "{\n  \"build\": { \"variables\": { \"files\": [\".env\", \"missing.env\"], \"values\": { \"B\": \"values\" } } },\n  \"run\": { \"variables\": { \"files\": [\"run.env\"] } }\n}",
+      "run.env": "R=run\r\n"
+    },
+    "name": "variables",
+    "profile": null,
+    "result": {
+      "build": "0d011866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d7308000301410466696c6501420676616c756573014507207370616365640000062f726f6f742f00c08813",
+      "buildVariables": {
+        "A": "file",
+        "B": "values",
+        "E": " spaced"
+      },
+      "launch": "2140021866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d7300010474657374801000000101520372756e096d7970726f6772616d0001ac04",
+      "manifest": {
+        "build": {
+          "assets": {
+            "exclude": [],
+            "files": [],
+            "ingameFolder": "assets"
+          },
+          "autoCompile": true,
+          "deploy": {
+            "allowImport": false
+          },
+          "disableLiteralsOptimization": false,
+          "disableNamespacesOptimization": false,
+          "excludedNamespaces": [],
+          "ingameDirectory": "/root/",
+          "installer": {
+            "active": true,
+            "allowImport": false,
+            "maxChars": 160000
+          },
+          "mode": "Default",
+          "multilineStrings": "Replace",
+          "obfuscation": false,
+          "output": "build",
+          "outputName": null,
+          "pack": [],
+          "split": {
+            "active": false,
+            "maxChars": 160000
+          },
+          "variables": {
+            "files": [
+              ".env",
+              "missing.env"
+            ],
+            "values": {
+              "B": "values"
+            }
+          }
+        },
+        "diagnostics": {},
+        "entries": [],
+        "exclude": "**/{node_modules,.*}/**",
+        "extensions": [
+          "src",
+          "gs",
+          "ms"
+        ],
+        "format": {
+          "indentation": "Tab",
+          "indentationSpaces": 2,
+          "retainParentheses": false
+        },
+        "profiles": {},
+        "run": {
+          "features": [
+            "terminal-extension"
+          ],
+          "keyReleaseDelay": 300,
+          "lineLimits": null,
+          "memoryLimit": 1024,
+          "params": [],
+          "programName": "myprogram",
+          "seed": "test",
+          "streaming": [],
+          "user": "User",
+          "variables": {
+            "files": [
+              "run.env"
+            ],
+            "values": {}
+          }
+        },
+        "strictMode": false,
+        "syntax": {}
+      },
+      "root": "file:///project",
+      "runVariables": {
+        "R": "run"
+      }
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{\n  \"build\": {\n    \"assets\": { \"files\": [\"data/*.txt\"], \"exclude\": [\"data/old.txt\"], \"ingameFolder\": \"assets/game\", \"bundle\": { \"module\": \"src/gen/assets.src\" } },\n    \"pack\": [{ \"files\": [\"art/*.png\"], \"palette\": \"art/palette.txt\", \"output\": \"game.pak\", \"module\": \"src/gen/art.src\", \"level\": 9 }],\n    \"variables\": { \"values\": { \"RENDERER\": \"auto\" } }\n  },\n  \"run\": { \"variables\": { \"values\": { \"RENDERER\": \"auto\" } } }\n}"
+    },
+    "name": "asset bundle and pack",
+    "profile": null,
+    "result": {
+      "build": "cd011866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d730800020c41535345545f464f4c444552122f726f6f742f6173736574732f67616d652f0852454e4445524552046175746f0000062f726f6f742f00c0881301010a646174612f2a2e747874010c646174612f6f6c642e747874112f726f6f742f6173736574732f67616d65127372632f67656e2f6173736574732e737263112f726f6f742f6173736574732f67616d65010901096172742f2a2e706e670f6172742f70616c657474652e7478740867616d652e70616b0f7372632f67656e2f6172742e737263",
+      "buildVariables": {
+        "ASSET_FOLDER": "/root/assets/game/",
+        "RENDERER": "auto"
+      },
+      "launch": "21d0021866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d730001047465737480100000020c41535345545f464f4c444552122f726f6f742f6173736574732f67616d652f0852454e4445524552046175746f096d7970726f6772616d0001010a646174612f2a2e747874010c646174612f6f6c642e747874112f726f6f742f6173736574732f67616d65127372632f67656e2f6173736574732e73726301112f726f6f742f6173736574732f67616d65010901096172742f2a2e706e670f6172742f70616c657474652e7478740867616d652e70616b0f7372632f67656e2f6172742e737263ac04",
+      "manifest": {
+        "build": {
+          "assets": {
+            "bundle": {
+              "module": "src/gen/assets.src"
+            },
+            "exclude": [
+              "data/old.txt"
+            ],
+            "files": [
+              "data/*.txt"
+            ],
+            "ingameFolder": "assets/game"
+          },
+          "autoCompile": true,
+          "deploy": {
+            "allowImport": false
+          },
+          "disableLiteralsOptimization": false,
+          "disableNamespacesOptimization": false,
+          "excludedNamespaces": [],
+          "ingameDirectory": "/root/",
+          "installer": {
+            "active": true,
+            "allowImport": false,
+            "maxChars": 160000
+          },
+          "mode": "Default",
+          "multilineStrings": "Replace",
+          "obfuscation": false,
+          "output": "build",
+          "outputName": null,
+          "pack": [
+            {
+              "files": [
+                "art/*.png"
+              ],
+              "level": 9,
+              "module": "src/gen/art.src",
+              "output": "game.pak",
+              "palette": "art/palette.txt"
+            }
+          ],
+          "split": {
+            "active": false,
+            "maxChars": 160000
+          },
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {
+              "RENDERER": "auto"
+            }
+          }
+        },
+        "diagnostics": {},
+        "entries": [],
+        "exclude": "**/{node_modules,.*}/**",
+        "extensions": [
+          "src",
+          "gs",
+          "ms"
+        ],
+        "format": {
+          "indentation": "Tab",
+          "indentationSpaces": 2,
+          "retainParentheses": false
+        },
+        "profiles": {},
+        "run": {
+          "features": [
+            "terminal-extension"
+          ],
+          "keyReleaseDelay": 300,
+          "lineLimits": null,
+          "memoryLimit": 1024,
+          "params": [],
+          "programName": "myprogram",
+          "seed": "test",
+          "streaming": [],
+          "user": "User",
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {
+              "RENDERER": "auto"
+            }
+          }
+        },
+        "strictMode": false,
+        "syntax": {}
+      },
+      "root": "file:///project",
+      "runVariables": {
+        "ASSET_FOLDER": "/root/assets/game/",
+        "RENDERER": "auto"
+      }
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"build\": { \"installers\": {} } }"
+    },
+    "name": "unknown setting",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"run\": { \"memoryLimit\": \"1\" } }"
+    },
+    "name": "wrong type",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"build\": { \"mode\": \"uglify\" } }"
+    },
+    "name": "unknown variant",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"run\": { \"lineLimits\": { \"textPerLine\": 0 } } }"
+    },
+    "name": "zero text per line",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"diagnostics\": { \"not-a-code\": \"error\" } }"
+    },
+    "name": "unknown diagnostic code",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"build\": { \"installer\": { \"maxChars\": 500 } } }"
+    },
+    "name": "installer length below its minimum",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"profiles\": { \"a\": { \"build\": { \"installer\": { \"maxChars\": 200000 } } } } }"
+    },
+    "name": "profile setting above its maximum",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"profiles\": { \"a\": { \"run\": { \"lineLimits\": { \"textPerLine\": 100 } } } } }"
+    },
+    "name": "profile line limits with only textPerLine",
+    "profile": "a",
+    "result": {
+      "build": "0d011866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d730800000000062f726f6f742f00c08813",
+      "buildVariables": {},
+      "launch": "2140021866696c653a2f2f2f70726f6a6563742f6d61696e2e7372630f66696c653a2f2f2f70726f6a6563740303737263026773026d73000104746573748010000000096d7970726f6772616d0001ac04",
+      "manifest": {
+        "build": {
+          "assets": {
+            "exclude": [],
+            "files": [],
+            "ingameFolder": "assets"
+          },
+          "autoCompile": true,
+          "deploy": {
+            "allowImport": false
+          },
+          "disableLiteralsOptimization": false,
+          "disableNamespacesOptimization": false,
+          "excludedNamespaces": [],
+          "ingameDirectory": "/root/",
+          "installer": {
+            "active": true,
+            "allowImport": false,
+            "maxChars": 160000
+          },
+          "mode": "Default",
+          "multilineStrings": "Replace",
+          "obfuscation": false,
+          "output": "build",
+          "outputName": null,
+          "pack": [],
+          "split": {
+            "active": false,
+            "maxChars": 160000
+          },
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "diagnostics": {},
+        "entries": [],
+        "exclude": "**/{node_modules,.*}/**",
+        "extensions": [
+          "src",
+          "gs",
+          "ms"
+        ],
+        "format": {
+          "indentation": "Tab",
+          "indentationSpaces": 2,
+          "retainParentheses": false
+        },
+        "profiles": {
+          "a": {
+            "build": null,
+            "extends": null,
+            "run": {
+              "lineLimits": {
+                "textPerLine": 100
+              }
+            }
+          }
+        },
+        "run": {
+          "features": [
+            "terminal-extension"
+          ],
+          "keyReleaseDelay": 300,
+          "lineLimits": {
+            "tagsPerLine": null,
+            "textPerLine": 100
+          },
+          "memoryLimit": 1024,
+          "params": [],
+          "programName": "myprogram",
+          "seed": "test",
+          "streaming": [],
+          "user": "User",
+          "variables": {
+            "files": [
+              ".env"
+            ],
+            "values": {}
+          }
+        },
+        "strictMode": false,
+        "syntax": {}
+      },
+      "root": "file:///project",
+      "runVariables": {}
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"run\": { \"memoryLimit\": 0 } }"
+    },
+    "name": "zero memory limit",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"syntax\": { \"not-a-feature\": false } }"
+    },
+    "name": "unknown syntax feature",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"entries\": [ }"
+    },
+    "name": "not JSON",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"profiles\": { \"a\": { \"extends\": \"b\" }, \"b\": { \"extends\": \"a\" } } }"
+    },
+    "name": "profile cycle",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"profiles\": { \"a\": { \"build\": { \"mode\": 1 } } } }"
+    },
+    "name": "invalid profile",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{}"
+    },
+    "name": "unknown profile",
+    "profile": "missing",
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"entries\": [\"src\\\\main.src\"] }"
+    },
+    "name": "entry with a backslash",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"build\": { \"output\": \"D:/out\" } }"
+    },
+    "name": "output on a drive",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"profiles\": { \"a\": { \"build\": { \"assets\": { \"files\": [\"maps\\\\*.txt\"] } } } } }"
+    },
+    "name": "profile asset pattern with a backslash",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"build\": { \"pack\": [{ \"files\": [\"art/*.png\"], \"palette\": \"art/palette.txt\", \"output\": \"art.pak\", \"module\": \"src\\\\art.src\" }] } }"
+    },
+    "name": "pack module with a backslash",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"build\": { \"pack\": [{ \"files\": [\"art/*.png\"], \"palette\": \"C:/art/palette.txt\", \"output\": \"art.pak\", \"module\": \"src/art.src\" }] } }"
+    },
+    "name": "pack palette on a drive",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  },
+  {
+    "files": {
+      "greybel.json": "{ \"build\": { \"assets\": { \"bundle\": { \"module\": \"src\\\\bundle.src\" } } } }"
+    },
+    "name": "bundle module with a backslash",
+    "profile": null,
+    "result": {
+      "error": true
+    }
+  }
+]

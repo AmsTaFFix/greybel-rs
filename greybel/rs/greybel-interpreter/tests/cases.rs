@@ -1,5 +1,3 @@
-//! The reference's specific cases: exiting, stack traces and errors.
-
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
@@ -10,15 +8,18 @@ use greybel_interpreter::bytecode::{
 use greybel_interpreter::{InstructionBudget, InterpreterOptions, RunResult, Scheduler, Value, Vm};
 use greybel_test_support::future::block_on;
 use greybel_test_support::interpreter::test_api::{
-    interpreter_for_code, interpreter_with, program_for_code, run_code, run_code_as,
+    compile_program, create_interpreter_for_code, create_interpreter_with_options, run_code,
+    run_code_as,
 };
 use greybel_test_support::interpreter::{
-    constant_clock_options, resume_to_end, run_to_end, runtime_error,
+    create_constant_clock_options, extract_runtime_error, resume_to_end, run_to_end,
 };
 
 use crate::support::cases::{
-    Counting, FOLDED, GARBAGE, OneAtATime, PAUSED_FRAME, Shared, Slices, awaiting, enter_call,
-    error, fetching, has_slots, poll_once, printed, prompting, run_with_encoding, started,
+    CountingScheduler, FOLDED_CODE, GARBAGE, PAUSED_FRAME, SharedState, SingleInstructionScheduler,
+    SliceScheduler, create_await_interpreter, create_fetch_interpreter, create_prompt_interpreter,
+    create_started_interpreter, enter_call, has_slots, poll_once, run_for_error, run_for_output,
+    run_with_encoding,
 };
 use crate::support::pause;
 
@@ -26,18 +27,18 @@ use crate::support::pause;
 fn should_stop_the_program_on_exit() {
     let code = "test = \"foo\"\nexit\nprint(\"123\")\nprint(test)";
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert!(printed.is_empty());
+    assert!(output.is_empty());
 }
 
 #[test]
 fn should_exit_while_resolving_an_argument() {
     let code = "f = function; exit(\"bye\"); end function\nu = function(param); print \"f\"; end function\nu(f)";
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["\"bye\""]);
+    assert_eq!(output, ["\"bye\""]);
 }
 
 #[test]
@@ -52,18 +53,18 @@ fn should_exit_while_resolving_later_arguments() {
         u(a, b, f, c, d)
     "#;
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["\"a\"", "\"b\"", "\"bye\""]);
+    assert_eq!(output, ["\"a\"", "\"b\"", "\"bye\""]);
 }
 
 #[test]
 fn should_negate_a_number_as_a_fuzzy_truth_value() {
     let code = "print not 0.25\nprint not -2\nprint not 0\nprint not \"\"\nprint not \"a\"\nprint not [1]\nprint not null";
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["0.75", "0", "1", "1", "0", "0", "1"]);
+    assert_eq!(output, ["0.75", "0", "1", "1", "0", "0", "1"]);
 }
 
 /// MiniScript's `self` is null in a function called without one, and so is any member read from it.
@@ -71,18 +72,18 @@ fn should_negate_a_number_as_a_fuzzy_truth_value() {
 fn should_read_self_as_null_in_a_function_called_without_one() {
     let code = "C = {\"n\": 2}\nC.m = function(a)\n  return [self, self.n, self[\"n\"], a]\nend function\nc = new C\nf = @c.m\nprint f(1)\nprint c.m(1)[1:]\nprint self";
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["[null, null, null, 1]", "[2, 2, 1]", "null"]);
+    assert_eq!(output, ["[null, null, null, 1]", "[2, 2, 1]", "null"]);
 }
 
 #[test]
 fn should_exit_in_a_condition() {
     let code = "if not exit(\"bye\") then\n  print \"hey\"\nend if";
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["\"bye\""]);
+    assert_eq!(output, ["\"bye\""]);
 }
 
 #[test]
@@ -98,9 +99,9 @@ fn should_exit_in_an_else_if_condition() {
         print "hey"
     "#;
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["\"bye\""]);
+    assert_eq!(output, ["\"bye\""]);
 }
 
 #[test]
@@ -135,17 +136,17 @@ fn should_carry_the_call_stack_in_errors() {
 
 #[test]
 fn should_fail_to_look_up_members_of_null() {
-    let expected = "Type Error (while attempting to look up push)";
+    let expected_error = "Type Error (while attempting to look up push)";
     let codes = [
         "test = {}\ntest.item = null\ntest.item.push(234)",
         "test = {}\ntest.item = null\ntest.item.push",
         "test = {}\ntest.item = null\nfoo = new test\nfoo.bar = function\n  super.item.push(123)\nend function\nfoo.bar",
         "test = {}\ntest.item = null\nfoo = new test\nfoo.bar = function\n  super.item.push\nend function\nfoo.bar",
     ];
-    let errors = codes.map(error);
+    let errors = codes.map(run_for_error);
 
     for (code, error) in codes.into_iter().zip(errors) {
-        assert_eq!(error, expected, "{code}");
+        assert_eq!(error, expected_error, "{code}");
     }
 }
 
@@ -164,7 +165,7 @@ fn should_let_nested_functions_see_only_their_outer_scope() {
           end function
           a
         "#;
-    let error = error(code);
+    let error = run_for_error(code);
 
     assert_eq!(
         error,
@@ -190,7 +191,7 @@ fn should_give_function_arguments_no_outer_scope() {
 
           main
         "#;
-    let error = error(code);
+    let error = run_for_error(code);
 
     assert_eq!(
         error,
@@ -203,24 +204,24 @@ fn should_give_function_arguments_no_outer_scope() {
 fn should_not_iterate_over_null() {
     let code = "x = null\nfor i in x\n  print i\nend for\nprint 1";
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["1"]);
+    assert_eq!(output, ["1"]);
 }
 
 #[test]
 fn should_return_a_value_on_calling_it() {
     let code = "x = 5\nprint x()";
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["5"]);
+    assert_eq!(output, ["5"]);
 }
 
 #[test]
 fn should_reject_arguments_to_a_called_value() {
     let code = "x = 5\nprint x(1)";
-    let error = error(code);
+    let error = run_for_error(code);
 
     assert_eq!(error, "Too Many Arguments");
 }
@@ -228,8 +229,8 @@ fn should_reject_arguments_to_a_called_value() {
 #[test]
 fn should_run_in_slices_and_yield() {
     let (interpreter, output) =
-        interpreter_for_code("for i in range(1, 200)\nend for\nprint \"done\"");
-    let mut interpreter = interpreter.with_scheduler(Slices::default());
+        create_interpreter_for_code("for i in range(1, 200)\nend for\nprint \"done\"");
+    let mut interpreter = interpreter.with_scheduler(SliceScheduler::default());
     let result = block_on(interpreter.run()).expect("runs");
 
     assert_eq!(result, RunResult::Complete);
@@ -240,7 +241,7 @@ fn should_run_in_slices_and_yield() {
 
 #[test]
 fn should_stop_at_breakpoints() {
-    let (mut interpreter, output) = interpreter_for_code("print 1\ndebugger\nprint 2");
+    let (mut interpreter, output) = create_interpreter_for_code("print 1\ndebugger\nprint 2");
     let result = block_on(interpreter.run()).expect("runs");
     let RunResult::Breakpoint(Some(location)) = result else {
         panic!("expected a breakpoint");
@@ -252,7 +253,7 @@ fn should_stop_at_breakpoints() {
 
 #[test]
 fn should_resume_after_a_breakpoint() {
-    let (mut interpreter, output) = interpreter_for_code("print 1\ndebugger\nprint 2");
+    let (mut interpreter, output) = create_interpreter_for_code("print 1\ndebugger\nprint 2");
 
     block_on(interpreter.run()).expect("runs");
 
@@ -261,11 +262,10 @@ fn should_resume_after_a_breakpoint() {
     assert_eq!(*output.borrow(), ["1", "2"]);
 }
 
-/// An async native's future may resolve long after the call; a run dropped while waiting resumes at the call.
 #[test]
 fn should_wait_for_a_native_that_responds_later() {
     let (mut interpreter, _output, _response) =
-        prompting("x = prompt(\"name\")\nprint \"hi \" + x");
+        create_prompt_interpreter("x = prompt(\"name\")\nprint \"hi \" + x");
 
     let poll = poll_once(&mut interpreter);
 
@@ -274,7 +274,8 @@ fn should_wait_for_a_native_that_responds_later() {
 
 #[test]
 fn should_still_wait_for_a_response_when_polled_again() {
-    let (mut interpreter, output, _response) = prompting("x = prompt(\"name\")\nprint \"hi \" + x");
+    let (mut interpreter, output, _response) =
+        create_prompt_interpreter("x = prompt(\"name\")\nprint \"hi \" + x");
     let _ = poll_once(&mut interpreter);
 
     let poll = poll_once(&mut interpreter);
@@ -285,7 +286,8 @@ fn should_still_wait_for_a_response_when_polled_again() {
 
 #[test]
 fn should_resume_at_the_call_once_a_native_responds() {
-    let (mut interpreter, output, response) = prompting("x = prompt(\"name\")\nprint \"hi \" + x");
+    let (mut interpreter, output, response) =
+        create_prompt_interpreter("x = prompt(\"name\")\nprint \"hi \" + x");
     let _ = poll_once(&mut interpreter);
     let _ = poll_once(&mut interpreter);
 
@@ -297,10 +299,9 @@ fn should_resume_at_the_call_once_a_native_responds() {
     assert_eq!(*output.borrow(), ["\"hi bob\""]);
 }
 
-/// Tests C#-compatible closure scoping for directly assigned function literals.
 #[test]
 fn should_capture_the_outer_scope_of_an_assigned_function_literal() {
-    let assigned = r#"
+    let assigned_code = r#"
         make = function(x)
           g = function()
             return x
@@ -311,14 +312,14 @@ fn should_capture_the_outer_scope_of_an_assigned_function_literal() {
         print f
     "#;
 
-    let printed = printed(assigned);
+    let output = run_for_output(assigned_code);
 
-    assert_eq!(printed, ["1"]);
+    assert_eq!(output, ["1"]);
 }
 
 #[test]
 fn should_not_capture_the_outer_scope_of_a_returned_literal() {
-    let returned = r#"
+    let returned_code = r#"
         make = function(x)
           return function()
             return x
@@ -327,7 +328,7 @@ fn should_not_capture_the_outer_scope_of_a_returned_literal() {
         f = make(3)
         print f
     "#;
-    let error = error(returned);
+    let error = run_for_error(returned_code);
 
     assert_eq!(
         error,
@@ -337,7 +338,7 @@ fn should_not_capture_the_outer_scope_of_a_returned_literal() {
 
 #[test]
 fn should_not_capture_the_outer_scope_of_a_passed_literal() {
-    let passed = r#"
+    let passed_code = r#"
         store = {}
         keep = function(f)
           store.f = @f
@@ -350,7 +351,7 @@ fn should_not_capture_the_outer_scope_of_a_passed_literal() {
         make(4)
         print store.f
     "#;
-    let error = error(passed);
+    let error = run_for_error(passed_code);
 
     assert_eq!(
         error,
@@ -360,7 +361,7 @@ fn should_not_capture_the_outer_scope_of_a_passed_literal() {
 
 #[test]
 fn should_let_a_returned_literal_fall_back_to_the_globals() {
-    let falls_back_to_globals = r#"
+    let global_fallback_code = r#"
         x = "global"
         make = function(x)
           return function()
@@ -371,14 +372,14 @@ fn should_let_a_returned_literal_fall_back_to_the_globals() {
         print f
     "#;
 
-    let printed = printed(falls_back_to_globals);
+    let output = run_for_output(global_fallback_code);
 
-    assert_eq!(printed, ["\"global\""]);
+    assert_eq!(output, ["\"global\""]);
 }
 
 #[test]
 fn should_run_a_program_making_garbage() {
-    let (mut interpreter, output) = interpreter_for_code(GARBAGE);
+    let (mut interpreter, output) = create_interpreter_for_code(GARBAGE);
 
     run_to_end(&mut interpreter).expect("runs");
     assert_eq!(*output.borrow(), ["40001"]);
@@ -386,7 +387,7 @@ fn should_run_a_program_making_garbage() {
 
 #[test]
 fn should_collect_the_garbage() {
-    let (mut interpreter, _) = interpreter_for_code(GARBAGE);
+    let (mut interpreter, _) = create_interpreter_for_code(GARBAGE);
 
     run_to_end(&mut interpreter).expect("runs");
 
@@ -402,7 +403,7 @@ fn should_collect_the_garbage() {
 
 #[test]
 fn should_keep_pinned_values_through_collections() {
-    let (mut interpreter, _) = started("x = 1");
+    let (mut interpreter, _) = create_started_interpreter("x = 1");
     let vm = interpreter.vm_mut().expect("started");
     let list = vm.heap_mut().add_list(vec![Value::from("kept")]);
     let pin = vm.pin(Value::List(list));
@@ -416,7 +417,7 @@ fn should_keep_pinned_values_through_collections() {
 
 #[test]
 fn should_give_back_the_pinned_value_on_unpin() {
-    let (mut interpreter, _) = started("x = 1");
+    let (mut interpreter, _) = create_started_interpreter("x = 1");
     let vm = interpreter.vm_mut().expect("started");
     let list = vm.heap_mut().add_list(vec![Value::from("kept")]);
     let pin = vm.pin(Value::List(list));
@@ -430,7 +431,7 @@ fn should_give_back_the_pinned_value_on_unpin() {
 
 #[test]
 fn should_collect_unpinned_values() {
-    let (mut interpreter, _) = started("x = 1");
+    let (mut interpreter, _) = create_started_interpreter("x = 1");
     let vm = interpreter.vm_mut().expect("started");
     let list = vm.heap_mut().add_list(vec![Value::from("kept")]);
     let pin = vm.pin(Value::List(list));
@@ -441,12 +442,11 @@ fn should_collect_unpinned_values() {
 
     vm.collect_garbage();
 
-    let collected = vm.collect_garbage();
+    let released_count = vm.collect_garbage();
 
-    assert_eq!(collected, 0);
+    assert_eq!(released_count, 0);
 }
 
-/// A function reading an API name keeps reading it from the API until a nearer scope gains that name.
 #[test]
 fn should_read_a_name_from_the_nearest_scope_once_one_gains_it() {
     let code = r#"
@@ -476,12 +476,11 @@ fn should_read_a_name_from_the_nearest_scope_once_one_gains_it() {
         print make
     "#;
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["[1, 2, -9, -16]", "[\"global\", \"outer\"]"]);
+    assert_eq!(output, ["[1, 2, -9, -16]", "[\"global\", \"outer\"]"]);
 }
 
-/// A removed and reassigned name is read at its new entry, not at the entry another key took over.
 #[test]
 fn should_read_a_reassigned_name_at_its_new_entry() {
     let code = r#"
@@ -497,19 +496,18 @@ fn should_read_a_reassigned_name_at_its_new_entry() {
         print seen
     "#;
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["[1, 2]"]);
+    assert_eq!(output, ["[1, 2]"]);
 }
 
-/// A statement that only reads or calls drops its result, so loops of them don't pile values on the VM's stack.
 #[test]
 fn should_drop_the_results_of_call_statements() {
     let statements = ["f", "xs.len", "xs[0]"];
     let last: Vec<Op> = statements
         .iter()
         .map(|statement| {
-            let program = program_for_code(statement);
+            let program = compile_program(statement);
             let ops = &program.code(program.entry()).ops;
 
             ops.last().expect("an op").clone()
@@ -529,10 +527,9 @@ fn should_drop_the_results_of_call_statements() {
     );
 }
 
-/// A list growing in place counts towards the next collection, though it is one object.
 #[test]
 fn should_count_list_growth_towards_the_next_collection() {
-    let (mut interpreter, _) = started("x = 1");
+    let (mut interpreter, _) = create_started_interpreter("x = 1");
     let vm = interpreter.vm_mut().expect("started");
     let list = vm.heap_mut().add_list(Vec::new());
     let before = vm.heap().last_allocation_size();
@@ -540,14 +537,14 @@ fn should_count_list_growth_towards_the_next_collection() {
     list.items_mut(vm.heap_mut())
         .extend((0..1000).map(|n| Value::from(f64::from(n))));
 
-    let grown = vm.heap().last_allocation_size() - before;
+    let growth = vm.heap().last_allocation_size() - before;
 
-    assert!(grown >= 1000 * size_of::<Value>(), "{grown}");
+    assert!(growth >= 1000 * size_of::<Value>(), "{growth}");
 }
 
 #[test]
 fn should_count_map_growth_towards_the_next_collection() {
-    let (mut interpreter, _) = started("x = 1");
+    let (mut interpreter, _) = create_started_interpreter("x = 1");
     let vm = interpreter.vm_mut().expect("started");
     let map = vm.heap_mut().add_map();
     let before = vm.heap().last_allocation_size();
@@ -556,12 +553,11 @@ fn should_count_map_growth_towards_the_next_collection() {
         map.set(vm.heap_mut(), Value::from(f64::from(key)), Value::Null);
     }
 
-    let grown = vm.heap().last_allocation_size() - before;
+    let growth = vm.heap().last_allocation_size() - before;
 
-    assert!(grown >= 1000 * 2 * size_of::<Value>(), "{grown}");
+    assert!(growth >= 1000 * 2 * size_of::<Value>(), "{growth}");
 }
 
-/// Lists grown to a thousand items each are collected as their bytes add up, not once thousands of objects exist.
 #[test]
 fn should_collect_lists_grown_in_place() {
     let code = r#"
@@ -579,9 +575,11 @@ fn should_collect_lists_grown_in_place() {
     let live_after = |code: &str| {
         let options = InterpreterOptions {
             collection_threshold: 64 << 10,
-            ..InterpreterOptions::new(std::rc::Rc::new(scheduler::ManualClock::constant()))
+            ..InterpreterOptions::new(std::rc::Rc::new(
+                duplex_scheduler::ManualClock::new_constant(),
+            ))
         };
-        let (mut interpreter, _) = interpreter_with(code, options);
+        let (mut interpreter, _) = create_interpreter_with_options(code, options);
 
         run_to_end(&mut interpreter).expect("runs");
 
@@ -593,11 +591,10 @@ fn should_collect_lists_grown_in_place() {
     assert!(live - baseline < 10, "{live} live, {baseline} at baseline");
 }
 
-/// After a collection the heap may grow by as much as stays live, so a large live set doesn't trigger a collection every few allocations.
 #[test]
 fn should_measure_the_live_bytes_on_collection() {
     let code = "keep = range(1, 10000)";
-    let (mut interpreter, _) = interpreter_for_code(code);
+    let (mut interpreter, _) = create_interpreter_for_code(code);
 
     run_to_end(&mut interpreter).expect("runs");
 
@@ -608,7 +605,7 @@ fn should_measure_the_live_bytes_on_collection() {
     assert_eq!(vm.heap().last_allocation_size(), 0);
 }
 
-/// Strings are indexed, sliced and walked in UTF-16 code units, as in C# MiniScript; a lone half of a surrogate pair reads as U+FFFD.
+/// C# MiniScript uses UTF-16 string positions and returns U+FFFD for an unpaired surrogate.
 #[test]
 fn should_count_string_positions_in_utf16_units() {
     let code = r#"
@@ -627,10 +624,10 @@ fn should_count_string_positions_in_utf16_units() {
         print "😀" * 1.5
     "#;
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
     assert_eq!(
-        printed,
+        output,
         [
             "5",
             "\"é\"",
@@ -644,10 +641,9 @@ fn should_count_string_positions_in_utf16_units() {
     );
 }
 
-/// Code injected at a breakpoint runs in the paused frame's scope, then the program continues where it stopped.
 #[test]
 fn should_pause_in_a_function_at_its_breakpoint() {
-    let (mut interpreter, _) = interpreter_for_code(PAUSED_FRAME);
+    let (mut interpreter, _) = create_interpreter_for_code(PAUSED_FRAME);
 
     let result = pause(&mut interpreter);
 
@@ -656,7 +652,7 @@ fn should_pause_in_a_function_at_its_breakpoint() {
 
 #[test]
 fn should_run_injected_code_in_the_paused_frame() {
-    let (mut interpreter, output) = interpreter_for_code(PAUSED_FRAME);
+    let (mut interpreter, output) = create_interpreter_for_code(PAUSED_FRAME);
 
     pause(&mut interpreter);
     block_on(interpreter.inject("print x + y\ny = 100\ng = function\n  return 7\nend function"))
@@ -666,7 +662,7 @@ fn should_run_injected_code_in_the_paused_frame() {
 
 #[test]
 fn should_continue_where_it_stopped_after_injections() {
-    let (mut interpreter, output) = interpreter_for_code(PAUSED_FRAME);
+    let (mut interpreter, output) = create_interpreter_for_code(PAUSED_FRAME);
 
     pause(&mut interpreter);
     block_on(interpreter.inject("print x + y\ny = 100\ng = function\n  return 7\nend function"))
@@ -680,7 +676,7 @@ fn should_continue_where_it_stopped_after_injections() {
 
 #[test]
 fn should_pause_at_a_debugger_statement() {
-    let (mut interpreter, _) = interpreter_for_code("a = 1\ndebugger\nprint a");
+    let (mut interpreter, _) = create_interpreter_for_code("a = 1\ndebugger\nprint a");
 
     let result = pause(&mut interpreter);
 
@@ -689,7 +685,7 @@ fn should_pause_at_a_debugger_statement() {
 
 #[test]
 fn should_report_the_error_of_a_failing_injection() {
-    let (mut interpreter, _) = interpreter_for_code("a = 1\ndebugger\nprint a");
+    let (mut interpreter, _) = create_interpreter_for_code("a = 1\ndebugger\nprint a");
 
     pause(&mut interpreter);
 
@@ -704,7 +700,7 @@ fn should_report_the_error_of_a_failing_injection() {
 
 #[test]
 fn should_leave_the_program_paused_after_a_failing_injection() {
-    let (mut interpreter, output) = interpreter_for_code("a = 1\ndebugger\nprint a");
+    let (mut interpreter, output) = create_interpreter_for_code("a = 1\ndebugger\nprint a");
 
     pause(&mut interpreter);
 
@@ -717,7 +713,7 @@ fn should_leave_the_program_paused_after_a_failing_injection() {
 
 #[test]
 fn should_refuse_to_inject_into_a_finished_program() {
-    let (mut interpreter, _) = interpreter_for_code("a = 1\ndebugger\nprint a");
+    let (mut interpreter, _) = create_interpreter_for_code("a = 1\ndebugger\nprint a");
 
     pause(&mut interpreter);
 
@@ -733,17 +729,16 @@ fn should_refuse_to_inject_into_a_finished_program() {
 
 #[test]
 fn should_pause_before_injecting_code_that_awaits() {
-    let (mut interpreter, _) = fetching("debugger\nprint 2");
+    let (mut interpreter, _) = create_fetch_interpreter("debugger\nprint 2");
 
     let result = pause(&mut interpreter);
 
     assert!(matches!(result, RunResult::Breakpoint(_)));
 }
 
-/// Injected code awaits async natives like the program does.
 #[test]
 fn should_await_async_natives_in_injected_code() {
-    let (mut interpreter, output) = fetching("debugger\nprint 2");
+    let (mut interpreter, output) = create_fetch_interpreter("debugger\nprint 2");
 
     pause(&mut interpreter);
     block_on(interpreter.inject("print fetch")).expect("injects");
@@ -754,11 +749,10 @@ fn should_await_async_natives_in_injected_code() {
     assert_eq!(*output.borrow(), ["1", "2"]);
 }
 
-/// An async native's future is awaited, ready or pending, and an error from it ends the program with the stack trace at the call.
 #[test]
 fn should_await_async_natives() {
-    let (mut interpreter, output) = awaiting();
-    let error = runtime_error(block_on(interpreter.run()).expect_err("fails"));
+    let (mut interpreter, output) = create_await_interpreter();
+    let error = extract_runtime_error(block_on(interpreter.run()).expect_err("fails"));
 
     assert_eq!(*output.borrow(), ["2", "41"]);
     assert_eq!(error.to_string(), "offline");
@@ -768,19 +762,18 @@ fn should_await_async_natives() {
 
 #[test]
 fn should_finish_on_resuming_after_an_async_native_failed() {
-    let (mut interpreter, _) = awaiting();
+    let (mut interpreter, _) = create_await_interpreter();
     let _ = block_on(interpreter.run()).expect_err("fails");
     let result = block_on(interpreter.resume()).expect("runs");
 
     assert_eq!(result, RunResult::Complete);
 }
 
-/// A run waits for a native's future until it's woken, here from another thread.
 #[test]
 fn should_wait_for_native_futures_to_wake_the_run() {
-    let (interpreter, output) = interpreter_for_code("print fetch + 1");
-    let shared = Arc::new(Mutex::new(Shared::default()));
-    let state = Arc::clone(&shared);
+    let (interpreter, output) = create_interpreter_for_code("print fetch + 1");
+    let shared_state = Arc::new(Mutex::new(SharedState::default()));
+    let state = Arc::clone(&shared_state);
     let mut interpreter = interpreter.with_api(move |vm: &mut Vm| {
         let state = Arc::clone(&state);
         let fetch = vm.add_async_native([], move |_, _| {
@@ -805,7 +798,7 @@ fn should_wait_for_native_futures_to_wake_the_run() {
     let worker = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(20));
 
-        let mut state = shared.lock().expect("lock");
+        let mut state = shared_state.lock().expect("lock");
 
         state.value = Some(41.0);
         if let Some(waker) = state.waker.take() {
@@ -819,7 +812,6 @@ fn should_wait_for_native_futures_to_wake_the_run() {
     assert_eq!(*output.borrow(), ["42"]);
 }
 
-/// `InterpreterOptions::string_encoding` picks the units string positions count.
 #[test]
 fn should_count_string_positions_in_the_configured_encoding() {
     let code = r#"
@@ -845,12 +837,11 @@ fn should_count_string_positions_in_the_configured_encoding() {
     assert_eq!(utf32, ["4", "\"é\"", "\"b\"", "4"]);
 }
 
-/// The scheduler yields every 2,048 instructions, counting the yields and the slices' sizes.
 #[test]
 fn should_yield_when_the_scheduler_says() {
     let (interpreter, output) =
-        interpreter_for_code("i = 0\nwhile i < 20000\n  i = i + 1\nend while\nprint i");
-    let mut interpreter = interpreter.with_scheduler(Counting::default());
+        create_interpreter_for_code("i = 0\nwhile i < 20000\n  i = i + 1\nend while\nprint i");
+    let mut interpreter = interpreter.with_scheduler(CountingScheduler::default());
     let result = block_on(interpreter.run()).expect("runs");
 
     assert_eq!(result, RunResult::Complete);
@@ -863,9 +854,31 @@ fn should_yield_when_the_scheduler_says() {
 }
 
 #[test]
+fn should_yield_in_a_loop_of_async_natives_that_complete_at_once() {
+    let (interpreter, output) = create_interpreter_for_code(
+        "i = 0\nwhile i < 20000\n  ready\n  i = i + 1\nend while\nprint i",
+    );
+    let interpreter = interpreter.with_api(|vm: &mut Vm| {
+        let ready = vm.add_async_native([], |_, _| async { Ok(Value::Null) });
+
+        vm.define("ready", ready);
+    });
+    let mut interpreter = interpreter.with_scheduler(CountingScheduler::default());
+    let result = block_on(interpreter.run()).expect("runs");
+
+    assert_eq!(result, RunResult::Complete);
+    assert_eq!(*output.borrow(), ["20000"]);
+    assert!(
+        interpreter.scheduler().slices.len() >= 5,
+        "{:?}",
+        interpreter.scheduler().slices
+    );
+}
+
+#[test]
 fn should_yield_once_the_instruction_budget_is_spent() {
     let mut budget = InstructionBudget::new(3000);
-    let decisions = [1024; 4].map(|executed| budget.should_yield(executed));
+    let decisions = [1024; 4].map(|op_count| budget.check_yield(op_count));
 
     assert!(!decisions[0]);
     assert!(!decisions[1]);
@@ -873,7 +886,6 @@ fn should_yield_once_the_instruction_budget_is_spent() {
     assert!(!decisions[3]);
 }
 
-/// `yielding` keeps the scheduler's decisions and also awaits the given future at every yield, e.g. a page's event loop.
 #[test]
 fn should_await_the_given_future_at_every_yield() {
     let yields = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -887,7 +899,7 @@ fn should_await_the_given_future_at_every_yield() {
         }
     });
     let (interpreter, output) =
-        interpreter_for_code("i = 0\nwhile i < 20000\n  i = i + 1\nend while\nprint i");
+        create_interpreter_for_code("i = 0\nwhile i < 20000\n  i = i + 1\nend while\nprint i");
     let mut interpreter = interpreter.with_scheduler(scheduler);
     let result = block_on(interpreter.run()).expect("runs");
 
@@ -896,11 +908,10 @@ fn should_await_the_given_future_at_every_yield() {
     assert!(yields.get() >= 5, "{}", yields.get());
 }
 
-/// Tests compile-time literal folding and runtime string repetition.
 #[test]
 fn should_fold_literal_expressions() {
-    let source = FOLDED;
-    let program = program_for_code(source);
+    let source = FOLDED_CODE;
+    let program = compile_program(source);
     let ops = &program.code(program.entry()).ops;
     let binaries = ops
         .iter()
@@ -912,9 +923,9 @@ fn should_fold_literal_expressions() {
 
 #[test]
 fn should_give_folded_literals_the_values_the_vm_computes() {
-    let code = format!("{FOLDED}\nprint x\nprint y\nprint z\nprint w\nprint v\nprint 1 / 0");
+    let code = format!("{FOLDED_CODE}\nprint x\nprint y\nprint z\nprint w\nprint v\nprint 1 / 0");
 
-    let output = printed(&code);
+    let output = run_for_output(&code);
 
     assert_eq!(
         output,
@@ -922,7 +933,6 @@ fn should_give_folded_literals_the_values_the_vm_computes() {
     );
 }
 
-/// Function bodies whose locals no code can see as a map keep them in slots; the others keep a map per call.
 #[test]
 fn should_give_slots_only_to_bodies_without_map_access() {
     let bodies = [
@@ -947,11 +957,10 @@ fn should_give_slots_only_to_bodies_without_map_access() {
     assert!(slots[7]);
 }
 
-/// Slot reads feeding an operation, condition or assignment become its operands; the example loop runs as 7 ops.
 #[test]
 fn should_fold_slot_reads_into_the_ops_using_them() {
     let source = "f = function(n)\n  total = 0\n  a = 1\n  b = 2\n  i = 0\n  while i < n\n    total = (total + a + b) % 999983\n    a = b\n    b = total\n    i = i + 1\n  end while\n  return total\nend function";
-    let program = program_for_code(source);
+    let program = compile_program(source);
     let entry = program.code(program.entry());
     let function = entry.ops.iter().find_map(|op| match op {
         Op::Function { code, .. } => Some(*code),
@@ -1028,11 +1037,10 @@ fn should_fold_slot_reads_into_the_ops_using_them() {
     );
 }
 
-/// Without slots, variable reads feeding an operation, condition or assignment become its operands; the example loop runs as 5 ops.
 #[test]
 fn should_fold_variable_reads_into_the_ops_using_them() {
     let source = "a = 0\nb = 1\ni = 0\nn = 10\nwhile i < n\n  c = a + b\n  a = b\n  b = c\n  i = i + 1\nend while";
-    let program = program_for_code(source);
+    let program = compile_program(source);
     let code = program.code(program.entry());
     let (end, target) = code
         .ops
@@ -1087,17 +1095,15 @@ fn should_fold_variable_reads_into_the_ops_using_them() {
     );
 }
 
-/// A loop or `if` ending the code jumps to its end, which ends the program before the ops waiting there.
 #[test]
 fn should_end_at_the_end_of_code_with_folded_variables() {
     let code = "i = 0\nwhile i < 3\n  i = i + 1\nend while\nif i > 2 then\n  print i\nend if";
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["3"]);
+    assert_eq!(output, ["3"]);
 }
 
-/// A folded variable holding a function still calls it, from operations, assignments and loop conditions, in read order.
 #[test]
 fn should_call_functions_read_from_folded_variables() {
     let code = r#"
@@ -1121,18 +1127,17 @@ fn should_call_functions_read_from_folded_variables() {
         print calls[:2]
     "#;
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["[3, 2, 2]", "6", "[\"g\", \"h\"]"]);
+    assert_eq!(output, ["[3, 2, 2]", "6", "[\"g\", \"h\"]"]);
 }
 
-/// A folded variable in no scope raises the error of the read it was folded from, at its line.
 #[test]
 fn should_report_folded_variables_in_no_scope_at_their_read() {
     let code = "a = 1\nb = a + 1\nc = b\nd = a +\n  missing\nprint d";
-    let (printed, error) = run_code(code);
+    let (output, error) = run_code(code);
 
-    assert!(printed.is_empty());
+    assert!(output.is_empty());
 
     let error = error.expect("missing is in no scope");
 
@@ -1143,7 +1148,6 @@ fn should_report_folded_variables_in_no_scope_at_their_read() {
     assert_eq!(error.stack.first().map(|location| location.line), Some(5));
 }
 
-/// In a function without slots, a folded global read keeps reading it until an assignment makes a local of that name.
 #[test]
 fn should_read_the_local_a_folded_assignment_made() {
     let code = r#"
@@ -1162,12 +1166,11 @@ fn should_read_the_local_a_folded_assignment_made() {
         print x
     "#;
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["[13, 13, 10, 3]", "10"]);
+    assert_eq!(output, ["[13, 13, 10, 3]", "10"]);
 }
 
-/// Tests loop state when the body mutates the locals map or calls another function.
 #[test]
 fn should_step_loops_through_changed_locals() {
     let code = r#"
@@ -1188,12 +1191,11 @@ fn should_step_loops_through_changed_locals() {
         print f([9, 8])
     "#;
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["[1, 2, 5, 6, 7]", "[9, 8]"]);
+    assert_eq!(output, ["[1, 2, 5, 6, 7]", "[9, 8]"]);
 }
 
-/// Tests MiniScript 1-compatible loop index increments and final values.
 #[test]
 fn should_retain_the_loop_index_as_miniscript_does() {
     let code = r#"
@@ -1228,10 +1230,10 @@ fn should_retain_the_loop_index_as_miniscript_does() {
         print g(range(1, 14))
     "#;
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
     assert_eq!(
-        printed,
+        output,
         [
             "[6, 2]",
             "[6, 2, 0, 3]",
@@ -1241,7 +1243,6 @@ fn should_retain_the_loop_index_as_miniscript_does() {
     );
 }
 
-/// A loop whose body removes its index from every scope fails at the loop, as reading any missing variable does.
 #[test]
 fn should_fail_a_loop_whose_index_is_in_no_scope() {
     let code = "f = function(items)\n  for x in items\n    if x == 2 then remove locals, \"__x_idx\"\n  end for\nend function\nf [1, 2, 3]";
@@ -1255,7 +1256,6 @@ fn should_fail_a_loop_whose_index_is_in_no_scope() {
     assert_eq!(error.stack.first().map(|location| location.line), Some(2));
 }
 
-/// Tests comparison jumps that do not materialize their result.
 #[test]
 fn should_branch_on_comparisons_as_their_results_would() {
     let code = r#"
@@ -1308,10 +1308,10 @@ fn should_branch_on_comparisons_as_their_results_would() {
         end for
     "#;
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
     assert_eq!(
-        printed,
+        output,
         [
             r#"["lt", "ne", "le2", "2gt", "odd", "differ", "stack", "str", 2]"#,
             r#"["ge", "ne", "gt-and", "or", "odd", "differ", 0]"#,
@@ -1331,7 +1331,6 @@ fn should_branch_on_comparisons_as_their_results_would() {
     );
 }
 
-/// Members are found along the `__isa` chain wherever a map holds its `__isa` entry, by name and by any key.
 #[test]
 fn should_find_members_along_the_isa_chain() {
     let code = r#"
@@ -1350,13 +1349,13 @@ fn should_find_members_along_the_isa_chain() {
         print loop.x
     "#;
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, [r#""hi""#, r#""hi""#, "2", "1", r#""hi""#, "5"]);
+    assert_eq!(output, [r#""hi""#, r#""hi""#, "2", "1", r#""hi""#, "5"]);
 }
 
-/// Grey Hack's fork of MiniScript reads elements of null, numbers and functions as null and takes keys of the wrong
-/// type as index 0, where MiniScript 1.6.2 fails; both word their errors as their `MiniscriptException`s do.
+/// Grey Hack reads elements of null, numbers, and functions as null and wrong-type keys as index 0; MiniScript 1.6.2
+/// rejects them.
 #[test]
 fn should_index_as_each_dialect_does() {
     let cases = [
@@ -1406,7 +1405,7 @@ fn should_index_as_each_dialect_does() {
     for (code, grey_hack, mini_script) in cases {
         let outcome = |dialect| match run_code_as(code, dialect) {
             (_, Some(error)) => error.to_string(),
-            (printed, None) => printed.join("\n"),
+            (output, None) => output.join("\n"),
         };
 
         assert_eq!(outcome(Dialect::Greybel), grey_hack, "{code}");
@@ -1414,7 +1413,6 @@ fn should_index_as_each_dialect_does() {
     }
 }
 
-/// Both dialects word the errors they share as MiniScript does.
 #[test]
 fn should_word_errors_as_mini_script_does() {
     let cases = [
@@ -1423,6 +1421,19 @@ fn should_word_errors_as_mini_script_does() {
             "Key Not Found: 'b' not found in map",
         ),
         ("print \"abc\".foo", "Key Not Found: 'foo' not found in map"),
+        // Grey Hack looks a list's or number's member up in the `list` or `number` type map, so it names a map.
+        (
+            "a = [1, 2]\na.removeVal(1)",
+            "Key Not Found: 'removeVal' not found in map",
+        ),
+        (
+            "n = 5\nn.removeVal(1)",
+            "Key Not Found: 'removeVal' not found in map",
+        ),
+        (
+            "f = @print\nf.removeVal(1)",
+            "Type Error (while attempting to look up removeVal)",
+        ),
         (
             "x = null\nprint x.n",
             "Type Error (while attempting to look up n)",
@@ -1455,11 +1466,11 @@ fn should_word_errors_as_mini_script_does() {
         ),
     ];
 
-    for (code, expected) in cases {
+    for (code, expected_error) in cases {
         for dialect in [Dialect::Greybel, Dialect::MiniScript] {
             let (_, error) = run_code_as(code, dialect);
 
-            assert_eq!(error.expect(code).to_string(), expected, "{code}");
+            assert_eq!(error.expect(code).to_string(), expected_error, "{code}");
         }
     }
 }
@@ -1469,9 +1480,9 @@ fn should_word_errors_as_mini_script_does() {
 fn should_operate_on_mixed_types_as_mini_script_does() {
     let code = "print \"abc\" - 1\nprint -\"a\"\nprint -[1]\nprint -null\nx = [5, 6]\nx[\"1\"] = 1\nprint x";
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["null", "null", "null", "0", "[1, 6]"]);
+    assert_eq!(output, ["null", "null", "null", "0", "[1, 6]"]);
 }
 
 /// MiniScript 1.6.2 fails a lookup beyond 256 `__isa` steps.
@@ -1485,7 +1496,7 @@ fn should_fail_past_the_isa_depth_in_miniscript() {
             parent = n - 2,
         )
     };
-    let found = format!(
+    let valid_code = format!(
         "{}m[257].named = 1\nm[257][5] = 2\nprint m[0].named + m[0][5]\nprint m[0] isa m[258]",
         chain(300)
     );
@@ -1496,17 +1507,17 @@ fn should_fail_past_the_isa_depth_in_miniscript() {
         "loop = {}\nloop.__isa = loop\nprint loop[1]".to_owned(),
         "loop = {}\nloop.__isa = loop\nprint loop isa {}".to_owned(),
     ];
-    let (printed, failure) = run_code_as(&found, Dialect::MiniScript);
+    let (output, failure) = run_code_as(&valid_code, Dialect::MiniScript);
     let error = |code: &str| {
         let (_, failure) = run_code_as(code, Dialect::MiniScript);
 
         failure.expect("fails").to_string()
     };
     let errors = too_deep.map(|code| error(&code));
-    let missing = error(&format!("{}print m[0][7]", chain(258)));
+    let missing = run_for_error(&format!("{}print m[0][7]", chain(258)));
 
     assert_eq!(failure, None);
-    assert_eq!(printed, ["3", "1"]);
+    assert_eq!(output, ["3", "1"]);
     for message in errors {
         assert_eq!(message, "__isa depth exceeded (perhaps a reference loop?)");
     }
@@ -1514,7 +1525,7 @@ fn should_fail_past_the_isa_depth_in_miniscript() {
     assert_eq!(missing, "Key Not Found: '7' not found in map");
 }
 
-/// Grey Hack's `ValSeqElem.Resolve` searches 1002 maps of an `__isa` chain and then reads null, so a loop reads as null.
+/// Grey Hack's `ValSeqElem.Resolve` returns null after searching 1002 maps of an `__isa` chain, including a cyclic one.
 #[test]
 fn should_read_null_past_the_isa_depth_in_grey_hack() {
     let chain = "m = []\nfor i in range(0, 1099)\n  m.push {}\nend for\nfor i in range(0, 1098)\n  m[i].__isa = m[i + 1]\nend for\n";
@@ -1522,12 +1533,11 @@ fn should_read_null_past_the_isa_depth_in_grey_hack() {
         "{chain}m[1001].named = 1\nprint m[0].named\nm[1002].far = 1\nprint m[0].far\nloop = {{}}\nloop.__isa = loop\nprint loop.missing"
     );
 
-    let printed = printed(&code);
+    let output = run_for_output(&code);
 
-    assert_eq!(printed, ["1", "null", "null"]);
+    assert_eq!(output, ["1", "null", "null"]);
 }
 
-/// A folded slot holding a function still calls it, from operations, assignments and loop conditions.
 #[test]
 fn should_call_functions_read_from_folded_slots() {
     let code = r#"
@@ -1546,18 +1556,17 @@ fn should_call_functions_read_from_folded_slots() {
         print f(@two)
     "#;
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["[3, 2, 2]"]);
+    assert_eq!(output, ["[3, 2, 2]"]);
 }
 
-/// A folded slot not assigned yet reads its name through the scopes, and an error doing so points at the read.
 #[test]
 fn should_read_unset_folded_slots_through_the_scopes() {
     let code = "x = 10\nf = function()\n  y = x + 1\n  x = 5\n  return y + x\nend function\nprint f\ng = function()\n  y = z + 1\n  z = 1\nend function\ng";
-    let (printed, error) = run_code(code);
+    let (output, error) = run_code(code);
 
-    assert_eq!(printed, ["16"]);
+    assert_eq!(output, ["16"]);
 
     let error = error.expect("z is in no scope");
 
@@ -1601,7 +1610,7 @@ fn should_treat_slot_locals_like_a_locals_map() {
         print h(Child)
         "#;
 
-    let output = printed(code);
+    let output = run_for_output(code);
 
     assert_eq!(
         output,
@@ -1620,13 +1629,12 @@ fn should_treat_slot_locals_like_a_locals_map() {
     );
 }
 
-/// Injecting while a body with slot locals runs reads and assigns them, and names the injected code adds stay visible to the body.
 #[test]
 fn should_read_and_assign_slot_locals_from_injected_code() {
-    let (interpreter, output) = interpreter_for_code(
+    let (interpreter, output) = create_interpreter_for_code(
         "f = function(x)\n  y = x * 2\n  print y\n  print z\nend function\nz = 0\nf(5)",
     );
-    let mut interpreter = interpreter.with_scheduler(OneAtATime);
+    let mut interpreter = interpreter.with_scheduler(SingleInstructionScheduler);
 
     block_on(interpreter.start()).expect("starts");
     enter_call(&mut interpreter);
@@ -1635,7 +1643,7 @@ fn should_read_and_assign_slot_locals_from_injected_code() {
     assert_eq!(*output.borrow(), ["5", "80", "9"]);
 }
 
-/// Reading `self` never calls it, whether the body keeps its locals in slots or in a map.
+/// Reading `self` never invokes it.
 #[test]
 fn should_not_call_a_function_held_by_self() {
     let code = r#"
@@ -1653,12 +1661,11 @@ fn should_not_call_a_function_held_by_self() {
         print (@h).slotBody
         "#;
 
-    let output = printed(code);
+    let output = run_for_output(code);
 
     assert_eq!(output, ["FUNCTION()", "FUNCTION()"]);
 }
 
-/// Tests that removals and shadowing invalidate cached variable locations.
 #[test]
 fn should_read_cached_variables_correctly() {
     let code = r#"
@@ -1680,24 +1687,24 @@ fn should_read_cached_variables_correctly() {
         f
         "#;
 
-    let output = printed(code);
+    let output = run_for_output(code);
 
     assert_eq!(output, ["2", "2", "\"global\"", "\"local\""]);
 }
 
-/// Numeric literals parse as C# MiniScript does (`double.TryParse` on Grey Hack's runtime), with its rounding and out-of-range rejection.
+/// Grey Hack parses numeric literals with C# `double.TryParse`, including its rounding and range rejection.
 #[test]
 fn should_round_numeric_literals_as_the_reference() {
     let code = "print 565162807e-282 == 5.651628070000001e-274";
 
-    let printed = printed(code);
+    let output = run_for_output(code);
 
-    assert_eq!(printed, ["1"]);
+    assert_eq!(output, ["1"]);
 }
 
 #[test]
 fn should_reject_out_of_range_numeric_literals() {
-    let (mut interpreter, _) = interpreter_for_code("x = 1e400");
+    let (mut interpreter, _) = create_interpreter_for_code("x = 1e400");
     let result = run_to_end(&mut interpreter);
     let error = result.expect_err("rejects the literal");
 
@@ -1712,11 +1719,12 @@ fn should_nest_calls_until_the_program_runs_out_of_memory() {
     let source = "f = function\n  f\nend function\nf";
     let options = InterpreterOptions {
         memory_limit: 1 << 22,
-        ..constant_clock_options()
+        ..create_constant_clock_options()
     };
-    let (mut interpreter, _) = interpreter_with(source, options);
+    let (mut interpreter, _) = create_interpreter_with_options(source, options);
 
-    let error = runtime_error(run_to_end(&mut interpreter).expect_err("runs out of memory"));
+    let error =
+        extract_runtime_error(run_to_end(&mut interpreter).expect_err("runs out of memory"));
 
     assert_eq!(
         error.to_string(),
@@ -1728,22 +1736,22 @@ fn should_nest_calls_until_the_program_runs_out_of_memory() {
 fn should_nest_calls_without_a_depth_limit() {
     let source = "f = function(n)\n  if n == 0 then return 0\n  return f(n - 1) + 1\nend function\nprint f(50000)";
 
-    let (printed, error) = run_code(source);
+    let (output, error) = run_code(source);
 
     assert_eq!(error, None);
-    assert_eq!(printed, ["50000"]);
+    assert_eq!(output, ["50000"]);
 }
 
-/// MiniScript looks a name up in the literal `null` as null, where a variable holding null fails the lookup.
+/// MiniScript returns null for a member of literal `null` but rejects the same member on a null-valued variable.
 #[test]
 fn should_read_null_members_of_the_literal_null() {
     let source = "print null.n\nprint (null).n\nprint @null.n\nx = null.len\nprint x";
 
     for dialect in [Dialect::GreyScript, Dialect::MiniScript] {
-        let (printed, error) = run_code_as(source, dialect);
+        let (output, error) = run_code_as(source, dialect);
 
         assert_eq!(error, None, "{dialect:?}");
-        assert_eq!(printed, ["null", "null", "null", "null"], "{dialect:?}");
+        assert_eq!(output, ["null", "null", "null", "null"], "{dialect:?}");
     }
 
     let (_, error) = run_code_as("x = null\nprint x.n", Dialect::GreyScript);
@@ -1757,16 +1765,16 @@ fn should_read_null_members_of_the_literal_null() {
 #[test]
 fn should_follow_each_dialect_with_new_isa_null_and_parenthesized_references() {
     let source = "print 1 isa null\nprint null isa null\nf = function\n  return 5\nend function\nm = {\"f\": @f}\nprint (@m.f)\nprint typeof(new 42)";
-    let (printed, error) = run_code_as(source, Dialect::GreyScript);
+    let (output, error) = run_code_as(source, Dialect::GreyScript);
 
     assert_eq!(error, None);
-    assert_eq!(printed, ["1", "1", "5", "\"map\""]);
+    assert_eq!(output, ["1", "1", "5", "\"map\""]);
 
     let source = "print 1 isa null\nprint null isa null\nf = function\n  return 5\nend function\nm = {\"f\": @f}\nprint typeof(@m.f)\nprint typeof((@m.f))";
-    let (printed, error) = run_code_as(source, Dialect::MiniScript);
+    let (output, error) = run_code_as(source, Dialect::MiniScript);
 
     assert_eq!(error, None);
-    assert_eq!(printed, ["0", "1", "\"function\"", "\"function\""]);
+    assert_eq!(output, ["0", "1", "\"function\"", "\"function\""]);
 
     for (source, message) in [
         ("x = new 42", "argument to 'new' must be a map"),
@@ -1793,32 +1801,29 @@ fn should_follow_each_dialect_with_new_isa_null_and_parenthesized_references() {
 fn should_evaluate_a_shorthand_target_once_in_miniscript() {
     let source = "m = {\"v\": 1}\nf = function\n  print \"F\"\n  return m\nend function\nf.v += 2\nl = [1, 2]\ni = function\n  print \"I\"\n  return 1\nend function\nl[i] *= 10\nprint m.v\nprint l";
 
-    let (printed, error) = run_code_as(source, Dialect::MiniScript);
+    let (output, error) = run_code_as(source, Dialect::MiniScript);
 
     assert_eq!(error, None);
-    assert_eq!(printed, ["\"F\"", "\"I\"", "3", "[1, 20]"]);
+    assert_eq!(output, ["\"F\"", "\"I\"", "3", "[1, 20]"]);
 
-    let (printed, error) = run_code_as(source, Dialect::Greybel);
+    let (output, error) = run_code_as(source, Dialect::Greybel);
 
     assert_eq!(error, None);
-    assert_eq!(
-        printed,
-        ["\"F\"", "\"F\"", "\"I\"", "\"I\"", "3", "[1, 20]"]
-    );
+    assert_eq!(output, ["\"F\"", "\"F\"", "\"I\"", "\"I\"", "3", "[1, 20]"]);
 }
 
 #[test]
 fn should_replicate_as_each_dialect_does() {
     let source = "print \"a\" * (1/0)\nprint [\"a\"] * (0/0)\nprint \"ab\" / 0\nprint \"ab\" * 2.5\nprint [1, 2] * 1.5";
-    let (printed, error) = run_code_as(source, Dialect::GreyScript);
+    let (output, error) = run_code_as(source, Dialect::GreyScript);
 
     assert_eq!(error, None);
-    assert_eq!(printed, ["\"\"", "[]", "\"\"", "\"ababa\"", "[1, 2, 1]"]);
+    assert_eq!(output, ["\"\"", "[]", "\"\"", "\"ababa\"", "[1, 2, 1]"]);
 
-    let (printed, error) = run_code_as(source, Dialect::MiniScript);
+    let (output, error) = run_code_as(source, Dialect::MiniScript);
 
     assert_eq!(error, None);
-    assert_eq!(printed, ["null", "null", "null", "\"ababa\"", "[1, 2, 1]"]);
+    assert_eq!(output, ["null", "null", "null", "\"ababa\"", "[1, 2, 1]"]);
 
     for (source, message) in [
         ("x = [\"a\"] * 1e10", "list too large"),

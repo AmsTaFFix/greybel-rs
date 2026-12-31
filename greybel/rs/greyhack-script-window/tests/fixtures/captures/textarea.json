@@ -1,0 +1,57 @@
+{
+  "content": [
+    24,
+    59,
+    328,
+    233
+  ],
+  "dialog": [
+    8,
+    8,
+    360,
+    300
+  ],
+  "fixture": "textarea",
+  "focus": "",
+  "screen": [
+    605,
+    443,
+    376,
+    316
+  ],
+  "size": [
+    360,
+    300
+  ],
+  "title": "textarea",
+  "widgets": [
+    {
+      "area": [
+        24,
+        59,
+        328,
+        87
+      ],
+      "id": "long",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "TextArea",
+      "parent": ""
+    },
+    {
+      "area": [
+        24,
+        154,
+        328,
+        68
+      ],
+      "id": "empty",
+      "isEnabled": true,
+      "isFocused": false,
+      "isVisible": true,
+      "kind": "TextArea",
+      "parent": ""
+    }
+  ]
+}

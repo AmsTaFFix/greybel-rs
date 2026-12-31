@@ -1,3 +1,3 @@
-import { vitestConfig } from 'presets/vitest';
+import { createVitestConfig } from 'presets/vitest';
 
-export const vitest = vitestConfig({});
+export const vitest = createVitestConfig({});

@@ -1,0 +1,20 @@
+window = create_window("widgets", 420, 720)
+window.add_label("label", "A label with <b>rich</b> <color=#FFD700>text</color>")
+window.add_button("button", "Button")
+window.add_input("input", "Input text")
+window.add_input("password", "secret", 1)
+window.add_checkbox("checkbox", "Checkbox", 1)
+window.add_dropdown("dropdown", ["First", "Second", "Third"], 1)
+window.add_list("list", ["One", "Two", "Three", "Four"], 2, 4)
+window.add_progress("progress", 0.4)
+row = window.add_row("row")
+row.add_button("left", "Left")
+row.add_button("right", "Right")
+column = window.add_column("column")
+column.add_label("first", "First line")
+column.add_label("second", "Second line")
+window.add_textarea("textarea", "Line 1" + char(10) + "Line 2" + char(10) + "Line 3", 3)
+window.show
+while true
+	window.wait_event
+end while

@@ -1,0 +1,79 @@
+---
+source: greyscript-meta/tests/dump.rs
+expression: part
+---
+definitionOrder:
+  - type
+  - id
+  - values
+definitions:
+  id:
+    json:
+      description: "The id of the widget that sent the event, or `null` for `close`."
+      example: ~
+      isProtected: false
+      type:
+        - string
+        - "null"
+    origin: windowEvent
+    otherLanguageDescription: ~
+    tags: []
+    typeString: string|null
+    variations:
+      ok: []
+  type:
+    json:
+      description: "The kind of event: `\"click\"`, `\"submit\"`, `\"change\"` or `\"close\"`."
+      example: ~
+      isProtected: false
+      type: string
+    origin: windowEvent
+    otherLanguageDescription: ~
+    tags: []
+    typeString: string
+    variations:
+      ok: []
+  values:
+    json:
+      description: "Maps the id of every input field, text area, checkbox, dropdown and list to its value: a `string` for input fields and text areas, a `number` for the others (see [get_value](#WIDGET_GET_VALUE))."
+      example: ~
+      isProtected: false
+      type:
+        keyType: string
+        type: map
+        valueType:
+          - string
+          - number
+    origin: windowEvent
+    otherLanguageDescription: ~
+    tags: []
+    typeString: "map<string,string|number>"
+    variations:
+      ok: []
+descriptionOrder:
+  - $meta
+  - type
+  - id
+  - values
+descriptions:
+  $meta:
+    description: "A `windowEvent` is the `map` that [wait_event](#WINDOW_WAIT_EVENT) and [poll_event](#WINDOW_POLL_EVENT) return; `typeof` returns `\"map\"` for it. Its keys come before the `map` methods of the same name, so `event.values` is the map of widget values, not [values](#MAP_VALUES)."
+    example:
+      - "w = create_window(\"Login\")"
+      - "w.add_input(\"user\")"
+      - "w.add_input(\"pass\", \"\", 1)"
+      - "w.add_button(\"ok\", \"OK\")"
+      - w.show
+      - event = w.wait_event
+      - "if event != null and event.type == \"click\" then shell = get_shell(event.values.user, event.values.pass)"
+  id:
+    description: "The id of the widget that sent the event, or `null` for `close`."
+    example: ~
+  type:
+    description: "The kind of event: `\"click\"`, `\"submit\"`, `\"change\"` or `\"close\"`."
+    example: ~
+  values:
+    description: "Maps the id of every input field, text area, checkbox, dropdown and list to its value: a `string` for input fields and text areas, a `number` for the others (see [get_value](#WIDGET_GET_VALUE))."
+    example: ~
+extends: map
+hidden: false

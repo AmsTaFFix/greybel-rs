@@ -24,26 +24,30 @@ pub fn lex_all(source: &str) -> Vec<AnyToken> {
 }
 
 pub fn assert_agrees(token: &AnyToken, source: &str) {
-    let dynamic: &dyn Token = token.as_token();
+    let dynamic_token: &dyn Token = token.as_token();
 
-    assert_eq!(token.kind(), dynamic.kind(), "{token:?}");
-    assert_eq!(token.span(), dynamic.span(), "{token:?}");
-    assert_eq!(token.keyword(), dynamic.keyword(), "{token:?}");
-    assert_eq!(token.punct(), dynamic.punct(), "{token:?}");
-    assert_eq!(token.is_eof(), dynamic.is_eof(), "{token:?}");
-    assert_eq!(token.is_eol(), dynamic.is_eol(), "{token:?}");
-    assert_eq!(token.is_comment(), dynamic.is_comment(), "{token:?}");
-    assert_eq!(token.is_identifier(), dynamic.is_identifier(), "{token:?}");
+    assert_eq!(token.kind(), dynamic_token.kind(), "{token:?}");
+    assert_eq!(token.span(), dynamic_token.span(), "{token:?}");
+    assert_eq!(token.keyword(), dynamic_token.keyword(), "{token:?}");
+    assert_eq!(token.punct(), dynamic_token.punct(), "{token:?}");
+    assert_eq!(token.is_eof(), dynamic_token.is_eof(), "{token:?}");
+    assert_eq!(token.is_eol(), dynamic_token.is_eol(), "{token:?}");
+    assert_eq!(token.is_comment(), dynamic_token.is_comment(), "{token:?}");
+    assert_eq!(
+        token.is_identifier(),
+        dynamic_token.is_identifier(),
+        "{token:?}"
+    );
     assert_eq!(
         token.as_identifier().map(|t| t.name(source)),
-        dynamic.as_identifier().map(|t| t.name(source)),
+        dynamic_token.as_identifier().map(|t| t.name(source)),
         "{token:?}"
     );
     for keyword in [Keyword::If, Keyword::EndIf, Keyword::Not] {
-        assert_eq!(token.is_keyword(keyword), dynamic.is_keyword(keyword));
+        assert_eq!(token.is_keyword(keyword), dynamic_token.is_keyword(keyword));
     }
 
     for punct in [Punct::LParen, Punct::Equal, Punct::Dot] {
-        assert_eq!(token.is_punct(punct), dynamic.is_punct(punct));
+        assert_eq!(token.is_punct(punct), dynamic_token.is_punct(punct));
     }
 }

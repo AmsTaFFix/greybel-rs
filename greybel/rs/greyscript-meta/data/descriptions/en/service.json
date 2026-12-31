@@ -1,6 +1,6 @@
 {
   "$meta": {
-    "description": "The service object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB). The `classID` used for this object is `\"service\"`. Installable services are `\"FTP\"`, `\"SSH\"`, `\"HTTP\"`, and `\"Repository\"`; the chat service and `libchat.so` are no longer available."
+    "description": "The service object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB). Installable services are `\"FTP\"`, `\"SSH\"`, `\"HTTP\"`, and `\"Repository\"`."
   },
   "install_service": {
     "description": "Installs the necessary files for the correct functioning of the service and starts it. If the installation is completed successfully, it returns a `number` with the value one. In case of an error, it returns a `string` with details.",
@@ -27,7 +27,7 @@
     ]
   },
   "stop_service": {
-    "description": "Stops the service and closes its associated `port` on the local machine. If the service is stopped successfully, it returns a `number` with the value one. If an error occurs during the process, it returns a `string` with details. In some cases, the returned `number` might be zero, indicating that the service removal failed.",
+    "description": "Stops the service and closes its associated `port` on the local machine. If the service is stopped successfully, it returns a `number` with the value one. If an error occurs during the process, it returns a `string` with details. Returns `0` when the service could not be stopped.",
     "example": [
       "service = include_lib(\"/lib/libhttp.so\")",
       "result = service.stop_service",

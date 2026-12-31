@@ -1,0 +1,104 @@
+use typedef 1.0;
+use greyhack_setup as setup;
+
+/// The checks of `greybel doctor`, which `greybel doctor --json` prints.
+struct DoctorReport {
+    checks: list<Check>,
+}
+
+/// What a check found and how it is fixed.
+struct Check {
+    id: CheckId,
+    area: Area,
+    state: CheckState,
+    /// What the check is about, in a few words.
+    title: string,
+    /// What the check found, in a sentence.
+    detail: string,
+    /// The fix the doctor applies on request; `null` when it has none.
+    fix: Fix? = null,
+    /// What the user does when the doctor can't fix it, such as a command to copy, a Steam setting or restarting the
+    /// game; `null` when nothing is needed.
+    manual: string? = null,
+}
+
+@kebab_case
+enum CheckId {
+    /// The system doesn't block Greybel's programs.
+    ProgramBlock,
+    /// This Greybel is the newest release.
+    Release,
+    /// The toolchain store contains every program of this version of greybel, which `greybel`, the daemon and editors
+    /// start.
+    Toolchain,
+    /// Greybel can write to its data folder and to the folders of toolchains, daemon files and worlds, which
+    /// `GREYBEL_TOOLCHAINS`, `GREYBEL_DAEMON_FOLDER` and `GREYBEL_WORLDS` set, and their volumes have space.
+    DataFolder,
+    /// The daemon on the daemon port responds, or none runs.
+    Daemon,
+    /// The daemon's version and protocol match this Greybel.
+    DaemonVersion,
+    /// Grey Hack is found, and closed while changes to it are needed.
+    Game,
+    /// BepInEx, the mod loader the message hook needs, is installed in the game.
+    @json_name("bepinex")
+    BepInEx,
+    /// The message hook is installed in the game for its BepInEx, in the version of this Greybel.
+    Hook,
+    /// macOS: no duplicate `libsteam_api.dylib` in the game's folder.
+    SteamApi,
+    /// The message hook enables the `terminal-extension` feature.
+    Features,
+    /// macOS and Linux: Steam starts the game with BepInEx.
+    LaunchOption,
+    /// The message hook responds on its port in a compatible protocol version.
+    HookConnection,
+}
+
+@kebab_case
+enum Area {
+    /// Greybel's programs: whether the system blocks them, and the release.
+    Programs,
+    /// The toolchain store's versions of greybel for `greybel`, the daemon and editors.
+    Toolchains,
+    /// Greybel's data folder and the folders of toolchains, daemon files and worlds.
+    DataFolder,
+    /// The daemon on the daemon port and its version.
+    Daemon,
+    /// The Grey Hack installation with BepInEx and the message hook.
+    Game,
+    /// The connection to the message hook of the running game.
+    Hook,
+}
+
+@kebab_case
+enum CheckState {
+    Ok,
+    Warning,
+    Problem,
+    /// The check could not determine the state, for example because the game is not running.
+    Unknown,
+}
+
+/// A fix `greybel doctor --fix <id>` applies; its id is the variant's name, such as `install-hook`.
+@kebab_case
+union Fix {
+    /// Installs the release `version` in the toolchain store and replaces `greybel` with its `greybel`.
+    UpdateGreybel { version: string },
+    /// Installs greybel `version` in the toolchain store, from the programs beside `greybel` when they are that
+    /// version's, otherwise from the release.
+    InstallToolchain { version: string },
+    /// Replaces the daemon with the daemon of greybel `version`.
+    UpdateDaemon { version: string },
+    /// Kills the daemon process `pid`, which doesn't respond, while it has the daemon's run lock.
+    StopDaemon { pid: u32 },
+    /// Downloads and installs BepInEx `major`: 5 (stable) or 6 (beta).
+    @json_name("install-bepinex")
+    InstallBepInEx { major: u8 },
+    /// Downloads and installs the message hook `version`, the version of this Greybel, for the installed BepInEx.
+    InstallHook { version: string },
+    /// Removes the duplicate `libsteam_api.dylib` that crashes Grey Hack under BepInEx on macOS.
+    RemoveDuplicateSteamApi,
+    /// Sets the message hook's enabled features to `features`.
+    SetFeatures { features: list<setup.Feature> },
+}

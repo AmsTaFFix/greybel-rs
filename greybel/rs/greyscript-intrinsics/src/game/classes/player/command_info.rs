@@ -3,12 +3,9 @@ use greyhack_world_assets::GameTextTable;
 
 use crate::error::IntrinsicError;
 
-/// Manual sections joined by `command_info` (`TranslationManager.GetManualExtraPrefixContent`).
 const SECTIONS: [&str; 3] = ["USAGE", "DETAIL", "HELP"];
 const USAGE_SUFFIX: &str = "_USAGE";
 
-/// Implements `command_info` using English manual text.
-/// Uppercases the key; command results join usage, details, and help with blank lines, while unknown keys return themselves (`PlayerIntrinsics.BuildManualCommandInfo`).
 #[native]
 pub fn command_info(#[name = "keyCommand"] key: &Value) -> Result<String, IntrinsicError> {
     let key = key

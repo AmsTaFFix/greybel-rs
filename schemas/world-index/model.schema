@@ -1,0 +1,20 @@
+// `worlds.json` in the selected worlds folder; Unix times are u32 seconds, as i64 would be JSON strings.
+
+struct WorldIndex {
+    worlds: record<SavedWorld> = {},
+}
+
+struct SavedWorld {
+    /// The database file in the worlds folder.
+    file: string,
+    created: u32,
+    last_used: u32,
+    /// Absent or `null` in worlds saved before layouts were recorded.
+    format: WorldFormat? = null,
+}
+
+/// `schema` hashes all table statements, catching changes without a version step.
+struct WorldFormat {
+    versions: record<u32>,
+    schema: string,
+}

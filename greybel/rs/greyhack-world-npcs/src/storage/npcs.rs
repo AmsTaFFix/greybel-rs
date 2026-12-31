@@ -1,5 +1,3 @@
-//! NPC, job, open-position, and rented-server administrator storage.
-
 use greyhack_behaviour::{AlarmConfig, CompanyAlign, JobRole, NpcSchedule, WorkPerformance};
 use greyhack_world_core::{ComputerId, Database, NetworkId, PersonId, Result};
 use greyhack_world_storage::sql::{FromRow, RowView, execute, fetch_all, fetch_opt};
@@ -25,7 +23,7 @@ impl FromRow for Npc {
                 })?
             },
             license_plate: row.get("license_plate")?,
-            fired: row.get("fired")?,
+            is_fired: row.get("fired")?,
             hire_time: row.get("hire_time")?,
             forced_login_until: row.get("forced_login_until")?,
             schedule: NpcSchedule::from_schedule(
@@ -33,9 +31,8 @@ impl FromRow for Npc {
                 row.get("schedule_work2_start")?,
                 row.get("walk_to_appliance")?,
             ),
-            wake_up_time: row.get("wake_up_time")?,
+            late_until: row.get("late_until")?,
             late_strikes: row.get("late_strikes")?,
-            day_alarm: row.get("day_alarm")?,
             alarm: AlarmConfig {
                 hour: row.get("alarm_hour")?,
                 minute: row.get("alarm_minute")?,
@@ -64,7 +61,6 @@ impl FromRow for Npc {
     }
 }
 
-/// Open job position and its computer.
 struct Vacancy {
     id: i64,
     computer: ComputerId,
@@ -79,8 +75,6 @@ impl FromRow for Vacancy {
     }
 }
 
-/// Queries of [`Database`] for npcs.
-/// Queries of the tables owned by this area.
 pub(crate) struct NpcRepository {
     db: Database,
 }
@@ -95,7 +89,7 @@ impl NpcRepository {
             &self.db.connection(),
             "SELECT npcs.person_id, computer_users.computer_id, computer_users.name AS user, persons.name, npcs.online, npcs.has_rumor, npcs.dead_at, \
              npcs.job_role, npcs.license_plate, npcs.fired, npcs.hire_time, npcs.forced_login_until, npcs.schedule_work1_start, npcs.schedule_work2_start, \
-             npcs.walk_to_appliance, npcs.wake_up_time, npcs.late_strikes, npcs.day_alarm, \
+             npcs.walk_to_appliance, npcs.late_until, npcs.late_strikes, \
              npcs.alarm_hour, npcs.alarm_minute, npcs.alarm_modified, npcs.alarm_deleted, \
              npcs.work_performance, npcs.company_align, npcs.day_zero_contact, npcs.zero_day_index \
              FROM npcs JOIN computer_users ON computer_users.id = npcs.user_id \
@@ -110,7 +104,7 @@ impl NpcRepository {
             &self.db.connection(),
             "SELECT npcs.person_id, computer_users.computer_id, computer_users.name AS user, persons.name, npcs.online, npcs.has_rumor, npcs.dead_at, \
              npcs.job_role, npcs.license_plate, npcs.fired, npcs.hire_time, npcs.forced_login_until, npcs.schedule_work1_start, npcs.schedule_work2_start, \
-             npcs.walk_to_appliance, npcs.wake_up_time, npcs.late_strikes, npcs.day_alarm, \
+             npcs.walk_to_appliance, npcs.late_until, npcs.late_strikes, \
              npcs.alarm_hour, npcs.alarm_minute, npcs.alarm_modified, npcs.alarm_deleted, \
              npcs.work_performance, npcs.company_align, npcs.day_zero_contact, npcs.zero_day_index \
              FROM npcs JOIN computer_users ON computer_users.id = npcs.user_id \
@@ -150,6 +144,17 @@ impl NpcRepository {
         Ok(())
     }
 
+    pub(crate) async fn remove_npc(&self, person: PersonId) -> Result<()> {
+        execute(
+            &self.db.connection(),
+            "DELETE FROM npcs WHERE person_id = ?1",
+            params![person.0],
+        )
+        .await?;
+
+        Ok(())
+    }
+
     pub(crate) async fn set_npc_online(&self, npc: PersonId, online: bool) -> Result<()> {
         execute(
             &self.db.connection(),
@@ -166,23 +171,22 @@ impl NpcRepository {
             &self.db.connection(),
             "UPDATE npcs SET dead_at = ?2, job_role = ?3, license_plate = ?4, fired = ?5, hire_time = ?6, \
              schedule_work1_start = ?7, schedule_work2_start = ?8, walk_to_appliance = ?9, forced_login_until = ?10, \
-             wake_up_time = ?11, late_strikes = ?12, day_alarm = ?13, alarm_hour = ?14, alarm_minute = ?15, \
-             alarm_modified = ?16, alarm_deleted = ?17, work_performance = ?18, company_align = ?19, \
-             day_zero_contact = ?20, has_rumor = ?21, zero_day_index = ?22 WHERE person_id = ?1",
+             late_until = ?11, late_strikes = ?12, alarm_hour = ?13, alarm_minute = ?14, \
+             alarm_modified = ?15, alarm_deleted = ?16, work_performance = ?17, company_align = ?18, \
+             day_zero_contact = ?19, has_rumor = ?20, zero_day_index = ?21 WHERE person_id = ?1",
             params![
                 npc.person.0,
                 npc.dead_at.map(u64::cast_signed),
                 npc.job_role.code(),
                 npc.license_plate.as_deref(),
-                npc.fired,
+                npc.is_fired,
                 npc.hire_time.map(u64::cast_signed),
                 npc.schedule.work1_start().cast_signed(),
                 npc.schedule.work2_start().cast_signed(),
                 npc.schedule.walk_to_appliance().cast_signed(),
                 npc.forced_login_until.map(u64::cast_signed),
-                npc.wake_up_time.map(u64::cast_signed),
+                npc.late_until.map(u64::cast_signed),
                 npc.late_strikes,
-                npc.day_alarm,
                 npc.alarm.hour,
                 npc.alarm.minute,
                 npc.alarm.is_modified,
@@ -204,7 +208,7 @@ impl NpcRepository {
             &self.db.connection(),
             "SELECT npcs.person_id, computer_users.computer_id, computer_users.name AS user, persons.name, npcs.online, npcs.has_rumor, \
              npcs.dead_at, npcs.job_role, npcs.license_plate, npcs.fired, npcs.hire_time, npcs.forced_login_until, npcs.schedule_work1_start, npcs.schedule_work2_start, \
-             npcs.walk_to_appliance, npcs.wake_up_time, npcs.late_strikes, npcs.day_alarm, \
+             npcs.walk_to_appliance, npcs.late_until, npcs.late_strikes, \
              npcs.alarm_hour, npcs.alarm_minute, npcs.alarm_modified, npcs.alarm_deleted, \
              npcs.work_performance, npcs.company_align, npcs.day_zero_contact, npcs.zero_day_index \
              FROM npcs JOIN computer_users ON computer_users.id = npcs.user_id \

@@ -8,7 +8,7 @@ use crate::parser::{ExprContext, Parser, PrefixRule, Trigger, groups};
 #[derive(Debug, Clone, Default, PartialEq, NodeFieldContainer)]
 pub struct List {
     #[child]
-    pub fields: NodeList,
+    pub items: NodeList,
 }
 
 impl AstNode for List {
@@ -19,10 +19,10 @@ impl AstNode for List {
     fn dump(&self, ctx: &DumpContext<'_>) -> String {
         let loc = ctx.location();
 
-        if self.fields.is_empty() {
+        if self.items.is_empty() {
             format!("ListConstructor[{loc}][]")
         } else {
-            format!("ListConstructor[{loc}][\n{}\n]", ctx.block(self.fields))
+            format!("ListConstructor[{loc}][\n{}\n]", ctx.block(self.items))
         }
     }
 }
@@ -46,7 +46,7 @@ impl AstNode for ListItem {
 }
 
 const LIST: CollectionLiteral = CollectionLiteral {
-    close: Punct::RBracket,
+    closing_punct: Punct::RBracket,
     separators: groups::LIST_SEPARATOR,
 };
 
@@ -60,7 +60,7 @@ impl PrefixRule for ListRule {
 
     fn parse(&self, parser: &mut Parser<'_>, _context: ExprContext) -> ParseResult<NodeId> {
         let list = parser.alloc(List::default(), parser.token().span().open());
-        let fields = LIST.parse(parser, list, |parser, item| {
+        let items = LIST.parse(parser, list, |parser, item| {
             if let Some(spread) = Spread::parse(parser, item)? {
                 return Ok(spread);
             }
@@ -71,7 +71,7 @@ impl PrefixRule for ListRule {
             .into())
         })?;
 
-        parser.stream.nodes.set_kind(list, List { fields });
+        parser.stream.nodes.set_kind(list, List { items });
 
         Ok(list)
     }

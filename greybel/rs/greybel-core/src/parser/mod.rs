@@ -9,8 +9,9 @@ mod stream;
 mod unsafe_mode;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-pub use expect::{Expect, groups};
+pub use expect::{Expectation, groups};
 use greybel_symbols::names::UNNAMED_SOURCE;
 pub use precedence::{Precedence, PrecedenceTable};
 pub use rules::{
@@ -36,9 +37,9 @@ pub struct ParserOptions {
     pub version: Version,
     pub filename: String,
     pub environment: HashMap<String, String>,
-    pub preserve: bool,
+    pub preserve_comments: bool,
     pub strict_mode: bool,
-    pub mono_number_parsing: bool,
+    pub mono_numbers: bool,
     pub syntax_features: SyntaxFeatures,
 }
 
@@ -52,9 +53,9 @@ impl ParserOptions {
             version: dialect.default_version(),
             filename: UNNAMED_SOURCE.to_owned(),
             environment: HashMap::new(),
-            preserve: false,
+            preserve_comments: false,
             strict_mode: false,
-            mono_number_parsing: false,
+            mono_numbers: false,
             syntax_features: SyntaxFeatures::ALL,
         }
     }
@@ -83,6 +84,11 @@ pub struct ParseOutput {
 }
 
 impl ParseOutput {
+    #[must_use]
+    pub fn parse_unsafe(source: &str, options: ParserOptions) -> Self {
+        Parser::new(source, options).parse_unsafe()
+    }
+
     pub fn all_errors(&self) -> impl Iterator<Item = &ParseError> {
         self.lexer_errors.iter().chain(&self.errors)
     }
@@ -93,6 +99,7 @@ pub struct Parser<'src> {
     pub stream: ParseStream,
     grammar: &'static Grammar,
     options: ParserOptions,
+    shared_source: Option<Arc<str>>,
 }
 
 impl<'src> Parser<'src> {
@@ -102,12 +109,21 @@ impl<'src> Parser<'src> {
     }
 
     #[must_use]
+    pub fn with_shared_source(shared_source: &'src Arc<str>, options: ParserOptions) -> Self {
+        Self {
+            shared_source: Some(Arc::clone(shared_source)),
+            ..Self::new(shared_source, options)
+        }
+    }
+
+    #[must_use]
     pub fn from_lexer(lexer: &Lexer<'src>, options: ParserOptions) -> Self {
         Self {
             lexer: lexer.clone(),
             stream: ParseStream::new(),
             grammar: lexer.grammar(),
             options,
+            shared_source: None,
         }
     }
 
@@ -122,7 +138,7 @@ impl<'src> Parser<'src> {
             return Err(error);
         }
 
-        Ok(self.stream.into_ast(&self.lexer))
+        Ok(self.stream.into_ast(&self.lexer, self.shared_source))
     }
 
     #[must_use]
@@ -137,7 +153,7 @@ impl<'src> Parser<'src> {
         let lexer_errors = self.stream.tokens.take_errors();
 
         ParseOutput {
-            ast: self.stream.into_ast(&self.lexer),
+            ast: self.stream.into_ast(&self.lexer, self.shared_source),
             errors,
             lexer_errors,
         }
@@ -178,13 +194,13 @@ impl<'src> Parser<'src> {
     }
 
     #[must_use]
-    pub fn is_preserving(&self) -> bool {
-        self.options.preserve
+    pub fn preserves_comments(&self) -> bool {
+        self.options.preserve_comments
     }
 
     #[must_use]
-    pub fn should_parse_numbers_as_mono(&self) -> bool {
-        self.options.mono_number_parsing
+    pub fn uses_mono_numbers(&self) -> bool {
+        self.options.mono_numbers
     }
 
     pub fn raise(&mut self, mut error: ParseError) -> ParseResult<()> {
@@ -197,7 +213,7 @@ impl<'src> Parser<'src> {
         let offset = match diagnostic.reported_line() {
             ReportedLine::Statement => self
                 .stream
-                .statement
+                .statement_start
                 .unwrap_or_else(|| self.token().span().start),
             ReportedLine::Token => {
                 let span = self.token().span();
@@ -235,7 +251,7 @@ impl<'src> Parser<'src> {
             .alloc(kind, span, self.stream.scopes.current());
 
         if self.combined_depth(self.stream.nodes.depth(id)) > MAX_NODE_DEPTH {
-            self.stream.over_depth_span.get_or_insert(span);
+            self.stream.depth_limit_span.get_or_insert(span);
         }
 
         id
@@ -247,7 +263,7 @@ impl<'src> Parser<'src> {
 
     pub(crate) fn check_depth(&mut self) -> ParseResult<()> {
         let span =
-            self.stream.over_depth_span.take().or_else(|| {
+            self.stream.depth_limit_span.take().or_else(|| {
                 (self.stream.blocks.depth() > MAX_NODE_DEPTH).then(|| self.prev().span())
             });
 
@@ -274,7 +290,7 @@ impl<'src> Parser<'src> {
 
     #[must_use]
     pub fn span_from(&self, start: &Span) -> Span {
-        start.to(&self.prev().span())
+        start.extend_to(&self.prev().span())
     }
 
     pub fn register_line_item(&mut self, id: NodeId) {
@@ -324,9 +340,9 @@ impl<'src> Parser<'src> {
         self.raise_at(diagnostic, span)
     }
 
-    pub fn raise_without_starter(&mut self, keyword: &'static str) -> ParseResult<()> {
+    pub fn raise_missing_starter(&mut self, keyword: &'static str) -> ParseResult<()> {
         let span = self.token().span();
 
-        self.raise_at(BlockDiagnostic::WithoutStarter(keyword), span)
+        self.raise_at(BlockDiagnostic::MissingStarter(keyword), span)
     }
 }

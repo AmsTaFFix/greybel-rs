@@ -1,0 +1,106 @@
+.overview {
+  padding-bottom: 8px;
+}
+
+.job-details {
+  margin-top: 2px;
+  margin-bottom: 4px;
+}
+
+.profile-run {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.profile-run select {
+  overflow: hidden;
+  min-width: 0;
+  max-width: 70%;
+  color: var(--vscode-dropdown-foreground);
+  background: var(--vscode-dropdown-background);
+  border: 1px solid var(--vscode-dropdown-border, transparent);
+  font: inherit;
+}
+
+.profile-table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-table .profile-count {
+  width: 3.5em;
+}
+
+.profile-table .profile-time {
+  width: 4.75em;
+}
+
+.profile-table th,
+.profile-table td {
+  overflow: hidden;
+  padding: 2px 0 2px 4px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-table th:first-child,
+.profile-table td:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.profile-table th {
+  color: var(--vscode-descriptionForeground);
+  font-weight: normal;
+}
+
+.profile-table .profile-sort,
+.profile-table .profile-function {
+  overflow: hidden;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  color: inherit;
+  background: none;
+  line-height: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  cursor: pointer;
+}
+
+.profile-table .profile-function {
+  color: var(--vscode-textLink-foreground);
+}
+
+.profile-native {
+  color: var(--vscode-descriptionForeground);
+}
+
+.main-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-right: 12px;
+  padding-bottom: 6px;
+}
+
+.main-actions button {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 120px;
+  padding: 4px 8px;
+}
+
+.daemon-status {
+  padding: 2px 0;
+}

@@ -1,33 +1,30 @@
-//! Generated LAN plans and their materialized devices and computers.
-
 use greyhack_behaviour::{
     DeviceDraw, DeviceKind, FileData, NetworkKind, ROOT_USER, Rng, ServiceId, Word,
-    main_router_address, path,
+    create_main_router_address, path,
 };
 use greyhack_world_assets::GameTextTable;
 use greyhack_world_core::{ComputerId, LanPlace, NetworkId, Result, RouterId};
 use greyhack_world_libraries::{ComputerDraft, RouterDraft};
-use greyhack_world_missions::{MissionPlacement, request_for};
+use greyhack_world_missions::{MissionPlacement, find_mission_request};
 use mono_random::Random;
 
 use crate::generation::lan::{self, ComputerPlan, LanPlan};
 use crate::generation::random_content::RandomContent;
-use crate::generation::{ComputerOptions, kernel_router, network};
-use crate::{MissionPlacement as MissionService, NetworkGeneration};
+use crate::generation::{ComputerOptions, generate_kernel_router, network};
+use crate::{MissionPlacementService, NetworkGenerationService};
 
-/// LAN planning and materialization.
-impl NetworkGeneration {
-    pub fn lan_plan(
+impl NetworkGenerationService {
+    pub fn generate_lan_plan(
         &self,
         public_ip: &str,
         kind: NetworkKind,
         with_plan: bool,
         zero_day_open: bool,
     ) -> (String, Option<LanPlan>) {
-        let mut rng = Rng::stable(self.world.seed(), &[public_ip, "lan"]);
-        let local_ip = main_router_address(rng.range(0, 1));
-        let mission = (with_plan && MissionService::takes_missions(kind))
-            .then(|| request_for(&self.world.world_seed(), public_ip, zero_day_open))
+        let mut rng = Rng::from_parts(self.world.seed(), &[public_ip, "lan"]);
+        let local_ip = create_main_router_address(rng.draw_in_range(0, 1));
+        let mission = (with_plan && MissionPlacementService::can_take_missions(kind))
+            .then(|| find_mission_request(&self.world.world_seed(), public_ip, zero_day_open))
             .flatten();
         let plan = with_plan.then(|| {
             lan::plan(
@@ -50,22 +47,22 @@ impl NetworkGeneration {
         root_password: &str,
         plan: &LanPlan,
     ) -> Result<Vec<ComputerId>> {
-        let Some(main) = self.networks.router(router).await? else {
+        let Some(main) = self.networks.find_router(router).await? else {
             return Ok(Vec::new());
         };
         let mut devices = vec![router.computer()];
 
         for device in plan.devices.iter().skip(1) {
             let parent = devices[device.parent.unwrap_or(0)];
-            let place = LanPlace::device_under(parent);
+            let place = LanPlace::new_device(parent);
             let id = if device.kind == DeviceKind::Hub {
                 self.add_hub(main.network, &place).await?
             } else {
-                let mut rng = Rng::stable(self.world.seed(), &[public_ip, &device.local_ip]);
+                let mut rng = Rng::from_parts(self.world.seed(), &[public_ip, &device.local_ip]);
                 let (bssid, essid) = device.wifi.clone().unzip();
                 let wifi_password = Word::Password.generate(&mut rng);
-                let kernel = kernel_router(&mut rng);
-                let computer = self.router_computer(
+                let kernel = generate_kernel_router(&mut rng);
+                let computer = self.generate_router_computer(
                     public_ip,
                     device.kind,
                     &device.local_ip,
@@ -98,10 +95,9 @@ impl NetworkGeneration {
 
         for (index, device) in plan.devices.iter().enumerate() {
             for computer_plan in &device.computers {
-                let place =
-                    LanPlace::computer_under(devices[index], router, &computer_plan.gateway);
+                let place = LanPlace::new_computer(devices[index], router, &computer_plan.gateway);
                 let computer = self
-                    .add_computer_of_plan(
+                    .add_computer_from_plan(
                         main.network,
                         public_ip,
                         computer_plan,
@@ -124,7 +120,7 @@ impl NetworkGeneration {
         Ok(computers)
     }
 
-    pub fn draft_of_plan(
+    pub fn draft_from_plan(
         &self,
         public_ip: &str,
         computer_plan: &ComputerPlan,
@@ -143,7 +139,6 @@ impl NetworkGeneration {
         };
         let mission =
             mission.filter(|mission| mission.assignment_at(&computer_plan.local_ip).is_some());
-        // A computer with a mission has no random content, except in Neurobox networks (`Router.GeneraLanPc`).
         let (mut draft, _) = self.generate_computer(
             (public_ip, &computer_plan.local_ip),
             &options,
@@ -191,7 +186,7 @@ impl NetworkGeneration {
             } else {
                 draw.draw(rng, kind)
             };
-            let options = ComputerOptions::for_computer(kind, index == 0);
+            let options = ComputerOptions::from_kind(kind, index == 0);
 
             if device_kind == DeviceKind::Camera {
                 draw.add_camera();
@@ -207,27 +202,34 @@ impl NetworkGeneration {
         Ok(network_computers)
     }
 
-    /// Resolves `$IP_ZERODAY` in random `HelperConversation` files from the saved rumor state.
     pub(super) async fn resolve_zero_day_files(&self, computers: &[ComputerId]) -> Result<()> {
         let rumor_ip = self.debug.rumor_ip().await?;
+
         if rumor_ip.is_empty() {
             return Ok(());
         }
 
         for &computer in computers {
-            for user in self.computers.users.users(computer).await? {
+            for user in self.computers.users.list_users(computer).await? {
                 let home = path::home(&user.name);
-                let Some(folder) = self.files.lookup.folder(computer, &home, false).await? else {
+                let Some(folder) = self
+                    .files
+                    .lookup
+                    .find_folder(computer, &home, false)
+                    .await?
+                else {
                     continue;
                 };
 
-                for file in self.files.lookup.files(&folder).await? {
+                for file in self.files.lookup.list_files(&folder).await? {
                     let Some(data) = file.data().cloned() else {
                         continue;
                     };
+
                     if data.kind != greyhack_behaviour::FileKind::ChatLog {
                         continue;
                     }
+
                     let Ok(conversation) = serde_json::from_str::<serde_json::Value>(&data.content)
                     else {
                         continue;
@@ -235,12 +237,14 @@ impl NetworkGeneration {
                     let Some(id) = conversation["chatID"].as_str() else {
                         continue;
                     };
+
                     if !GameTextTable::english()
                         .get(id)
                         .is_some_and(|text| text.contains("$IP_ZERODAY"))
                     {
                         continue;
                     }
+
                     let marker = format!(
                         "\"zeroDayNetworkIP\":{}",
                         serde_json::to_string(&rumor_ip).expect("an IP is JSON")
@@ -249,6 +253,7 @@ impl NetworkGeneration {
                         content: data.content.replace("\"zeroDayNetworkIP\":\"\"", &marker),
                         ..data
                     };
+
                     self.files
                         .changes
                         .write_file_as(computer, &file.path, &file.owner, data)
@@ -269,14 +274,14 @@ impl NetworkGeneration {
         let zero_day_ip = self.debug.rumor_ip().await?;
 
         for &computer in computers {
-            let Some(row) = self.computers.computer(computer).await? else {
+            let Some(row) = self.computers.find_computer(computer).await? else {
                 continue;
             };
             let mut users = vec![ROOT_USER.to_owned()];
 
             users.extend(
                 self.computers
-                    .users(computer)
+                    .list_users(computer)
                     .await?
                     .into_iter()
                     .map(|user| user.name)
@@ -305,7 +310,7 @@ impl NetworkGeneration {
                     .add_conversation_mail(
                         &address,
                         &mail.conversation,
-                        &mail.receive_user,
+                        &mail.recipient,
                         &zero_day_ip,
                     )
                     .await?;
@@ -346,21 +351,24 @@ impl NetworkGeneration {
             return Ok(());
         };
 
-        if let Some(records) = network::records(rng, service, domain) {
+        if let Some(records) = network::generate_records(rng, service, domain) {
             self.files
                 .changes
                 .write_file(
                     server,
                     service.config_path(),
-                    FileData::text(&records.to_json()),
+                    FileData::from_text(&records.to_json()),
                 )
                 .await?;
         }
 
-        let target = self.installs.service_address(server, service).await?;
+        let target = self
+            .installs
+            .resolve_service_address(server, service)
+            .await?;
 
         for &computer in computers {
-            for user in self.computers.users.users(computer).await? {
+            for user in self.computers.users.list_users(computer).await? {
                 let home = path::home(&user.name);
 
                 self.installs
@@ -373,8 +381,8 @@ impl NetworkGeneration {
     }
 }
 
-impl NetworkGeneration {
-    pub async fn add_computer_of_plan(
+impl NetworkGenerationService {
+    pub async fn add_computer_from_plan(
         &self,
         network: NetworkId,
         public_ip: &str,
@@ -382,7 +390,7 @@ impl NetworkGeneration {
         place: &LanPlace,
         (kind, mission): (NetworkKind, Option<&MissionPlacement>),
     ) -> Result<ComputerId> {
-        let mut draft = self.draft_of_plan(public_ip, computer_plan, kind, mission);
+        let mut draft = self.draft_from_plan(public_ip, computer_plan, kind, mission);
 
         self.updates
             .start_with_reported_libraries(network, &mut draft)
@@ -394,7 +402,9 @@ impl NetworkGeneration {
             .await?;
 
         if let Some(smart) = &draft.smart {
-            self.appliances.save_smart(computer, Some(smart)).await?;
+            self.appliances
+                .save_smart_settings(computer, Some(smart))
+                .await?;
         }
 
         for port in &draft.ports {
@@ -403,7 +413,6 @@ impl NetworkGeneration {
                 .await?;
         }
 
-        // `Router.GeneraLanPc` runs `Router.PostGenComputer` before `Router.PostGenMission`.
         self.installs.configure_shop(computer, kind).await?;
 
         if let Some(placement) = mission

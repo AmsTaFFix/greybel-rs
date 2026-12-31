@@ -51,7 +51,7 @@ pub(crate) enum Markup {
 
 macro_rules! markups {
     ($($name:literal => $markup:expr),* $(,)?) => {
-        &[$((NameHash::of($name), $markup), (NameHash::of_upper($name), $markup)),*]
+        &[$((NameHash::compute($name), $markup), (NameHash::compute_uppercase($name), $markup)),*]
     };
 }
 
@@ -135,7 +135,7 @@ impl Markup {
         "th" => Self::NoEffect,
         "/th" => Self::NoEffect,
     };
-    const LOWERCASE_ONLY: &[(i32, Self)] = &[(NameHash::of("/a"), Self::NoEffect)];
+    const LOWERCASE_ONLY: &[(i32, Self)] = &[(NameHash::compute("/a"), Self::NoEffect)];
 
     pub(crate) fn from_name(name: i32) -> Option<Self> {
         Self::BOTH_CASES

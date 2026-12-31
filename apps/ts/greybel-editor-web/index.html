@@ -3,11 +3,55 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Greybel Editor</title>
-    <link rel="icon" href="https://greybel-assets.fra1.digitaloceanspaces.com/brand/favicon.ico" />
+    <title>Greybel Editor – GreyScript IDE for Grey Hack</title>
+    <meta
+      name="description"
+      content="Write, run and debug GreyScript for Grey Hack in the browser: highlighting, completion and diagnostics, a simulated Grey Hack world, a debugger and shareable projects."
+    />
+    <link rel="canonical" href="%EDITOR_SITE%/" />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#1e1e1e" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="GreyScript" />
+    <meta property="og:title" content="Greybel Editor – GreyScript IDE for Grey Hack" />
+    <meta
+      property="og:description"
+      content="Write, run and debug GreyScript for Grey Hack in the browser, in a simulated Grey Hack world."
+    />
+    <meta property="og:url" content="%EDITOR_SITE%/" />
+    <meta property="og:image" content="%LOGO%" />
+    <meta name="twitter:card" content="summary" />
+    <link rel="icon" href="%FAVICON%" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Greybel Editor",
+        "url": "%EDITOR_SITE%/",
+        "description": "A browser IDE for GreyScript, the scripting language of the game Grey Hack: write, run and debug scripts in a simulated Grey Hack world.",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript and WebAssembly.",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "isPartOf": { "@type": "WebSite", "name": "GreyScript", "url": "%HOME_SITE%/" }
+      }
+    </script>
   </head>
   <body>
-    <div id="editor-app"></div>
+    <div id="editor-app">
+      <main class="page-summary">
+        <h1>Greybel Editor</h1>
+        <p>
+          Write, run and debug GreyScript, the scripting language of Grey Hack, in the browser. The editor highlights,
+          completes and checks your code, runs it in a simulated Grey Hack world with a terminal and a debugger, and
+          shares projects as links.
+        </p>
+        <p>
+          <a href="%DOCUMENTATION_SITE%/">GreyScript API reference</a> ·
+          <a href="%HOME_SITE%/">GreyScript tools</a>
+        </p>
+      </main>
+    </div>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>

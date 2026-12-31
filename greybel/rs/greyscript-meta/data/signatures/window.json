@@ -1,0 +1,381 @@
+{
+  "type": "window",
+  "extends": "map",
+  "classID": "window",
+  "definitions": {
+    "add_label": {
+      "id": "add_label",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "text",
+          "type": "string",
+          "default": {
+            "type": "string",
+            "value": ""
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_label: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_button": {
+      "id": "add_button",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "text",
+          "type": "string",
+          "default": {
+            "type": "string",
+            "value": ""
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_button: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_input": {
+      "id": "add_input",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "value",
+          "type": "string",
+          "default": {
+            "type": "string",
+            "value": ""
+          }
+        },
+        {
+          "label": "isPassword",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 0
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_input: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_textarea": {
+      "id": "add_textarea",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "value",
+          "type": "string",
+          "default": {
+            "type": "string",
+            "value": ""
+          }
+        },
+        {
+          "label": "rows",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 5
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_textarea: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_checkbox": {
+      "id": "add_checkbox",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "text",
+          "type": "string",
+          "default": {
+            "type": "string",
+            "value": ""
+          }
+        },
+        {
+          "label": "value",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 0
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_checkbox: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_dropdown": {
+      "id": "add_dropdown",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "items",
+          "type": {
+            "type": "list",
+            "valueType": "string"
+          },
+          "opt": true
+        },
+        {
+          "label": "value",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 0
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_dropdown: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_list": {
+      "id": "add_list",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "items",
+          "type": {
+            "type": "list",
+            "valueType": "string"
+          },
+          "opt": true
+        },
+        {
+          "label": "value",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": -1
+          }
+        },
+        {
+          "label": "rows",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 5
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_list: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_progress": {
+      "id": "add_progress",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "value",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 0
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_progress: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_row": {
+      "id": "add_row",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "id",
+          "type": "string"
+        }
+      ],
+      "returnVariations": [
+        "add_row: Invalid arguments"
+      ],
+      "returns": [
+        "container",
+        "string",
+        "null"
+      ]
+    },
+    "add_column": {
+      "id": "add_column",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "arguments": [
+        {
+          "label": "id",
+          "type": "string"
+        }
+      ],
+      "returnVariations": [
+        "add_column: Invalid arguments"
+      ],
+      "returns": [
+        "container",
+        "string",
+        "null"
+      ]
+    },
+    "show": {
+      "id": "show_window",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "returnVariations": [
+        1
+      ],
+      "returns": [
+        "number",
+        "null"
+      ]
+    },
+    "close": {
+      "id": "close_window",
+      "type": "function",
+      "tags": [
+        "method"
+      ],
+      "returnVariations": [
+        1
+      ],
+      "returns": [
+        "number",
+        "null"
+      ]
+    },
+    "wait_event": {
+      "id": "wait_event",
+      "type": "function",
+      "tags": [
+        "method",
+        "ssh incompatible"
+      ],
+      "returns": [
+        "windowEvent",
+        "null"
+      ]
+    },
+    "poll_event": {
+      "id": "poll_event",
+      "type": "function",
+      "tags": [
+        "method",
+        "ssh incompatible"
+      ],
+      "returns": [
+        "windowEvent",
+        "null"
+      ]
+    }
+  }
+}

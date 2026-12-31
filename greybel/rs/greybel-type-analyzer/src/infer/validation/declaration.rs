@@ -64,7 +64,7 @@ impl Inference<'_> {
                 continue;
             }
 
-            let ast = self.documents[assignment.site.document as usize].ast;
+            let ast = self.program.ast(assignment.site.document);
             let first = self
                 .references
                 .definition_sites(assignment.slot)
@@ -89,7 +89,7 @@ impl Inference<'_> {
     }
 
     fn site_name(&self, site: Site) -> String {
-        let ast = self.documents[site.document as usize].ast;
+        let ast = self.program.ast(site.document);
 
         ast.name(site.node).unwrap_or_default().to_owned()
     }
@@ -97,7 +97,7 @@ impl Inference<'_> {
     fn named_assignments(&self) -> Vec<NamedAssignment> {
         let mut assignments = Vec::new();
 
-        for (index, document) in self.documents.iter().enumerate() {
+        for (index, document) in self.program.documents.iter().enumerate() {
             let document_index = DocumentIndex::try_from(index).expect("fewer than 2^32 documents");
             let mut statements = Vec::new();
 
@@ -153,7 +153,7 @@ impl Inference<'_> {
                     continue;
                 }
                 _ => {
-                    ast.for_each_child(node, |child| children.push(child));
+                    ast.visit_children(node, |child| children.push(child));
                     stack.extend(children.drain(..).rev());
 
                     continue;

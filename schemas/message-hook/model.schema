@@ -1,0 +1,64 @@
+// The names are those of the released hook; the JSON travels in the compressed `bytes` field of greybel context
+// messages.
+
+use source_map;
+
+struct Breakpoint {
+    filepath: string,
+    line_num: i32,
+}
+
+struct StackItem {
+    name: string = "",
+    filepath: string = "",
+    line_num: i32 = 0,
+    is_external: bool = false,
+}
+
+/// Innermost frame first.
+struct DebugFrame {
+    /// `function <file>:<line>` for a function, the file name for a program.
+    name: string = "",
+    filepath: string = "",
+    line_num: i32 = 0,
+    locals: list<DebugEntry> = [],
+}
+
+struct DebugEntry {
+    name: string = "",
+    /// A GreyScript accessor such as `[0]` or `["key"]`.
+    accessor: string? = null,
+    value: DebugValue = {},
+}
+
+struct DebugValue {
+    type_name: string = "",
+    text: string = "",
+    children: list<DebugEntry> = [],
+    /// Whether the game's transmission depth omitted children.
+    truncated: bool = false,
+}
+
+/// Script entries use the function's original source file and line; native entries use an intrinsic name.
+struct ProfileEntry {
+    line_num: i32 = 0,
+    column_num: i32 = 1,
+    /// The original source file of a script entry, as the program's source map names it.
+    source: string? = null,
+    native_name: string? = null,
+    calls: u32 = 0,
+    total_microseconds: u64 = 0,
+    self_microseconds: u64 = 0,
+    wait_microseconds: u64 = 0,
+    /// Microseconds from profiling start to this function's latest call.
+    last_call_microseconds: u64 = 0,
+}
+
+/// One source line of a line profile: how often execution entered it and the time spent on it, waits excluded.
+struct LineProfileEntry {
+    /// The original source file, as the program's source map names it.
+    source: string = "",
+    line_num: i32 = 0,
+    hits: u64 = 0,
+    self_microseconds: u64 = 0,
+}

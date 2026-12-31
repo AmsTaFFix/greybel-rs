@@ -12,9 +12,9 @@ public unsafe struct Result
     public int* Numbers;
     public int NumbersLength;
 
-    internal static Result From(Response response)
+    internal static Result Create(Response response)
     {
-        var result = new Result { Status = response.Status, IsMatch = response.Matched ? 1 : 0 };
+        var result = new Result { Status = response.Status, IsMatch = response.IsMatch ? 1 : 0 };
         if (response.Text is { } text)
         {
             result.Text = (char*)NativeMemory.Alloc((nuint)text.Length, sizeof(char));

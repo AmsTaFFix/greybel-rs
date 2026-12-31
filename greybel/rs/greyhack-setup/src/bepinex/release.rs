@@ -1,7 +1,6 @@
 use super::BepInExMajor;
 use crate::platform::Platform;
 
-/// A BepInEx archive this tool installs: its version, address and SHA-256 for one platform.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BepInExRelease {
     pub major: BepInExMajor,
@@ -20,36 +19,35 @@ impl BepInExRelease {
         "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/";
     const STABLE_VERSION: &'static str = "5.4.23.6";
 
-    /// The archive of `major` for `platform`.
     #[must_use]
-    pub fn of(major: BepInExMajor, platform: Platform) -> Self {
+    pub fn select(major: BepInExMajor, platform: Platform) -> Self {
         match (major, platform) {
-            (BepInExMajor::Stable, Platform::Windows) => Self::stable(
+            (BepInExMajor::Stable, Platform::Windows) => Self::create_stable(
                 platform,
                 "BepInEx_win_x64_5.4.23.6.zip",
                 "6c57a714a892efb4e9e1fef63d608a3391f30ec984031c465404e4ee381a0755",
             ),
-            (BepInExMajor::Stable, Platform::MacOS) => Self::stable(
+            (BepInExMajor::Stable, Platform::MacOS) => Self::create_stable(
                 platform,
                 "BepInEx_macos_universal_5.4.23.6.zip",
                 "2e711e21f6570da964fce4654b1976500dbe043f61778bce0008500078564638",
             ),
-            (BepInExMajor::Stable, Platform::Linux) => Self::stable(
+            (BepInExMajor::Stable, Platform::Linux) => Self::create_stable(
                 platform,
                 "BepInEx_linux_x64_5.4.23.6.zip",
                 "f8ac87a97fb1ef85451c04ace1fddb7dd7eb0b079c179b989d6bc462c98bd365",
             ),
-            (BepInExMajor::Beta, Platform::Windows) => Self::beta(
+            (BepInExMajor::Beta, Platform::Windows) => Self::create_beta(
                 platform,
                 "win-x64",
                 "5dce6c73f760933957f477839a6e28e5d359f196a5cef4a5c90f5a7a73fce82c",
             ),
-            (BepInExMajor::Beta, Platform::MacOS) => Self::beta(
+            (BepInExMajor::Beta, Platform::MacOS) => Self::create_beta(
                 platform,
                 "macos-x64",
                 "68af2c22f9c23d343a5cdfade005e64aba6850a4f77824041f8cb78491cbca39",
             ),
-            (BepInExMajor::Beta, Platform::Linux) => Self::beta(
+            (BepInExMajor::Beta, Platform::Linux) => Self::create_beta(
                 platform,
                 "linux-x64",
                 "9300b9694eb9cbe2b794282e247e06198a26001e729b63021ebecf0c42e82810",
@@ -57,7 +55,7 @@ impl BepInExRelease {
         }
     }
 
-    fn stable(platform: Platform, file_name: &str, sha256: &'static str) -> Self {
+    fn create_stable(platform: Platform, file_name: &str, sha256: &'static str) -> Self {
         Self {
             major: BepInExMajor::Stable,
             version: Self::STABLE_VERSION,
@@ -68,7 +66,7 @@ impl BepInExRelease {
         }
     }
 
-    fn beta(platform: Platform, build_target: &str, sha256: &'static str) -> Self {
+    fn create_beta(platform: Platform, build_target: &str, sha256: &'static str) -> Self {
         let file_name = format!(
             "BepInEx-Unity.Mono-{build_target}-{}.zip",
             Self::BETA_BUILD_VERSION

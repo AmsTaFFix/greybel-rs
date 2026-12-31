@@ -2,10 +2,10 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 import { OpenDocument } from 'greybel-api-reference-web/editor';
 
-import { WorkbenchEditor } from '../../src/api-reference/workbench-editor';
+import { WorkbenchEditor } from '../../src/api-reference/panel';
 import { ApiReferencePage } from './support/api-reference';
 import { webviewTabNamed } from './support/webview';
-import { TIMEOUT } from './support/workspace';
+import { TIMEOUT, discardNewDocument } from './support/workspace';
 
 describe('API reference', function () {
   this.timeout(TIMEOUT);
@@ -32,17 +32,19 @@ describe('API reference', function () {
     page.panel.reveal(vscode.ViewColumn.One);
     await page.opened(2);
     page.panel.dispose();
-    await vscode.window.showTextDocument(document, vscode.ViewColumn.One);
-    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+    await discardNewDocument(document);
   });
 
   it('should open an example as an untitled GreyScript document', async () => {
-    await new WorkbenchEditor().onOpenDocument(new OpenDocument({ content: 'print(get_shell)' }));
+    await new WorkbenchEditor().handleOpenDocument(new OpenDocument({ content: 'print(get_shell)' }));
 
-    const document = vscode.window.activeTextEditor?.document;
-    const opened = { isUntitled: document?.isUntitled, languageId: document?.languageId, text: document?.getText() };
+    const document = vscode.workspace.textDocuments.find((candidate) => candidate.getText() === 'print(get_shell)');
 
-    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
-    assert.deepStrictEqual(opened, { isUntitled: true, languageId: 'greyscript', text: 'print(get_shell)' });
+    assert.ok(document, 'no document shows the example');
+
+    const details = { isUntitled: document.isUntitled, languageId: document.languageId };
+
+    await discardNewDocument(document);
+    assert.deepStrictEqual(details, { isUntitled: true, languageId: 'greyscript' });
   });
 });

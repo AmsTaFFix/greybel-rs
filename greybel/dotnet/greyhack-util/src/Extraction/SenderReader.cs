@@ -117,7 +117,12 @@ internal sealed partial class SenderReader
         }
         if (message.Fields != null && message.Window == null)
         {
-            message.Window = WindowReader.FromSenders(message, message.Fields, layouts, warnings);
+            message.Window = WindowReader.FindSenderWindow(
+                message,
+                message.Fields,
+                layouts,
+                warnings
+            );
         }
     }
 

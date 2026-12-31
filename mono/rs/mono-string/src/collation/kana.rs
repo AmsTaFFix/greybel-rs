@@ -1,51 +1,51 @@
-pub(super) fn has_special_weight(c: i32) -> bool {
-    let c = c as u16;
+pub(super) fn has_special_weight(code_point: i32) -> bool {
+    let code_point = code_point as u16;
 
-    if c < 0x3041 {
+    if code_point < 0x3041 {
         return false;
     }
 
-    if (0xFF66..0xFF9E).contains(&c) {
+    if (0xFF66..0xFF9E).contains(&code_point) {
         return true;
     }
 
-    if c >= 0x3300 {
+    if code_point >= 0x3300 {
         return false;
     }
 
-    if c < 0x309D {
-        return c < 0x3099;
+    if code_point < 0x309D {
+        return code_point < 0x3099;
     }
 
-    if c < 0x3100 {
-        return c != 0x30FB;
+    if code_point < 0x3100 {
+        return code_point != 0x30FB;
     }
 
-    if c < 0x32D0 {
+    if code_point < 0x32D0 {
         return false;
     }
 
-    c < 0x32FF
+    code_point < 0x32FF
 }
 
-pub(super) fn is_half_width_kana(c: i32) -> bool {
-    (0xFF66..=0xFF9D).contains(&(c as u16))
+pub(super) fn is_half_width_kana(code_point: i32) -> bool {
+    (0xFF66..=0xFF9D).contains(&(code_point as u16))
 }
 
-pub(super) fn is_hiragana(c: i32) -> bool {
-    (0x3041..=0x3094).contains(&(c as u16))
+pub(super) fn is_hiragana(code_point: i32) -> bool {
+    (0x3041..=0x3094).contains(&(code_point as u16))
 }
 
-pub(super) fn is_japanese_small_letter(c: i32) -> bool {
-    let c = c as u16;
+pub(super) fn is_japanese_small_letter(code_point: i32) -> bool {
+    let code_point = code_point as u16;
 
-    if (0xFF67..=0xFF6F).contains(&c) {
+    if (0xFF67..=0xFF6F).contains(&code_point) {
         return true;
     }
 
-    c > 0x3040
+    code_point > 0x3040
         && matches!(
-            c,
+            code_point,
             0x3041
                 | 0x3043
                 | 0x3045

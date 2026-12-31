@@ -4,17 +4,17 @@ use greyhack_world::World;
 use greyhack_world_core::{ComputerId, RouterId};
 use greyhack_world_libraries::Library;
 
-use super::{add_library, player_router};
+use super::{add_library, find_player_router};
 
 pub fn prepare_rshell_service(world: &mut World) -> (ComputerId, RouterId) {
     let player = world.handle.player();
-    let router = player_router(world);
+    let router = find_player_router(world);
 
     block_on(
         world
             .modules
             .services
-            .installs
+            .installer
             .install_service(player, ServiceId::Rshell, "1.0.0"),
     )
     .unwrap();
@@ -22,7 +22,7 @@ pub fn prepare_rshell_service(world: &mut World) -> (ComputerId, RouterId) {
         world,
         player,
         "librshell.so",
-        FileData::library(1000),
+        FileData::from_library_size(1000),
         Some(Library {
             kind: LibraryKind::Rshell,
             version: "1.0.0".to_owned(),

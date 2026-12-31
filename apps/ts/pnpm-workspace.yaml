@@ -8,18 +8,22 @@ overrides:
   handle-error: link:../../common/ts/handle-error
   presets: link:../../common/ts/presets
   wasm-host: link:../../common/ts/wasm-host
-  duplex-core: link:../../duplex/ts/duplex-core
-  duplex-driver-stdio: link:../../duplex/ts/duplex-driver-stdio
-  duplex-driver-worker: link:../../duplex/ts/duplex-driver-worker
   greybel-api-reference-web: link:../../greybel/ts/greybel-api-reference-web
   greybel-builder: link:../../greybel/ts/greybel-builder
   greybel-builder-web: link:../../greybel/ts/greybel-builder-web
   greybel-documents-host-provider: link:../../greybel/ts/greybel-documents-host-provider
   greybel-io-web: link:../../greybel/ts/greybel-io-web
   greybel-lsp-web: link:../../greybel/ts/greybel-lsp-web
+  greybel-daemon-client: link:../../greybel/ts/greybel-daemon-client
+  greybel-runtime-client: link:../../greybel/ts/greybel-runtime-client
+  greybel-daemon-web: link:../../greybel/ts/greybel-daemon-web
+  greybel-editor-service-client: link:../../greybel/ts/greybel-editor-service-client
+  greybel-endpoints: link:../../greybel/ts/greybel-endpoints
+  greybel-project: link:../../greybel/ts/greybel-project
   greybel-runtime: link:../../greybel/ts/greybel-runtime
   greybel-runtime-web: link:../../greybel/ts/greybel-runtime-web
   greyhack-terminal-text: link:../../greybel/ts/greyhack-terminal-text
+  greyhack-script-window-web: link:../../greybel/ts/greyhack-script-window-web
   greyhack-terminal-web: link:../../greybel/ts/greyhack-terminal-web
   greyhack-world-operations: link:../../greybel/ts/greyhack-world-operations
   greyhack-world-operations-web: link:../../greybel/ts/greyhack-world-operations-web
@@ -31,3 +35,7 @@ allowBuilds:
   core-js-pure: false
   esbuild: true
   keytar: false
+
+# Install new @typeport releases without pnpm's minimum-release-age delay.
+minimumReleaseAgeExclude:
+  - '@typeport/*'

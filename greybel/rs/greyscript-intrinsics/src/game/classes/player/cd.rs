@@ -7,8 +7,7 @@ use crate::game::client::server::{program, respond, server};
 use crate::game::{game, session_mut};
 use crate::protocol::{FolderLookup, PlayerCd};
 
-/// Changes the current folder.
-/// Matches Grey Hack by resolving even relative paths from the root.
+/// Grey Hack resolves even relative `cd` paths from the root.
 #[native]
 pub fn cd(vm: &mut Vm, #[default("")] path: &Value) -> Result<NativeFuture, IntrinsicError> {
     let Some(path) = path.as_str() else {

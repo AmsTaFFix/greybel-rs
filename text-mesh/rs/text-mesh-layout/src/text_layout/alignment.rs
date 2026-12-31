@@ -30,11 +30,11 @@ impl ItemRect {
         }
     }
 
-    fn x(&self, x: f32) -> f32 {
+    fn to_local_x(self, x: f32) -> f32 {
         x - self.x_min
     }
 
-    fn y(&self, y: f32) -> f32 {
+    fn to_local_y(self, y: f32) -> f32 {
         self.y_max - y
     }
 }
@@ -110,13 +110,15 @@ impl<'a> Aligner<'a> {
             preferred_height,
             elements: characters
                 .clone()
-                .map(|(character, element)| self.element(character, element.kind, element.style))
+                .map(|(character, element)| {
+                    self.create_element(character, element.kind, element.style)
+                })
                 .collect(),
-            lines: lines.iter().map(|line| self.line(line)).collect(),
+            lines: lines.iter().map(|line| self.create_line(line)).collect(),
         };
         let geometry = LayoutGeometry {
             elements: characters
-                .map(|(character, element)| self.element_geometry(character, element))
+                .map(|(character, element)| self.create_element_geometry(character, element))
                 .collect(),
             lines: lines
                 .iter()
@@ -244,7 +246,12 @@ impl<'a> Aligner<'a> {
         }
     }
 
-    fn element(&self, character: &CharacterInfo, kind: ElementKind, style: Style) -> Element {
+    fn create_element(
+        &self,
+        character: &CharacterInfo,
+        kind: ElementKind,
+        style: Style,
+    ) -> Element {
         let rect = &self.rect;
 
         Element {
@@ -252,31 +259,31 @@ impl<'a> Aligner<'a> {
             style,
             line: character.line,
             visible: character.visible,
-            origin: rect.x(character.origin),
-            advance: rect.x(character.x_advance),
-            baseline: rect.y(character.baseline),
-            ascender: rect.y(character.ascender),
-            descender: rect.y(character.descender),
-            left: rect.x(character.top_left.x),
-            top: rect.y(character.top_left.y),
-            right: rect.x(character.bottom_right.x),
-            bottom: rect.y(character.bottom_right.y),
+            origin: rect.to_local_x(character.origin),
+            advance: rect.to_local_x(character.x_advance),
+            baseline: rect.to_local_y(character.baseline),
+            ascender: rect.to_local_y(character.ascender),
+            descender: rect.to_local_y(character.descender),
+            left: rect.to_local_x(character.top_left.x),
+            top: rect.to_local_y(character.top_left.y),
+            right: rect.to_local_x(character.bottom_right.x),
+            bottom: rect.to_local_y(character.bottom_right.y),
             point_size: character.point_size,
             scale: character.scale,
         }
     }
 
-    fn element_geometry(
+    fn create_element_geometry(
         &self,
         character: &CharacterInfo,
         element: &SourceElement,
     ) -> ElementGeometry {
         ElementGeometry {
             quad: Quad {
-                bottom_left: self.position(character.bottom_left),
-                top_left: self.position(character.top_left),
-                top_right: self.position(character.top_right),
-                bottom_right: self.position(character.bottom_right),
+                bottom_left: self.create_position(character.bottom_left),
+                top_left: self.create_position(character.top_left),
+                top_right: self.create_position(character.top_right),
+                bottom_right: self.create_position(character.bottom_right),
             },
             font: character.font,
             base_font: element.style_font,
@@ -285,22 +292,23 @@ impl<'a> Aligner<'a> {
         }
     }
 
-    fn position(&self, point: Point) -> Position {
+    fn create_position(&self, point: Point) -> Position {
         Position {
-            x: self.rect.x(point.x),
-            y: self.rect.y(point.y),
+            x: self.rect.to_local_x(point.x),
+            y: self.rect.to_local_y(point.y),
         }
     }
 
-    fn line(&self, line: &LineInfo) -> Line {
+    fn create_line(&self, line: &LineInfo) -> Line {
         let rect = &self.rect;
 
         Line {
             first: line.first,
             last: line.last,
-            ascender: rect.y(line.ascender),
-            descender: rect.y(line.descender),
-            baseline: rect.y(line.baseline),
+            cause: line.cause,
+            ascender: rect.to_local_y(line.ascender),
+            descender: rect.to_local_y(line.descender),
+            baseline: rect.to_local_y(line.baseline),
             line_height: line.line_height,
             width: line.width,
             length: line.length,

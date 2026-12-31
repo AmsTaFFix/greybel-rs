@@ -68,7 +68,7 @@ pub fn split(
     let subject = Text::new(heap.display(this).to_string());
     let delimiter = heap.display(delimiter).to_string();
     let limit = usize::try_from(max_count).ok();
-    let full = |parts: &[Value]| limit.is_some_and(|limit| parts.len() + 1 == limit);
+    let has_reached_limit = |parts: &[Value]| limit.is_some_and(|limit| parts.len() + 1 == limit);
     let mut parts = Vec::new();
 
     if delimiter.is_empty() {
@@ -77,7 +77,7 @@ pub fn split(
         let mut at = 0;
 
         while let Some(unit) = units.get(at) {
-            if full(&parts) {
+            if has_reached_limit(&parts) {
                 parts.push(Value::String(subject_units.slice(at..subject_units.len())));
                 break;
             }
@@ -92,7 +92,7 @@ pub fn split(
     let mut position = 0;
 
     while position < subject.len() {
-        let next = if full(&parts) {
+        let next = if has_reached_limit(&parts) {
             subject.len()
         } else {
             subject[position..]

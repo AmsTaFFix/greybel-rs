@@ -13,7 +13,7 @@ pub struct Response {
 
 impl Response {
     #[must_use]
-    pub fn ok<R: LspRequest>(id: RequestId, result: R::Result) -> Self {
+    pub fn from_result<R: LspRequest>(id: RequestId, result: R::Result) -> Self {
         Self {
             id: Some(id),
             outcome: Ok(serde_json::to_value(result).expect("results serialize")),
@@ -21,7 +21,7 @@ impl Response {
     }
 
     #[must_use]
-    pub fn error(id: Option<RequestId>, error: ResponseError) -> Self {
+    pub fn from_error(id: Option<RequestId>, error: ResponseError) -> Self {
         Self {
             id,
             outcome: Err(error),

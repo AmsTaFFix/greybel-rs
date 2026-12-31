@@ -1,5 +1,3 @@
-//! Challenge state for debug libraries.
-
 pub(crate) mod library;
 pub(crate) mod zero_day;
 pub(crate) mod zero_day_object;

@@ -2,17 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using GreyHackTestSupport.Plugin.Bridge.Game;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 using HarmonyLib;
 using Newtonsoft.Json;
 using OS = Util.OS;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Fixtures;
 
-/// <summary>Controls network NPCs, administrator roles, dismissal, phone alarms, and logins.</summary>
 internal sealed class NpcFixture : IFixture
 {
-    /// <summary>NPC, network, and account affected by <see cref="SetPhoneAlarm"/>.</summary>
     private NpcInfo alarmNpc;
     private Router alarmRouter;
     private Persona alarmPersona;
@@ -24,7 +22,6 @@ internal sealed class NpcFixture : IFixture
         alarmPersona = null;
     }
 
-    /// <summary>Grants the network administrator super-administrator stats (<c>NpcInfo.IsSuperAdmin</c>).</summary>
     public Reply PromoteAdmin(PromoteAdminRpc request)
     {
         Router router = GetNetwork(request.PublicIp);
@@ -39,7 +36,7 @@ internal sealed class NpcFixture : IFixture
             Enum.GetValues(typeof(NpcInfo.WorkStatus)).Cast<NpcInfo.WorkStatus>().Max()
         );
         Database.Singleton.SyncConfigOS(router);
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 
     public Reply FireNpc(FireNpcRpc request)
@@ -53,16 +50,12 @@ internal sealed class NpcFixture : IFixture
         }
 
         Database.Singleton.SyncConfigOS(router);
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 
     /// <summary>
-    /// Has an NPC's workstation refresh its account of the NPC and saves it. The game stores that account as a copy
-    /// of the NPC's state (<c>Persona.npcInfo</c>) that <c>Persona.NextCita</c> updates, run for every account of a
-    /// computer by <c>Computer.NpcActions</c> when a player connects to it; until then <c>Database.GetMailAccount</c>
-    /// and the shell logins read the copy of before a dismissal. Run on the workstation object itself and saved
-    /// with <c>Database.SyncConfigOS</c>, so the refresh does not depend on which computer object a script call gets
-    /// (<c>HelperScript.GetRemoteComputer</c> caches only one).
+    /// Mail and shell logins read the <c>Persona.npcInfo</c> copy, which the game refreshes only when a player connects
+    /// (<c>Computer.NpcActions</c>).
     /// </summary>
     public Reply RefreshAccount(RefreshNpcAccountRpc request)
     {
@@ -79,20 +72,19 @@ internal sealed class NpcFixture : IFixture
 
         account.NextCita();
         Database.Singleton.SyncConfigOS(workstation);
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 
-    /// <summary>Provides an ordinary NPC on a real workstation when a generated network has none.</summary>
     internal static NpcInfo EnsureNpc(NetworkLan network, Router router, string localIp = null)
     {
-        NpcInfo existing = network
+        NpcInfo existingNpc = network
             .GetNpcInfos()
             .Values.FirstOrDefault(npc =>
                 !npc.IsDevice() && network.GetLanPcInfo(npc.GetLocalIP()) != null
             );
-        if (existing != null)
+        if (existingNpc != null)
         {
-            return existing;
+            return existingNpc;
         }
 
         LanPcInfo workstation =
@@ -136,23 +128,21 @@ internal sealed class NpcFixture : IFixture
                 new Dictionary<string, NpcInfo> { { npc.GetSurname(), npc } }
             )
             .GetValue();
-        Traverse.Create(network).Method("UpdateNpcsLocalIps").GetValue();
+        GameMethod.NetworkUpdateNpcsLocalIps.Invoke(network, null);
         npc.SetLocalIP(workstation.localIp);
 
         return npc;
     }
 
-    /// <summary>Gives NPCs a company stance and a zero-day contact as the zero-day rumor network does.</summary>
     public Reply WriteZeroDayInfo(ConfigZeroDayInfoRpc request)
     {
         Router router = GetNetwork(request.PublicIp);
 
         router.GetNetworkLan().ConfigZeroDayInfo();
         Database.Singleton.SyncConfigOS(router);
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 
-    /// <summary>Uses the clock-program behavior to change an NPC phone alarm and resulting lateness.</summary>
     public Reply SetPhoneAlarm(SetPhoneAlarmRpc request)
     {
         if (request.Hour < 0 || request.Hour > 23 || request.Minute < 0 || request.Minute > 59)
@@ -177,13 +167,10 @@ internal sealed class NpcFixture : IFixture
         alarm.SetAlarmConfig((int)request.Hour, (int)request.Minute, request.DeleteAlarm);
         npc.SetLateToWork();
         Database.Singleton.SyncConfigOS(router);
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 
-    /// <summary>
-    /// Advances the NPC affected by <see cref="SetPhoneAlarm"/> through <paramref name="later"/>, completing lateness
-    /// counts, dismissing the NPC on the third count, and advancing the account schedule.
-    /// </summary>
+    /// <summary>The game dismisses the NPC on the third lateness count.</summary>
     public void UpdateLateness(DateTime later)
     {
         if (alarmNpc != null)
@@ -220,14 +207,10 @@ internal sealed class NpcFixture : IFixture
             router.admin
             ?? throw new InvalidOperationException("No administrator at " + request.PublicIp)
         ).ForceLogin();
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 
-    /// <summary>
-    /// Has the network administrator report the newest library as the network's update
-    /// (<c>Persona.UpdateReportedNetworks</c>), and replies with the library the game reported, or with no content
-    /// when the guild owning the company turned Admin Restore off and the administrator skipped the update.
-    /// </summary>
+    /// <summary>The administrator skips the update when the company's guild turned Admin Restore off.</summary>
     public Reply ReportLibraryUpdate(ReportLibraryUpdateRpc request)
     {
         Router router = GetNetwork(request.PublicIp);
@@ -242,15 +225,15 @@ internal sealed class NpcFixture : IFixture
 
         if (result == TranslationManager.GetText("ING_UPDATE_LIBS_SKIPPED"))
         {
-            return new Reply.LibraryReported(new LibraryReportedReply(""));
+            return new Reply.LibraryReport(new LibraryReportReply(""));
         }
         if (result != TranslationManager.GetText("ING_UPDATE_LIBS_OK"))
         {
             throw new InvalidOperationException(result);
         }
 
-        return new Reply.LibraryReported(
-            new LibraryReportedReply(
+        return new Reply.LibraryReport(
+            new LibraryReportReply(
                 JsonConvert.SerializeObject(
                     VersionsControl.Singleton.GetLastLibs()[request.Library]
                 )
@@ -258,7 +241,6 @@ internal sealed class NpcFixture : IFixture
         );
     }
 
-    /// <summary>Creates a new-network administrator for a rented server using the bank website behavior.</summary>
     public Reply HireRentalAdmin(HireRentalAdminRpc request)
     {
         Router router = GetNetwork(request.PublicIp);
@@ -270,7 +252,7 @@ internal sealed class NpcFixture : IFixture
             .GetNetworkLan()
             .SetSuperAdminRental(employer.GetNetworkLan().GetRandomNpc(), employer.GetPublicIP());
         Database.Singleton.SyncConfigOS(router);
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 
     private static Router GetNetwork(string publicIp) =>

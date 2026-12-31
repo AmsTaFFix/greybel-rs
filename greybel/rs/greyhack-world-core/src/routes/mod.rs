@@ -1,5 +1,3 @@
-//! RouteTable and protocol conversions owned by the base computer, file-system, and network services.
-
 pub mod conversions;
 
 mod admin;
@@ -14,13 +12,10 @@ use greyhack_world_programs::protocol::ScriptFailure;
 use crate::objects::Access;
 use crate::{Computer, ComputerId, Node, WorldError};
 
-/// Failure that prevents a base operation from returning a program result.
 pub type OperationError = RouteError<WorldError>;
-/// Result of a base operation.
 pub type Result<T> = std::result::Result<T, OperationError>;
 
-/// Looks up the computer referenced by `access`.
-pub(crate) async fn computer(
+pub(crate) async fn find_computer(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     access: &Access,
 ) -> Result<Option<Computer>> {
@@ -28,12 +23,11 @@ pub(crate) async fn computer(
         .module::<crate::CoreModule>()
         .networks
         .topology
-        .computer(access.computer)
+        .find_computer(access.computer)
         .await?)
 }
 
-/// Looks up the node for `file`, returning `None` after removal.
-pub(crate) async fn node(
+pub(crate) async fn find_node(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &crate::FileRef,
 ) -> Result<Option<Node>> {
@@ -41,12 +35,11 @@ pub(crate) async fn node(
         .module::<crate::CoreModule>()
         .files
         .lookup
-        .node(file.access.computer, file.node)
+        .find_node(file.access.computer, file.node)
         .await?)
 }
 
-/// Requires network access from the player's computer for terminals in `terminal_computers`
-/// (`Computer.IsNetworkActive` of `GreyInterpreter.GetPlayerComputer`).
+/// Grey Hack `Computer.IsNetworkActive` of `GreyInterpreter.GetPlayerComputer`.
 pub async fn require_connection(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     terminal_computers: &[ComputerId],
@@ -67,7 +60,6 @@ pub async fn require_connection(
     }
 }
 
-/// Registers every core route in a driver-independent table.
 pub fn register<W: greyhack_world_router::WorldContext<Computer = crate::ComputerId> + 'static>(
     routes: &greyhack_world_router::RouteTable,
 ) {

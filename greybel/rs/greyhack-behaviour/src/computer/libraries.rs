@@ -1,21 +1,14 @@
-//! Library identities, filenames, remote-access rules, and exploit metadata.
-
 use crate::ServiceId;
 
-/// Folder the service libraries of a computer are in.
 pub const LIBRARY_FOLDER: &str = "/lib";
-/// Path of the router kernel library, the library of a router that its port table needs
-/// (`Router.kernel_router`).
 pub const KERNEL_ROUTER_PATH: &str = "/lib/kernel_router.so";
 
-/// Returns the path of the library file `file_name` in [`LIBRARY_FOLDER`].
 #[must_use]
-pub fn library_path(file_name: impl AsRef<str>) -> String {
+pub fn to_library_path(file_name: impl AsRef<str>) -> String {
     format!("{LIBRARY_FOLDER}/{}", file_name.as_ref())
 }
 
-enum_def! {
-    /// Result of exploiting a weakness (`Library.Vulnerabilidad.Reward`).
+define_enum! {
     pub enum Reward {
         Shell = 0,
         RandomFolder = 1,
@@ -27,8 +20,7 @@ enum_def! {
     }
 }
 
-enum_def! {
-    /// Condition required to exploit a weakness (`Library.Vulnerabilidad.Required`).
+define_enum! {
     pub enum Requirement {
         Library = 0,
         NumberUsersRegister = 1,
@@ -42,9 +34,7 @@ enum_def! {
     }
 }
 
-enum_def! {
-    /// Library identity (`VersionsControl.IdLib`), including its filename and the version exposed by
-    /// files, ports, or routers.
+define_enum! {
     pub enum LibraryKind {
         Ssh = 0,
         Ftp = 1,
@@ -69,7 +59,6 @@ enum_def! {
 }
 
 impl LibraryKind {
-    /// Returns the filename without `.so`, such as `crypto` or `libssh`.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -95,28 +84,23 @@ impl LibraryKind {
         }
     }
 
-    /// Returns the library filename, such as `crypto.so`.
     #[must_use]
     pub fn file_name(self) -> String {
         format!("{}.so", self.name())
     }
 
-    /// Looks up a library by `file_name`.
     #[must_use]
-    pub fn of_file(file_name: &str) -> Option<Self> {
+    pub fn from_file_name(file_name: &str) -> Option<Self> {
         let name = file_name.strip_suffix(".so")?;
 
         Self::ALL.iter().copied().find(|kind| kind.name() == name)
     }
 
-    /// Checks whether weaknesses are remotely accessible (`Library.IsRemoteLibrary`). This applies to
-    /// every library through `aptclient.so`.
     #[must_use]
     pub const fn is_remote(self) -> bool {
         self.code() <= Self::AptClient.code()
     }
 
-    /// Returns the role used to generate weaknesses.
     #[must_use]
     pub const fn role(self) -> LibraryRole {
         match self {
@@ -126,40 +110,26 @@ impl LibraryKind {
     }
 }
 
-/// Role that determines weakness generation and network requirements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LibraryRole {
-    /// Service library such as `libssh.so`; its weaknesses can require network conditions.
     Service,
-    /// `kernel_router.so`; generated weaknesses always include a guest shell or computer weakness.
     Router,
 }
 
-/// Script object type `include_lib` gives a library kind (`PlayerIntrinsics.include_lib`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LibraryClass {
-    /// `metaxploit.so`.
     Metaxploit,
-    /// `crypto.so`.
     Crypto,
-    /// `aptclient.so`.
     AptClient,
-    /// `blockchain.so`.
     Blockchain,
-    /// `libsmartappliance.so`.
     SmartAppliance,
-    /// `libtrafficnet.so`.
     TrafficNet,
-    /// A service library (SSH, FTP, HTTP, rshell, repository).
     Service(ServiceId),
 }
 
 impl LibraryClass {
-    /// Maps `kind` to its object type, or returns `None` for kinds `include_lib` gives no object
-    /// (`PlayerIntrinsics.include_lib`: only the SSH, FTP, HTTP, rshell and repository libraries are
-    /// services).
     #[must_use]
-    pub const fn of(kind: LibraryKind) -> Option<Self> {
+    pub const fn from_kind(kind: LibraryKind) -> Option<Self> {
         Some(match kind {
             LibraryKind::Metaxploit => Self::Metaxploit,
             LibraryKind::Crypto => Self::Crypto,

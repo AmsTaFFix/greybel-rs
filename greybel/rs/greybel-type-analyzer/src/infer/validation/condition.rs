@@ -75,7 +75,7 @@ impl Inference<'_> {
 
         match ast.kind(node) {
             NodeKind::Literal(literal) => Some(match &literal.value {
-                LiteralValue::Number(number) if literal.negated => Constant::Number(-number),
+                LiteralValue::Number(number) if literal.has_negation => Constant::Number(-number),
                 LiteralValue::Number(number) => Constant::Number(*number),
                 LiteralValue::Boolean(value) => Constant::from_bool(*value),
                 LiteralValue::String(text) => Constant::String(ast.read(*text).into_owned()),

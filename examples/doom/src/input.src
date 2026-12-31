@@ -1,0 +1,126 @@
+// The keys as the player's command for the next tics. With Greybel's
+// extension the terminal reports every key that is down and every press, so
+// keys combine (walk, turn and fire at once) and a short tap counts once.
+// Grey Hack's own terminal reports one key at a time through poll_input.
+
+#import greybel from "greybel:util"
+
+const FORWARD = ["w", "W", "UpArrow"]
+const BACK = ["s", "S", "DownArrow"]
+const STRAFE_LEFT = ["a", "A"]
+const STRAFE_RIGHT = ["d", "D"]
+const TURN_LEFT = ["LeftArrow", "q", "Q"]
+const TURN_RIGHT = ["RightArrow", "e", "E"]
+const FIRE = ["Space", " ", "f", "F"]
+const USE = ["r", "R", "Enter", "Return"]
+const QUIT = ["Escape", "x", "X"]
+
+any_in = function(keys: list<string>, key_set: map): number
+	for key in keys
+		if key_set.hasIndex(key) then return true
+	end for
+	return false
+end function
+
+// The command: forward and side from -1 to 1, turn -1, 0 or 1, fire, use,
+// a weapon slot (0 for none), whether to quit and to show the automap, and
+// the keys that were only tapped since the last read.
+export class Controls
+	constructor()
+		self.show_map = 0
+		return self
+	end function
+
+	// The keys down now and the keys pressed since the last read, each a
+	// map from key to 1.
+	read_keys(): [map, map]
+		return [{}, {}]
+	end function
+
+	read(): map
+		[down, presses] = self.read_keys
+		taps = {}
+		any = {}
+		for key in down.indexes
+			any[key] = 1
+		end for
+		for key in presses.indexes
+			if not down.hasIndex(key) then taps[key] = 1
+			any[key] = 1
+		end for
+		if presses.hasIndex("Tab") then self.show_map = not self.show_map
+		command = {"forward": 0, "side": 0, "turn": 0, "slot": 0, "taps": taps, "show_map": self.show_map}
+		if any_in(FORWARD, any) then command.forward += 1
+		if any_in(BACK, any) then command.forward -= 1
+		if any_in(STRAFE_LEFT, any) then command.side -= 1
+		if any_in(STRAFE_RIGHT, any) then command.side += 1
+		if any_in(TURN_LEFT, any) then command.turn -= 1
+		if any_in(TURN_RIGHT, any) then command.turn += 1
+		command.fire = any_in(FIRE, any)
+		command.use = any_in(USE, presses)
+		command.quit = any_in(QUIT, presses)
+		for slot in range(1, 6)
+			if presses.hasIndex(str(slot)) then command.slot = slot
+		end for
+		return command
+	end function
+
+	// The command for the tics after the first: tapped movement and fire
+	// stop, and use, weapon selection and quit act once.
+	after_first_tic(command: map): map
+		later = {"forward": command.forward, "side": command.side, "turn": command.turn, "fire": command.fire, "use": 0, "slot": 0, "quit": 0, "taps": {}, "show_map": command.show_map}
+		if any_in(FORWARD + BACK, command.taps) then later.forward = 0
+		if any_in(STRAFE_LEFT + STRAFE_RIGHT, command.taps) then later.side = 0
+		if any_in(TURN_LEFT + TURN_RIGHT, command.taps) then later.turn = 0
+		if any_in(FIRE, command.taps) then later.fire = 0
+		return later
+	end function
+end class
+
+// With the extension: greybel.active_keys lists the keys down and
+// greybel.key_history the presses not read yet.
+export class ExtensionControls extends Controls
+	read_keys(): [map, map]
+		down = {}
+		presses = {}
+		for key in greybel.active_keys
+			down[key] = 1
+		end for
+		for entry in greybel.key_history
+			presses[entry.key] = 1
+		end for
+		return [down, presses]
+	end function
+end class
+
+// Without it: poll_input returns the last key pressed, and again while it
+// repeats. A key counts as down from its second report until 0.35 s after
+// its last one; its first report is a tap.
+export class TerminalControls extends Controls
+	constructor()
+		super.constructor
+		self.repeat_times = {}
+		self.last_key = ""
+		self.last_time = 0
+	end function
+
+	read_keys(): [map, map]
+		down = {}
+		presses = {}
+		key = poll_input
+		now = time
+		if key != "" then
+			presses[key] = 1
+			if key == self.last_key and now - self.last_time < 0.6 then self.repeat_times[key] = now
+			self.last_key = key
+			self.last_time = now
+		end if
+		for entry in self.repeat_times
+			if now - entry.value < 0.35 then down[entry.key] = 1
+		end for
+		for key in self.repeat_times.indexes
+			if not down.hasIndex(key) then self.repeat_times.remove(key)
+		end for
+		return [down, presses]
+	end function
+end class

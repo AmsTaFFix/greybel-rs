@@ -14,7 +14,7 @@ pub trait PendingBlock: Any {
     fn name(&self) -> &'static str;
     fn start(&self, nodes: &NodeStore) -> u32;
     fn complete(self: Box<Self>, parser: &mut Parser<'_>, end: &Span);
-    fn awaits_end(&self, _nodes: &NodeStore) -> bool {
+    fn requires_end_keyword(&self, _nodes: &NodeStore) -> bool {
         true
     }
 }
@@ -56,14 +56,14 @@ impl BlockStack {
     }
 
     #[must_use]
-    pub fn top_is<P: PendingBlock>(&self) -> bool {
+    pub fn is_top<P: PendingBlock>(&self) -> bool {
         self.blocks
             .last()
             .is_some_and(|block| (block.as_ref() as &dyn Any).is::<P>())
     }
 
     pub fn pop_as<P: PendingBlock>(&mut self) -> Option<P> {
-        if !self.is_nested() || !self.top_is::<P>() {
+        if !self.is_nested() || !self.is_top::<P>() {
             return None;
         }
 

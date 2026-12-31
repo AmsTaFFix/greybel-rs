@@ -1,15 +1,13 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::is_valid_ip;
 
-use super::access_or_crash;
+use super::resolve_access;
 use crate::error::IntrinsicError;
-use crate::game::client::failure::smtp_text;
+use crate::game::client::failure::format_smtp_failure;
 use crate::game::client::object;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{CryptoSmtpUserList, SmtpUserList};
 
-/// Returns users of the SMTP server at `ipAddress:port`.
-/// Formats each entry as `name exists name@domain`.
 #[native(method)]
 pub fn smtp_user_list(
     vm: &mut Vm,
@@ -17,7 +15,7 @@ pub fn smtp_user_list(
     #[name = "ipAddress"] address: &Value,
     port: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(Value::Null));
     }
 
@@ -29,7 +27,7 @@ pub fn smtp_user_list(
         return Ok(NativeOutput::ready("Error: Invalid ip address"));
     }
 
-    let Some(access) = access_or_crash(vm, this)? else {
+    let Some(access) = resolve_access(vm, this)? else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -49,7 +47,7 @@ pub fn smtp_user_list(
 
                 Value::List(vm.heap_mut().add_list(users))
             }
-            SmtpUserList::Failure(failure) => Value::from(smtp_text(failure)),
+            SmtpUserList::Failure(failure) => Value::from(format_smtp_failure(failure)),
         },
     ))
 }

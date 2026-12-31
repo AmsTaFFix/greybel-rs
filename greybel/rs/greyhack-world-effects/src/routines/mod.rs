@@ -1,5 +1,3 @@
-//! Persistent scheduling of routines due in the current or a later world cycle.
-
 mod kind;
 mod scheduler;
 

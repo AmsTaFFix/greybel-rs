@@ -15,9 +15,9 @@ pub struct Dictionary<K, V> {
     vacant_slots: Option<Box<Vec<usize>>>,
 }
 
-const SMALL: usize = 4;
+const INDEX_THRESHOLD: usize = 4;
 
-const VACANT: u64 = u64::MAX;
+const VACANT_HASH: u64 = u64::MAX;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Entry<K, V> {
@@ -28,7 +28,7 @@ pub(crate) struct Entry<K, V> {
 
 impl<K, V> Entry<K, V> {
     pub(crate) fn is_vacant(&self) -> bool {
-        self.hash == VACANT
+        self.hash == VACANT_HASH
     }
 
     pub(crate) fn pair(&self) -> (&K, &V) {
@@ -36,7 +36,7 @@ impl<K, V> Entry<K, V> {
     }
 
     fn clamp_hash(hash: u64) -> u64 {
-        hash.min(VACANT - 1)
+        hash.min(VACANT_HASH - 1)
     }
 }
 
@@ -54,7 +54,7 @@ impl<K, V> Dictionary<K, V> {
 
     #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
-        let index = if capacity > SMALL {
+        let index = if capacity > INDEX_THRESHOLD {
             HashTable::with_capacity(capacity)
         } else {
             HashTable::new()
@@ -93,7 +93,7 @@ impl<K, V> Dictionary<K, V> {
 
     pub fn reserve(&mut self, additional: usize) {
         self.entries.reserve(additional);
-        if self.is_indexed() {
+        if self.has_index() {
             let entries = &self.entries;
 
             self.index.reserve(additional, |&slot| entries[slot].hash);
@@ -105,7 +105,7 @@ impl<K, V> Dictionary<K, V> {
         let hash = Entry::<K, V>::clamp_hash(hash);
         let entries = &self.entries;
 
-        if self.is_indexed() {
+        if self.has_index() {
             self.index
                 .find(hash, |&slot| is_key(&entries[slot].key))
                 .copied()
@@ -165,7 +165,7 @@ impl<K, V> Dictionary<K, V> {
         let vacant_slot = self.vacant_slots.as_deref_mut().and_then(Vec::pop);
         let slot = vacant_slot.unwrap_or(self.entries.len());
 
-        if self.is_indexed() {
+        if self.has_index() {
             let entries = &self.entries;
 
             self.index
@@ -180,14 +180,14 @@ impl<K, V> Dictionary<K, V> {
             return slot;
         }
 
-        if self.is_indexed() && self.entries.len() == self.entries.capacity() {
+        if self.has_index() && self.entries.len() == self.entries.capacity() {
             let reserve_count = self.index.capacity().max(slot + 1) - slot;
 
             self.entries.reserve_exact(reserve_count);
         }
 
         self.entries.push(entry);
-        if !self.is_indexed() && self.entries.len() > SMALL {
+        if !self.has_index() && self.entries.len() > INDEX_THRESHOLD {
             self.build_index();
         }
 
@@ -195,7 +195,7 @@ impl<K, V> Dictionary<K, V> {
     }
 
     #[inline]
-    fn is_indexed(&self) -> bool {
+    fn has_index(&self) -> bool {
         self.index.capacity() != 0
     }
 
@@ -224,10 +224,10 @@ impl<K, V> Dictionary<K, V> {
             return None;
         }
 
-        let hash = mem::replace(&mut entry.hash, VACANT);
+        let hash = mem::replace(&mut entry.hash, VACANT_HASH);
         let removed_entry = (mem::take(&mut entry.key), mem::take(&mut entry.value));
 
-        if self.is_indexed() {
+        if self.has_index() {
             let Ok(index_entry) = self.index.find_entry(hash, |&other| other == slot) else {
                 unreachable!("every occupied slot is indexed");
             };

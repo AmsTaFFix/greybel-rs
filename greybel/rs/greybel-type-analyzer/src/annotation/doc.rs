@@ -22,6 +22,7 @@ pub struct DocComment {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AliasDoc {
     pub name: String,
+    pub line: usize,
     pub type_parameters: Vec<String>,
     pub ty: TypeExpr,
 }
@@ -83,7 +84,7 @@ pub struct FunctionDoc {
 
 enum TagType {
     Present(TypeExpr),
-    Missing,
+    Absent,
     Invalid,
 }
 
@@ -105,6 +106,13 @@ impl DocComment {
 
         for (index, line) in lines.iter().enumerate() {
             reader.line_start = line.len() - line.trim_start().len();
+
+            let indentation = &line[..reader.line_start];
+
+            reader.example_indentation.clear();
+            reader
+                .example_indentation
+                .push_str(indentation.strip_prefix(' ').unwrap_or(indentation));
             reader.read_line(index, line.trim());
         }
 
@@ -128,6 +136,8 @@ enum Section {
 struct Reader {
     doc: DocComment,
     line_start: usize,
+    /// The comment's indentation after the space that follows `//`, which example code retains.
+    example_indentation: String,
     description: Vec<String>,
     section: Section,
     mutations: Vec<(usize, Option<(usize, usize)>)>,
@@ -138,6 +148,7 @@ impl Default for Reader {
         Self {
             doc: DocComment::default(),
             line_start: 0,
+            example_indentation: String::new(),
             description: Vec::new(),
             section: Section::Description,
             mutations: Vec::new(),
@@ -199,7 +210,10 @@ impl Reader {
     fn read_continuation(&mut self, line: &str) {
         match self.section {
             Section::Description => self.description.push(line.to_owned()),
-            Section::Example => self.doc.examples.push(line.to_owned()),
+            Section::Example => self
+                .doc
+                .examples
+                .push(format!("{}{line}", self.example_indentation)),
             Section::Param(index) => {
                 Self::append_line(&mut self.doc.params[index].description, line)
             }
@@ -223,7 +237,7 @@ impl Reader {
             Section::FunctionExample(ty, function) => {
                 self.doc.types[ty].functions[function]
                     .examples
-                    .push(line.to_owned());
+                    .push(format!("{}{line}", self.example_indentation));
             }
             Section::Other => {}
         }
@@ -231,9 +245,9 @@ impl Reader {
 
     fn read_param(&mut self, index: usize, line: &str, remainder: &str) -> Option<Section> {
         let (ty, remainder) = TypeExpr::parse_braced_prefix(remainder);
-        let ty = match self.type_or_invalid(index, Tag::Param, ty) {
+        let ty = match self.resolve_tag_type(index, Tag::Param, ty) {
             TagType::Present(ty) => Some(ty),
-            TagType::Missing => None,
+            TagType::Absent => None,
             TagType::Invalid => return None,
         };
         let (name, text) = remainder
@@ -272,9 +286,9 @@ impl Reader {
 
     fn read_returns(&mut self, index: usize, remainder: &str) -> Option<Section> {
         let (ty, text) = TypeExpr::parse_braced_prefix(remainder);
-        let ty = match self.type_or_invalid(index, Tag::Returns, ty) {
+        let ty = match self.resolve_tag_type(index, Tag::Returns, ty) {
             TagType::Present(ty) => Some(ty),
-            TagType::Missing => None,
+            TagType::Absent => None,
             TagType::Invalid => return None,
         };
 
@@ -445,6 +459,7 @@ impl Reader {
 
         self.doc.aliases.push(AliasDoc {
             name: name.to_owned(),
+            line: index,
             type_parameters,
             ty,
         });
@@ -599,7 +614,7 @@ impl Reader {
         }
     }
 
-    fn type_or_invalid(
+    fn resolve_tag_type(
         &mut self,
         index: usize,
         tag: Tag,
@@ -607,7 +622,7 @@ impl Reader {
     ) -> TagType {
         match ty {
             Ok(Some(ty)) => TagType::Present(ty),
-            Ok(None) => TagType::Missing,
+            Ok(None) => TagType::Absent,
             Err(()) => {
                 self.report_invalid::<()>(index, &Self::tag_message(tag, "has an invalid type"));
 

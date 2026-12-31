@@ -9,10 +9,10 @@ impl Handle<u32> for HandleId {
     const CLASS: ObjectClass = ObjectClass::File;
 
     fn identity(&self) -> ObjectIdentity {
-        ObjectIdentity::of(Self::CLASS, self)
+        ObjectIdentity::from_value(Self::CLASS, self)
     }
 
-    fn same_identity(&self, other: &dyn Any) -> bool {
+    fn has_same_identity(&self, other: &dyn Any) -> bool {
         other.downcast_ref::<Self>() == Some(self)
     }
 
@@ -28,10 +28,10 @@ impl Handle<u32> for Other {
     const CLASS: ObjectClass = ObjectClass::Computer;
 
     fn identity(&self) -> ObjectIdentity {
-        ObjectIdentity::of(Self::CLASS, self)
+        ObjectIdentity::from_value(Self::CLASS, self)
     }
 
-    fn same_identity(&self, other: &dyn Any) -> bool {
+    fn has_same_identity(&self, other: &dyn Any) -> bool {
         other.downcast_ref::<Self>() == Some(self)
     }
 

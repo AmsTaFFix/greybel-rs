@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::public_ip;
+use super::find_public_ip;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminUnlockDebugLibrary;
@@ -14,7 +14,7 @@ pub fn unlock_debug_library(
 ) -> Result<NativeFuture, IntrinsicError> {
     const NAME: &str = "unlock_debug_library";
 
-    let Some(public_ip) = public_ip(vm, this, NAME) else {
+    let Some(public_ip) = find_public_ip(vm, this, NAME) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let (Some(lan_ip), Some(path)) = (lan_ip.as_str(), path.as_str()) else {

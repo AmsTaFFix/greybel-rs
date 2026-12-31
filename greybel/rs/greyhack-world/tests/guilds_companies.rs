@@ -1,9 +1,8 @@
-use crate::support::guilds_records::{SHARES, network_of, world_with_companies};
+use crate::support::guilds_records::{SHARES, create_world_with_companies, network_of};
 
 #[tokio::test]
 async fn should_find_the_majority_owner_only_above_half() {
-    // Arrange
-    let (world, addresses) = world_with_companies(1).await;
+    let (world, addresses) = create_world_with_companies(1).await;
     let network = network_of(&world, &addresses[0]).await;
 
     world
@@ -14,8 +13,7 @@ async fn should_find_the_majority_owner_only_above_half() {
         .await
         .unwrap();
 
-    // Act
-    let at_half = world
+    let owner_at_half = world
         .modules
         .guilds
         .guilds
@@ -31,7 +29,7 @@ async fn should_find_the_majority_owner_only_above_half() {
         .await
         .unwrap();
 
-    let above = world
+    let owner_above_half = world
         .modules
         .guilds
         .guilds
@@ -39,10 +37,9 @@ async fn should_find_the_majority_owner_only_above_half() {
         .await
         .unwrap();
 
-    // Assert
-    assert_eq!(at_half, None);
+    assert_eq!(owner_at_half, None);
 
-    let (owner, percent) = above.expect("an owner");
+    let (owner, percent) = owner_above_half.expect("an owner");
 
     assert_eq!(owner, "big");
     assert!(percent > 50.0);

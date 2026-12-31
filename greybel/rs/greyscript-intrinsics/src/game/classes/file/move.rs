@@ -1,13 +1,12 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::check_target_name;
 
-use super::file;
+use super::find_file;
 use crate::error::IntrinsicError;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::server::{program, raise, refuse, server, settle};
 use crate::protocol::FileMove;
 
-/// Moves the file into folder `path` as `newName` and updates this object to reference the destination.
 #[native(method)]
 pub fn r#move(
     vm: &mut Vm,
@@ -22,7 +21,7 @@ pub fn r#move(
     let (Some(folder), Some(name)) = (path.as_str(), new_name.as_str()) else {
         return Err(IntrinsicError::InvalidArguments("move"));
     };
-    let Some(file) = file(vm, this, "move") else {
+    let Some(file) = find_file(vm, this, "move") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -42,7 +41,7 @@ pub fn r#move(
         |_, outcome| {
             outcome
                 .map_err(|failure| raise("move", failure))?
-                .response("move")
+                .into_value("move")
         },
     ))
 }

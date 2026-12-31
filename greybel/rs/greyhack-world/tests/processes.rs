@@ -29,12 +29,12 @@ async fn should_preserve_protected_system_processes_when_the_player_reboots() {
         .core
         .computers
         .processes
-        .processes(player)
+        .list_processes(player)
         .await
         .unwrap()
         .into_iter()
         .filter(|process| {
-            process.protected && (process.name == "kernel_task" || process.name == "Xorg")
+            process.system && (process.name == "kernel_task" || process.name == "Xorg")
         })
         .collect();
 
@@ -61,7 +61,7 @@ async fn should_preserve_protected_system_processes_when_the_player_reboots() {
             .core
             .computers
             .processes
-            .processes(player)
+            .list_processes(player)
             .await
             .unwrap(),
         system_processes
@@ -106,12 +106,11 @@ async fn should_list_a_session_for_each_logged_in_user_before_the_processes() {
         .core
         .computers
         .processes
-        .process_table(player)
+        .build_process_table(player)
         .await
         .unwrap();
 
-    // The game hashes "straße" to -950453660 (mono-string's fixtures), and `new Random(-950453660).Next(12000,
-    // 20000)` is 17391.
+    // Grey Hack hashes "straße" to -950453660; `new Random(-950453660).Next(12000, 20000)` returns 17391.
     let session = &table[0];
 
     assert_eq!(
@@ -126,7 +125,7 @@ async fn should_list_a_session_for_each_logged_in_user_before_the_processes() {
             .core
             .computers
             .processes
-            .processes(player)
+            .list_processes(player)
             .await
             .unwrap()
     );
@@ -141,7 +140,7 @@ async fn should_require_execute_on_a_custom_bash() {
         .core
         .files
         .lookup
-        .folder(computer, "/bin", false)
+        .find_folder(computer, "/bin", false)
         .await
         .unwrap()
         .unwrap();
@@ -150,7 +149,7 @@ async fn should_require_execute_on_a_custom_bash() {
         .core
         .files
         .lookup
-        .file(computer, "/bin/bash", false)
+        .find_file(computer, "/bin/bash", false)
         .await
         .unwrap()
     {
@@ -161,11 +160,11 @@ async fn should_require_execute_on_a_custom_bash() {
             .generator
             .add_full_node(
                 &bin,
-                &NodeDraft::file(
+                &NodeDraft::new_file(
                     "bash",
                     "root",
-                    PermissionSet::default_for(false),
-                    FileData::script("custom"),
+                    PermissionSet::from_folder_flag(false),
+                    FileData::from_script("custom"),
                 ),
             )
             .await
@@ -173,7 +172,7 @@ async fn should_require_execute_on_a_custom_bash() {
     };
 
     bash.permissions = PermissionSet::parse("-rw-r--r--").unwrap();
-    *bash.data_mut().unwrap() = FileData::script("custom");
+    *bash.data_mut().unwrap() = FileData::from_script("custom");
     world
         .modules
         .core
@@ -183,16 +182,16 @@ async fn should_require_execute_on_a_custom_bash() {
         .await
         .unwrap();
 
-    let (fallback, _) = world
+    let (fallback_source, _) = world
         .modules
         .core
         .computers
         .processes
-        .bash_program(computer, "root")
+        .find_bash_program(computer, "root")
         .await
         .unwrap();
 
-    assert_eq!(fallback, Script::find("bash").unwrap().source);
+    assert_eq!(fallback_source, Script::find("bash").unwrap().source);
 
     bash.permissions = PermissionSet::parse("-rw-r--r-x").unwrap();
     world
@@ -204,14 +203,14 @@ async fn should_require_execute_on_a_custom_bash() {
         .await
         .unwrap();
 
-    let (custom, _) = world
+    let (custom_source, _) = world
         .modules
         .core
         .computers
         .processes
-        .bash_program(computer, "root")
+        .find_bash_program(computer, "root")
         .await
         .unwrap();
 
-    assert_eq!(custom, "custom");
+    assert_eq!(custom_source, "custom");
 }

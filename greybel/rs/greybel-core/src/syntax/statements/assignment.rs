@@ -1,11 +1,11 @@
 use greybel_symbols::contextual_keywords::{CONST, LET};
 
-use crate::ast::{AstNode, DumpContext, NodeFieldContainer, NodeId};
+use crate::ast::{AstNode, DumpContext, NodeFieldContainer, NodeId, NodeKind, NodeStore, UnaryOp};
+use crate::diagnostics::{GreybelDiagnostic, StatementDiagnostic};
 use crate::error::ParseResult;
-use crate::lexer::Punct;
 use crate::parser::Parser;
 use crate::position::Span;
-use crate::syntax::{Binary, BinaryOp, Invalid, Parenthesis};
+use crate::syntax::{Binary, BinaryOp, InvalidCodeExpression, Parenthesis};
 
 #[derive(Debug, Clone, PartialEq, NodeFieldContainer)]
 pub struct Assignment {
@@ -63,29 +63,24 @@ impl AstNode for Assignment {
     }
 }
 
-pub(crate) fn shorthand_operator(punct: Punct) -> Option<BinaryOp> {
-    Some(match punct {
-        Punct::PlusAssign => BinaryOp::Add,
-        Punct::MinusAssign => BinaryOp::Subtract,
-        Punct::AsteriskAssign => BinaryOp::Multiply,
-        Punct::SlashAssign => BinaryOp::Divide,
-        Punct::CaretAssign => BinaryOp::Power,
-        Punct::PercentAssign => BinaryOp::Modulo,
-        _ => return None,
-    })
-}
-
 impl Assignment {
     pub fn parse(parser: &mut Parser<'_>, target: NodeId, start: Span) -> ParseResult<NodeId> {
         let scope = parser.stream.scopes.current();
 
         parser.advance()?;
 
-        let assignment = parser.alloc(Invalid, start.open());
-        let previous = parser.stream.scopes.replace_assignment(Some(assignment));
+        let assignment = parser.alloc(InvalidCodeExpression, start.open());
+        let previous_assignment = parser.stream.scopes.replace_assignment(Some(assignment));
         let init = parser.parse_expr(Some(assignment))?;
 
-        Self::finish(parser, assignment, target, init, false, (scope, previous));
+        Self::finish(
+            parser,
+            assignment,
+            target,
+            init,
+            false,
+            (scope, previous_assignment),
+        );
 
         Ok(assignment)
     }
@@ -100,8 +95,8 @@ impl Assignment {
 
         parser.advance()?;
 
-        let assignment = parser.alloc(Invalid, start.open());
-        let previous = parser.stream.scopes.replace_assignment(Some(assignment));
+        let assignment = parser.alloc(InvalidCodeExpression, start.open());
+        let previous_assignment = parser.stream.scopes.replace_assignment(Some(assignment));
         let binary_start = parser.token().span();
         let value = parser.parse_expr(Some(assignment))?;
         let value_span = parser.stream.nodes.get(value).span;
@@ -121,9 +116,30 @@ impl Assignment {
             scope,
         );
 
-        Self::finish(parser, assignment, target, init, true, (scope, previous));
+        Self::finish(
+            parser,
+            assignment,
+            target,
+            init,
+            true,
+            (scope, previous_assignment),
+        );
 
         Ok(assignment)
+    }
+
+    pub(crate) fn check_target(parser: &mut Parser<'_>, target: NodeId) -> ParseResult<()> {
+        let span = parser.stream.nodes.get(target).span;
+
+        if parser.stream.nodes.has_optional_link(target) {
+            return parser.raise_at(GreybelDiagnostic::OptionalChainAssignment, span);
+        }
+
+        if parser.stream.nodes.is_assignable(target) {
+            return Ok(());
+        }
+
+        parser.raise_at(StatementDiagnostic::InvalidAssignmentTarget, span)
     }
 
     fn finish(
@@ -132,7 +148,7 @@ impl Assignment {
         variable: NodeId,
         init: NodeId,
         shorthand: bool,
-        (scope, previous): (Option<NodeId>, Option<NodeId>),
+        (scope, previous_assignment): (Option<NodeId>, Option<NodeId>),
     ) {
         let end = parser.prev().span();
 
@@ -146,9 +162,36 @@ impl Assignment {
                 declaration: None,
             },
         );
-        parser.stream.scopes.replace_assignment(previous);
+        parser.stream.scopes.replace_assignment(previous_assignment);
         if let Some(scope) = scope.and_then(|s| parser.stream.scopes.pending_mut(s)) {
             scope.definitions.push(assignment);
+        }
+    }
+}
+
+impl NodeStore {
+    fn has_optional_link(&self, id: NodeId) -> bool {
+        let (optional, base) = match &self.get(id).kind {
+            NodeKind::Member(member) => (member.optional, member.base),
+            NodeKind::Index(index) => (index.optional, index.base),
+            NodeKind::Slice(slice) => (slice.optional, slice.base),
+            NodeKind::Call(call) => (call.optional, call.base),
+            _ => return false,
+        };
+
+        optional || self.has_optional_link(base)
+    }
+
+    fn is_assignable(&self, id: NodeId) -> bool {
+        match &self.get(id).kind {
+            NodeKind::Identifier(_)
+            | NodeKind::Member(_)
+            | NodeKind::Index(_)
+            | NodeKind::Literal(_) => true,
+            NodeKind::Unary(unary) if unary.operator == UnaryOp::AddressOf => {
+                self.is_assignable(unary.argument)
+            }
+            _ => false,
         }
     }
 }

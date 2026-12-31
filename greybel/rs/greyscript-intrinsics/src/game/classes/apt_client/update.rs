@@ -1,14 +1,13 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::access;
+use super::find_access;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, raise, server, settle};
 use crate::protocol::AptClientUpdate;
 
-/// Prints one update line per source and returns `0` when malformed sources abort it.
 #[native(method)]
 pub fn update(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let Some(access) = access(vm, this) else {
+    let Some(access) = find_access(vm, this) else {
         return Ok(NativeOutput::ready(if matches!(this, Value::Map(_)) {
             Value::Null
         } else {

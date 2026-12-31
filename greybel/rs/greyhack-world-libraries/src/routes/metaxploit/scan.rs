@@ -1,13 +1,9 @@
-//! Library scans (`MetaExploitIntrinsics.scan`, `scan_address`).
-
 use greyhack_world_router::{Call, RouteContext};
 
 use crate::objects::MetaLibRef;
 use crate::routes::protocol::{IntoProtocol, LibraryScan, PrintLine, ScriptFailure, ZoneScan};
 use crate::routes::{OperationError, Result};
 
-/// Lists weak addresses supported by metaxploit `version` and flags unscanned zones that may contain
-/// weaknesses.
 pub(super) async fn scan<
     W: greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
 >(
@@ -17,7 +13,7 @@ pub(super) async fn scan<
     version: &str,
 ) -> Result<Option<LibraryScan>> {
     let Some(library) =
-        crate::routes::meta_lib::library(&*ctx.modules, meta_lib, Clone::clone).await?
+        crate::routes::meta_lib::read_library(&*ctx.modules, meta_lib, Clone::clone).await?
     else {
         return Ok(None);
     };
@@ -39,25 +35,23 @@ pub(super) async fn scan<
         }))
 }
 
-/// Scans `address` without a metaxploit helper; the game dereferences the helper only when weaknesses exist.
 pub(super) async fn scan_address_without_metaxploit(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     meta_lib: &MetaLibRef,
     address: &str,
 ) -> Result<Option<ZoneScan>> {
-    let needs_helper = crate::routes::meta_lib::library(world, meta_lib, |library| {
+    let requires_metaxploit = crate::routes::meta_lib::read_library(world, meta_lib, |library| {
         library.has_weaknesses_at(address)
     })
     .await?;
 
-    if needs_helper == Some(true) {
+    if requires_metaxploit == Some(true) {
         return Err(OperationError::Script(ScriptFailure::GameCrash));
     }
 
     scan_address(world, meta_lib, "", address).await
 }
 
-/// Lists weaknesses at `address` supported by metaxploit `version`.
 pub(super) async fn scan_address(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     meta_lib: &MetaLibRef,
@@ -65,7 +59,7 @@ pub(super) async fn scan_address(
     address: &str,
 ) -> Result<Option<ZoneScan>> {
     Ok(
-        crate::routes::meta_lib::library(world, meta_lib, |library| {
+        crate::routes::meta_lib::read_library(world, meta_lib, |library| {
             library.scan_zone(version, address)
         })
         .await?

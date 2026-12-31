@@ -1,7 +1,7 @@
 [package]
 name = "greybel-interpreter"
 description = "Bytecode VM for MiniScript/Greybel"
-version = "0.1.1"
+version = "0.2.2"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ autotests = false
 doctest = false
 
 [dependencies]
-scheduler.workspace = true
+duplex-scheduler.workspace = true
 rustc-hash.workspace = true
 rapidhash.workspace = true
 mono-dictionary.workspace = true
@@ -32,7 +32,7 @@ thiserror.workspace = true
 greybel-io-terminal.workspace = true
 
 [dev-dependencies]
-scheduler = { workspace = true, features = ["manual"] }
+duplex-scheduler = { workspace = true, features = ["manual"] }
 criterion.workspace = true
 greybel-documents-memory-provider.workspace = true
 greybel-test-support = { workspace = true, features = ["interpreter", "node-depth"] }

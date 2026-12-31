@@ -1,1 +1,1 @@
-export * from './terminal.generated.js';
+export * from './terminal-text.client.generated.js';

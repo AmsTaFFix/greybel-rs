@@ -1,13 +1,12 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::check_target_name;
 
-use super::file;
+use super::find_file;
 use crate::error::IntrinsicError;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::server::{program, raise, refuse, server, settle};
 use crate::protocol::FileSymlink;
 
-/// Creates a symlink named `newName` in folder `path`, targeting this file.
 #[native(method)]
 pub fn symlink(
     vm: &mut Vm,
@@ -22,7 +21,7 @@ pub fn symlink(
     let (Some(folder), Some(name)) = (path.as_str(), new_name.as_str()) else {
         return Err(IntrinsicError::InvalidArguments("symlink"));
     };
-    let Some(file) = file(vm, this, "symlink") else {
+    let Some(file) = find_file(vm, this, "symlink") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -42,7 +41,7 @@ pub fn symlink(
         |_, outcome| {
             outcome
                 .map_err(|failure| raise("symlink", failure))?
-                .response("symlink")
+                .into_value("symlink")
         },
     ))
 }

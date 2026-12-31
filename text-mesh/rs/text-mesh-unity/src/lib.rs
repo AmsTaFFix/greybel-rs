@@ -1,5 +1,3 @@
-//! Bakes setups and records TMP layouts, meshes, and fonts by running the Unity reference project in batch mode.
-
 mod asset_record;
 mod reference;
 

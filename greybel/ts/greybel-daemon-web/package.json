@@ -1,0 +1,14 @@
+{
+  "name": "greybel-daemon-web",
+  "version": "0.2.2",
+  "description": "The Greybel daemon as a browser worker script: new Worker('greybel-daemon-web/dist/index.js'), hand it its WebAssembly (greybel-daemon-web.wasm) with wasm-host's serveWasm, then connect to it with greybel-daemon-client/web's WebDaemon, which starts its programs as workers",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "vite build"
+  }
+}

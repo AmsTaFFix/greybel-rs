@@ -8,4 +8,6 @@ ftpComputer
 web
 1
 1
+<color=red>Runtime Error: Key Not Found: 'public_ip' not found in map [/unknown line 16]</color>
+<color=red>  /unknown:16</color>
 error: Key Not Found: 'public_ip' not found in map

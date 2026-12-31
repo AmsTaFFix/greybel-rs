@@ -13,4 +13,4 @@ pub use op::{
     Destination, Local, Op, Operand, Scope, Truthy, Variable, VariableDestination, VariableOperand,
 };
 pub use operator::{Operator, UnaryOperator};
-pub use program::{File, Location, Program};
+pub use program::{File, Location, Program, StopLineIndex};

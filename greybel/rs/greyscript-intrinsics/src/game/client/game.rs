@@ -9,37 +9,25 @@ use super::terminal::TerminalOutput;
 use crate::protocol::{ProgramId, ProgramSession};
 use crate::runtime::ServerConnection;
 
-/// Context-local game state.
-/// Contexts in one launch tree share the server connection, custom object, launch list, VM, and heap, mirroring Grey Hack's shared terminal `HelperScript`.
 #[derive(Clone)]
 pub struct Game {
-    /// Game server that owns the world.
     pub server: ServerConnection,
-    /// Process identity used by the script.
     pub program: ProgramId,
     pub session: Session,
-    /// Controls sandbox-only `get_greybel_util()` access; enabled by default.
     pub admin: bool,
-    /// Initialized custom object shared by the launch tree.
     pub(crate) custom_object: Rc<RefCell<Option<Value>>>,
-    /// Current custom object's heap value and GC root.
     pub(crate) custom_pin: Rc<RefCell<Option<(Value, Pin)>>>,
-    /// Active launched-context program IDs, ordered from the root child to the current context.
     pub(crate) launches: Rc<RefCell<Vec<ProgramId>>>,
-    /// Marks a server-side SSH encode/decode program running for an encrypted login.
-    pub(crate) encrypts_login: bool,
-    /// Launch-tree terminal output.
+    pub(crate) absent_paths: Rc<RefCell<Vec<String>>>,
+    pub(crate) login_encryption: bool,
     pub(crate) output: Rc<TerminalOutput>,
-    /// Parent resume directory after this program calls `cd`.
-    /// `PlayerIntrinsics.cd` updates the last program state's `currentPath`; runtime-started programs have no parent directory.
     pub(crate) launcher_folder: Option<Rc<RefCell<Option<String>>>>,
-    /// Set by `exit` in a program that `start_terminal` started, which ends its terminal with `exit`
-    /// (`PlayerUtils.ExitCommand`) rather than by running out of code.
     pub(crate) terminal_exit: Option<Rc<Cell<bool>>>,
 }
 
 impl Game {
-    /// Creates state from a server-created `session`, starting in the user's home folder and printing to `output`.
+    const ABSENT_PATH_LIMIT: usize = 64;
+
     #[must_use]
     pub fn new(
         server: ServerConnection,
@@ -60,16 +48,24 @@ impl Game {
             custom_object: Rc::new(RefCell::new(None)),
             custom_pin: Rc::default(),
             launches: Rc::default(),
-            encrypts_login: false,
+            absent_paths: Rc::default(),
+            login_encryption: false,
             output,
             launcher_folder: None,
             terminal_exit: None,
         }
     }
 
-    /// Creates state for child process `program`, sharing the server, admin setting, custom object, and launch list.
+    pub(crate) fn add_absent_path(&self, path: &str) {
+        let mut paths = self.absent_paths.borrow_mut();
+
+        if paths.len() < Self::ABSENT_PATH_LIMIT && !paths.iter().any(|entry| entry == path) {
+            paths.push(path.to_owned());
+        }
+    }
+
     #[must_use]
-    pub(crate) fn child(&self, session: Session, program: ProgramId) -> Self {
+    pub(crate) fn create_child(&self, session: Session, program: ProgramId) -> Self {
         Self {
             server: self.server.clone(),
             program,
@@ -78,7 +74,8 @@ impl Game {
             custom_object: Rc::clone(&self.custom_object),
             custom_pin: Rc::clone(&self.custom_pin),
             launches: Rc::clone(&self.launches),
-            encrypts_login: self.encrypts_login,
+            absent_paths: Rc::clone(&self.absent_paths),
+            login_encryption: self.login_encryption,
             output: Rc::clone(&self.output),
             launcher_folder: None,
             terminal_exit: None,

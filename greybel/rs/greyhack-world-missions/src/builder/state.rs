@@ -7,12 +7,12 @@ use super::pending_system_log::PendingSystemLog;
 use crate::model::Mission;
 
 /// Everything `ResolveRuntimeTags` changes besides the tags it returns.
-pub(super) struct State<'r> {
+pub(super) struct BuildState<'r> {
     pub(super) mission: Mission,
     pub(super) npc_by_beat: HashMap<i32, i32>,
-    pub(super) global_npc: i32,
-    pub(super) global_string: Option<String>,
-    pub(super) services: Vec<PendingService>,
-    pub(super) logs: Vec<PendingSystemLog>,
+    pub(super) global_npc_index: i32,
+    pub(super) global_random_string: Option<String>,
+    pub(super) pending_services: Vec<PendingService>,
+    pub(super) pending_system_logs: Vec<PendingSystemLog>,
     pub(super) random: &'r mut Random,
 }

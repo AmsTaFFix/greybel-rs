@@ -6,12 +6,12 @@ describe('the loading of the WebAssembly modules', () => {
   it('should show the parts still loading and wait with running until the runtime is loaded', async () => {
     let release = () => {};
 
-    const isReleased = new Promise<void>((resolve) => {
+    const releasePromise = new Promise<void>((resolve) => {
       release = resolve;
     });
     const editor = await EditorPage.open('print("ran")', async (page) => {
       await page.route('**/greybel-runtime-web*.wasm', async (route) => {
-        await isReleased;
+        await releasePromise;
         await route.continue();
       });
     });

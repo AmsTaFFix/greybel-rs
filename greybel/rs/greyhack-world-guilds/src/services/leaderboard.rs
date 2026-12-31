@@ -1,67 +1,70 @@
-//! The guild ranking and the Crown (`Database.GetGuildRanking`).
-
 use std::collections::HashMap;
 
 use greyhack_behaviour::{
     AdminAbsence, AdminArrival, CROWN_QUALIFICATION_DAYS, DDOS_LEADERBOARD_PENALTY_SECONDS,
-    RankedCompany, RankedGuild, SECONDS_PER_DAY, add_days, admin_absent, admin_arrives,
-    company_weight, crown_leader, effective_max_invested_companies, guild_points,
-    leaderboard_points, max_stocks, next_day, order_companies, sort_leaderboard,
+    RankedCompany, RankedGuild, SECONDS_PER_DAY, add_days, calculate_company_weight,
+    calculate_effective_max_invested_companies, calculate_guild_points,
+    calculate_leaderboard_points, calculate_next_day, find_crown_leader, max_stocks,
+    order_companies, record_admin_absence, resolve_admin_arrival, sort_leaderboard,
 };
 use greyhack_world_core::{NetworkId, Result};
 
 use crate::{CrownState, Guild, GuildId, GuildService};
 
-/// Methods of [`World`] for guilds leaderboard.
 impl GuildService {
     pub async fn company_leaderboard_points(&self, network: NetworkId) -> Result<i32> {
-        let Some(row) = self.networks.network(network).await? else {
+        let Some(row) = self.networks.find_network(network).await? else {
             return Ok(0);
         };
         let work = self.company_work_performance(network).await?;
         let price = self.company_share_price(network).await?;
 
-        Ok(leaderboard_points(max_stocks(row.kind), price, work))
+        Ok(calculate_leaderboard_points(
+            max_stocks(row.kind),
+            price,
+            work,
+        ))
     }
 
     pub async fn apply_ddos_leaderboard_penalty(&self, public_ip: &str) -> Result<bool> {
-        let Some(router) = self.networks.router_at(public_ip).await? else {
+        let Some(router) = self.networks.find_router_at(public_ip).await? else {
             return Ok(false);
         };
         let Some((owner, _)) = self.company_majority_owner(router.network).await? else {
             return Ok(false);
         };
 
-        if self.guilds.guild_of_account(&owner).await?.is_none() {
+        if self.guilds.guild_by_account(&owner).await?.is_none() {
             return Ok(false);
         }
 
-        let until = self.world.time_seconds() + DDOS_LEADERBOARD_PENALTY_SECONDS;
+        let penalty_end = self.world.time_seconds() + DDOS_LEADERBOARD_PENALTY_SECONDS;
 
         self.guilds
-            .set_company_ddos_until(router.network, until)
+            .set_company_ddos_deadline(router.network, penalty_end)
             .await?;
         self.world
             .world_mut()
-            .state_mut::<crate::CrownRank>()
+            .state_mut::<crate::CrownRankState>()
             .mark_dirty();
 
         Ok(true)
     }
 
     pub async fn apply_admin_absence_penalty(&self, network: NetworkId) -> Result<()> {
-        let Some((guild, current)) = self.owner_guild_absence(network).await? else {
+        let Some((guild, current_absence)) = self.resolve_owner_guild_absence(network).await?
+        else {
             return Ok(());
         };
         let today = self.world.time_seconds() / SECONDS_PER_DAY;
 
-        if let Some(record) = admin_absent(current, today) {
+        if let Some(record) = record_admin_absence(current_absence, today) {
             self.guilds
                 .set_guild_absence(guild.id, network, Some(record))
                 .await?;
             self.world
                 .world_mut()
-                .state_mut::<crate::CrownRank>()
+                .state_mut::<crate::CrownRankState>()
                 .mark_dirty();
         }
 
@@ -69,12 +72,13 @@ impl GuildService {
     }
 
     pub async fn mark_company_admin_arrival(&self, network: NetworkId) -> Result<()> {
-        let Some((guild, current)) = self.owner_guild_absence(network).await? else {
+        let Some((guild, current_absence)) = self.resolve_owner_guild_absence(network).await?
+        else {
             return Ok(());
         };
         let today = self.world.time_seconds() / SECONDS_PER_DAY;
 
-        match admin_arrives(current, today) {
+        match resolve_admin_arrival(current_absence, today) {
             AdminArrival::Same => {}
             AdminArrival::Remove => {
                 self.guilds
@@ -82,7 +86,7 @@ impl GuildService {
                     .await?;
                 self.world
                     .world_mut()
-                    .state_mut::<crate::CrownRank>()
+                    .state_mut::<crate::CrownRankState>()
                     .mark_dirty();
             }
             AdminArrival::Recover(record) => {
@@ -91,7 +95,7 @@ impl GuildService {
                     .await?;
                 self.world
                     .world_mut()
-                    .state_mut::<crate::CrownRank>()
+                    .state_mut::<crate::CrownRankState>()
                     .mark_dirty();
             }
         }
@@ -99,7 +103,7 @@ impl GuildService {
         Ok(())
     }
 
-    pub async fn guild_leaderboard(&self) -> Result<Vec<RankedGuild>> {
+    pub async fn compute_guild_leaderboard(&self) -> Result<Vec<RankedGuild>> {
         let today = self.world.time_seconds() / SECONDS_PER_DAY;
         let guilds = self.guilds.guilds().await?;
         let mut companies: HashMap<GuildId, Vec<(f64, String, RankedCompany)>> = HashMap::new();
@@ -113,16 +117,17 @@ impl GuildService {
             };
             let points = self.company_leaderboard_points(network).await?;
             let absence = self.guilds.guild_absence(guild.id, network).await?;
-            let ddos = self.guilds.company_ddos_until(network).await? > self.world.time_seconds();
+            let has_ddos_penalty =
+                self.guilds.company_ddos_deadline(network).await? > self.world.time_seconds();
             let name = self.company_name(network).await?;
 
             companies.entry(guild.id).or_default().push((
-                company_weight(points, percent),
+                calculate_company_weight(points, percent),
                 name,
                 RankedCompany {
                     points,
                     owner_percent: percent,
-                    ddos_penalty: ddos,
+                    ddos_penalty: has_ddos_penalty,
                     admin_penalty_percent: absence.map_or(0, |record| record.percent_on(today)),
                 },
             ));
@@ -131,16 +136,17 @@ impl GuildService {
         let mut leaderboard = Vec::new();
 
         for guild in &guilds {
-            let Some(companies_of_guild) = companies.remove(&guild.id) else {
+            let Some(guild_companies) = companies.remove(&guild.id) else {
                 continue;
             };
 
-            let companies_of_guild = order_companies(companies_of_guild);
-            let max = effective_max_invested_companies(guild.investment_perks, guild.total_exp);
+            let guild_companies = order_companies(guild_companies);
+            let max =
+                calculate_effective_max_invested_companies(guild.investment_perks, guild.total_exp);
 
             leaderboard.push(RankedGuild {
                 name: guild.name.clone(),
-                total_points: guild_points(&companies_of_guild, max),
+                total_points: calculate_guild_points(&guild_companies, max),
             });
         }
 
@@ -155,7 +161,7 @@ impl GuildService {
         if !self
             .world
             .world_mut()
-            .state_mut::<crate::CrownRank>()
+            .state_mut::<crate::CrownRankState>()
             .needs_evaluation(now)
         {
             return Ok(());
@@ -166,14 +172,14 @@ impl GuildService {
 }
 
 impl GuildService {
-    pub async fn owner_guild_absence(
+    pub async fn resolve_owner_guild_absence(
         &self,
         network: NetworkId,
     ) -> Result<Option<(Guild, Option<AdminAbsence>)>> {
         let Some((owner, _)) = self.company_majority_owner(network).await? else {
             return Ok(None);
         };
-        let Some(guild) = self.guilds.guild_of_account(&owner).await? else {
+        let Some(guild) = self.guilds.guild_by_account(&owner).await? else {
             return Ok(None);
         };
         let absence = self.guilds.guild_absence(guild.id, network).await?;
@@ -182,11 +188,11 @@ impl GuildService {
     }
 
     pub async fn evaluate_crown_leaderboard(&self, now: u64) -> Result<()> {
-        let leaderboard = self.guild_leaderboard().await?;
-        let leader = crown_leader(&leaderboard).map(|guild| guild.name.clone());
+        let leaderboard = self.compute_guild_leaderboard().await?;
+        let leader = find_crown_leader(&leaderboard).map(|guild| guild.name.clone());
         let guilds = self.guilds.guilds().await?;
         let mut state = self.guilds.crown_state().await?;
-        let mut changed = false;
+        let mut has_change = false;
         let mut shield_guild = String::new();
 
         for guild in &guilds {
@@ -198,44 +204,44 @@ impl GuildService {
                     shield_guild.clone_from(&guild.name);
                 }
 
-                changed = true;
+                has_change = true;
             }
         }
 
-        let mut leader_has_crown = false;
+        let mut has_leader_crown = false;
 
         match leader
             .as_deref()
             .and_then(|name| guilds.iter().find(|guild| guild.name == name))
         {
             None => {
-                if !state.candidate.is_empty() || state.since != 0 {
+                if !state.candidate.is_empty() || state.candidacy_start != 0 {
                     state = CrownState::default();
-                    changed = true;
+                    has_change = true;
                 }
             }
             Some(guild) => {
-                leader_has_crown = guild.has_crown;
+                has_leader_crown = guild.has_crown;
 
                 if !guild.has_crown {
                     if state.candidate != guild.name {
                         state = CrownState {
                             candidate: guild.name.clone(),
-                            since: now,
+                            candidacy_start: now,
                         };
-                        changed = true;
-                    } else if now.saturating_sub(state.since)
+                        has_change = true;
+                    } else if now.saturating_sub(state.candidacy_start)
                         >= CROWN_QUALIFICATION_DAYS * SECONDS_PER_DAY
                     {
                         self.guilds.set_guild_crown(guild.id, true).await?;
-                        leader_has_crown = true;
-                        changed = true;
+                        has_leader_crown = true;
+                        has_change = true;
                     }
                 }
             }
         }
 
-        if changed {
+        if has_change {
             if !shield_guild.is_empty() {
                 self.guilds
                     .delete_crown_shield_network(&shield_guild)
@@ -245,17 +251,17 @@ impl GuildService {
             self.guilds.set_crown_state(&state).await?;
             self.world
                 .world_mut()
-                .state_mut::<crate::CrownRank>()
+                .state_mut::<crate::CrownRankState>()
                 .mark_dirty();
         }
 
-        let crown_day = (leader.is_some() && !leader_has_crown)
-            .then(|| add_days(state.since, CROWN_QUALIFICATION_DAYS));
+        let crown_day = (leader.is_some() && !has_leader_crown)
+            .then(|| add_days(state.candidacy_start, CROWN_QUALIFICATION_DAYS));
 
         self.world
             .world_mut()
-            .state_mut::<crate::CrownRank>()
-            .schedule(next_day(now), crown_day);
+            .state_mut::<crate::CrownRankState>()
+            .schedule(calculate_next_day(now), crown_day);
 
         Ok(())
     }

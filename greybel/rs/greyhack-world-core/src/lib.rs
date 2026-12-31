@@ -1,13 +1,5 @@
 #![deny(clippy::await_holding_refcell_ref)]
 
-//! Core of the Grey Hack world: the [`World`] and its lifecycle, computers and networks with their
-//! tables, and the service contracts through which they reach the domains above them.
-//!
-//! Base behaviour is exposed through [`CoreModule::computers`], [`CoreModule::files`], and
-//! [`CoreModule::networks`], with core-owned routes. Models, routes, storage, systems, and world
-//! lifecycle each live in their own module; higher domains add state and storage around the base
-//! tables.
-
 pub mod error;
 pub mod model;
 pub mod objects;

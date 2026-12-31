@@ -28,7 +28,7 @@ impl TextAssetTable {
     pub(crate) fn style(&self, hash: i32) -> Option<&TextStyle> {
         self.styles
             .iter()
-            .find(|style| TagHash::of(&style.name) == hash)
+            .find(|style| TagHash::compute(&style.name) == hash)
     }
 
     pub(crate) fn font(&self, name: &str) -> Option<u16> {
@@ -42,7 +42,7 @@ impl TextAssetTable {
     pub(crate) fn sprite(&self, value: i32) -> Option<usize> {
         self.sprites
             .iter()
-            .position(|name| ValueHash::of(name) == value)
+            .position(|name| ValueHash::compute(name) == value)
     }
 
     pub(crate) fn sprite_count(&self) -> u32 {

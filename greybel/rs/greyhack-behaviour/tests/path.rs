@@ -1,11 +1,13 @@
-use greyhack_behaviour::path::{absolute, binary_name, file_name, parent, split, steps};
+use greyhack_behaviour::path::{
+    binary_name, collect_steps, file_name, parent, resolve_absolute, split,
+};
 
 #[test]
 fn should_split_like_grey_hack() {
     let paths = ["/a/b/", "a/b", "/", "a", ""];
-    let [trailing, relative, root, single, empty] = paths.map(split);
+    let [trailing_slash, relative, root, single, empty] = paths.map(split);
 
-    assert_eq!(trailing, Some(vec!["a", "b"]));
+    assert_eq!(trailing_slash, Some(vec!["a", "b"]));
     assert_eq!(relative, Some(vec!["a", "b"]));
     assert_eq!(root, Some(vec!["/"]));
     assert_eq!(single, Some(vec!["a"]));
@@ -23,9 +25,9 @@ fn should_name_the_file_of_a_path() {
 #[test]
 fn should_find_the_parent_like_grey_hack() {
     let paths = ["/home/user", "/home", "/", "home"];
-    let [nested, top, root, relative] = paths.map(parent);
+    let [nested_path, top, root, relative] = paths.map(parent);
 
-    assert_eq!(nested, "/home");
+    assert_eq!(nested_path, "/home");
     assert_eq!(top, "/");
     assert_eq!(root, "/");
     assert_eq!(relative, "home");
@@ -52,7 +54,7 @@ fn should_make_paths_absolute() {
         parent_step,
         up,
         root,
-    ] = cases.map(|(path, current, user)| absolute(path, current, user));
+    ] = cases.map(|(path, current, user)| resolve_absolute(path, current, user));
 
     assert_eq!(home, "/home/bob");
     assert_eq!(root_home, "/root/x");
@@ -75,10 +77,10 @@ fn should_resolve_a_relative_path_in_the_current_folder() {
 #[test]
 fn should_give_each_segment_with_the_path_through_it() {
     assert_eq!(
-        steps("/a/b/"),
+        collect_steps("/a/b/"),
         vec![("a", "/a".to_owned()), ("b", "/a/b".to_owned())]
     );
-    assert_eq!(steps(""), Vec::new());
+    assert_eq!(collect_steps(""), Vec::new());
 }
 
 #[test]

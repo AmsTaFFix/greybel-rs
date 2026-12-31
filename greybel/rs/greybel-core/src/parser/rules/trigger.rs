@@ -7,7 +7,7 @@ pub enum Trigger {
 }
 
 impl Trigger {
-    pub fn of(token: &AnyToken) -> Option<Trigger> {
+    pub fn from_token(token: &AnyToken) -> Option<Trigger> {
         token
             .punct()
             .map(Trigger::Punct)

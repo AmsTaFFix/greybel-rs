@@ -2,12 +2,12 @@ use greyhack_behaviour::{FIRST_VERSION, FileData, LibraryKind, PermissionSet, RO
 use greyhack_world::{World, WorldOptions};
 use greyhack_world_core::{Library, NodeDraft};
 
-use crate::support::routers;
+use crate::support::read_routers;
 
 #[tokio::test]
 async fn should_not_advance_the_latest_library_when_installing_a_custom_file() {
-    let world = generated_world(100).await;
-    let latest = world
+    let world = generate_world(100).await;
+    let latest_version = world
         .modules
         .libraries
         .generator
@@ -21,15 +21,15 @@ async fn should_not_advance_the_latest_library_when_installing_a_custom_file() {
         .core
         .files
         .lookup
-        .folder(world.player(), "/lib", false)
+        .find_folder(world.player(), "/lib", false)
         .await
         .unwrap()
         .unwrap();
-    let mut file = NodeDraft::file(
+    let mut file = NodeDraft::new_file(
         "libssh.so",
         ROOT_USER,
-        PermissionSet::default_for(false),
-        FileData::library(0),
+        PermissionSet::from_folder_flag(false),
+        FileData::from_library_size(0),
     );
 
     file.library = Some(Box::new(Library {
@@ -55,11 +55,11 @@ async fn should_not_advance_the_latest_library_when_installing_a_custom_file() {
             .unwrap()
             .unwrap()
             .version,
-        latest
+        latest_version
     );
 }
 
-async fn generated_world(seed: u64) -> World {
+async fn generate_world(seed: u64) -> World {
     World::generate(&WorldOptions {
         seed,
         networks: 2,
@@ -74,7 +74,7 @@ async fn should_not_return_a_cached_library_for_a_reused_database_id() {
     let world = World::new(&greyhack_world::PlayerOptions::default())
         .await
         .unwrap();
-    let first = greyhack_world_libraries::Library {
+    let first_library = greyhack_world_libraries::Library {
         kind: LibraryKind::Crypto,
         version: "200.0.0".to_owned(),
         zones: Vec::new(),
@@ -85,17 +85,19 @@ async fn should_not_return_a_cached_library_for_a_reused_database_id() {
         .modules
         .libraries
         .updates
-        .register_library(&first)
+        .register_library(&first_library)
         .await
         .unwrap();
+
     let id = world
         .modules
         .core
         .files
-        .latest_library(LibraryKind::Crypto)
+        .find_latest_library(LibraryKind::Crypto)
         .await
         .unwrap()
         .unwrap();
+
     assert_eq!(
         world
             .modules
@@ -104,22 +106,22 @@ async fn should_not_return_a_cached_library_for_a_reused_database_id() {
             .latest_full_library(LibraryKind::Crypto)
             .await
             .unwrap(),
-        Some(first)
+        Some(first_library)
     );
 
-    // Rolling back removes the head and rewinds AUTOINCREMENT. A core identity write can then reuse the cached ID
-    // without any notification to the full-library repository.
+    // AUTOINCREMENT rollback can reuse a cached library ID without notifying the full-library repository.
     world.database().rollback().await.unwrap();
     world.database().begin().await.unwrap();
-    let reused = world
+
+    let reused_id = world
         .modules
         .core
         .files
-        .library_row(LibraryKind::Crypto, "201.0.0")
+        .resolve_library_row(LibraryKind::Crypto, "201.0.0")
         .await
         .unwrap();
 
-    assert_eq!(reused, id);
+    assert_eq!(reused_id, id);
     assert_eq!(
         world
             .modules
@@ -136,7 +138,7 @@ async fn should_not_return_a_cached_library_for_a_reused_database_id() {
 
 #[tokio::test]
 async fn should_prepare_the_initial_history_and_metaxploit_versions() {
-    let world = generated_world(41).await;
+    let world = generate_world(41).await;
 
     for kind in LibraryKind::ALL.iter().copied() {
         let versions = world
@@ -146,13 +148,13 @@ async fn should_prepare_the_initial_history_and_metaxploit_versions() {
             .saved_library_versions(kind)
             .await
             .unwrap();
-        let expected = if kind == LibraryKind::Metaxploit {
+        let expected_count = if kind == LibraryKind::Metaxploit {
             91
         } else {
             6
         };
 
-        assert_eq!(versions.len(), expected, "{kind:?}");
+        assert_eq!(versions.len(), expected_count, "{kind:?}");
         assert_eq!(versions.first().map(String::as_str), Some(FIRST_VERSION));
     }
 
@@ -189,10 +191,10 @@ async fn should_prepare_the_initial_history_and_metaxploit_versions() {
 
 #[tokio::test]
 async fn should_choose_saved_versions_deterministically_and_share_them_in_a_network() {
-    let world = generated_world(42).await;
-    let other = generated_world(42).await;
-    let world_routers = routers(&world).await;
-    let other_routers = routers(&other).await;
+    let world = generate_world(42).await;
+    let other_world = generate_world(42).await;
+    let world_routers = read_routers(&world).await;
+    let other_routers = read_routers(&other_world).await;
 
     for (router, other_router) in world_routers.iter().zip(&other_routers) {
         let choices = world
@@ -202,7 +204,7 @@ async fn should_choose_saved_versions_deterministically_and_share_them_in_a_netw
             .network_library_versions(router.network)
             .await
             .unwrap();
-        let other_choices = other
+        let other_choices = other_world
             .modules
             .libraries
             .updates
@@ -217,7 +219,7 @@ async fn should_choose_saved_versions_deterministically_and_share_them_in_a_netw
             .modules
             .core
             .computers
-            .computers_in(router.network)
+            .list_computers_in(router.network)
             .await
             .unwrap()
         {
@@ -226,7 +228,7 @@ async fn should_choose_saved_versions_deterministically_and_share_them_in_a_netw
             }
 
             for (kind, version) in &choices {
-                let path = greyhack_behaviour::library_path(kind.file_name());
+                let path = greyhack_behaviour::to_library_path(kind.file_name());
                 let Some(library) = world
                     .modules
                     .libraries
@@ -252,7 +254,7 @@ async fn should_choose_saved_versions_deterministically_and_share_them_in_a_netw
             .generator
             .full_file_library(
                 player,
-                &greyhack_behaviour::library_path(kind.file_name()),
+                &greyhack_behaviour::to_library_path(kind.file_name()),
                 false,
             )
             .await
@@ -260,7 +262,7 @@ async fn should_choose_saved_versions_deterministically_and_share_them_in_a_netw
         else {
             continue;
         };
-        let saved = world
+        let saved_versions = world
             .modules
             .libraries
             .versions
@@ -268,20 +270,20 @@ async fn should_choose_saved_versions_deterministically_and_share_them_in_a_netw
             .await
             .unwrap();
 
-        assert!(saved.contains(&library.version));
+        assert!(saved_versions.contains(&library.version));
     }
 }
 
 #[tokio::test]
 async fn should_scan_v1_hidden_zones_with_a_fresh_metaxploit() {
-    let world = generated_world(43).await;
+    let world = generate_world(43).await;
     let library = world
         .modules
         .libraries
         .generator
         .full_file_library(
             world.player(),
-            &greyhack_behaviour::library_path(LibraryKind::Metaxploit.file_name()),
+            &greyhack_behaviour::to_library_path(LibraryKind::Metaxploit.file_name()),
             false,
         )
         .await
@@ -312,7 +314,7 @@ async fn should_scan_v1_hidden_zones_with_a_fresh_metaxploit() {
 
 #[tokio::test]
 async fn should_keep_the_saved_history_at_the_cap() {
-    let world = generated_world(44).await;
+    let world = generate_world(44).await;
 
     for _ in 0..100 {
         world

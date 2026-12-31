@@ -120,7 +120,7 @@ internal sealed class GameAssembly
         return type;
     }
 
-    public static bool IsGameDeclared(IMethod method)
+    public static bool IsDeclaredInGame(IMethod method)
     {
         return method.ParentModule?.IsMainModule == true;
     }

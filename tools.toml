@@ -1,0 +1,3 @@
+[cargo]
+reman-cli = "2.0.1"
+typeport-cli = "1.0.1"

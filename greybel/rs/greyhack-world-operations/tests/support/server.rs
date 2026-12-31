@@ -3,12 +3,11 @@ use crate::support::program::{
     CoinGetSubwallet, CoinLogin, ComputerFile, ComputerTouch, IncludedLibrary, LaunchOutcome,
     ObjectId, Outcome, PlayerIncludeLib, ProgramSession, ShellLaunch, WalletGetPin, WalletLogin,
 };
-use crate::support::{Runtime, player};
+use crate::support::{Runtime, player_name};
 
-/// Returns the file object for `notes.txt` created in the player's home by `runtime`'s program `session`.
-pub async fn notes(runtime: &Runtime, session: &ProgramSession) -> ObjectId {
-    let home = format!("/home/{}", player());
-    let touched = runtime
+pub async fn create_notes(runtime: &Runtime, session: &ProgramSession) -> ObjectId {
+    let home = format!("/home/{}", player_name());
+    let touch_outcome = runtime
         .channel
         .send(&ComputerTouch {
             program: session.program,
@@ -20,7 +19,7 @@ pub async fn notes(runtime: &Runtime, session: &ProgramSession) -> ObjectId {
         .await
         .expect("the game server responds");
 
-    assert!(matches!(touched, Outcome::True | Outcome::Failure(_)));
+    assert!(matches!(touch_outcome, Outcome::True | Outcome::Failure(_)));
 
     runtime
         .channel
@@ -35,7 +34,6 @@ pub async fn notes(runtime: &Runtime, session: &ProgramSession) -> ObjectId {
         .expect("the file is there")
 }
 
-/// Launches `path` from the program `parent`, as `shell.launch` does.
 pub async fn launch(runtime: &Runtime, parent: &ProgramSession, path: &str) -> LaunchOutcome {
     runtime
         .channel
@@ -51,8 +49,7 @@ pub async fn launch(runtime: &Runtime, parent: &ProgramSession, path: &str) -> L
         .expect("the game server responds")
 }
 
-/// The metaxploit library object of the player's computer, for the program `session`.
-pub async fn metaxploit(runtime: &Runtime, session: &ProgramSession) -> ObjectId {
+pub async fn include_metaxploit(runtime: &Runtime, session: &ProgramSession) -> ObjectId {
     let library = runtime
         .channel
         .send(&PlayerIncludeLib {
@@ -69,8 +66,7 @@ pub async fn metaxploit(runtime: &Runtime, session: &ProgramSession) -> ObjectId
     metaxploit
 }
 
-/// Returns the Ether coin object, logged in with the test wallet the program `session` creates.
-pub async fn ether(runtime: &Runtime, session: &ProgramSession) -> ObjectId {
+pub async fn create_ether(runtime: &Runtime, session: &ProgramSession) -> ObjectId {
     let library = runtime
         .channel
         .send(&PlayerIncludeLib {
@@ -115,14 +111,12 @@ pub async fn ether(runtime: &Runtime, session: &ProgramSession) -> ObjectId {
     coin
 }
 
-/// Creates the sub-wallets `users` of the coin `Ether`, whose creator is `test`/`test`, for the program `session`, as
-/// `blockchain.so`'s `create_wallet`, `get_coin`, `create_subwallet` and `get_subwallet` do.
-pub async fn sub_wallets(
+pub async fn create_sub_wallets(
     runtime: &Runtime,
     session: &ProgramSession,
     users: &[&str],
 ) -> Vec<ObjectId> {
-    let coin = ether(runtime, session).await;
+    let coin = create_ether(runtime, session).await;
     let library = runtime
         .channel
         .send(&PlayerIncludeLib {
@@ -162,7 +156,7 @@ pub async fn sub_wallets(
     let mut sub_wallets = Vec::new();
 
     for user in users {
-        let created = runtime
+        let create_outcome = runtime
             .channel
             .send(&CoinCreateSubwallet {
                 program: session.program,
@@ -176,7 +170,11 @@ pub async fn sub_wallets(
             .await
             .expect("the game server responds");
 
-        assert_eq!(created, Outcome::True, "{user}'s sub-wallet is created");
+        assert_eq!(
+            create_outcome,
+            Outcome::True,
+            "{user}'s sub-wallet is created"
+        );
 
         let sub_wallet = runtime
             .channel

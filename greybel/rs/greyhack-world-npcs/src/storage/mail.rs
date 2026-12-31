@@ -1,5 +1,3 @@
-//! Mail account and email storage.
-
 use greyhack_world_core::{Database, PersonId, Result};
 use greyhack_world_storage::sql::{
     FromRow, RowView, execute, fetch_all, fetch_opt, fetch_value, insert,
@@ -23,7 +21,7 @@ impl FromRow for MailSpamConfig {
 impl FromRow for Email {
     fn from_row(row: &RowView<'_>) -> turso::Result<Self> {
         Ok(Self {
-            id: email_id(row.get("id")?),
+            id: format_email_id(row.get("id")?),
             from: row.get("sender")?,
             subject: row.get("subject")?,
             body: row.get("body")?,
@@ -32,29 +30,26 @@ impl FromRow for Email {
     }
 }
 
-/// Message after the first of a mail thread (`UserMail.Mail.messages`).
+/// Grey Hack `UserMail.Mail.messages`.
 struct ReplyRow {
-    mail: String,
+    email_id: String,
     body: String,
 }
 
 impl FromRow for ReplyRow {
     fn from_row(row: &RowView<'_>) -> turso::Result<Self> {
         Ok(Self {
-            mail: email_id(row.get("email_id")?),
+            email_id: format_email_id(row.get("email_id")?),
             body: row.get("body")?,
         })
     }
 }
 
-/// Formats an email ID as row ID minus one in eight hexadecimal digits; the first email is
-/// `00000000`.
-fn email_id(row: i64) -> String {
+fn format_email_id(row: i64) -> String {
     format!("{:08X}", row - 1)
 }
 
-/// Converts displayed email `id` to its row ID.
-fn email_row(id: &str) -> Option<i64> {
+fn parse_email_row_id(id: &str) -> Option<i64> {
     i64::from_str_radix(id, 16).ok().map(|id| id + 1)
 }
 
@@ -72,8 +67,6 @@ impl FromRow for MailAccountRow {
     }
 }
 
-/// Queries of [`Database`] for mail.
-/// Queries of the tables owned by this area.
 pub(crate) struct MailRepository {
     db: Database,
     computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
@@ -274,7 +267,7 @@ impl MailRepository {
         .await?;
 
         for reply in replies {
-            if let Some(email) = emails.iter_mut().find(|email| email.id == reply.mail) {
+            if let Some(email) = emails.iter_mut().find(|email| email.id == reply.email_id) {
                 email.replies.push(reply.body);
             }
         }
@@ -283,7 +276,7 @@ impl MailRepository {
     }
 
     pub(crate) async fn insert_reply(&self, address: &str, id: &str, body: &str) -> Result<bool> {
-        let Some(row) = email_row(id) else {
+        let Some(row) = parse_email_row_id(id) else {
             return Ok(false);
         };
         let exists: Option<i64> = fetch_value(
@@ -343,11 +336,11 @@ impl MailRepository {
         )
         .await?;
 
-        Ok(email_id(id))
+        Ok(format_email_id(id))
     }
 
     pub(crate) async fn remove_email(&self, address: &str, id: &str) -> Result<bool> {
-        let Some(row) = email_row(id) else {
+        let Some(row) = parse_email_row_id(id) else {
             return Ok(false);
         };
 

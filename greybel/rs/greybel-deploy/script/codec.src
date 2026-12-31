@@ -1,0 +1,374 @@
+// Generated from schemas/deploy by typeport; edit the schema instead.
+#import termbase from "greybel:termbase"
+
+const { units as _units, escape as _escape, escape_list as _escape_list, unescape as _unescape, ESCAPE_PATTERN as _ESCAPE_PATTERN } = termbase
+export MINOR = 0
+
+// The numbers and the strings of a termbase value.
+type TermbaseValue = [string, string]
+
+// The outcome of a command, in the order of the batch.
+enum Response
+	Check = 0
+	Write = 1
+	Compile = 2
+	Cleanup = 3
+	Finish = 4
+	Failure = 5
+	Skip = 6
+	Plan = 7
+end enum
+// @ignore self-assignment
+export Response = Response
+export RESPONSE_NAMES = {0: "check", 1: "write", 2: "compile", 3: "cleanup", 4: "finish", 5: "failure", 6: "skip", 7: "plan"}
+
+// The indexes in `files` of the assets that are missing or differ from their MD5, and the paths, relative to the
+// folder, of the deleted files.
+export encode_response_check = function(changes: list<number>, deletions: list<string>): TermbaseValue
+	_deletions = _escape_list(deletions)
+	_values = [0, changes.len]
+	if changes.len > 0 then _values.push(changes.join(","))
+	_values = _values + [deletions.len]
+	for _entry in _deletions
+		_values.push(_entry.len)
+	end for
+	return [_values.join(","), _deletions.join("")]
+end function
+
+export encode_response_write = function(): TermbaseValue
+	return [[1].join(","), ""]
+end function
+
+// `path` is the compiled program.
+export encode_compile = function(path: string): TermbaseValue
+	if path.is_match(_ESCAPE_PATTERN) then path = _escape(path)
+	return [[2, path.len].join(","), path]
+end function
+
+export encode_cleanup = function(): TermbaseValue
+	return [[3].join(","), ""]
+end function
+
+export encode_finish = function(): TermbaseValue
+	return [[4].join(","), ""]
+end function
+
+// The command failed with `message`; the commands after it in the batch didn't run.
+export encode_response_failure = function(message: string): TermbaseValue
+	if message.is_match(_ESCAPE_PATTERN) then message = _escape(message)
+	return [[5, message.len].join(","), message]
+end function
+
+// A command after a failed one in the same batch.
+export encode_skip = function(): TermbaseValue
+	return [[6].join(","), ""]
+end function
+
+export encode_response_plan = function(): TermbaseValue
+	return [[7].join(","), ""]
+end function
+
+// A step of the deploy script, which it prints as a line framed like its responses, a batch of one `Progress`,
+// followed by a sentence for the player watching its terminal. Greybel's message hook relays the line and removes it
+// from the terminal's output.
+enum Progress
+	Check = 0
+	Deletion = 1
+	Write = 2
+	CompilationStart = 3
+	CompilationEnd = 4
+	Failure = 5
+	Completion = 6
+	Plan = 7
+	Comparison = 8
+end enum
+// @ignore self-assignment
+export Progress = Progress
+export PROGRESS_NAMES = {0: "check", 1: "deletion", 2: "write", 3: "compilation_start", 4: "compilation_end", 5: "failure", 6: "completion", 7: "plan", 8: "comparison"}
+
+// A `Check` found `change_count` assets missing or different and `match_count` as recorded.
+export encode_progress_check = function(match_count: number, change_count: number): TermbaseValue
+	return [[0, match_count, change_count].join(","), ""]
+end function
+
+// A `Check` deleted the asset at `path`, relative to the asset folder.
+export encode_deletion = function(path: string): TermbaseValue
+	if path.is_match(_ESCAPE_PATTERN) then path = _escape(path)
+	return [[1, path.len].join(","), path]
+end function
+
+// `character_count` UTF-16 units were written to the absolute `path`.
+export encode_progress_write = function(path: string, character_count: number): TermbaseValue
+	if path.is_match(_ESCAPE_PATTERN) then path = _escape(path)
+	return [[2, path.len, character_count].join(","), path]
+end function
+
+export encode_compilation_start = function(entry: string): TermbaseValue
+	if entry.is_match(_ESCAPE_PATTERN) then entry = _escape(entry)
+	return [[3, entry.len].join(","), entry]
+end function
+
+// `binary` is the absolute path of the compiled program.
+export encode_compilation_end = function(binary: string): TermbaseValue
+	if binary.is_match(_ESCAPE_PATTERN) then binary = _escape(binary)
+	return [[4, binary.len].join(","), binary]
+end function
+
+// The command named `command` (`check`, `write`, `compile`, `cleanup` or `finish`) failed with `reason`.
+// `command` is `arguments` when the script's program arguments are invalid; the script then ends.
+export encode_progress_failure = function(command: string, reason: string): TermbaseValue
+	if command.is_match(_ESCAPE_PATTERN) then command = _escape(command)
+	if reason.is_match(_ESCAPE_PATTERN) then reason = _escape(reason)
+	return [[5, command.len, reason.len].join(","), command + reason]
+end function
+
+// The session's counts, at its end.
+export encode_completion = function(write_count: number, match_count: number, delete_count: number, compile_count: number): TermbaseValue
+	return [[6, write_count, match_count, delete_count, compile_count].join(","), ""]
+end function
+
+// The session writes `write_count` files, assets included, and compiles `compile_count` programs; printed before
+// the first `Write`.
+export encode_progress_plan = function(write_count: number, compile_count: number): TermbaseValue
+	return [[7, write_count, compile_count].join(","), ""]
+end function
+
+// A `Check` compared `compare_count` of its `asset_count` assets with their MD5; printed when the check starts,
+// before its deletions, and after each tenth of the assets.
+export encode_comparison = function(compare_count: number, asset_count: number): TermbaseValue
+	return [[8, compare_count, asset_count].join(","), ""]
+end function
+
+// An asset of a `Check`: its path relative to the checked folder and the MD5 of its content as Grey Hack's `md5`
+// computes it, 32 lowercase hexadecimal digits of the content's UTF-8 bytes.
+type AssetHash
+	path: string
+	md5: string
+end type
+
+// Reads the project's asset record `<folder>/<record>`, named by the `--record` argument, deletes the files it
+// lists that `files` doesn't, and compares the MD5 of each of `files` with the file in the game. The response is
+// `Check`.
+type CheckCommand
+	kind: "check"
+	folder: string
+	files: list<AssetHash>
+end type
+
+decode_check = function(_values: list<string>, _texts: string, _cursor: list<number>): CheckCommand|null
+	_value = {"kind": "check"}
+	_i = _cursor[0]
+	_position = _cursor[1]
+	if _i + 2 > _values.len then return null
+	_length = val(_values[_i])
+	if _length < 0 or _position + _length > _texts.len then return null
+	_text = _texts[_position : _position + _length]
+	if _text.indexOf("~") != null then _text = _unescape(_text)
+	_value.folder = _text
+	_position = _position + _length
+	_count0 = val(_values[_i + 1])
+	_i = _i + 2
+	if _count0 < 0 or _i + _count0 * 2 > _values.len then return null
+	_items0 = []
+	while _items0.len < _count0
+		_value1 = {}
+		_length = val(_values[_i])
+		if _length < 0 or _position + _length > _texts.len then return null
+		_text = _texts[_position : _position + _length]
+		if _text.indexOf("~") != null then _text = _unescape(_text)
+		_value1.path = _text
+		_position = _position + _length
+		_length = val(_values[_i + 1])
+		if _length < 0 or _position + _length > _texts.len then return null
+		_text = _texts[_position : _position + _length]
+		if _text.indexOf("~") != null then _text = _unescape(_text)
+		_value1.md5 = _text
+		_position = _position + _length
+		_items0.push(_value1)
+		_i = _i + 2
+	end while
+	_value.files = _items0
+	_cursor[0] = _i
+	_cursor[1] = _position
+	return _value
+end function
+
+// Writes `content` to the file at `path`, creating the missing folders. A temporary file's `path` is relative to
+// the session's temporary folder, which `Cleanup` deletes; any other `path` is absolute. The response is
+// `Write`.
+type WriteCommand
+	kind: "write"
+	path: string
+	content: string
+	is_temporary: number
+end type
+
+decode_write = function(_values: list<string>, _texts: string, _cursor: list<number>): WriteCommand|null
+	_value = {"kind": "write"}
+	_i = _cursor[0]
+	_position = _cursor[1]
+	if _i + 3 > _values.len then return null
+	_length = val(_values[_i])
+	if _length < 0 or _position + _length > _texts.len then return null
+	_text = _texts[_position : _position + _length]
+	if _text.indexOf("~") != null then _text = _unescape(_text)
+	_value.path = _text
+	_position = _position + _length
+	_length = val(_values[_i + 1])
+	if _length < 0 or _position + _length > _texts.len then return null
+	_text = _texts[_position : _position + _length]
+	if _text.indexOf("~") != null then _text = _unescape(_text)
+	_value.content = _text
+	_position = _position + _length
+	_value.is_temporary = val(_values[_i + 2]) == 1
+	_i = _i + 3
+	_cursor[0] = _i
+	_cursor[1] = _position
+	return _value
+end function
+
+// Compiles the source at the absolute path `entry` with `shell.build` into the folder `destination`. The response
+// is `Compile`.
+type CompileCommand
+	kind: "compile"
+	entry: string
+	destination: string
+	allow_import: number
+end type
+
+decode_compile = function(_values: list<string>, _texts: string, _cursor: list<number>): CompileCommand|null
+	_value = {"kind": "compile"}
+	_i = _cursor[0]
+	_position = _cursor[1]
+	if _i + 3 > _values.len then return null
+	_length = val(_values[_i])
+	if _length < 0 or _position + _length > _texts.len then return null
+	_text = _texts[_position : _position + _length]
+	if _text.indexOf("~") != null then _text = _unescape(_text)
+	_value.entry = _text
+	_position = _position + _length
+	_length = val(_values[_i + 1])
+	if _length < 0 or _position + _length > _texts.len then return null
+	_text = _texts[_position : _position + _length]
+	if _text.indexOf("~") != null then _text = _unescape(_text)
+	_value.destination = _text
+	_position = _position + _length
+	_value.allow_import = val(_values[_i + 2]) == 1
+	_i = _i + 3
+	_cursor[0] = _i
+	_cursor[1] = _position
+	return _value
+end function
+
+// Deletes the session's temporary folder. The response is `Cleanup`.
+type CleanupCommand
+	kind: "cleanup"
+end type
+
+decode_cleanup = function(_values: list<string>, _texts: string, _cursor: list<number>): CleanupCommand|null
+	_value = {"kind": "cleanup"}
+	_i = _cursor[0]
+	_position = _cursor[1]
+	_cursor[0] = _i
+	_cursor[1] = _position
+	return _value
+end function
+
+// Writes the record of the last `Check` to `<folder>/<record>`, one `<md5> <path>` line per asset, when
+// `folder` isn't empty, and prints the session's summary. The response is `Finish`; after that prompt the
+// script ends, whatever its input.
+type FinishCommand
+	kind: "finish"
+	folder: string
+end type
+
+decode_finish = function(_values: list<string>, _texts: string, _cursor: list<number>): FinishCommand|null
+	_value = {"kind": "finish"}
+	_i = _cursor[0]
+	_position = _cursor[1]
+	if _i + 1 > _values.len then return null
+	_length = val(_values[_i])
+	if _length < 0 or _position + _length > _texts.len then return null
+	_text = _texts[_position : _position + _length]
+	if _text.indexOf("~") != null then _text = _unescape(_text)
+	_value.folder = _text
+	_position = _position + _length
+	_i = _i + 1
+	_cursor[0] = _i
+	_cursor[1] = _position
+	return _value
+end function
+
+// Prints `Plan` with `write_count`, the count of `Write` commands of the session, assets included, and
+// `compile_count`, the count of its `Compile` commands. Greybel sends it once the counts are known: first in the
+// batch after `Check`, or first in the session without assets. The response is `Plan`.
+type PlanCommand
+	kind: "plan"
+	write_count: number
+	compile_count: number
+end type
+
+decode_plan = function(_values: list<string>, _texts: string, _cursor: list<number>): PlanCommand|null
+	_value = {"kind": "plan"}
+	_i = _cursor[0]
+	_position = _cursor[1]
+	if _i + 2 > _values.len then return null
+	_value.write_count = val(_values[_i])
+	_value.compile_count = val(_values[_i + 1])
+	_i = _i + 2
+	_cursor[0] = _i
+	_cursor[1] = _position
+	return _value
+end function
+
+// A command of Greybel's deploy script, the program that writes builds, imports and assets into Grey Hack. Greybel
+// sends a batch of them as the input of the script's `user_input` prompt, in one line framed like a terminal
+// extension batch: `ESC ] gb ;`, the header, `|`, the numbers, `|`, the strings, then BEL. The header is the minor of
+// this schema, the compression (always 0) and the count of commands, decimal and separated by commas; the numbers and
+// strings are the commands in the termbase codec. A line longer than 2 MiB of UTF-8 arrives in parts of at most
+// 2 MiB: every part but the last starts with `+` and the last with `-`; the script responds to each part but the last
+// with a prompt without responses.
+//
+// The script executes the commands in order and stops at the first failure. Its next prompt carries a line of the
+// same framing with one `Response` per command of the batch, inside `<size=0>` and `</size>`.
+//
+// The script's program arguments are `--temporary-folder=<folder>`, the session's temporary folder, and
+// `--record=<name>`, the name of the project's asset record; each is optional and never empty. Any other argument
+// ends the script with a `Failure` progress line.
+type Command = CheckCommand|WriteCommand|CompileCommand|CleanupCommand|FinishCommand|PlanCommand
+COMMAND_DECODERS = {0: @decode_check, 1: @decode_write, 2: @decode_compile, 3: @decode_cleanup, 4: @decode_finish, 5: @decode_plan}
+
+read_command = function(_values: list<string>, _texts: string, _cursor: list<number>): Command|null
+	if _cursor[0] >= _values.len then return null
+	_variant = val(_values[_cursor[0]])
+	if not COMMAND_DECODERS.hasIndex(_variant) then return null
+	_cursor[0] = _cursor[0] + 1
+	_decode = @COMMAND_DECODERS[_variant]
+	return _decode(_values, _texts, _cursor)
+end function
+
+export decode_command = function(text: string): list<Command>|null
+	_end = text.indexOf("|")
+	if _end == null then return null
+	_header = text[:_end].split(",")
+	_texts = text[_end + 1:]
+	_end = _texts.indexOf("|")
+	if _end == null then return null
+	_values = _texts[:_end].split(",")
+	_texts = _texts[_end + 1:]
+	if _header.len != 3 or val(_header[0]) != MINOR or _header[1] != "0" then return null
+	_count = val(_header[2])
+	if _count == 0 then
+		if _texts == "" and _values == [""] then return []
+		return null
+	end if
+	_cursor = [0, 0]
+	_batch = []
+	while _batch.len < _count
+		_value = read_command(_values, _texts, _cursor)
+		if _value == null then return null
+		_batch.push(_value)
+	end while
+	if _cursor[0] != _values.len or _cursor[1] != _texts.len then return null
+	return _batch
+end function

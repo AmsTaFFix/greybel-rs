@@ -1,6 +1,3 @@
-//! Protocol conversions for base values and failures. The implementations are compiled with the
-//! base routes; downstream domains use the same conversion traits for their own values.
-
 mod computer;
 mod credential;
 mod file_ownership;
@@ -11,21 +8,15 @@ mod outcome;
 mod refusal;
 mod side;
 
-/// Converts a base world or behaviour value into its protocol representation.
 pub trait IntoProtocol {
-    /// Protocol value produced by the conversion.
     type Output;
 
-    /// Performs the conversion.
     fn into_protocol(self) -> Self::Output;
 }
 
-/// Converts a base world value that can fail with a script failure.
 pub trait TryProtocolFrom<S>: Sized {
-    /// Script failure produced when the value has no protocol representation.
     type Error;
 
-    /// Performs the fallible conversion.
     fn try_from(value: S) -> Result<Self, Self::Error>;
 }
 

@@ -1,0 +1,7 @@
+# 1.0 (open)
+
++ import typedef
++ struct GameConnection
++ struct ProxyConnection
++ struct SessionRecord
++ struct SessionExit

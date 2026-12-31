@@ -1,4 +1,3 @@
-/// Creates a Unity-canvas-style orthographic projection for a y-down `width` × `height` pixel frame at `pixel_ratio` device pixels per pixel.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Projection {
     pub width: f32,
@@ -7,7 +6,6 @@ pub struct Projection {
 }
 
 impl Projection {
-    /// Stores a column-major transform mapping x from 0..width to -1..1 and y from 0..height to 1..-1.
     #[must_use]
     pub fn matrix(&self) -> [f32; 16] {
         [
@@ -30,7 +28,6 @@ impl Projection {
         ]
     }
 
-    /// Drawing buffer's size in device pixels (`_ScreenParams.xy`).
     #[must_use]
     pub fn screen(&self) -> [f32; 2] {
         [

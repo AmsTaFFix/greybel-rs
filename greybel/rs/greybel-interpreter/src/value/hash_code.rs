@@ -15,26 +15,26 @@ impl Heap {
     #[must_use]
     pub fn hash_code(&self, value: &Value) -> i32 {
         match value {
-            Value::Map(id) if id.is_host_object(self) => self.element_hash(value, NULL_KEY),
-            Value::List(_) | Value::Map(_) => self.recursive_hash(value),
-            _ => self.element_hash(value, NULL_KEY),
+            Value::Map(id) if id.is_host_object(self) => self.compute_element_hash(value, NULL_KEY),
+            Value::List(_) | Value::Map(_) => self.compute_recursive_hash(value),
+            _ => self.compute_element_hash(value, NULL_KEY),
         }
     }
 
-    fn element_hash(&self, value: &Value, null_hash: i32) -> i32 {
+    fn compute_element_hash(&self, value: &Value, null_hash: i32) -> i32 {
         match value {
             Value::Null => null_hash,
-            Value::Number(number) => mono_number::hash_code(number.get()),
+            Value::Number(number) => mono_number::hash_code(number.to_f64()),
             Value::String(text) => mono_string::hash_code(text),
             #[allow(clippy::cast_possible_truncation)]
             Value::Function(id) => id.closure(self).body.identity() as i32,
             #[allow(clippy::cast_possible_wrap)]
             Value::Map(id) if id.is_host_object(self) => id.identity() as i32,
-            Value::List(_) | Value::Map(_) => self.recursive_hash(value),
+            Value::List(_) | Value::Map(_) => self.compute_recursive_hash(value),
         }
     }
 
-    fn recursive_hash(&self, root: &Value) -> i32 {
+    fn compute_recursive_hash(&self, root: &Value) -> i32 {
         #[allow(clippy::manual_rotate)]
         let rotate = |hash: i32| (hash >> 1) | (hash << 31);
         let collection = |value: &Value| match value {
@@ -78,7 +78,7 @@ impl Heap {
                         push(&mut stack, &visited_collections, value, NULL_ELEMENT);
                     }
                 }
-                other => hash = rotate(hash) ^ self.element_hash(other, null_hash),
+                other => hash = rotate(hash) ^ self.compute_element_hash(other, null_hash),
             }
         }
 

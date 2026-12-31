@@ -29,7 +29,7 @@ describe('the parts of the page', () => {
     expect(await getWidth(files)).toBe(200);
   });
 
-  it('should keep both neighbours of a splitter at their least size', async () => {
+  it('should retain both neighbours of a splitter at their least size', async () => {
     const editor = await EditorPage.open('print(1)');
     const { page } = editor;
 
@@ -42,7 +42,9 @@ describe('the parts of the page', () => {
     const editor = await EditorPage.open('print(1)');
     const link = editor.page.locator('.toolbar a.star-link');
 
-    expect(await link.textContent()).toBe('★ Star on GitHub');
+    expect(await link.textContent()).toBe('');
+    expect(await link.getAttribute('aria-label')).toBe('Star on GitHub');
+    expect(await link.locator('.codicon-star-full').count()).toBe(1);
     expect(await link.getAttribute('href')).toBe('https://github.com/ayecue/greybel-rs');
     expect(await link.getAttribute('target')).toBe('_blank');
   });
@@ -52,12 +54,58 @@ describe('the parts of the page', () => {
     const { page } = editor;
 
     expect(await page.locator('.toolbar h1').textContent()).toBe('Greybel Editor');
+    expect(await page.locator('.page-summary').count()).toBe(0);
+    expect(await page.locator('meta[name="description"]').getAttribute('content')).toContain('GreyScript');
     expect(await page.locator('.toolbar h1 img.logo').getAttribute('src')).toBe(
       'https://greybel-assets.fra1.digitaloceanspaces.com/brand/greybel-logo.png'
     );
     expect(await page.locator('link[rel="icon"]').getAttribute('href')).toBe(
       'https://greybel-assets.fra1.digitaloceanspaces.com/brand/favicon.ico'
     );
+  });
+
+  it('should show icon actions in one toolbar row without overflow at 375 px', async () => {
+    const editor = await EditorPage.open('print(1)');
+    const { page } = editor;
+    const actions = page.locator('.toolbar > button, .toolbar > a.star-link');
+
+    for (const action of await actions.all()) {
+      expect(await action.textContent()).toBe('');
+      expect(await action.getAttribute('title')).toBe(await action.getAttribute('aria-label'));
+      expect(await action.locator('.codicon').count()).toBe(1);
+    }
+
+    await page.setViewportSize({ width: 375, height: 800 });
+
+    const sizes = await page.locator('.toolbar').evaluate((toolbar) => {
+      const bounds = toolbar.getBoundingClientRect();
+      const children = Array.from(toolbar.children)
+        .filter((child) => getComputedStyle(child).display !== 'none')
+        .map((child) => {
+          const rect = child.getBoundingClientRect();
+
+          return { center: rect.top + rect.height / 2, left: rect.left, right: rect.right };
+        });
+
+      return {
+        top: bounds.top,
+        left: bounds.left,
+        right: bounds.right,
+        width: toolbar.clientWidth,
+        scrollWidth: toolbar.scrollWidth,
+        children
+      };
+    });
+
+    expect(sizes.scrollWidth).toBeLessThanOrEqual(sizes.width);
+    expect(new Set(sizes.children.map((child) => child.center)).size).toBe(1);
+    for (const child of sizes.children) {
+      expect(child.left).toBeGreaterThanOrEqual(sizes.left);
+      expect(child.right).toBeLessThanOrEqual(sizes.right);
+    }
+
+    expect(await page.locator('.toolbar .hint').isVisible()).toBe(false);
+    expect(await page.locator('.toolbar .title-text').isVisible()).toBe(false);
   });
 
   it("should fit the page's width with the API reference open", async () => {
@@ -89,22 +137,22 @@ describe('the parts of the page', () => {
     const editor = await EditorPage.open('print(1)');
     const { page } = editor;
     const panels = page.locator('.panels');
-    const before = await getHeight(panels);
+    const previousHeight = await getHeight(panels);
 
     await editor.getSplitter('panels').focus();
     await page.keyboard.press('ArrowUp');
 
-    expect(await getHeight(panels)).toBe(Math.round(before) + 16);
+    expect(await getHeight(panels)).toBe(Math.round(previousHeight) + 16);
   });
 
   it('should resize the transform panel against the execute panel', async () => {
     const editor = await EditorPage.open('print(1)');
     const { page } = editor;
     const transform = page.locator('.transform-panel');
-    const before = await getWidth(transform);
+    const previousWidth = await getWidth(transform);
 
     await editor.dragSplitter('transform', 50, 0);
 
-    expect(await getWidth(transform)).toBe(Math.round(before + 50));
+    expect(await getWidth(transform)).toBe(Math.round(previousWidth + 50));
   });
 });

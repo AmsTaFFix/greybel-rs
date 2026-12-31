@@ -1,32 +1,32 @@
-use greyhack_behaviour::{NetworkKind, ROOT_USER, Reward, Rng, SECONDS_PER_DAY, kind_for_ip};
+use greyhack_behaviour::{
+    NetworkKind, ROOT_USER, Reward, Rng, SECONDS_PER_DAY, derive_kind_for_ip,
+};
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_core::{ComputerId, NetworkId};
 use greyhack_world_creation::NetworkOptions;
 use greyhack_world_guilds::GuildDraft;
 use greyhack_world_libraries::{Library, MemoryZone, Weakness};
 
-/// Experience of a level-5 guild, which may invest in one company.
 pub(crate) const LEVEL_FIVE: u32 = 275 * 25;
-/// Shares a supermarket company issues.
 pub(crate) const SHARES: u32 = 100_000;
 pub(crate) const DAY: u64 = SECONDS_PER_DAY;
 
-/// A world with `count` supermarket networks, and their public addresses.
-pub async fn world_with_companies(count: usize) -> (World, Vec<String>) {
+pub async fn create_world_with_companies(count: usize) -> (World, Vec<String>) {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
     let mut rng = Rng::new(11);
     let mut addresses = Vec::new();
 
     while addresses.len() < count {
-        let address = rng.public_ip();
+        let address = rng.draw_public_ip();
 
-        if kind_for_ip(&world.handle.world().world_seed, &address) != NetworkKind::Supermarket
+        if derive_kind_for_ip(&world.handle.world().world_seed, &address)
+            != NetworkKind::Supermarket
             || world
                 .modules
                 .core
                 .networks
                 .routers
-                .router_at(&address)
+                .find_router_at(&address)
                 .await
                 .unwrap()
                 .is_some()
@@ -50,8 +50,7 @@ pub async fn world_with_companies(count: usize) -> (World, Vec<String>) {
     (world, addresses)
 }
 
-/// Creates a guild that may invest in one company and holds its shares under `account`.
-pub async fn guild(world: &mut World, name: &str, account: &str, join: bool) {
+pub async fn create_guild(world: &mut World, name: &str, account: &str, join: bool) {
     world
         .modules
         .guilds
@@ -62,15 +61,14 @@ pub async fn guild(world: &mut World, name: &str, account: &str, join: bool) {
             total_exp: LEVEL_FIVE,
             investment_perks: 1,
             admin_restore_perks: 0,
-            player_member: join,
-            player_owner: join,
+            is_player_member: join,
+            is_player_owner: join,
         })
         .await
         .unwrap()
         .unwrap();
 }
 
-/// Lets `account` own all of the company at `address`.
 pub async fn own(world: &mut World, address: &str, account: &str) {
     assert!(
         world
@@ -83,7 +81,6 @@ pub async fn own(world: &mut World, address: &str, account: &str) {
     );
 }
 
-/// Whether the guild named `name` holds the Crown.
 pub async fn has_crown(world: &World, name: &str) -> bool {
     world
         .modules
@@ -98,9 +95,8 @@ pub async fn has_crown(world: &World, name: &str) -> bool {
         .has_crown
 }
 
-/// Gives guild `name` the Crown by letting it lead the ranking for the days the game asks.
-pub async fn crown(world: &mut World, name: &str, account: &str, address: &str) {
-    guild(world, name, account, true).await;
+pub async fn create_crown_guild(world: &mut World, name: &str, account: &str, address: &str) {
+    create_guild(world, name, account, true).await;
     own(world, address, account).await;
     world.tick(0).await.unwrap();
     world.tick(15 * DAY).await.unwrap();
@@ -114,7 +110,7 @@ pub async fn network_of(world: &World, address: &str) -> NetworkId {
         .core
         .networks
         .routers
-        .router_at(address)
+        .find_router_at(address)
         .await
         .unwrap()
         .unwrap()
@@ -125,13 +121,13 @@ pub(crate) const LIBRARY_PATH: &str = "/lib/libssh.so";
 pub(crate) const ADDRESS: &str = "0x1234";
 pub(crate) const UNSEC_VALUE: &str = "buffer";
 
-pub async fn install(world: &World, computer: ComputerId) {
+pub async fn install_weakness(world: &World, computer: ComputerId) {
     let file = world
         .modules
         .core
         .files
         .lookup
-        .file(computer, LIBRARY_PATH, false)
+        .find_file(computer, LIBRARY_PATH, false)
         .await
         .unwrap()
         .expect("a library");

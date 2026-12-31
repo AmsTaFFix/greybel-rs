@@ -1,60 +1,58 @@
-//! Networks: the player's network, reaching addresses and services, routers, ports, DNS, FTP and network sessions.
-
-use greybel_test_support::game::Game;
-use greyhack_behaviour::{Reward, WorldSeed};
+use greybel_test_support::game::headless::Game;
+use greyhack_behaviour::{PASSWD_PATH, Reward, WorldSeed};
 use greyhack_test_support_client::GuildSetup;
 use greyhack_test_support_client::protocol::test_support::{
     FixtureService, FixtureTarget, LanNodeKind,
 };
+use greyhack_world_core::User;
 use greyhack_world_creation::WifiGenerator;
 
 use crate::support::game::{
-    devices_above, dual_service_network, empty_network, join_fixture, join_network,
-    routed_ssh_network, router_ssh_network, service_network, setup_player, ssh_network,
-    ssh_network_of_kind, test_client,
+    connect_test_client, create_dual_service_network, create_empty_network,
+    create_routed_ssh_network, create_router_ssh_network, create_service_network,
+    create_ssh_network, create_ssh_network_with_kind, find_devices_above, join_fixture,
+    join_network, setup_player,
 };
 use crate::support::metaxploit::{
-    fixture_reply_weakness, fixture_weakness, overflow_script, router_library,
+    build_fixture_weakness, build_overflow_script, find_router_library,
+    resolve_fixture_reply_weakness,
 };
 use crate::support::parity::{
-    assert_port_info_lines, assert_succeeded, compare_in, compare_in_flooded,
-    compare_in_flooded_labeled, compare_labeled, game_outcomes, intrinsics_outcomes,
-    snapshot_outcomes,
+    assert_port_info_lines, assert_success, collect_game_outcomes, collect_intrinsics_outcomes,
+    collect_snapshot_outcomes, compare_in_snapshot, compare_with_floods,
+    compare_with_floods_and_label, compare_with_label,
 };
 use crate::support::parity_bank_payments::rent_network;
 use crate::support::parity_guilds::LEVEL_FIVE;
 use crate::support::parity_missions::use_game_word_lists;
-use crate::support::remote::{fixture_account, script_string};
+use crate::support::remote::{build_fixture_account, format_script_string};
 
-/// Public addresses nothing reached yet: the game makes a network the first time a script reaches one, outside the
-/// reserved ranges.
 #[tokio::test]
 async fn should_match_intrinsics_for_addresses_reached_for_the_first_time() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let scripts = [
         "sh = get_shell; print sh.ping(\"1.2.3.4\"); print sh.ping(\"100.64.0.1\"); print sh.ping(\"240.0.0.1\"); print sh.ping(\"0.1.2.3\")",
         "print get_router(\"5.6.7.8\") != null; print get_router(\"5.6.7.8\").public_ip; print get_router(\"100.64.0.1\"); print get_router(\"224.1.1.1\")",
         "print typeof(whois(\"9.10.11.12\")); print whois(\"100.64.0.1\"); print whois(\"198.18.0.1\")",
     ];
-    let expected = intrinsics_outcomes(&scripts, &user);
+    let expected_outcomes = collect_intrinsics_outcomes(&scripts, &user);
 
-    let actual = game_outcomes(&client, &scripts).await;
+    let actual_outcomes = collect_game_outcomes(&client, &scripts).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
     client.shutdown();
 }
 
-/// `whois` on a rented network with its administrator contact block.
 #[tokio::test]
 async fn should_match_intrinsics_for_whois_variants() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let rented = rent_network(&client, std::process::id() % 10000).await;
+    let rented_ip = rent_network(&client, std::process::id() % 10000).await;
 
-    client.hire_rental_admin(&rented).await.unwrap();
+    client.hire_rental_admin(&rented_ip).await.unwrap();
 
     let snapshot = client.network_state().await.unwrap();
 
@@ -62,26 +60,25 @@ async fn should_match_intrinsics_for_whois_variants() {
         snapshot.rental_admin,
         "the rental administrator fixture is active"
     );
-    compare_in(
+    compare_in_snapshot(
         &client,
         &user,
         &snapshot,
-        &[format!("print whois(\"{rented}\")")],
+        &[format!("print whois(\"{rented_ip}\")")],
     )
     .await;
     client.shutdown();
 }
 
-/// A reachable public router can still be offline or fail its own startup checks.
 #[tokio::test]
 async fn should_match_intrinsics_for_router_host_errors() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let current = ssh_network(&client).await;
+    let current_network = create_ssh_network(&client).await;
 
     for fixture in ["disabled", "startup_error"] {
-        let target = empty_network(&client, "Supermercados").await;
+        let target = create_empty_network(&client, "Supermercados").await;
         let target_ip = target.public_ip.clone();
 
         join_fixture(&client, &target).await;
@@ -94,11 +91,11 @@ async fn should_match_intrinsics_for_router_host_errors() {
                 .unwrap();
         }
 
-        join_fixture(&client, &current).await;
+        join_fixture(&client, &current_network).await;
 
         let snapshot = client.network_state().await.unwrap();
 
-        compare_in(
+        compare_in_snapshot(
             &client,
             &user,
             &snapshot,
@@ -110,24 +107,22 @@ async fn should_match_intrinsics_for_router_host_errors() {
     client.shutdown();
 }
 
-/// Fresh networks draw their public Wi-Fi names from the world secret, independently of the snapshot mirror
-/// (`ServerMap.RouterNode`, `NetworkLan.RouterNet.ConfigWifi`).
 #[tokio::test]
 async fn should_generate_public_wifi_names_from_the_world_secret() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
 
     use_game_word_lists(&client).await;
     setup_player(&client).await;
 
-    let mut comparisons = 0;
+    let mut comparison_count = 0;
 
     for _ in 0..3 {
-        let network = router_ssh_network(&client, false).await;
+        let network = create_router_ssh_network(&client, false).await;
         let snapshot = join_fixture(&client, &network).await;
         let seed = WorldSeed::new(snapshot.world_secret.to_vec());
         let generator = WifiGenerator::new(&seed);
-        let before = comparisons;
+        let before_count = comparison_count;
 
         for node in &snapshot.nodes {
             let LanNodeKind::Router(router) = &node.node else {
@@ -143,35 +138,36 @@ async fn should_generate_public_wifi_names_from_the_world_secret() {
             } else {
                 vec![public_ip.as_str()]
             };
-            let (expected_bssid, expected_essid) = generator.names(&addresses);
+            let (expected_bssid, expected_essid) = generator.generate_names(&addresses);
 
             assert_eq!(
                 (bssid.clone(), essid.clone()),
                 (expected_bssid, expected_essid),
                 "Wi-Fi names of {public_ip} / {local_ip}"
             );
-            comparisons += 1;
+            comparison_count += 1;
         }
 
         assert!(
-            comparisons >= before + 2,
+            comparison_count >= before_count + 2,
             "each network compares a main and a LAN router"
         );
     }
 
-    assert!(comparisons >= 6, "three networks have Wi-Fi comparisons");
+    assert!(
+        comparison_count >= 6,
+        "three networks have Wi-Fi comparisons"
+    );
     client.shutdown();
 }
 
-/// The player's network, the simulated one laid out like the game's: its main router, LAN router and switch, what
-/// they list and forward, what answers a ping and what a connection meets on the way.
 #[tokio::test]
 async fn should_match_intrinsics_for_the_players_network() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = router_ssh_network(&client, true).await;
-    let account = fixture_account(&network, "ssh", "ssh", true);
+    let network = create_router_ssh_network(&client, true).await;
+    let account = build_fixture_account(&network, "ssh", "ssh", true);
     let computer = account.address;
     let forwarded_port = account.port;
     let snapshot = join_fixture(&client, &network).await;
@@ -212,7 +208,7 @@ async fn should_match_intrinsics_for_the_players_network() {
             computer
                 .ports
                 .iter()
-                .find(|port| port.service == "ssh" && !port.closed)
+                .find(|port| port.service == "ssh" && !port.is_closed)
                 .map(|port| (node.local_ip.clone(), port.number))
         })
         .collect::<Vec<_>>();
@@ -237,34 +233,31 @@ async fn should_match_intrinsics_for_the_players_network() {
     ));
 
     let scripts: Vec<&str> = scripts.iter().map(String::as_str).collect();
-    let expected = snapshot_outcomes(&scripts, &user, &snapshot);
+    let expected_outcomes = collect_snapshot_outcomes(&scripts, &user, &snapshot);
 
-    let actual = game_outcomes(&client, &scripts).await;
+    let actual_outcomes = collect_game_outcomes(&client, &scripts).await;
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
     client.shutdown();
 }
 
-/// A service behind a router or switch that doesn't start can't be reached (`Networking.CheckServiceOnline`,
-/// `Computer.IsOutGoingConnectionOk`): `connect_service` returns the game's message.
 #[tokio::test]
 async fn should_match_intrinsics_for_a_service_behind_an_unavailable_lan_router() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     // `connect_service`'s default service is SSH; an FTP port would fail the port check first.
-    let network = routed_ssh_network(&client).await;
-    let account = fixture_account(&network, "ssh", "ssh", false);
+    let network = create_routed_ssh_network(&client).await;
+    let account = build_fixture_account(&network, "ssh", "ssh", false);
     let host = account.address;
     let port = account.port;
     let password = account.root_password;
     let snapshot = join_fixture(&client, &network).await;
-    let devices = devices_above(&snapshot, &host);
+    let devices = find_devices_above(&snapshot, &host);
 
     assert!(!devices.is_empty());
 
-    // The firewalls on the way would refuse the connection before the devices are checked. The next player setup
-    // puts both back.
+    // Allow the firewalls so device failures, rather than firewall refusal, are tested.
     for device in &devices {
         client.allow_firewall(device).await.unwrap();
         client.write_router_kernel(device, "{}").await.unwrap();
@@ -274,7 +267,7 @@ async fn should_match_intrinsics_for_a_service_behind_an_unavailable_lan_router(
     let script = format!(
         "remote = get_shell.connect_service(\"{host}\", {port}, \"root\", \"{password}\"); print typeof(remote); print typeof(get_router); print remote"
     );
-    let outcomes = compare_in(&client, &user, &snapshot, &[script]).await;
+    let outcomes = compare_in_snapshot(&client, &user, &snapshot, &[script]).await;
 
     assert_eq!(
         outcomes[0].output.as_deref(),
@@ -285,24 +278,23 @@ async fn should_match_intrinsics_for_a_service_behind_an_unavailable_lan_router(
     client.shutdown();
 }
 
-/// FTP shells upload and download through `scp`, with the game's path and permission failures.
 #[tokio::test]
 async fn should_match_intrinsics_for_ftp_transfers() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let police = service_network(&client, "Comisaria", "ftp", 10_021, 10_021).await;
-    let account = fixture_account(&police, "ftp", "ftp", false);
-    let snapshot = join_fixture(&client, &police).await;
+    let police_network = create_service_network(&client, "Comisaria", "ftp", 10_021, 10_021).await;
+    let account = build_fixture_account(&police_network, "ftp", "ftp", false);
+    let snapshot = join_fixture(&client, &police_network).await;
     let address = &account.address;
     let port = account.port;
-    let root = &account.root_password;
+    let root_password = &account.root_password;
     let scripts = vec![
         format!(
-            "local = get_shell; pc = local.host_computer; pc.touch(home_dir, \"ftp-upload.txt\"); pc.File(home_dir + \"/ftp-upload.txt\").set_content(\"from player\"); ftp = local.connect_service(\"{address}\", {port}, \"root\", \"{root}\", \"ftp\"); print typeof(ftp); print local.scp(home_dir + \"/ftp-upload.txt\", \"/root\", ftp, 1); print ftp.host_computer.File(\"/root/ftp-upload.txt\") != null; print ftp.scp(\"/root/ftp-upload.txt\", home_dir, local); print pc.File(home_dir + \"/ftp-upload.txt\").get_content"
+            "local = get_shell; pc = local.host_computer; pc.touch(home_dir, \"ftp-upload.txt\"); pc.File(home_dir + \"/ftp-upload.txt\").set_content(\"from player\"); ftp = local.connect_service(\"{address}\", {port}, \"root\", \"{root_password}\", \"ftp\"); print typeof(ftp); print local.scp(home_dir + \"/ftp-upload.txt\", \"/root\", ftp, 1); print ftp.host_computer.File(\"/root/ftp-upload.txt\") != null; print ftp.scp(\"/root/ftp-upload.txt\", home_dir, local); print pc.File(home_dir + \"/ftp-upload.txt\").get_content"
         ),
         format!(
-            "local = get_shell; ftp = local.connect_service(\"{address}\", {port}, \"root\", \"{root}\", \"ftp\"); print ftp.scp(\"/root/missing.txt\", home_dir, local); print local.scp(home_dir + \"/missing.txt\", \"/root\", ftp, 1); print ftp.scp(\"/etc/passwd\", \"/missing\", local); print local.scp(home_dir + \"/ftp-upload.txt\", \"/etc/passwd\", ftp, 1)"
+            "local = get_shell; ftp = local.connect_service(\"{address}\", {port}, \"root\", \"{root_password}\", \"ftp\"); print ftp.scp(\"/root/missing.txt\", home_dir, local); print local.scp(home_dir + \"/missing.txt\", \"/root\", ftp, 1); print ftp.scp(\"/etc/passwd\", \"/missing\", local); print local.scp(home_dir + \"/ftp-upload.txt\", \"/etc/passwd\", ftp, 1)"
         ),
         format!(
             "local = get_shell; ftp = local.connect_service(\"{address}\", {port}, \"{}\", \"{}\", \"ftp\"); print typeof(ftp); print local.scp(home_dir + \"/ftp-upload.txt\", \"/root\", ftp, 1); print ftp.scp(\"/etc/shadow\", home_dir, local)",
@@ -310,15 +302,14 @@ async fn should_match_intrinsics_for_ftp_transfers() {
         ),
     ];
 
-    compare_in(&client, &user, &snapshot, &scripts).await;
+    compare_in_snapshot(&client, &user, &snapshot, &scripts).await;
     client.shutdown();
 }
 
-/// `scp` and `build` argument, permission, source-type, and destination-creation failures.
 #[tokio::test]
 async fn should_match_intrinsics_for_scp_and_build_edges() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
     client.configure_computer("", "permissions").await.unwrap();
@@ -349,7 +340,7 @@ pc.File(b + "/open/empty.src").set_content("")
     .map(|script| format!("{prelude}\n{script}"))
     .collect::<Vec<_>>();
 
-    compare_in(&client, &user, &snapshot, &scripts).await;
+    compare_in_snapshot(&client, &user, &snapshot, &scripts).await;
 
     for fixture in ["full_disk", "full_filesystem"] {
         let user = setup_player(&client).await;
@@ -366,39 +357,38 @@ pc.File(b + "/open/empty.src").set_content("")
             "print get_shell.scp(\"/etc/passwd\", {destination}, get_shell); print get_shell.build(\"/etc/passwd\", {destination})"
         )];
 
-        compare_in(&client, &user, &snapshot, &scripts).await;
+        compare_in_snapshot(&client, &user, &snapshot, &scripts).await;
     }
 
     client.shutdown();
 }
 
-/// SSH and FTP run a reached computer's encode/decode scripts for successful and failed logins, retry a changed
-/// decoded password, and honour the encryption message (`ShellIntrinsics.connect_service`, `PlayerUtils.ConnectService`).
 #[tokio::test]
 async fn should_match_intrinsics_for_encrypted_service_logins() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = dual_service_network(&client).await;
+    let network = create_dual_service_network(&client).await;
     let address = network.public_ip.clone();
-    let ssh = fixture_account(&network, "dual", "ssh", true);
-    let ftp = fixture_account(&network, "dual", "ftp", true);
-    let port = ssh.port;
-    let password = ssh.root_password;
-    let ftp_port = ftp.port;
-    let ftp_password = ftp.root_password;
+    let ssh_account = build_fixture_account(&network, "dual", "ssh", true);
+    let ftp_account = build_fixture_account(&network, "dual", "ftp", true);
+    let port = ssh_account.port;
+    let password = ssh_account.root_password;
+    let ftp_port = ftp_account.port;
+    let ftp_password = ftp_account.root_password;
     let snapshot = join_fixture(&client, &network).await;
-    let encode =
-        script_string("Encode = function(password)\n  return \"enc_\" + password\nend function");
-    let decode = script_string(&format!(
+    let encode_script = format_script_string(
+        "Encode = function(password)\n  return \"enc_\" + password\nend function",
+    );
+    let decode_script = format_script_string(&format!(
         "Decode = function(password)\n  if password == \"enc_wrong\" then return \"{password}\"\n  return password[4:]\nend function"
     ));
-    let config = |message| {
-        script_string(&format!(
+    let build_config = |message| {
+        format_script_string(&format!(
             "{{\"encryption_enabled\":true,\"message_encrypted_conn\":{message},\"path_enc\":\"/server/conf/encode.src\",\"path_dec\":\"/server/conf/decode.bin\"}}"
         ))
     };
-    let ftp_config = script_string(
+    let ftp_config = format_script_string(
         "{\"encryption_enabled\":true,\"message_encrypted_conn\":true,\"path_enc\":\"/server/conf/ftp_encode.src\",\"path_dec\":\"/server/conf/ftp_decode.bin\"}",
     );
     let connect = |password: &str| {
@@ -406,15 +396,15 @@ async fn should_match_intrinsics_for_encrypted_service_logins() {
     };
     let script = format!(
         "remote = {connect}; pc = remote.host_computer; pc.touch(\"/server/conf\", \"encode.src\"); \
-         pc.File(\"/server/conf/encode.src\").set_content({encode}); pc.touch(\"/server/conf\", \"decode.bin.src\"); \
-         pc.File(\"/server/conf/decode.bin.src\").set_content({decode}); print remote.build(\"/server/conf/decode.bin.src\", \"/server/conf\"); \
+         pc.File(\"/server/conf/encode.src\").set_content({encode_script}); pc.touch(\"/server/conf\", \"decode.bin.src\"); \
+         pc.File(\"/server/conf/decode.bin.src\").set_content({decode_script}); print remote.build(\"/server/conf/decode.bin.src\", \"/server/conf\"); \
          pc.File(\"/server/conf/sshd.conf\").set_content({enabled}); print \"correct\"; print typeof({correct}); \
          print \"wrong\"; print {wrong}; print \"decoded retry\"; print typeof({retry}); \
          pc.File(\"/server/conf/encode.src\").set_content(\"print(\"\"encoder broke\"\")\"); print \"encode failure\"; \
-         print {correct}; pc.File(\"/server/conf/encode.src\").set_content({encode}); \
+         print {correct}; pc.File(\"/server/conf/encode.src\").set_content({encode_script}); \
          pc.File(\"/server/conf/sshd.conf\").set_content({silent}); print \"silent\"; print typeof({correct}); \
-         pc.touch(\"/server/conf\", \"ftp_encode.src\"); pc.File(\"/server/conf/ftp_encode.src\").set_content({encode}); \
-         pc.touch(\"/server/conf\", \"ftp_decode.bin.src\"); pc.File(\"/server/conf/ftp_decode.bin.src\").set_content({decode}); \
+         pc.touch(\"/server/conf\", \"ftp_encode.src\"); pc.File(\"/server/conf/ftp_encode.src\").set_content({encode_script}); \
+         pc.touch(\"/server/conf\", \"ftp_decode.bin.src\"); pc.File(\"/server/conf/ftp_decode.bin.src\").set_content({decode_script}); \
          print remote.build(\"/server/conf/ftp_decode.bin.src\", \"/server/conf\"); \
          pc.File(\"/server/conf/sshd.conf\").set_content({ftp_config}); print remote.scp(\"/server/conf/ftp_encode.src\", home_dir, get_shell); \
          print remote.scp(\"/server/conf/ftp_decode.bin\", home_dir, get_shell); print remote.scp(\"/server/conf/sshd.conf\", home_dir, get_shell); \
@@ -424,14 +414,14 @@ async fn should_match_intrinsics_for_encrypted_service_logins() {
          print get_shell.scp(home_dir + \"/sshd.conf\", \"/server/conf\", ftp_remote); \
          print \"ftp\"; print typeof(get_shell.connect_service(\"{address}\", {ftp_port}, \"root\", \"{ftp_password}\", \"ftp\"))",
         connect = connect(&password),
-        enabled = config(true),
-        silent = config(false),
+        enabled = build_config(true),
+        silent = build_config(false),
         correct = connect(&password),
         wrong = connect("bad"),
         retry = connect("wrong"),
     );
 
-    let outcomes = compare_in(&client, &user, &snapshot, &[script]).await;
+    let outcomes = compare_in_snapshot(&client, &user, &snapshot, &[script]).await;
 
     assert!(
         outcomes[0]
@@ -444,40 +434,38 @@ async fn should_match_intrinsics_for_encrypted_service_logins() {
     client.shutdown();
 }
 
-/// `connect_service` validates its arguments and the source computer before it resolves the target.
 #[tokio::test]
 async fn should_match_intrinsics_for_connection_argument_and_source_errors() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = dual_service_network(&client).await;
-    let public = fixture_account(&network, "dual", "ssh", true);
-    let local = fixture_account(&network, "dual", "ssh", false);
-    let ftp = fixture_account(&network, "dual", "ftp", false);
-    let address = public.address.clone();
-    let port = public.port;
-    let password = public.root_password.clone();
+    let network = create_dual_service_network(&client).await;
+    let public_account = build_fixture_account(&network, "dual", "ssh", true);
+    let local_account = build_fixture_account(&network, "dual", "ssh", false);
+    let ftp_account = build_fixture_account(&network, "dual", "ftp", false);
+    let address = public_account.address.clone();
+    let port = public_account.port;
+    let password = public_account.root_password.clone();
     let snapshot = join_fixture(&client, &network).await;
     let scripts = vec![
         "print connect_service(1, \"1.2.3.4\", 22, \"root\", \"x\"); print get_shell.connect_service(\"\", 22, \"root\", \"x\"); print get_shell.connect_service(\"1.2.3.4\", \"22\", \"root\", \"x\")".to_owned(),
         "print get_shell.connect_service(\"1.2.3.4\", 22, \"root\", \"[\")".to_owned(),
         format!("print get_shell.connect_service(\"{address}\", {port}, \"root\", \"{password}\", \"http\")"),
         "print get_shell.connect_service(\"no-such-domain.invalid\", 22, \"root\", \"x\"); print get_shell.connect_service(\"10.0.0.1\", 22, \"root\", \"x\")".to_owned(),
-        format!("print get_shell.connect_service(\"{address}\", 1, \"root\", \"{password}\"); print get_shell.connect_service(\"{}\", 1, \"root\", \"{}\")", local.address, local.root_password),
-        format!("print get_shell.connect_service(\"{}\", {}, \"root\", \"{}\", \"ssh\")", local.address, ftp.port, local.root_password),
+        format!("print get_shell.connect_service(\"{address}\", 1, \"root\", \"{password}\"); print get_shell.connect_service(\"{}\", 1, \"root\", \"{}\")", local_account.address, local_account.root_password),
+        format!("print get_shell.connect_service(\"{}\", {}, \"root\", \"{}\", \"ssh\")", local_account.address, ftp_account.port, local_account.root_password),
         format!("s = get_shell.connect_service(\"{address}\", {port}, \"root\", \"{password}\"); s.host_computer.File(\"/lib/init.so\").delete; print s.connect_service(\"{address}\", {port}, \"root\", \"{password}\")"),
         format!("get_shell.host_computer.File(\"/lib/init.so\").delete; print get_shell.connect_service(\"{address}\", {port}, \"root\", \"{password}\"); print get_shell.ping(\"{address}\")"),
     ];
 
-    compare_in(&client, &user, &snapshot, &scripts).await;
+    compare_in_snapshot(&client, &user, &snapshot, &scripts).await;
     client.shutdown();
 }
 
-/// Public-forward, target-availability, firewall, and service-library errors in their game validation order.
 #[tokio::test]
 async fn should_match_intrinsics_for_connection_target_faults() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
 
     for fixture in [
         "closed_public_service",
@@ -487,23 +475,26 @@ async fn should_match_intrinsics_for_connection_target_faults() {
         "firewall_deny",
     ] {
         let user = setup_player(&client).await;
-        let network = ssh_network(&client).await;
-        let public = fixture_account(&network, "ssh", "ssh", true);
-        let local = fixture_account(&network, "ssh", "ssh", false);
+        let network = create_ssh_network(&client).await;
+        let public_account = build_fixture_account(&network, "ssh", "ssh", true);
+        let local_account = build_fixture_account(&network, "ssh", "ssh", false);
 
         join_fixture(&client, &network).await;
         client
-            .configure_computer(&local.address, fixture)
+            .configure_computer(&local_account.address, fixture)
             .await
             .unwrap();
 
         let snapshot = client.network_state().await.unwrap();
         let script = format!(
             "print get_shell.connect_service(\"{}\", {}, \"root\", \"{}\"); print get_shell.ping(\"{}\")",
-            public.address, public.port, public.root_password, public.address
+            public_account.address,
+            public_account.port,
+            public_account.root_password,
+            public_account.address
         );
 
-        compare_labeled(
+        compare_with_label(
             &client,
             &user,
             &snapshot,
@@ -543,12 +534,12 @@ async fn should_match_intrinsics_for_connection_target_faults() {
         )
         .await
         .unwrap();
-    let ftp = fixture_account(&network, "dual", "ftp", true);
-    let local = fixture_account(&network, "dual", "ftp", false);
+    let ftp_account = build_fixture_account(&network, "dual", "ftp", true);
+    let local_account = build_fixture_account(&network, "dual", "ftp", false);
 
     join_fixture(&client, &network).await;
     client
-        .configure_computer(&local.address, "missing_ssh_service")
+        .configure_computer(&local_account.address, "missing_ssh_service")
         .await
         .unwrap();
 
@@ -561,10 +552,10 @@ async fn should_match_intrinsics_for_connection_target_faults() {
 
     let script = format!(
         "print get_shell.connect_service(\"{}\", {}, \"root\", \"{}\")",
-        ftp.address, ftp.port, ftp.root_password
+        ftp_account.address, ftp_account.port, ftp_account.root_password
     );
 
-    compare_labeled(
+    compare_with_label(
         &client,
         &user,
         &snapshot,
@@ -576,11 +567,10 @@ async fn should_match_intrinsics_for_connection_target_faults() {
     client.shutdown();
 }
 
-/// Each service-library fault starts with one valid original library and no NPC administrator to restore it.
 #[tokio::test]
 async fn should_match_intrinsics_for_connection_library_faults() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
 
     for fixture in ["missing", "invalid", "unexpected", "malformed"] {
         let user = setup_player(&client).await;
@@ -605,7 +595,7 @@ async fn should_match_intrinsics_for_connection_library_faults() {
             )
             .await
             .unwrap();
-        let account = fixture_account(&network, "ssh", "ssh", true);
+        let account = build_fixture_account(&network, "ssh", "ssh", true);
 
         join_network(&client, &network.public_ip).await;
 
@@ -616,43 +606,43 @@ async fn should_match_intrinsics_for_connection_library_faults() {
             "library_state={fixture}: the fixture must not have an NPC administrator"
         );
 
-        let connect = format!(
+        let connect_script = format!(
             "s = get_shell.connect_service(\"{}\", {}, \"root\", \"{}\"); print typeof(s); if typeof(s) == \"shell\" then print s.host_computer.local_ip; if typeof(s) == \"shell\" then print s.host_computer.File(\"/lib/libssh.so\") == null",
             account.address, account.port, account.root_password
         );
 
-        let expected = snapshot_outcomes(&[&connect], &user, &snapshot);
-        let actual = game_outcomes(&client, &[&connect]).await;
+        let expected_outcomes = collect_snapshot_outcomes(&[&connect_script], &user, &snapshot);
+        let actual_outcomes = collect_game_outcomes(&client, &[&connect_script]).await;
 
-        assert_eq!(actual, expected, "library_state={fixture}");
+        assert_eq!(
+            actual_outcomes, expected_outcomes,
+            "library_state={fixture}"
+        );
     }
 
     client.shutdown();
 }
 
-/// A router's own file system, reached as guest through its kernel's computer reward: the router layout, its website
-/// and its kernel (`XmlGlobal.GenerarRouterFileSystem`, `MetaLibIntrinsics.overflow`, `Router.GetComputer`,
-/// `RouterIntrinsics.kernel_version`).
 #[tokio::test]
 async fn should_match_intrinsics_for_a_routers_file_system() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let initial = client.network_state().await.unwrap();
-    let address = initial.public_ip.clone();
-    let main = initial.nodes[0].local_ip.clone();
-    let installed = client
+    let initial_snapshot = client.network_state().await.unwrap();
+    let address = initial_snapshot.public_ip.clone();
+    let main_router_ip = initial_snapshot.nodes[0].local_ip.clone();
+    let install_reply = client
         .install_fixture_library(
-            &main,
+            &main_router_ip,
             "kernel_router.so",
-            vec![fixture_weakness(Reward::Computer, &[], "guest", "")],
+            vec![build_fixture_weakness(Reward::Computer, &[], "guest", "")],
             false,
         )
         .await
         .unwrap();
     let snapshot = client.network_state().await.unwrap();
-    let kernel = router_library(&snapshot, &main);
-    let (zone, weakness) = fixture_reply_weakness(&kernel, &installed.weaknesses[0]);
+    let kernel = find_router_library(&snapshot, &main_router_ip);
+    let (zone, weakness) = resolve_fixture_reply_weakness(&kernel, &install_reply.weaknesses[0]);
     let routers: Vec<String> = snapshot
         .nodes
         .iter()
@@ -662,7 +652,7 @@ async fn should_match_intrinsics_for_a_routers_file_system() {
     let scripts: Vec<String> = routers
         .iter()
         .map(|router| {
-            let exploit = overflow_script("", Some((&main, 0)), zone, weakness, router);
+            let exploit = build_overflow_script("", Some((&main_router_ip, 0)), zone, weakness, router);
 
             format!(
                 "{exploit}; pc = lib.overflow(\"{zone}\", \"{unsec}\", \"{router}\"); \
@@ -678,55 +668,98 @@ async fn should_match_intrinsics_for_a_routers_file_system() {
         })
         .collect();
 
-    compare_in(&client, &user, &snapshot, &scripts).await;
+    compare_in_snapshot(&client, &user, &snapshot, &scripts).await;
     client.shutdown();
 }
 
-/// `port_info` reads the service and its library's version as the router finds them (`Router.GetPortVersion`), for
-/// the router's forwards and a computer's own ports. A library a script renames counts only once the game saved the
-/// script's change, which the comparison doesn't reach.
+#[tokio::test]
+async fn should_write_the_users_of_new_routers_and_computers_to_their_passwords_files() {
+    let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
+    let client = connect_test_client(&game).await;
+
+    setup_player(&client).await;
+
+    let network = create_router_ssh_network(&client, false).await;
+    let snapshot = join_fixture(&client, &network).await;
+    let mut router_count = 0;
+    let mut mismatches = Vec::new();
+
+    for node in &snapshot.nodes {
+        let (users, files) = match &node.node {
+            LanNodeKind::Router(router) => {
+                router_count += 1;
+
+                (&router.users, &router.files)
+            }
+            LanNodeKind::Computer(computer) if !computer.player => {
+                (&computer.users, &computer.files)
+            }
+            _ => continue,
+        };
+        let users: Vec<User> = users
+            .iter()
+            .map(|user| User::new(&user.name, &user.password))
+            .collect();
+        let passwd = files
+            .iter()
+            .find(|file| file.path == PASSWD_PATH)
+            .unwrap_or_else(|| panic!("{} has {PASSWD_PATH}", node.local_ip));
+
+        let reference = User::format_initial_passwd(&users);
+
+        if passwd.content != reference {
+            mismatches.push(format!(
+                "{}: {:?} instead of {reference:?}",
+                node.local_ip, passwd.content
+            ));
+        }
+    }
+
+    assert!(router_count > 1, "{snapshot:?}");
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+    client.shutdown();
+}
+
 #[tokio::test]
 async fn should_match_intrinsics_for_port_info() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = ssh_network(&client).await;
+    let network = create_ssh_network(&client).await;
     let address = network.public_ip.clone();
-    let account = fixture_account(&network, "ssh", "ssh", true);
+    let account = build_fixture_account(&network, "ssh", "ssh", true);
     let port = account.port;
     let password = account.root_password;
 
     let snapshot = join_fixture(&client, &network).await;
-    let connect =
+    let connect_script =
         format!("get_shell.connect_service(\"{address}\", {port}, \"root\", \"{password}\")");
     let script = format!(
         "r = get_router(\"{address}\"); ports = r.used_ports; info = function(); out = []; \
          for p in ports; out.push(p.port_number + \" \" + r.port_info(p)); end for; return out.join(\", \"); end function; \
-         print info; s = {connect}; pc = s.host_computer; \
+         print info; s = {connect_script}; pc = s.host_computer; \
          for p in pc.get_ports; print p.port_number + \" \" + r.port_info(p); end for; \
          print get_router.port_info(ports[0])"
     );
 
-    compare_in(&client, &user, &snapshot, &[script]).await;
+    compare_in_snapshot(&client, &user, &snapshot, &[script]).await;
     client.shutdown();
 }
 
-/// Nothing from outside connects to a network disabled for not having been paid for, nor exploits it, while its own
-/// LAN still reaches its computers (`NetworkLan.disabledNetwork`).
 #[tokio::test]
 async fn should_match_intrinsics_for_a_disabled_network() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = ssh_network(&client).await;
+    let network = create_ssh_network(&client).await;
     let address = network.public_ip.clone();
-    let public = fixture_account(&network, "ssh", "ssh", true);
-    let port = public.port;
-    let password = public.root_password;
-    let local = fixture_account(&network, "ssh", "ssh", false);
-    let lan_ip = local.address;
-    let lan_port = local.port;
-    let lan_password = local.root_password;
+    let public_account = build_fixture_account(&network, "ssh", "ssh", true);
+    let port = public_account.port;
+    let password = public_account.root_password;
+    let local_account = build_fixture_account(&network, "ssh", "ssh", false);
+    let lan_ip = local_account.address;
+    let lan_port = local_account.port;
+    let lan_password = local_account.root_password;
 
     join_network(&client, &address).await;
     client.disable_network(&address, true).await.unwrap();
@@ -748,46 +781,43 @@ end if
 print get_shell.host_computer.is_network_active"
     );
 
-    compare_in(&client, &user, &snapshot, &[script]).await;
+    compare_in_snapshot(&client, &user, &snapshot, &[script]).await;
     client.shutdown();
 }
 
-/// The counters and active-user checks of service and router net sessions, then the flood that reaches the reboot
-/// threshold (`FloodSystem.AddFlood`). A root program launched on the computer first has ended by then, its process
-/// with it; the network's administrator counts as an active root user while at work (`Computer.IsRootActiveUser`).
 #[tokio::test]
 async fn should_match_intrinsics_for_net_session_queries_and_flooding() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = ssh_network(&client).await;
-    let before = join_fixture(&client, &network).await;
+    let network = create_ssh_network(&client).await;
+    let before_snapshot = join_fixture(&client, &network).await;
 
-    assert!(before.admin.is_some());
+    assert!(before_snapshot.admin.is_some());
 
-    let account = fixture_account(&network, "ssh", "ssh", false);
-    let main = before.nodes[0].local_ip.clone();
+    let account = build_fixture_account(&network, "ssh", "ssh", false);
+    let main_router_ip = before_snapshot.nodes[0].local_ip.clone();
 
     client.prime_flood(&account.address).await.unwrap();
-    client.prime_flood(&main).await.unwrap();
+    client.prime_flood(&main_router_ip).await.unwrap();
 
     let snapshot = client.network_state().await.unwrap();
-    let super_admin = snapshot.rental_admin
+    let has_super_admin = snapshot.rental_admin
         || snapshot.admin.as_ref().is_some_and(|admin| {
             admin.work_performance > 2
                 && u16::midpoint(
                     u16::from(admin.intelligence),
                     u16::from(admin.pc_experience),
                 ) >= 8
-                && !admin.dead_or_fired
+                && !admin.is_dead_or_fired
         });
     let mut threshold = u32::from(snapshot.net_speed) * 3;
 
-    if !super_admin {
+    if !has_super_admin {
         threshold = (threshold * 3).div_ceil(4);
     }
 
-    let floods = [account.address.as_str(), main.as_str()]
+    let floods = [account.address.as_str(), main_router_ip.as_str()]
         .into_iter()
         .flat_map(|address| {
             (1..threshold)
@@ -796,18 +826,22 @@ async fn should_match_intrinsics_for_net_session_queries_and_flooding() {
         .collect::<Vec<_>>();
     let scripts = vec![format!(
         "shell = get_shell.connect_service(\"{}\", {}, \"root\", \"{}\"); pc = shell.host_computer; pc.touch(\"/root\", \"active.src\"); pc.File(\"/root/active.src\").set_content(\"wait(1)\"); shell.build(\"/root/active.src\", \"/root\"); shell.launch(\"/root/active\"); mx = include_lib(\"/lib/metaxploit.so\"); session = mx.net_use(\"{}\", {}); print [session.get_num_users, session.get_num_portforward, session.get_num_conn_gateway, session.is_any_active_user, session.is_root_active_user]; router = mx.net_use(\"{}\", 0); print [router.get_num_users, router.get_num_portforward, router.get_num_conn_gateway, router.is_any_active_user, router.is_root_active_user]; print session.flood_connection; print router.flood_connection",
-        account.address, account.port, account.root_password, account.address, account.port, main
+        account.address,
+        account.port,
+        account.root_password,
+        account.address,
+        account.port,
+        main_router_ip
     )];
 
-    compare_in_flooded(&client, &user, &snapshot, &scripts, &floods).await;
+    compare_with_floods(&client, &user, &snapshot, &scripts, &floods).await;
     client.shutdown();
 }
 
-/// Wrong router, port and net-session receivers, including their distinct helper crashes.
 #[tokio::test]
 async fn should_match_intrinsics_for_router_port_and_session_receivers() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let snapshot = client.network_state().await.unwrap();
     let scripts = vec![
@@ -819,19 +853,21 @@ async fn should_match_intrinsics_for_router_port_and_session_receivers() {
         "print is_closed({})".to_owned(),
     ];
 
-    compare_labeled(&client, &user, &snapshot, "receiver-errors", &scripts).await;
+    compare_with_label(&client, &user, &snapshot, "receiver-errors", &scripts).await;
     client.shutdown();
 }
 
-/// A router without its kernel has no version, and a service computer without ports returns an empty list.
 #[tokio::test]
 async fn should_match_intrinsics_for_router_kernel_and_device_port_edges() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
 
     for fixture in [
         "missing_kernel",
         "invalid_kernel",
+        "linked_kernel",
+        "linked_foreign_kernel",
+        "renamed_kernel",
         "portless",
         "out_of_network",
     ] {
@@ -854,36 +890,35 @@ async fn should_match_intrinsics_for_router_kernel_and_device_port_edges() {
                 .await
                 .unwrap()
         } else {
-            ssh_network(&client).await
+            create_ssh_network(&client).await
         };
 
         join_fixture(&client, &network).await;
 
-        if fixture == "missing_kernel" || fixture == "invalid_kernel" {
+        if fixture.ends_with("_kernel") {
             client
                 .configure_computer(&network.main_local_ip, fixture)
                 .await
                 .unwrap();
         }
 
-        let other = if fixture == "out_of_network" {
-            Some(ssh_network_of_kind(&client, "RentServer").await)
+        let other_network = if fixture == "out_of_network" {
+            Some(create_ssh_network_with_kind(&client, "RentServer").await)
         } else {
             None
         };
         let snapshot = client.network_state().await.unwrap();
-        let local = network.targets[0].local_ip.clone();
+        let local_ip = network.targets[0].local_ip.clone();
         let script = match fixture {
-            "missing_kernel" | "invalid_kernel" => "print get_router.kernel_version".to_owned(),
-            "portless" => format!("print get_router.device_ports(\"{local}\")"),
+            "portless" => format!("print get_router.device_ports(\"{local_ip}\")"),
             "out_of_network" => format!(
-                "r = get_router(\"{}\"); print r.device_ports(\"{local}\")",
-                other.unwrap().public_ip
+                "r = get_router(\"{}\"); print r.device_ports(\"{local_ip}\")",
+                other_network.unwrap().public_ip
             ),
-            _ => unreachable!(),
+            _ => "print get_router.kernel_version".to_owned(),
         };
 
-        compare_labeled(
+        compare_with_label(
             &client,
             &user,
             &snapshot,
@@ -896,16 +931,15 @@ async fn should_match_intrinsics_for_router_kernel_and_device_port_edges() {
     client.shutdown();
 }
 
-/// A net session keeps its object after its service library disappears, but can no longer dump it.
 #[tokio::test]
 async fn should_match_intrinsics_for_a_stale_net_session_library() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
 
     for fixture in ["missing", "invalid"] {
         let user = setup_player(&client).await;
-        let network = ssh_network_of_kind(&client, "RentServer").await;
-        let account = fixture_account(&network, "ssh", "ssh", false);
+        let network = create_ssh_network_with_kind(&client, "RentServer").await;
+        let account = build_fixture_account(&network, "ssh", "ssh", false);
         let snapshot = join_fixture(&client, &network).await;
         let action = if fixture == "missing" {
             "pc.File(\"/lib/libssh.so\").delete"
@@ -917,7 +951,7 @@ async fn should_match_intrinsics_for_a_stale_net_session_library() {
             account.address, account.port, account.root_password, account.address, account.port
         );
 
-        compare_labeled(
+        compare_with_label(
             &client,
             &user,
             &snapshot,
@@ -930,11 +964,10 @@ async fn should_match_intrinsics_for_a_stale_net_session_library() {
     client.shutdown();
 }
 
-/// A hired rental administrator raises the flood threshold and prints the super-administrator warning.
 #[tokio::test]
 async fn should_match_intrinsics_for_a_super_admin_flood() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let suffix = std::process::id() % 10000;
 
@@ -943,8 +976,8 @@ async fn should_match_intrinsics_for_a_super_admin_flood() {
         .await
         .unwrap();
 
-    let network = ssh_network_of_kind(&client, "RentServer").await;
-    let account = fixture_account(&network, "ssh", "ssh", false);
+    let network = create_ssh_network_with_kind(&client, "RentServer").await;
+    let account = build_fixture_account(&network, "ssh", "ssh", false);
 
     join_fixture(&client, &network).await;
     client.hire_rental_admin(&network.public_ip).await.unwrap();
@@ -969,7 +1002,7 @@ async fn should_match_intrinsics_for_a_super_admin_flood() {
         account.address, account.port
     )];
 
-    compare_in_flooded_labeled(
+    compare_with_floods_and_label(
         &client,
         &user,
         &snapshot,
@@ -981,27 +1014,26 @@ async fn should_match_intrinsics_for_a_super_admin_flood() {
     client.shutdown();
 }
 
-/// A flood on a listed company reaches its reboot and records the DDoS ranking penalty.
 #[tokio::test]
 async fn should_match_intrinsics_for_a_listed_company_flood() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let suffix = std::process::id() % 10000;
-    let bank = client
+    let bank_number = client
         .setup_blockchain(&format!("Lc{suffix}"), &format!("w{suffix}"))
         .await
         .unwrap()
         .bank_number
         .clone();
-    let network = ssh_network(&client).await;
-    let account = fixture_account(&network, "ssh", "ssh", false);
+    let network = create_ssh_network(&client).await;
+    let account = build_fixture_account(&network, "ssh", "ssh", false);
 
     join_fixture(&client, &network).await;
     client
         .setup_guild(GuildSetup {
             name: format!("Listed{suffix}"),
-            bank_account: bank,
+            bank_account: bank_number,
             total_exp: LEVEL_FIVE,
             investment_perks: 1,
             join: true,
@@ -1016,18 +1048,18 @@ async fn should_match_intrinsics_for_a_listed_company_flood() {
     client.prime_flood(&account.address).await.unwrap();
 
     let snapshot = client.network_state().await.unwrap();
-    let super_admin = snapshot.rental_admin
+    let has_super_admin = snapshot.rental_admin
         || snapshot.admin.as_ref().is_some_and(|admin| {
             admin.work_performance > 2
                 && u16::midpoint(
                     u16::from(admin.intelligence),
                     u16::from(admin.pc_experience),
                 ) >= 8
-                && !admin.dead_or_fired
+                && !admin.is_dead_or_fired
         });
     let mut threshold = u32::from(snapshot.net_speed) * 3;
 
-    if !super_admin {
+    if !has_super_admin {
         threshold = (threshold * 3).div_ceil(4);
     }
 
@@ -1045,7 +1077,7 @@ async fn should_match_intrinsics_for_a_listed_company_flood() {
         account.address, account.port
     )];
 
-    compare_in_flooded_labeled(
+    compare_with_floods_and_label(
         &client,
         &user,
         &snapshot,
@@ -1064,13 +1096,12 @@ async fn should_match_intrinsics_for_a_listed_company_flood() {
     client.shutdown();
 }
 
-/// DNS lookups and the game clock mirrored at the snapshot (`PlayerIntrinsics`).
 #[tokio::test]
 async fn should_match_intrinsics_for_nslookup_and_the_current_date() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let shop = empty_network(&client, "HackShop").await;
+    let shop = create_empty_network(&client, "HackShop").await;
     let snapshot = join_fixture(&client, &shop).await;
     let scripts = vec![
         format!(
@@ -1081,7 +1112,7 @@ async fn should_match_intrinsics_for_nslookup_and_the_current_date() {
         "print nslookup(1)".to_owned(),
     ];
 
-    let outcomes = compare_in(&client, &user, &snapshot, &scripts).await;
+    let outcomes = compare_in_snapshot(&client, &user, &snapshot, &scripts).await;
 
     assert!(
         outcomes[0]
@@ -1092,21 +1123,18 @@ async fn should_match_intrinsics_for_nslookup_and_the_current_date() {
     client.shutdown();
 }
 
-/// `PlayerUtils.PreRenameFichero` saves immediately. `Router.GetPortVersion` therefore loses the service library as
-/// soon as it is renamed, and a later script still sees `unknown` rather than its former version.
 #[tokio::test]
 async fn should_match_intrinsics_for_port_info_after_a_library_rename() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = ssh_network(&client).await;
-    let account = fixture_account(&network, "ssh", "ssh", true);
+    let network = create_ssh_network(&client).await;
+    let account = build_fixture_account(&network, "ssh", "ssh", true);
     let port = account.port;
     let root_password = account.root_password;
     let snapshot = join_fixture(&client, &network).await;
-    // `RouterIntrinsics.ping_port` is the router's way to a port object by the number it forwards from; `get_port`
-    // does not exist.
-    let rename = format!(
+    // `ping_port` looks up a forwarded port; `get_port` does not exist.
+    let rename_script = format!(
         r#"remote = get_shell.connect_service("{}", {port}, "root", {})
 library = remote.host_computer.File("/lib/libssh.so")
 router = get_router
@@ -1114,22 +1142,100 @@ print router.port_info(router.ping_port({port}))
 print library.rename("renamed.so")
 print router.port_info(router.ping_port({port}))"#,
         snapshot.public_ip,
-        script_string(&root_password),
+        format_script_string(&root_password),
     );
 
-    let before = compare_in(&client, &user, &snapshot, &[rename]).await;
+    let before_outcomes = compare_in_snapshot(&client, &user, &snapshot, &[rename_script]).await;
 
-    assert_succeeded(&before);
-    assert_port_info_lines(before[0].output.as_deref());
+    assert_success(&before_outcomes);
+    assert_port_info_lines(before_outcomes[0].output.as_deref());
 
-    let renamed = client.network_state().await.unwrap();
-    let later = format!(
+    let renamed_snapshot = client.network_state().await.unwrap();
+    let later_script = format!(
         r#"router = get_router
 print router.port_info(router.ping_port({port}))"#
     );
-    let after = compare_in(&client, &user, &renamed, &[later]).await;
+    let after_outcomes =
+        compare_in_snapshot(&client, &user, &renamed_snapshot, &[later_script]).await;
 
-    assert_succeeded(&after);
-    assert_port_info_lines(after[0].output.as_deref());
+    assert_success(&after_outcomes);
+    assert_port_info_lines(after_outcomes[0].output.as_deref());
+    client.shutdown();
+}
+
+#[tokio::test]
+async fn should_match_intrinsics_for_linked_and_renamed_service_libraries() {
+    let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
+    let client = connect_test_client(&game).await;
+
+    for (fixture, action) in [
+        (
+            "linked_copy",
+            r#"print pc.File("/lib/libssh.so").move("/home", "libssh.so"); print pc.File("/home/libssh.so").symlink("/lib", "libssh.so")"#,
+        ),
+        (
+            "linked_renamed",
+            r#"print pc.File("/lib/libssh.so").move("/home", "ssh_copy.so"); print pc.File("/home/ssh_copy.so").symlink("/lib", "libssh.so")"#,
+        ),
+        (
+            "linked_foreign",
+            r#"print pc.File("/lib/libssh.so").delete; print pc.File("/lib/init.so").symlink("/lib", "libssh.so")"#,
+        ),
+        (
+            "renamed_foreign",
+            r#"print pc.File("/lib/libssh.so").delete; print pc.File("/lib/init.so").copy("/lib", "libssh.so")"#,
+        ),
+        (
+            "linked_startup",
+            r#"print pc.File("/lib/net.so").delete; print pc.File("/lib/init.so").symlink("/lib", "net.so")"#,
+        ),
+    ] {
+        let user = setup_player(&client).await;
+        let network = create_ssh_network_with_kind(&client, "RentServer").await;
+        let account = build_fixture_account(&network, "ssh", "ssh", true);
+        let address = account.address;
+        let port = account.port;
+        let password = format_script_string(&account.root_password);
+
+        join_fixture(&client, &network).await;
+
+        let remote = format!(
+            r#"pc = get_shell.connect_service("{address}", {port}, "root", {password}).host_computer"#
+        );
+        let change_outcomes =
+            collect_game_outcomes(&client, &[&format!("{remote}; {action}")]).await;
+
+        assert_success(&change_outcomes);
+
+        let snapshot = client.network_state().await.unwrap();
+
+        assert!(
+            snapshot.admin.is_none(),
+            "service-library:{fixture}: an NPC administrator would repair the library"
+        );
+
+        let script = format!(
+            r#"show = function(value)
+    if typeof(value) == "string" then return value
+    return typeof(value)
+end function
+print show(get_shell.connect_service("{address}", {port}, "root", {password}))
+print show(include_lib("/lib/metaxploit.so").net_use("{address}", {port}))
+router = get_router
+print router.port_info(router.ping_port({port}))"#
+        );
+
+        let outcomes = compare_with_label(
+            &client,
+            &user,
+            &snapshot,
+            &format!("service-library:{fixture}"),
+            &[script],
+        )
+        .await;
+
+        assert_success(&outcomes);
+    }
+
     client.shutdown();
 }

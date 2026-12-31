@@ -1,5 +1,3 @@
-//! Passive-trace routine owned by the traces domain.
-
 use std::rc::Rc;
 
 use greyhack_world_core::WorldRef;
@@ -13,14 +11,13 @@ use turso::{Connection, params};
 use crate::TraceService;
 use crate::storage::schema;
 
-/// The passive trace takes its next step.
-pub struct PassiveTrace {
+pub struct PassiveTraceRoutine {
     world: WorldRef,
     traces: greyhack_world_modules::Dep<TraceService>,
     scheduler: Rc<Scheduler>,
 }
 
-impl PassiveTrace {
+impl PassiveTraceRoutine {
     pub(crate) fn new(
         world: &WorldRef,
         traces: greyhack_world_modules::Dep<TraceService>,
@@ -36,16 +33,15 @@ impl PassiveTrace {
     pub(crate) async fn schedule_with(
         world: &WorldRef,
         scheduler: &Scheduler,
-        at: u64,
+        due_time: u64,
     ) -> greyhack_world_core::Result<RoutineId> {
         Ok(scheduler
-            .schedule::<Self>(&world.db().connection(), at, &())
+            .schedule::<Self>(&world.db().connection(), due_time, &())
             .await?)
     }
 
-    /// Schedules the next passive-trace step.
-    pub async fn schedule(&self, at: u64) -> greyhack_world_core::Result<RoutineId> {
-        Self::schedule_with(&self.world, &self.scheduler, at).await
+    pub async fn schedule(&self, due_time: u64) -> greyhack_world_core::Result<RoutineId> {
+        Self::schedule_with(&self.world, &self.scheduler, due_time).await
     }
 
     pub(crate) async fn stop_with(
@@ -65,13 +61,12 @@ impl PassiveTrace {
         Ok(())
     }
 
-    /// Cancels every queued passive-trace step.
     pub async fn stop(&self) -> greyhack_world_core::Result<()> {
         Self::stop_with(&self.world, &self.scheduler).await
     }
 }
 
-impl Routine for PassiveTrace {
+impl Routine for PassiveTraceRoutine {
     type Data = ();
 
     const KEY: &'static str = "traces.passive_trace";
@@ -85,7 +80,7 @@ impl Routine for PassiveTrace {
         execute(
             conn,
             "INSERT INTO routine_passive_traces (routine_id) VALUES (?1)",
-            params![id.get().cast_signed()],
+            params![id.value().cast_signed()],
         )
         .await?;
 
@@ -96,7 +91,7 @@ impl Routine for PassiveTrace {
         let row = fetch_value::<i64>(
             conn,
             "SELECT routine_id FROM routine_passive_traces WHERE routine_id = ?1",
-            params![id.get().cast_signed()],
+            params![id.value().cast_signed()],
         )
         .await?;
 

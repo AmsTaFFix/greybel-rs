@@ -1,7 +1,7 @@
 [package]
 name = "greyhack-setup"
 description = "Sets up Grey Hack for the message hook: finds the game, installs BepInEx, the message hook and its port"
-version = "0.2.0"
+version = "1.0.2"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -12,20 +12,26 @@ autotests = false
 doctest = false
 
 [features]
-# The `setup` command line shared by greyhack-setup and `greybel setup`.
 cli = ["dep:clap"]
 
 [dependencies]
 clap = { workspace = true, optional = true }
+greybel-endpoints.workspace = true
+greyhack-message-hook-client = { workspace = true, default-features = false }
 pelite.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 sha2 = { workspace = true, features = ["std"] }
+sysinfo.workspace = true
 thiserror.workspace = true
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typecast-json.workspace = true
+typedef-core.workspace = true
 ureq.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+greybel-test-support.workspace = true
 serde_json.workspace = true
 zip.workspace = true
 

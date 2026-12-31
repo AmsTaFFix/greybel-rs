@@ -1,5 +1,3 @@
-//! Multi-entry workspace fixtures sharing libraries across folders.
-
 use std::sync::{Arc, Mutex};
 
 use greybel_core::{Position, Range};
@@ -77,7 +75,7 @@ pub fn labels(uris: &[Uri]) -> Vec<String> {
     uris.iter().map(Uri::label).collect()
 }
 
-pub fn project() -> MemoryProvider {
+pub fn build_project() -> MemoryProvider {
     MemoryProvider::from_iter([
         (MAIN, MAIN_SOURCE),
         (TOOL, TOOL_SOURCE),
@@ -87,16 +85,16 @@ pub fn project() -> MemoryProvider {
     ])
 }
 
-pub fn loaded(workspace: &mut Workspace<Database>, provider: &MemoryProvider) {
+pub fn load_entries(workspace: &mut Workspace<Database>, provider: &MemoryProvider) {
     for entry in [MAIN, TOOL] {
         workspace.load(&uri(entry), provider).expect("loads");
     }
 }
 
-pub fn workspace() -> Workspace<Database> {
+pub fn load_project() -> Workspace<Database> {
     let mut workspace = new_workspace(Dialect::Greybel);
 
-    loaded(&mut workspace, &project());
+    load_entries(&mut workspace, &build_project());
 
     workspace
 }
@@ -111,7 +109,6 @@ pub fn load(dialect: Dialect, provider: &MemoryProvider, entries: &[&str]) -> Wo
     workspace
 }
 
-/// Returns `(kind, message)` for every diagnostic in the file at `path`.
 pub fn kinds_and_messages(
     workspace: &Workspace<Database>,
     path: &str,
@@ -137,8 +134,7 @@ pub fn message_texts(workspace: &Workspace<Database>, path: &str) -> Vec<String>
         .collect()
 }
 
-/// Returns the 1-based position where the zero-based `nth` occurrence of `needle` starts in `source`.
-pub fn at(source: &str, needle: &str, nth: usize) -> Position {
+pub fn find_position(source: &str, needle: &str, nth: usize) -> Position {
     let offset = source
         .match_indices(needle)
         .nth(nth)
@@ -155,18 +151,17 @@ pub fn at(source: &str, needle: &str, nth: usize) -> Position {
     Position::new(line, column)
 }
 
-pub fn sorted(mut files: Vec<&'static str>) -> Vec<&'static str> {
+pub fn sort_files(mut files: Vec<&'static str>) -> Vec<&'static str> {
     files.sort_unstable();
 
     files
 }
 
-/// Returns sorted locations of `describe`'s definition and its two calls.
 pub fn describe_places() -> Vec<(String, Position)> {
     let mut expected = vec![
-        (MAIN.to_owned(), at(MAIN_SOURCE, "describe", 0)),
-        (TOOL.to_owned(), at(TOOL_SOURCE, "describe", 0)),
-        (UTIL.to_owned(), at(UTIL_SOURCE, "describe", 0)),
+        (MAIN.to_owned(), find_position(MAIN_SOURCE, "describe", 0)),
+        (TOOL.to_owned(), find_position(TOOL_SOURCE, "describe", 0)),
+        (UTIL.to_owned(), find_position(UTIL_SOURCE, "describe", 0)),
     ];
 
     expected.sort();
@@ -174,7 +169,6 @@ pub fn describe_places() -> Vec<(String, Position)> {
     expected
 }
 
-/// Returns sorted `(file, start)` pairs for references at `position`.
 pub fn reference_places(
     workspace: &Workspace<Database>,
     path: &str,
@@ -191,7 +185,6 @@ pub fn reference_places(
     places
 }
 
-/// Returns the paths of files changed by a rename at `position`.
 pub fn renamed_files(
     workspace: &Workspace<Database>,
     path: &str,
@@ -209,17 +202,15 @@ pub fn renamed_files(
         .collect()
 }
 
-/// Creates the project workspace with its log library removed.
 pub fn without_log() -> Workspace<Database> {
-    let mut workspace = workspace();
+    let mut workspace = load_project();
 
     workspace.remove_file(&uri(LOG));
 
     workspace
 }
 
-/// Removes the log library, queries diagnostics, then reopens it in the workspace.
-pub fn log_restored() -> Workspace<Database> {
+pub fn with_restored_log() -> Workspace<Database> {
     let mut workspace = without_log();
 
     kinds_and_messages(&workspace, UTIL);
@@ -229,17 +220,15 @@ pub fn log_restored() -> Workspace<Database> {
     workspace
 }
 
-/// Creates a workspace where main includes missing `include` and reads `late` from it.
-pub fn missing_later(include: &str) -> (Workspace<Database>, MemoryProvider) {
+pub fn with_missing_include(include: &str) -> (Workspace<Database>, MemoryProvider) {
     let provider =
         MemoryProvider::from_iter([(MAIN, format!("#include \"{include}\"\nx = late\n"))]);
 
     (load(Dialect::Greybel, &provider, &[MAIN]), provider)
 }
 
-/// Queries diagnostics in [`missing_later`], then opens the missing file.
-pub fn opened_later(include: &str) -> Workspace<Database> {
-    let (mut workspace, _) = missing_later(include);
+pub fn with_opened_include(include: &str) -> Workspace<Database> {
+    let (mut workspace, _) = with_missing_include(include);
 
     kinds_and_messages(&workspace, MAIN);
     workspace.set_file(&uri("/project/later.src"), "late = 1\n");
@@ -247,9 +236,8 @@ pub fn opened_later(include: &str) -> Workspace<Database> {
     workspace
 }
 
-/// Queries diagnostics in [`missing_later`], then creates the missing file and reloads main.
-pub fn created_later() -> Workspace<Database> {
-    let (mut workspace, mut provider) = missing_later("later");
+pub fn with_created_include() -> Workspace<Database> {
+    let (mut workspace, mut provider) = with_missing_include("later");
 
     kinds_and_messages(&workspace, MAIN);
     provider.insert("/project/later.src", "late = \"x\"\n");
@@ -258,27 +246,25 @@ pub fn created_later() -> Workspace<Database> {
     workspace
 }
 
-/// Adds `extra.src` and edits main to include it and read `bonus`.
-pub fn extra_included() -> Workspace<Database> {
-    let mut provider = project();
+pub fn with_extra_include() -> Workspace<Database> {
+    let mut provider = build_project();
 
     provider.insert("/project/extra.src", "bonus = \"b\"\n");
 
     let mut workspace = new_workspace(Dialect::Greybel);
 
-    loaded(&mut workspace, &provider);
+    load_entries(&mut workspace, &provider);
 
-    let edited = format!("#include \"extra.src\"\n{MAIN_SOURCE}got = bonus\n");
+    let edited_main = format!("#include \"extra.src\"\n{MAIN_SOURCE}got = bonus\n");
 
-    workspace.set_file(&uri(MAIN), edited);
+    workspace.set_file(&uri(MAIN), edited_main);
     workspace.load(&uri(MAIN), &provider).expect("loads");
 
     workspace
 }
 
-/// Queries [`extra_included`], then removes the extra include from main.
-pub fn extra_removed() -> Workspace<Database> {
-    let mut workspace = extra_included();
+pub fn without_extra_include() -> Workspace<Database> {
+    let mut workspace = with_extra_include();
 
     globals_in(&workspace, MAIN, &["got"]);
     kinds_and_messages(&workspace, MAIN);
@@ -287,7 +273,7 @@ pub fn extra_removed() -> Workspace<Database> {
     workspace
 }
 
-pub fn exports_across_folders() -> Workspace<Database> {
+pub fn with_cross_folder_exports() -> Workspace<Database> {
     let provider = MemoryProvider::from_iter([
         (
             MAIN,
@@ -303,13 +289,12 @@ pub fn exports_across_folders() -> Workspace<Database> {
     load(Dialect::Greybel, &provider, &[MAIN])
 }
 
-/// Records Salsa query executions by query name and file.
 pub struct Executions {
     log: Arc<Mutex<Vec<salsa::DatabaseKeyIndex>>>,
 }
 
 impl Executions {
-    pub fn workspace() -> (Workspace<Database>, Self) {
+    pub fn create_workspace() -> (Workspace<Database>, Self) {
         let log = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&log);
         let db = Database::with_events(move |event| {
@@ -324,10 +309,9 @@ impl Executions {
         )
     }
 
-    /// Drains and returns query executions since the previous call as `(query name, file)` pairs.
-    pub fn take(&self, workspace: &Workspace<Database>) -> Ran {
+    pub fn take(&self, workspace: &Workspace<Database>) -> ExecutionLog {
         let keys = std::mem::take(&mut *self.log.lock().expect("unpoisoned"));
-        let ran = keys
+        let entries = keys
             .into_iter()
             .filter_map(|key| {
                 let query = workspace.db().ingredient_debug_name(key.ingredient_index());
@@ -341,14 +325,13 @@ impl Executions {
             })
             .collect();
 
-        Ran(ran)
+        ExecutionLog(entries)
     }
 }
 
-pub struct Ran(Vec<(String, &'static str)>);
+pub struct ExecutionLog(Vec<(String, &'static str)>);
 
-impl Ran {
-    /// Returns sorted unique files for which `query` executed.
+impl ExecutionLog {
     pub fn files(&self, query: &str) -> Vec<&'static str> {
         let mut files: Vec<&'static str> = self
             .0
@@ -369,14 +352,12 @@ impl Ran {
     }
 }
 
-/// Requests analysis for every fixture file and returns whether all analyses exist.
 pub fn analyze_all(workspace: &Workspace<Database>) -> bool {
     [MAIN, TOOL, UTIL, MATH, LOG]
         .into_iter()
         .all(|path| Analyzer::new(workspace).analysis(&uri(path)).is_some())
 }
 
-/// Returns the ordered file edits applied by [`edited`].
 pub fn workspace_edits() -> [(&'static str, String); 3] {
     [
         (TOOL, format!("{TOOL_SOURCE}other = 1\n")),
@@ -385,21 +366,18 @@ pub fn workspace_edits() -> [(&'static str, String); 3] {
     ]
 }
 
-/// Loads the project, analyzes every file once, and drains the execution log.
-pub fn analyzed_once() -> (Workspace<Database>, Executions) {
-    let (mut workspace, executions) = Executions::workspace();
+pub fn with_single_analysis() -> (Workspace<Database>, Executions) {
+    let (mut workspace, executions) = Executions::create_workspace();
 
-    loaded(&mut workspace, &project());
+    load_entries(&mut workspace, &build_project());
     analyze_all(&workspace);
     executions.take(&workspace);
 
     (workspace, executions)
 }
 
-/// Reanalyzes [`analyzed_once`], then applies the first `count` [`workspace_edits`], analyzing and draining the
-/// execution log after each edit.
-pub fn edited(count: usize) -> (Workspace<Database>, Executions) {
-    let (mut workspace, executions) = analyzed_once();
+pub fn with_edits(count: usize) -> (Workspace<Database>, Executions) {
+    let (mut workspace, executions) = with_single_analysis();
 
     analyze_all(&workspace);
     executions.take(&workspace);
@@ -412,7 +390,6 @@ pub fn edited(count: usize) -> (Workspace<Database>, Executions) {
     (workspace, executions)
 }
 
-/// Returns `(name, file, container)` for each workspace symbol matching `query`.
 pub fn workspace_symbols(
     workspace: &Workspace<Database>,
     query: &str,
@@ -424,7 +401,6 @@ pub fn workspace_symbols(
         .collect()
 }
 
-/// Returns `(label, detail, edit text)` for file completions at the end of tool-file `source`.
 pub fn file_completions(
     workspace: &Workspace<Database>,
     source: &str,
@@ -448,25 +424,23 @@ pub fn file_completions(
         .collect()
 }
 
-/// Sets each source as the tool file and requests completions at its end.
-pub fn typed_in_tool(workspace: &mut Workspace<Database>, sources: &[&str]) {
+pub fn type_in_tool(workspace: &mut Workspace<Database>, sources: &[&str]) {
     for source in sources {
         workspace.set_file(&uri(TOOL), *source);
         file_completions(workspace, source);
     }
 }
 
-/// Creates a GreyScript workspace whose tool file contains an `import_code` path escaping above the project root.
-pub fn import_code_above_the_project() -> Workspace<Database> {
+pub fn with_import_above_project() -> Workspace<Database> {
     let mut workspace = new_workspace(Dialect::GreyScript);
 
-    loaded(&mut workspace, &project());
+    load_entries(&mut workspace, &build_project());
     workspace.set_file(&uri(TOOL), "x = 1\nimport_code(\"../project/lib/m");
 
     workspace
 }
 
-pub fn include_fix_provider() -> MemoryProvider {
+pub fn build_include_fix_provider() -> MemoryProvider {
     MemoryProvider::from_iter([
         (
             MAIN,
@@ -482,13 +456,11 @@ pub fn include_fix_provider() -> MemoryProvider {
     ])
 }
 
-/// Returns `(diagnostic kind, title, preferred, first edit text, edit start)` for the `#include` and `import_code`
-/// code actions on main's `line`.
 pub fn include_actions(
     dialect: Dialect,
     line: u32,
 ) -> Vec<(DiagnosticKind, String, bool, String, Position)> {
-    let workspace = load(dialect, &include_fix_provider(), &[MAIN, LOG, TOOL]);
+    let workspace = load(dialect, &build_include_fix_provider(), &[MAIN, LOG, TOOL]);
     let range = Range::new(Position::new(line, 1), Position::new(line, 30));
 
     Analyzer::new(&workspace)
@@ -501,7 +473,7 @@ pub fn include_actions(
             (
                 action.diagnostic.kind,
                 action.title,
-                action.is_preferred,
+                action.is_preferred_action,
                 edits[0].new_text.clone(),
                 edits[0].range.start,
             )
@@ -509,8 +481,7 @@ pub fn include_actions(
         .collect()
 }
 
-/// Creates a root file including all others; `b.src` uses definitions from `a.src`.
-pub fn included_by_a_root() -> Workspace<Database> {
+pub fn with_root_include() -> Workspace<Database> {
     let provider = MemoryProvider::from_iter([
         ("/app/main.src", "#include \"a.src\"\n#include \"b.src\"\n"),
         (
@@ -530,8 +501,7 @@ pub fn included_by_a_root() -> Workspace<Database> {
     )
 }
 
-/// Creates entries where `b.src` runs after `a.src` through `main.src` and alone through `other.src`.
-pub fn run_by_several_entries() -> Workspace<Database> {
+pub fn with_multiple_entries() -> Workspace<Database> {
     let provider = MemoryProvider::from_iter([
         ("/app/main.src", "#include \"a.src\"\n#include \"b.src\"\n"),
         ("/app/other.src", "#include \"b.src\"\n"),
@@ -552,7 +522,7 @@ pub fn run_by_several_entries() -> Workspace<Database> {
     )
 }
 
-pub fn included_in_a_loop() -> Workspace<Database> {
+pub fn with_loop_include() -> Workspace<Database> {
     let provider = MemoryProvider::from_iter([
         (
             "/app/main.src",
@@ -570,8 +540,7 @@ pub fn included_in_a_loop() -> Workspace<Database> {
     )
 }
 
-/// Main includes two independent barrel files; `stray.src` is a separate entry outside those include graphs.
-pub fn barrels() -> Workspace<Database> {
+pub fn with_barrels() -> Workspace<Database> {
     let provider = MemoryProvider::from_iter([
         (
             "/app/main.src",

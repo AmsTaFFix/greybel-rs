@@ -1,14 +1,13 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::{Refusal, check_mail};
 
-use super::account_after_cooldown;
+use super::resolve_account_after_cooldown;
 use crate::error::IntrinsicError;
 use crate::game::client::check::proceed;
 use crate::game::client::object;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{MailDraft, MetaMailSend, Refusal as Draft};
 
-/// Sends `subject`/`message` from this account to `destAddress` (`MetaMailIntrinsics.send`).
 #[native(method)]
 pub fn send(
     vm: &mut Vm,
@@ -17,7 +16,7 @@ pub fn send(
     subject: &Value,
     message: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(Value::Null));
     }
 
@@ -27,7 +26,7 @@ pub fn send(
         return Ok(NativeOutput::ready(Value::Null));
     };
 
-    let mail = proceed!(account_after_cooldown(vm, this));
+    let mail = proceed!(resolve_account_after_cooldown(vm, this));
 
     let draft = match check_mail(dest, subject, message) {
         Ok(()) => MailDraft::Email {
@@ -54,6 +53,6 @@ pub fn send(
     Ok(respond(
         vm,
         server(vm)?.send_meta_mail_send(&request),
-        |_, outcome| outcome.response("send"),
+        |_, outcome| outcome.into_value("send"),
     ))
 }

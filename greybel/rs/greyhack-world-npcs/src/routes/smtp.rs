@@ -1,4 +1,4 @@
-//! SMTP account listing (`CryptoIntrinsics.smtp_user_list`).
+//! Grey Hack `CryptoIntrinsics.smtp_user_list`.
 
 use greyhack_world_core::Access;
 use greyhack_world_programs::protocol::{CryptoSmtpUserList, SmtpUserList};
@@ -25,7 +25,6 @@ pub(crate) fn register<
     );
 }
 
-/// Lists SMTP accounts at `address:port` through `access`.
 async fn smtp_user_list(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     access: &Access,

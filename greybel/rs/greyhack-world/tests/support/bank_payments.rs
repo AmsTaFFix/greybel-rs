@@ -1,19 +1,15 @@
-//! Worlds with rented networks and the player's subscriptions to them.
-
 use greyhack_behaviour::{NetworkKind, SubscriptionKind};
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_core::NetworkId;
 use greyhack_world_creation::NetworkOptions;
 use greyhack_world_economy::BankSubscription;
 
-pub const FIRST: &str = "45.45.45.46";
-pub const SECOND: &str = "45.45.45.47";
+pub const FIRST_IP: &str = "45.45.45.46";
+pub const SECOND_IP: &str = "45.45.45.47";
 pub const POOR: &str = "poor";
-/// More than one month, so the subscriptions made at the start are due.
-pub const A_MONTH_AND_A_DAY: u64 = 32 * 86_400;
+pub const THIRTY_TWO_DAYS: u64 = 32 * 86_400;
 
-/// The player's world (its bank account is "test", with 3000) and a bank account `POOR` with 10.
-pub async fn world() -> World {
+pub async fn create_world() -> World {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
 
     world
@@ -27,8 +23,7 @@ pub async fn world() -> World {
     world
 }
 
-/// Makes a rented network at `public_ip` and returns it.
-pub async fn rented(world: &mut World, public_ip: &str) -> NetworkId {
+pub async fn create_rent_server_network(world: &mut World, public_ip: &str) -> NetworkId {
     let router = world
         .modules
         .creation
@@ -44,7 +39,7 @@ pub async fn rented(world: &mut World, public_ip: &str) -> NetworkId {
         .core
         .networks
         .routers
-        .router(router)
+        .find_router(router)
         .await
         .unwrap()
         .unwrap()
@@ -62,8 +57,6 @@ pub async fn rented(world: &mut World, public_ip: &str) -> NetworkId {
     network
 }
 
-/// Subscribes `bank` to the rental of the network at `public_ip` for what the network costs, as renting it does
-/// (`BankHelperServer.RentServer`).
 pub async fn rent(world: &mut World, bank: &str, network: NetworkId, public_ip: &str) -> i64 {
     let price = world
         .modules
@@ -86,22 +79,20 @@ pub async fn rent(world: &mut World, bank: &str, network: NetworkId, public_ip: 
     price
 }
 
-/// Whether the network is disabled for nonpayment.
-pub async fn disabled(world: &World, network: NetworkId) -> bool {
+pub async fn is_disabled(world: &World, network: NetworkId) -> bool {
     world
         .modules
         .core
         .networks
         .settings
-        .network(network)
+        .find_network(network)
         .await
         .unwrap()
         .unwrap()
-        .disabled
+        .inactive
 }
 
-/// The money of bank account `bank`.
-pub async fn money(world: &World, bank: &str) -> f64 {
+pub async fn bank_balance(world: &World, bank: &str) -> f64 {
     world
         .modules
         .economy
@@ -113,7 +104,6 @@ pub async fn money(world: &World, bank: &str) -> f64 {
         .money
 }
 
-/// Monthly subscription `kind` of bank account `bank`.
 pub async fn subscription(
     world: &World,
     bank: &str,
@@ -128,7 +118,6 @@ pub async fn subscription(
         .unwrap()
 }
 
-/// The payment routines among `routines`.
 pub fn payments_of(routines: &[&'static str]) -> Vec<&'static str> {
     routines
         .iter()
@@ -137,7 +126,6 @@ pub fn payments_of(routines: &[&'static str]) -> Vec<&'static str> {
         .collect()
 }
 
-/// The dates the world's payments wait for, earliest first.
 pub async fn payment_dates(world: &World) -> Vec<u64> {
     world
         .modules

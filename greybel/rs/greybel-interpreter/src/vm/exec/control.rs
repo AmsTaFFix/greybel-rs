@@ -11,7 +11,7 @@ impl Vm {
 
     pub(super) fn jump_if(&mut self, target: u32, truthy: Truthy, push_condition: bool) {
         let value = self.pop();
-        let condition = self.condition(&value);
+        let condition = self.evaluate_condition(&value);
 
         if push_condition {
             self.stack.push(Value::Number(condition));
@@ -72,7 +72,7 @@ impl Vm {
             _ => None,
         };
         let jumps = match (operator, numbers) {
-            (Operator::Binary(binary), Some((x, y))) => branch.numbers(binary, x, y),
+            (Operator::Binary(binary), Some((x, y))) => branch.evaluate_numbers(binary, x, y),
             _ => return self.slot_branch(branch, operator, left, right, target),
         };
 
@@ -115,7 +115,7 @@ impl Vm {
     #[inline(never)]
     pub(super) fn push_iterator(&mut self) {
         let value = self.pop();
-        let iteration = self.iterator(&value);
+        let iteration = self.create_iteration(&value);
 
         self.frame_mut().iterations.push(iteration);
     }

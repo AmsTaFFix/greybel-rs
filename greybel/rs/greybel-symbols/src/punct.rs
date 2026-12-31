@@ -39,5 +39,5 @@ vocabulary!(Punct {
     Conditional => "?",
     Coalesce => "??",
     OptionalDot => "?.",
-    Exist => "!",
+    Exclamation => "!",
 });

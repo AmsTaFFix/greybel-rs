@@ -1,17 +1,10 @@
-//! Wallet balances, mining nodes, PIN, and password (`WalletIntrinsics`).
-
 use greyhack_world_core::ComputerId;
 
 use crate::WalletId;
 use crate::routes::Result;
 use crate::routes::protocol::{EconomyFailure, Failure, Figure, IntoProtocol as _, Outcome};
 
-/// Lists coins owned by the wallet.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
-pub(super) async fn coins(
+pub(super) async fn list_coins(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     wallet: WalletId,
 ) -> Result<Vec<String>> {
@@ -35,12 +28,7 @@ pub(super) async fn coins(
         .collect())
 }
 
-/// Looks up the balance of `coin`, or sums all coin balances when `coin` is empty.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
-pub(super) async fn balance(
+pub(super) async fn read_balance(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     wallet: WalletId,
     coin: &str,
@@ -70,18 +58,13 @@ pub(super) async fn balance(
         .wallets
         .balance(wallet, coin)
         .await?
-        .map_or_else(
-            || Figure::Failure(Failure::Economy(EconomyFailure::NoCoinBalance)),
+        .map_or(
+            Figure::Failure(Failure::Economy(EconomyFailure::NoCoinBalance)),
             Figure::Number,
         ))
 }
 
-/// Lists all world coin names.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
-pub(super) async fn global_coins(
+pub(super) async fn list_global_coins(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
 ) -> Result<Vec<String>> {
     Ok(world
@@ -94,11 +77,6 @@ pub(super) async fn global_coins(
         .collect())
 }
 
-/// Counts the wallet's active mining jobs for `coin`.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
 pub(super) async fn show_nodes(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     wallet: WalletId,
@@ -139,12 +117,7 @@ pub(super) async fn show_nodes(
     )))
 }
 
-/// Looks up the wallet PIN.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
-pub(super) async fn pin(
+pub(super) async fn read_pin(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     wallet: WalletId,
 ) -> Result<Option<String>> {
@@ -156,7 +129,6 @@ pub(super) async fn pin(
         .map(|wallet| wallet.pin))
 }
 
-/// Changes the wallet password after checking `host` ownership and the once-per-day reset limit.
 pub(super) async fn reset_password(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     wallet: WalletId,

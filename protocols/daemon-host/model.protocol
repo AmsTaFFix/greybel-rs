@@ -1,0 +1,69 @@
+use core 2.0;
+
+/// Never gets another major version, so clients of any version reach daemons of any version.
+protocol DaemonHost = "greybel-daemon-host" {
+    open HostCredentials;
+    ack DaemonDescription;
+    refuse HostRefusal;
+
+    provider Host {
+        /// Picks the newest release meeting `requirement`, else `version`, else the newest release.
+        message Update {
+            version?: string(1..=64),
+            requirement?: string(..=64),
+            force: bool,
+        } -> Result<UpdateResult, UpdateFailure>
+        message Shutdown {}
+    }
+
+    client Admin {}
+}
+
+struct HostCredentials {
+    token: string(..=128),
+}
+
+enum HostRefusal {
+    InvalidToken,
+}
+
+struct DaemonDescription {
+    version: string,
+    pid: u32,
+    /// Major versions of the daemon protocol the daemon accepts.
+    daemon_majors: list<u16>,
+    /// An update stops them only with `force`.
+    tasks: list<TaskSummary>,
+    /// Folder of the toolchain store the daemon starts programs from; absent when the daemon installs none.
+    toolchain_folder?: string,
+}
+
+struct TaskSummary {
+    id: u64,
+    title: string,
+}
+
+struct UpdateResult {
+    version: string,
+    pid: u32,
+    /// False when the daemon already was at the version.
+    is_replacement: bool,
+}
+
+union UpdateFailure {
+    /// Tasks run; `force` stops them.
+    Busy {
+        tasks: list<TaskSummary>,
+    },
+    Toolchain {
+        message: string,
+    },
+    /// The new daemon didn't start; the previous one continues.
+    Replacement {
+        message: string,
+    },
+    /// A web-worker daemon is part of its page and cannot be replaced.
+    Unavailable {
+        message: string,
+    },
+}

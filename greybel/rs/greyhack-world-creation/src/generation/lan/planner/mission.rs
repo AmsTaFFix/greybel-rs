@@ -1,18 +1,14 @@
-//! Placing the mission of a network in its LAN (`NetworkLan.CreateMission`, `NetworkLan.ConfigureChainMission`,
-//! `NetworkLan.EnsureMissionComputers`).
-
-use greyhack_behaviour::{DeviceKind, ServiceId, same_subnet};
+use greyhack_behaviour::{DeviceKind, ServiceId, is_same_subnet};
 use greyhack_world_missions::{ItemKind, MissionPlacement, assign_computers};
 
 use super::Planner;
 use super::addresses::format_address;
-use super::post_generation::rule;
+use super::post_generation::create_rule;
 use crate::ForwardLayout;
 use crate::generation::lan::{ComputerPlan, ServicePlan};
 
 impl Planner<'_> {
-    /// `NetworkLan.GetAllComputers`: the standard computers of `device`, then those of each child device.
-    pub(crate) fn computers_in_order(&self, device: usize, addresses: &mut Vec<String>) {
+    pub(crate) fn collect_computers_in_order(&self, device: usize, addresses: &mut Vec<String>) {
         addresses.extend(
             self.devices[device]
                 .computers
@@ -22,13 +18,11 @@ impl Planner<'_> {
         );
 
         for child in self.children(device) {
-            self.computers_in_order(child, addresses);
+            self.collect_computers_in_order(child, addresses);
         }
     }
 
-    /// `NetworkLan.Ping` from the main router to a standard computer: a computer behind a switch or a private gateway
-    /// is only reachable from its own subnet.
-    pub(crate) fn reachable_from_router(&self, computer: &str) -> bool {
+    pub(crate) fn is_reachable_from_router(&self, computer: &str) -> bool {
         let router = &self.devices[0].local_ip;
         let Some(gateway) = self
             .devices
@@ -45,38 +39,39 @@ impl Planner<'_> {
             .iter()
             .find(|device| !device.local_ip.is_empty() && device.local_ip == gateway)
         {
-            return !device.is_switch() || same_subnet(router, computer);
+            return !device.is_switch() || is_same_subnet(router, computer);
         }
 
-        let behind_computer = self
+        let has_computer_gateway = self
             .devices
             .iter()
             .flat_map(|device| &device.computers)
             .any(|candidate| !gateway.is_empty() && candidate.local_ip == gateway);
 
-        behind_computer && same_subnet(router, computer)
+        has_computer_gateway && is_same_subnet(router, computer)
     }
 
-    /// `NetworkLan.EnsureMissionComputers`: the standard computers the mission can use, with computers added to the main
-    /// router when the network has fewer than `count`. With `reachable_only`, only those the main router can reach
-    /// (and the added ones) are listed.
-    pub(crate) fn mission_computers(&mut self, count: usize, reachable_only: bool) -> Vec<String> {
-        let mut available = Vec::new();
+    pub(crate) fn select_mission_computers(
+        &mut self,
+        count: usize,
+        reachable_only: bool,
+    ) -> Vec<String> {
+        let mut available_computers = Vec::new();
 
-        self.computers_in_order(0, &mut available);
+        self.collect_computers_in_order(0, &mut available_computers);
 
         if reachable_only {
-            available.retain(|computer| self.reachable_from_router(computer));
+            available_computers.retain(|computer| self.is_reachable_from_router(computer));
         }
 
-        if count <= available.len() {
-            return available;
+        if count <= available_computers.len() {
+            return available_computers;
         }
 
         let router_ip = self.devices[0].local_ip.clone();
-        let mut extra = Vec::new();
+        let mut extra_ips = Vec::new();
 
-        for _ in available.len()..count {
+        for _ in available_computers.len()..count {
             let local_ip = format_address(self.next_ip(&router_ip));
 
             self.attach(
@@ -88,35 +83,33 @@ impl Planner<'_> {
                     services: Vec::new(),
                 },
             );
-            extra.push(local_ip);
+            extra_ips.push(local_ip);
         }
 
         if reachable_only {
-            available.extend(extra);
+            available_computers.extend(extra_ips);
         } else {
-            available.clear();
-            self.computers_in_order(0, &mut available);
+            available_computers.clear();
+            self.collect_computers_in_order(0, &mut available_computers);
         }
 
-        available
+        available_computers
     }
 
-    /// `NetworkLan.CreateMission`: picks a computer for each computer of the mission (`ConfigureChainMission` for the
-    /// networks of a chain), adding computers to the main router when the network has too few, and for a chain adds
-    /// the services and firewall rules the mission needs.
     pub(super) fn create_mission(&mut self) {
         let Some(request) = self.mission.take() else {
             return;
         };
         let count = request.part.computers.len();
-        let available = self.mission_computers(count, request.needs_reachable_computers());
+        let available_computers =
+            self.select_mission_computers(count, request.needs_reachable_computers());
 
-        if available.len() < count {
+        if available_computers.len() < count {
             return;
         }
 
-        let assignments = assign_computers(&request, available, |length| {
-            self.next(
+        let assignments = assign_computers(&request, available_computers, |length| {
+            self.draw_range(
                 0,
                 u32::try_from(length).expect("value fits the target integer type"),
             ) as usize
@@ -124,13 +117,14 @@ impl Planner<'_> {
         let mut websites = Vec::new();
 
         if request.is_chain() {
-            let forwards = request.kind().is_procedural() || request.needs_reachable_computers();
+            let forward_existing =
+                request.kind().is_procedural() || request.needs_reachable_computers();
 
             for assignment in &assignments {
-                for item in &request.part.computers[assignment.computer].items {
+                for item in &request.part.computers[assignment.computer_index].items {
                     if let ItemKind::Service { service, .. } = &item.kind
                         && let Some(service) = ServiceId::from_code(i64::from(*service))
-                        && self.add_mission_service(&assignment.local_ip, service, forwards)
+                        && self.add_mission_service(&assignment.local_ip, service, forward_existing)
                         && service == ServiceId::Http
                     {
                         websites.push((assignment.local_ip.clone(), item.id.clone()));
@@ -138,7 +132,11 @@ impl Planner<'_> {
                 }
 
                 if request.needs_reachable_computers() {
-                    self.swap_to_default_port(&assignment.local_ip, &request, assignment.computer);
+                    self.swap_to_default_port(
+                        &assignment.local_ip,
+                        &request,
+                        assignment.computer_index,
+                    );
                 }
             }
         }
@@ -157,24 +155,23 @@ impl Planner<'_> {
         self.placement = Some(placement);
     }
 
-    /// The service part of `ConfigureChainMission`: a computer without `service` gets it with a main-router forward
-    /// (`PreAddServicio`); one with it gets a forward when it has none (`AddPortForwardExistingService`) in a
-    /// procedural or zero-day mission. Returns whether the computer got the service.
     pub(crate) fn add_mission_service(
         &mut self,
         local_ip: &str,
         service: ServiceId,
         forward_existing: bool,
     ) -> bool {
-        let Some((device, at)) = self.devices.iter().enumerate().find_map(|(device, plan)| {
-            plan.computers
-                .iter()
-                .position(|computer| computer.local_ip == local_ip)
-                .map(|at| (device, at))
-        }) else {
+        let Some((device, computer_index)) =
+            self.devices.iter().enumerate().find_map(|(device, plan)| {
+                plan.computers
+                    .iter()
+                    .position(|computer| computer.local_ip == local_ip)
+                    .map(|computer_index| (device, computer_index))
+            })
+        else {
             return false;
         };
-        let current_port = self.devices[device].computers[at]
+        let current_port = self.devices[device].computers[computer_index]
             .services
             .iter()
             .find(|plan| plan.service == service)
@@ -184,7 +181,7 @@ impl Planner<'_> {
             Some(port) => {
                 if !forward_existing
                     || self
-                        .table
+                        .forward_table
                         .iter()
                         .any(|forward| forward.lan_ip == local_ip && forward.port == port)
                 {
@@ -196,7 +193,7 @@ impl Planner<'_> {
             None => {
                 let mut port = service.default_port();
 
-                while self.devices[device].computers[at]
+                while self.devices[device].computers[computer_index]
                     .services
                     .iter()
                     .any(|other| other.port == port)
@@ -204,7 +201,7 @@ impl Planner<'_> {
                     port += 1;
                 }
 
-                self.devices[device].computers[at]
+                self.devices[device].computers[computer_index]
                     .services
                     .push(ServicePlan {
                         service,
@@ -215,9 +212,9 @@ impl Planner<'_> {
                 port
             }
         };
-        let number = self.external_port(port, service);
+        let number = self.allocate_external_port(port, service);
 
-        self.table.push(ForwardLayout {
+        self.forward_table.push(ForwardLayout {
             number,
             lan_ip: local_ip.to_owned(),
             port,
@@ -230,8 +227,6 @@ impl Planner<'_> {
         current_port.is_none()
     }
 
-    /// The zero-day part of `ConfigureChainMission`: each service of the mission on the computer is forwarded from the
-    /// service's own port, taking that port from the forward that had it, and the firewalls above the computer allow it.
     pub(crate) fn swap_to_default_port(
         &mut self,
         local_ip: &str,
@@ -245,7 +240,7 @@ impl Planner<'_> {
             let Some(service) = ServiceId::from_code(i64::from(*service)) else {
                 continue;
             };
-            let Some(internal) = self
+            let Some(internal_port) = self
                 .devices
                 .iter()
                 .flat_map(|device| &device.computers)
@@ -260,35 +255,34 @@ impl Planner<'_> {
             else {
                 continue;
             };
-            let Some(own) = self
-                .table
+            let Some(forward_index) = self
+                .forward_table
                 .iter()
-                .position(|forward| forward.lan_ip == local_ip && forward.port == internal)
+                .position(|forward| forward.lan_ip == local_ip && forward.port == internal_port)
             else {
                 continue;
             };
             let target = service.default_port();
 
             if let Some(other) = self
-                .table
+                .forward_table
                 .iter()
                 .position(|forward| forward.number == target)
             {
-                self.table[other].number = self.table[own].number;
+                self.forward_table[other].number = self.forward_table[forward_index].number;
             }
 
-            self.table[own].number = target;
+            self.forward_table[forward_index].number = target;
             self.allow_through_firewalls(local_ip);
         }
     }
 
-    /// `AllowMainServicesFw(device, lanIP)`: allows traffic to `lan_ip` through every firewall above it.
     pub(super) fn allow_through_firewalls(&mut self, lan_ip: &str) {
-        let mut device = self.holder_of(lan_ip);
+        let mut device = self.find_holder(lan_ip);
 
         while let Some(current) = device {
             if !self.devices[current].firewall.is_empty() {
-                self.devices[current].firewall.push(rule(
+                self.devices[current].firewall.push(create_rule(
                     true,
                     None,
                     None,

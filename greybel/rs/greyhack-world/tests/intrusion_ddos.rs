@@ -1,14 +1,14 @@
-use greyhack_behaviour::{SECONDS_PER_DAY, flood_reboot_threshold};
+use greyhack_behaviour::{SECONDS_PER_DAY, calculate_flood_reboot_threshold};
 use greyhack_world_intrusion::{Flood, FloodWarning};
-use support::{company, guild_owning};
+use support::{create_company, create_owning_guild};
 
 use crate::support::intrusion_ddos as support;
 
 #[tokio::test]
 async fn should_warn_and_not_flood_a_network_under_crownshield() {
-    let (mut world, address, router) = company().await;
+    let (mut world, address, router) = create_company().await;
 
-    guild_owning(&mut world, &address).await;
+    create_owning_guild(&mut world, &address).await;
     world.tick(0).await.unwrap();
     world.tick(15 * SECONDS_PER_DAY).await.unwrap();
     world
@@ -35,15 +35,15 @@ async fn should_warn_and_not_flood_a_network_under_crownshield() {
 
 #[tokio::test]
 async fn should_lower_the_ranking_of_a_guild_whose_company_a_flood_took_down() {
-    let (mut world, address, router) = company().await;
+    let (mut world, address, router) = create_company().await;
 
-    guild_owning(&mut world, &address).await;
+    create_owning_guild(&mut world, &address).await;
 
-    let before = world
+    let points_before = world
         .modules
         .guilds
         .guilds
-        .guild_leaderboard()
+        .compute_guild_leaderboard()
         .await
         .unwrap()[0]
         .total_points;
@@ -52,7 +52,7 @@ async fn should_lower_the_ranking_of_a_guild_whose_company_a_flood_took_down() {
         .core
         .networks
         .settings
-        .net_speed(router)
+        .read_net_speed(router)
         .await
         .unwrap()
         .unwrap();
@@ -61,12 +61,12 @@ async fn should_lower_the_ranking_of_a_guild_whose_company_a_flood_took_down() {
         .core
         .networks
         .routers
-        .router(router)
+        .find_router(router)
         .await
         .unwrap()
         .unwrap()
         .network;
-    let threshold = flood_reboot_threshold(
+    let threshold = calculate_flood_reboot_threshold(
         net_speed,
         world
             .modules
@@ -94,15 +94,18 @@ async fn should_lower_the_ranking_of_a_guild_whose_company_a_flood_took_down() {
         .flood_from(router.computer(), world.handle.player())
         .await
         .unwrap();
-    let after = world
+    let points_after = world
         .modules
         .guilds
         .guilds
-        .guild_leaderboard()
+        .compute_guild_leaderboard()
         .await
         .unwrap()[0]
         .total_points;
 
     assert_eq!(attempt.flood, Flood::Reboot);
-    assert!(after < before, "{before} -> {after}");
+    assert!(
+        points_after < points_before,
+        "{points_before} -> {points_after}"
+    );
 }

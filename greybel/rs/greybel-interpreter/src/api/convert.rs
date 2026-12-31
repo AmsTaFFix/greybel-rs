@@ -2,10 +2,10 @@ use std::hash::BuildHasher;
 use std::ops::DerefMut;
 use std::rc::Rc;
 
+use duplex_scheduler::Clock;
 use greybel_io::{Stdin, Stdout};
 use greybel_symbols::types::{FUNCTION, LIST, MAP, NUMBER, STRING};
 use indexmap::IndexMap;
-use scheduler::Clock;
 
 use crate::error::RuntimeError;
 use crate::value::{Function, Heap, ItemsMut, List, Map, Value, ValueMap};

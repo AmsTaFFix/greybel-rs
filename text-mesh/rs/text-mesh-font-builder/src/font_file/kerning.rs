@@ -6,7 +6,7 @@ use ttf_parser::kern::Format;
 use super::FontFile;
 
 impl FontFile<'_> {
-    /// Sums `kern` adjustments for glyph pairs in font units using TMP Font Asset Creator behavior; ignores GPOS.
+    /// Ignores GPOS, as TMP Font Asset Creator does.
     #[must_use]
     pub fn kerning(&self, glyphs: &BTreeSet<u16>) -> BTreeMap<(u16, u16), i64> {
         let mut pairs = BTreeMap::new();

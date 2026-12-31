@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::{device, is_throttled, use_camera};
+use super::{find_device, is_throttled, use_camera};
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::TrafficNetLocateVehicle;
@@ -15,7 +15,7 @@ pub fn locate_vehicle(
     let (Some(plate), Some(password)) = (license_plate.as_str(), password.as_str()) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
-    let Some(traffic) = device(vm, this, "locate_vehicle") else {
+    let Some(traffic) = find_device(vm, this, "locate_vehicle") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = TrafficNetLocateVehicle {

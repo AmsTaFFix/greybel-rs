@@ -1,13 +1,11 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::address;
+use super::find_address;
 use crate::error::IntrinsicError;
 use crate::game::client::object::ComputerAddress;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminServiceRecords;
 
-/// Returns JSON records from this computer's criminals, employees, or students SQL `service` database.
-/// Uses a game UI RPC, not a script intrinsic (`FileHelperServer.LeerFichaServerRpc`).
 #[native(method)]
 pub fn service_records(
     vm: &mut Vm,
@@ -15,7 +13,7 @@ pub fn service_records(
     service: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
     const NAME: &str = "service_records";
-    let Some(ComputerAddress { public_ip, lan_ip }) = address(vm, this, NAME) else {
+    let Some(ComputerAddress { public_ip, lan_ip }) = find_address(vm, this, NAME) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let Some(service) = service.as_str() else {

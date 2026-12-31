@@ -2,13 +2,11 @@ use greyhack_behaviour::DeviceKind;
 
 use super::ServicePlan;
 
-/// Planned computer (`LanPcInfo`): standard computer, server, camera, or smart appliance.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComputerPlan {
     pub kind: DeviceKind,
     pub local_ip: String,
-    /// Empty while a hub computer awaits a router. `0.0.0.0` marks a private-subnet gateway whose
-    /// router is not yet planned.
+    /// Empty while awaiting a router; `0.0.0.0` for a private-subnet gateway with no planned router.
     pub gateway: String,
     pub services: Vec<ServicePlan>,
 }

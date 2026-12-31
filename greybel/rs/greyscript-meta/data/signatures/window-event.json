@@ -1,0 +1,25 @@
+{
+  "type": "windowEvent",
+  "extends": "map",
+  "definitions": {
+    "type": {
+      "type": "string"
+    },
+    "id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "values": {
+      "type": {
+        "type": "map",
+        "keyType": "string",
+        "valueType": [
+          "string",
+          "number"
+        ]
+      }
+    }
+  }
+}

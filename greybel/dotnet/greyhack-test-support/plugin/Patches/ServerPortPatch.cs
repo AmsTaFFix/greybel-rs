@@ -6,17 +6,11 @@ using HarmonyLib;
 
 namespace GreyHackTestSupport.Plugin.Patches;
 
-/// <summary>
-/// Replaces the fixed single-player server port so multiple game copies can run concurrently. Both server listening
-/// (<c>ServerListener.ListenConnections</c>) and local-client connection (<c>PlayerClient.ConnectToServer</c>) use
-/// <see cref="Port"/> instead of 21200.
-/// </summary>
+/// <summary>Replaces the fixed server port so multiple game copies can run concurrently.</summary>
 public static class ServerPortPatch
 {
-    /// <summary>Hard-coded game server port.</summary>
     private const int GamePort = 21200;
 
-    /// <summary>Server port assigned to this game copy.</summary>
     public static int Port { get; set; } = GamePort;
 
     private static IEnumerable<CodeInstruction> ReplacePort(

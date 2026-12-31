@@ -1,5 +1,3 @@
-//! Tests `greybel import` through Grey Hack's message hook.
-
 use crate::support::Project;
 
 #[test]

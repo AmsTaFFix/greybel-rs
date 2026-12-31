@@ -2,7 +2,8 @@ use std::fmt::Write as _;
 
 use fancy_regex::Captures;
 
-use super::cursor::{Cursor, is_word_char};
+use super::capture::CaptureSet;
+use super::cursor::{Cursor, is_word_character};
 use super::error::{PatternError, Reason};
 use super::groups::GroupTable;
 
@@ -12,15 +13,15 @@ pub struct Replacement {
 
 enum Piece {
     Template(String),
-    Before,
-    After,
+    PreMatch,
+    PostMatch,
 }
 
 enum Substitution {
     Dollar,
     Group(usize),
-    Before,
-    After,
+    PreMatch,
+    PostMatch,
     Input,
 }
 
@@ -31,12 +32,15 @@ impl Replacement {
         let mut template = String::new();
 
         loop {
-            push_text(&mut template, cursor.take_while(|c| c != '$'));
+            push_text(
+                &mut template,
+                cursor.take_while(|character| character != '$'),
+            );
             if !cursor.consume('$') {
                 break;
             }
 
-            let substitution = substitution(&mut cursor, groups)
+            let substitution = parse_substitution(&mut cursor, groups)
                 .map_err(|reason| PatternError::new(replacement, reason))?;
             let piece = match substitution {
                 None | Some(Substitution::Dollar) => {
@@ -52,8 +56,8 @@ impl Replacement {
                     push_text(&mut template, input);
                     continue;
                 }
-                Some(Substitution::Before) => Piece::Before,
-                Some(Substitution::After) => Piece::After,
+                Some(Substitution::PreMatch) => Piece::PreMatch,
+                Some(Substitution::PostMatch) => Piece::PostMatch,
             };
 
             if !template.is_empty() {
@@ -82,17 +86,32 @@ impl Replacement {
     #[must_use]
     pub fn expand(&self, captures: &Captures<'_>, input: &str) -> String {
         let full_match = captures.get(0).expect("group 0 is the match");
-        let mut out = String::new();
+        let mut output = String::new();
 
         for piece in &self.pieces {
             match piece {
-                Piece::Template(template) => captures.expand(template, &mut out),
-                Piece::Before => out.push_str(&input[..full_match.start()]),
-                Piece::After => out.push_str(&input[full_match.end()..]),
+                Piece::Template(template) => captures.expand(template, &mut output),
+                Piece::PreMatch => output.push_str(&input[..full_match.start()]),
+                Piece::PostMatch => output.push_str(&input[full_match.end()..]),
             }
         }
 
-        out
+        output
+    }
+
+    pub fn expand_captures(&self, captures: &CaptureSet, input: &str) -> String {
+        let (match_start, match_end) = captures.span(0).expect("group 0 is the match");
+        let mut output = String::new();
+
+        for piece in &self.pieces {
+            match piece {
+                Piece::Template(template) => captures.expand(template, input, &mut output),
+                Piece::PreMatch => output.push_str(&input[..match_start]),
+                Piece::PostMatch => output.push_str(&input[match_end..]),
+            }
+        }
+
+        output
     }
 }
 
@@ -100,48 +119,54 @@ fn push_text(template: &mut String, text: &str) {
     template.push_str(&text.replace('$', "$$"));
 }
 
-fn substitution(
+fn parse_substitution(
     cursor: &mut Cursor<'_>,
     groups: &GroupTable,
 ) -> Result<Option<Substitution>, Reason> {
-    let start = cursor.position();
-    let braced = cursor.peek() == Some('{') && cursor.peek_nth(1).is_some();
+    let start_position = cursor.position();
+    let has_braces = cursor.peek() == Some('{') && cursor.peek_nth(1).is_some();
 
-    if braced {
-        cursor.bump();
+    if has_braces {
+        cursor.advance();
     }
 
     let substitution = match cursor.peek() {
-        Some(c) if c.is_ascii_digit() => {
-            let number = cursor.decimal()?;
+        Some(character) if character.is_ascii_digit() => {
+            let number = cursor.parse_decimal()?;
 
-            (!braced || cursor.consume('}'))
-                .then(|| groups.index(number))
+            (!has_braces || cursor.consume('}'))
+                .then(|| groups.find_index(number))
                 .flatten()
                 .map(Substitution::Group)
         }
-        Some(c) if braced && is_word_char(c) => {
-            let name = cursor.name();
+        Some(character) if has_braces && is_word_character(character) => {
+            let name = cursor.take_name();
 
             cursor
                 .consume('}')
-                .then(|| groups.number(name).and_then(|number| groups.index(number)))
+                .then(|| {
+                    groups
+                        .find_number(name)
+                        .and_then(|number| groups.find_index(number))
+                })
                 .flatten()
                 .map(Substitution::Group)
         }
-        Some(c) if !braced => {
-            let substitution = match c {
+        Some(character) if !has_braces => {
+            let substitution = match character {
                 '$' => Some(Substitution::Dollar),
                 '&' => Some(Substitution::Group(0)),
-                '`' => Some(Substitution::Before),
-                '\'' => Some(Substitution::After),
-                '+' => groups.index(groups.last()).map(Substitution::Group),
+                '`' => Some(Substitution::PreMatch),
+                '\'' => Some(Substitution::PostMatch),
+                '+' => groups
+                    .find_index(groups.last_number())
+                    .map(Substitution::Group),
                 '_' => Some(Substitution::Input),
                 _ => None,
             };
 
             if substitution.is_some() {
-                cursor.bump();
+                cursor.advance();
             }
 
             substitution
@@ -150,7 +175,7 @@ fn substitution(
     };
 
     if substitution.is_none() {
-        cursor.reset(start);
+        cursor.reset(start_position);
     }
 
     Ok(substitution)

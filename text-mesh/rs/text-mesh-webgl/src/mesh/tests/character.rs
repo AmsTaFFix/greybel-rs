@@ -1,8 +1,8 @@
-use crate::mesh::test_support::character;
+use crate::mesh::test_support::create_character;
 
 #[test]
 fn should_count_a_no_break_space_as_a_separator() {
-    let space = character('\u{a0}');
+    let space = create_character('\u{a0}');
 
     let separator = space.is_separator();
 
@@ -11,7 +11,7 @@ fn should_count_a_no_break_space_as_a_separator() {
 
 #[test]
 fn should_not_count_a_tab_as_a_separator_but_as_white_space() {
-    let tab = character('\t');
+    let tab = create_character('\t');
 
     let classes = (tab.is_separator(), tab.is_white_space());
 
@@ -20,7 +20,7 @@ fn should_not_count_a_tab_as_a_separator_but_as_white_space() {
 
 #[test]
 fn should_not_count_a_zero_width_space_as_white_space() {
-    let zero_width = character('\u{200b}');
+    let zero_width = create_character('\u{200b}');
 
     let white_space = zero_width.is_white_space();
 

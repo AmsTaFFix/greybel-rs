@@ -5,10 +5,6 @@ use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminCreateGuild;
 
-/// Creates guild `name` that has company shares under bank account `bank_account`, with `total_exp` experience and
-/// `investment_perks` investment licences and `admin_restore_perks` Admin Restore perks (none when omitted), and the
-/// player as a member when `join` is not 0. Guilds are made in the
-/// game's interface only. Returns true or the failure text. Not available in Grey Hack scripts.
 #[native(method)]
 #[allow(clippy::too_many_arguments)]
 pub fn create_guild(
@@ -52,6 +48,6 @@ pub fn create_guild(
     Ok(respond(
         vm,
         server(vm)?.send_admin_create_guild(&message),
-        |_, outcome| outcome.response(NAME),
+        |_, outcome| outcome.into_value(NAME),
     ))
 }

@@ -1,5 +1,3 @@
-//! `wallet` balance, PIN, and market intrinsics.
-
 use std::ops::ControlFlow;
 
 use greybel_interpreter::{Native, Value, Vm};
@@ -8,7 +6,7 @@ use greyhack_behaviour::check_wallet_password;
 use crate::error::IntrinsicError;
 use crate::game::client::check::{Proceed, stop};
 use crate::game::client::object::{GameObject, Kind};
-use crate::game::client::receiver::receiver;
+use crate::game::client::receiver::find_receiver;
 use crate::game::client::server::refuse;
 use crate::game::client::{object, receiver};
 use crate::protocol::ObjectId;
@@ -51,17 +49,14 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ("reset_password", &reset_password::reset_password::NATIVE),
 ];
 
-/// Constructs the wallet object for server-issued `id`.
 pub(crate) fn create(vm: &mut Vm, id: ObjectId) -> Result<Value, IntrinsicError> {
-    object::create_of(vm, Kind::Wallet, GameObject::Wallet, id)
+    object::create_from_id(vm, Kind::Wallet, GameObject::Wallet, id)
 }
 
-/// Returns the server identity of wallet object `this`.
-fn wallet_id(vm: &Vm, this: &Value) -> Option<ObjectId> {
-    receiver::<receiver::Wallet>(vm, this).map(|wallet| wallet.reference())
+fn find_wallet_id(vm: &Vm, this: &Value) -> Option<ObjectId> {
+    find_receiver::<receiver::Wallet>(vm, this).map(|wallet| wallet.reference())
 }
 
-/// Order arguments of `buy_coin` and `sell_coin`, with amount and price truncated to integers.
 struct Order<'a> {
     wallet: ObjectId,
     coin: &'a str,
@@ -70,8 +65,7 @@ struct Order<'a> {
     subwallet: &'a str,
 }
 
-/// Runs the checks `WalletIntrinsics.buy_coin` and `sell_coin` share, in the game's order.
-fn order<'a>(
+fn parse_order<'a>(
     vm: &Vm,
     this: &Value,
     intrinsic: &'static str,
@@ -80,7 +74,7 @@ fn order<'a>(
     price: &Value,
     subwallet: &'a Value,
 ) -> Result<Proceed<Order<'a>>, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Err(IntrinsicError::InvalidArguments(intrinsic));
     }
 
@@ -92,7 +86,7 @@ fn order<'a>(
     ) else {
         return Err(IntrinsicError::InvalidArguments(intrinsic));
     };
-    let Some(wallet) = wallet_id(vm, this) else {
+    let Some(wallet) = find_wallet_id(vm, this) else {
         return Ok(stop(Value::Null));
     };
 
@@ -111,8 +105,9 @@ fn order<'a>(
     }))
 }
 
-/// Reads the new password and runs the rule checks `WalletIntrinsics.reset_password` and `CoinIntrinsics.reset_password` share.
-pub(super) fn reset_password_argument(password: &Value) -> Result<Proceed<&str>, IntrinsicError> {
+pub(super) fn validate_password_argument(
+    password: &Value,
+) -> Result<Proceed<&str>, IntrinsicError> {
     let Some(password) = password.as_str() else {
         return Ok(stop(Value::Null));
     };

@@ -1,34 +1,33 @@
-//! Full library entities loaded through core's file-to-library identity links.
-
 use greyhack_behaviour::LibraryKind;
-use greyhack_world_core::{ComputerId, LibraryId, LibraryVersionService, Node, Result, WorldRef};
+use greyhack_world_core::{
+    ComputerId, LibraryId, LibraryVersionService, NetworkId, Node, Result, WorldRef,
+};
 use greyhack_world_effects::BoxFuture;
 
 use crate::Library;
 
-/// Library-domain lookups that add zones and weaknesses to core's library identities.
-impl Generator {
+impl LibraryFileService {
     pub async fn full_file_library(
         &self,
         computer: ComputerId,
         path: &str,
         follow: bool,
     ) -> Result<Option<Library>> {
-        match self.files.lookup.file(computer, path, follow).await? {
+        match self.files.lookup.find_file(computer, path, follow).await? {
             Some(node) => self.full_library_of(&node).await,
             None => Ok(None),
         }
     }
 
     pub async fn latest_full_library(&self, kind: LibraryKind) -> Result<Option<Library>> {
-        match self.files.latest_library(kind).await? {
+        match self.files.find_latest_library(kind).await? {
             Some(library) => self.libraries.library(library).await,
             None => Ok(None),
         }
     }
 
     pub async fn full_library_of(&self, node: &Node) -> Result<Option<Library>> {
-        match self.files.node_library(node.id).await? {
+        match self.files.find_node_library(node.id).await? {
             Some(library) => self.libraries.library(library).await,
             None => Ok(None),
         }
@@ -40,7 +39,7 @@ impl Generator {
         path: &str,
         version: &str,
     ) -> Result<bool> {
-        let Some(node) = self.files.lookup.file(computer, path, false).await? else {
+        let Some(node) = self.files.lookup.find_file(computer, path, false).await? else {
             return Ok(false);
         };
         let Some(mut library) = self.full_library_of(&node).await? else {
@@ -59,7 +58,7 @@ impl Generator {
         self.files
             .changes
             .add_node_with(folder, node, async move |library| {
-                libraries.library_id(library).await
+                libraries.find_or_create_library_id(library).await
             })
             .await
     }
@@ -67,10 +66,10 @@ impl Generator {
     pub async fn set_full_library_of(&self, node: &Node, library: Option<&Library>) -> Result<()> {
         let library = match library {
             Some(library) => {
-                let id = self.libraries.library_id(library).await?;
+                let id = self.libraries.find_or_create_library_id(library).await?;
 
                 self.files
-                    .library_row(library.kind, &library.version)
+                    .resolve_library_row(library.kind, &library.version)
                     .await?;
 
                 Some(id)
@@ -82,13 +81,12 @@ impl Generator {
     }
 }
 
-/// A world service with only its declared dependencies.
-pub struct Generator {
+pub struct LibraryFileService {
     pub(crate) libraries: std::rc::Rc<crate::storage::LibraryRepository>,
     pub(crate) files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
 }
 
-impl Generator {
+impl LibraryFileService {
     pub(crate) fn new(
         libraries: std::rc::Rc<crate::storage::LibraryRepository>,
         files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
@@ -97,14 +95,13 @@ impl Generator {
     }
 }
 
-impl Generator {
-    /// Stores a generated library identity and its zones for world creation.
-    pub async fn library_id(&self, library: &Library) -> Result<LibraryId> {
-        self.libraries.library_id(library).await
+impl LibraryFileService {
+    pub async fn find_or_create_library_id(&self, library: &Library) -> Result<LibraryId> {
+        self.libraries.find_or_create_library_id(library).await
     }
 }
 
-impl LibraryVersionService for Generator {
+impl LibraryVersionService for LibraryFileService {
     fn set_library_version<'a>(
         &'a self,
         _: &'a WorldRef,
@@ -113,5 +110,20 @@ impl LibraryVersionService for Generator {
         version: &'a str,
     ) -> BoxFuture<'a, Result<bool>> {
         Box::pin(async move { self.set_full_library_version(computer, path, version).await })
+    }
+
+    fn find_network_library(
+        &self,
+        network: NetworkId,
+        kind: LibraryKind,
+    ) -> BoxFuture<'_, Result<Option<LibraryId>>> {
+        Box::pin(async move {
+            Ok(self
+                .libraries
+                .network_library_choices(network)
+                .await?
+                .into_iter()
+                .find_map(|(choice, library)| (choice == kind).then_some(library)))
+        })
     }
 }

@@ -1,2 +1,24 @@
 [workspace]
 language = "rust"
+
+[tasks.assets]
+suite = "generate"
+cwd = "greybel-vs-assets"
+run = "cargo nextest run -p greybel-vs-assets --no-tests=pass"
+env = { UPDATE_TS = "1" }
+
+[tasks.toolchain]
+suite = "generate"
+run = """
+set -e
+profile="${TOOLCHAIN_PROFILE:-release}"
+case "$profile" in
+  release) flag=--release ;;
+  debug) flag= ;;
+  *) echo "TOOLCHAIN_PROFILE is release or debug, not $profile" >&2; exit 1 ;;
+esac
+folder="${CARGO_TARGET_DIR:-../../target}/$profile"
+cargo build --locked $flag -p greybel-cli -p greybel-daemon -p greybel-runtime-stdio -p greybel-builder-stdio \
+  -p greybel-doctor-stdio -p greyhack-world-server -p greyhack-game-watch-stdio -p greybel-lsp-stdio
+"$folder/greybel-daemon" toolchain install --from "$folder"
+"""

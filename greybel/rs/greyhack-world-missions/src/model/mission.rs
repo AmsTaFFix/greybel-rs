@@ -2,7 +2,7 @@ use greyhack_behaviour::MissionKind;
 
 use super::{ComputerMission, PreGenNpc};
 
-/// `MissionConfig.Mission`: what a group of networks requests of the world, whatever its kind.
+/// Grey Hack `MissionConfig.Mission`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mission {
     pub kind: MissionKind,
@@ -33,8 +33,7 @@ impl Default for Mission {
 }
 
 impl Mission {
-    /// `MissionGen.SplitMission`: the part of each network of the chain, whose computers are those with its network
-    /// index.
+    /// Grey Hack `MissionGen.SplitMission`.
     pub fn split(&self) -> Vec<Self> {
         let mut parts = Vec::new();
         let mut tail = self.computers.clone();
@@ -49,7 +48,6 @@ impl Mission {
             };
             let mut index = tail.len();
 
-            // The game walks the computers backwards and reverses what it took.
             while index > 0 {
                 index -= 1;
 

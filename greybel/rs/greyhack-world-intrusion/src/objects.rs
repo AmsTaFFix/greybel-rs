@@ -1,5 +1,3 @@
-//! Cryptography script-object handles and typed object-table access.
-
 use std::any::Any;
 
 use greyhack_world_core::{Access, ComputerId, WorldError};
@@ -10,7 +8,6 @@ use greyhack_world_programs::{
 
 use crate::routes::Result;
 
-/// Cryptography library accessed with `access`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CryptoHandle(pub Access);
 
@@ -18,10 +15,10 @@ impl Handle<ComputerId> for CryptoHandle {
     const CLASS: ObjectClass = ObjectClass::Crypto;
 
     fn identity(&self) -> ObjectIdentity {
-        ObjectIdentity::of(Self::CLASS, self)
+        ObjectIdentity::from_value(Self::CLASS, self)
     }
 
-    fn same_identity(&self, other: &dyn Any) -> bool {
+    fn has_same_identity(&self, other: &dyn Any) -> bool {
         other.downcast_ref::<Self>() == Some(self)
     }
 
@@ -30,9 +27,7 @@ impl Handle<ComputerId> for CryptoHandle {
     }
 }
 
-/// Typed cryptography-object lookup on a tree's object table.
 pub trait ObjectTableExt {
-    /// Returns cryptography access.
     fn crypto(&self, id: ObjectId) -> Result<Access>;
 }
 

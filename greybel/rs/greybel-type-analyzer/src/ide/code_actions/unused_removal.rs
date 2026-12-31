@@ -8,7 +8,7 @@ use crate::ide::TextEdit;
 pub(super) struct UnusedAssignmentRemoval;
 
 impl QuickFix for UnusedAssignmentRemoval {
-    fn applies(&self, kind: DiagnosticKind) -> bool {
+    fn is_applicable(&self, kind: DiagnosticKind) -> bool {
         kind == DiagnosticKind::UnusedLocal
     }
 

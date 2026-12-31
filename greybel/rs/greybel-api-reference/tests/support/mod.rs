@@ -1,26 +1,24 @@
-//! Shared helpers for `greybel-api-reference` integration tests.
-
 #![allow(dead_code)]
 
 pub mod guide;
+pub mod library;
 pub mod reader;
 pub mod reference;
 pub mod search;
-pub mod ts;
 
 use std::future::Future;
 use std::pin::Pin;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_test_support::future::poll;
-use duplex_test_support::{Memory, MemoryQueue};
+use duplex_channel::ChannelOptions;
+use duplex_client::{Client, ClientChannel};
 use greybel_api_reference::Documentation;
+use greybel_test_support::future::poll;
+use greybel_test_support::memory::{Memory, MemoryQueue};
 use reader::{Block, Overview, Reader, Reference, Render, Search, SearchResult, Section};
 
-/// In-memory reader and documentation pair with the server's future.
 pub struct Harness {
     queue: MemoryQueue,
-    pub reader: Channel<Reader, Memory>,
+    pub reader: ClientChannel<Reader, Memory>,
     serve: Pin<Box<dyn Future<Output = ()>>>,
 }
 
@@ -32,18 +30,20 @@ impl Default for Harness {
 
 impl Harness {
     pub fn new() -> Self {
-        let (reader_transport, documentation_transport, queue) = Memory::transports();
-        let serve = Box::pin(Documentation::new(&documentation_transport).serve());
-        let reader = Channel::new(&reader_transport, ChannelOptions::default());
+        let (reader_transport, documentation_transport, queue) = Memory::create_transports();
+        let documentation =
+            Documentation::new(&documentation_transport).expect("the documentation listens");
+        let reader = Client::new(&reader_transport, ChannelOptions::default())
+            .connect()
+            .expect("the reader connects");
 
         Self {
             queue,
             reader,
-            serve,
+            serve: Box::pin(documentation.serve()),
         }
     }
 
-    /// Drives `future` while delivering memory batches and polling the documentation server until it is ready.
     pub fn wait<F: Future>(&mut self, future: F) -> F::Output {
         let serve = &mut self.serve;
 
@@ -52,8 +52,7 @@ impl Harness {
         })
     }
 
-    /// Requests the reference and returns the streamed overview and sections.
-    pub fn reference(&mut self) -> (Overview, Vec<Section>) {
+    pub fn fetch_reference(&mut self) -> (Overview, Vec<Section>) {
         let mut stream = self
             .reader
             .send(&Reference {})
@@ -71,9 +70,8 @@ impl Harness {
         })
     }
 
-    /// Searches the API for `query`, excluding members with any of `excluded_tags`.
     pub fn search(&mut self, query: &str, excluded_tags: &[&str]) -> SearchResult {
-        let pending = self
+        let pending_response = self
             .reader
             .send(&Search {
                 query: query.to_owned().into(),
@@ -85,18 +83,17 @@ impl Harness {
             })
             .expect("the search is sent");
 
-        self.wait(pending).expect("the search is answered")
+        self.wait(pending_response).expect("the search is answered")
     }
 
-    /// Renders the page's `markdown`.
     pub fn render(&mut self, markdown: &str) -> Vec<Block> {
-        let pending = self
+        let pending_response = self
             .reader
             .send(&Render {
                 markdown: markdown.to_owned().into(),
             })
             .expect("the render is sent");
 
-        self.wait(pending).expect("the render is answered")
+        self.wait(pending_response).expect("the render is answered")
     }
 }

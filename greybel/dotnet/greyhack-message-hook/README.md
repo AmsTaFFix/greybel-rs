@@ -1,9 +1,11 @@
 # greyhack-message-hook
 
 BepInEx plugin that connects Greybel to Grey Hack. It listens on
-`127.0.0.1:7777` by default and provides in-game file deployments, builds,
-script contexts and debugging through the generated `protocols/greyhack`
-duplex protocol.
+`127.0.0.1:7777` by default and provides in-game deployments, builds, script
+contexts and debugging over the `protocols/greyhack` duplex protocol. In the
+game it adds a tray icon with a panel, an installer window per deploy and a run
+monitor ([Greybel's windows in the game](../../../docs/greyhack-integration.md#greybels-windows-in-the-game)),
+and the terminal extension behind `greybel:scene`.
 
 Start with the [integration guide](../../../docs/greyhack-integration.md).
 
@@ -40,7 +42,9 @@ dotnet test --solution GreyHackMessageHook.slnx
 
 Install with the [setup wizard](../../../apps/rs/greyhack-setup-wizard/README.md),
 or copy only the matching DLL to `BepInEx/plugins`. Do not ship a duplicate
-Newtonsoft.Json. The BepInEx `General.Port` setting controls the listener.
+Newtonsoft.Json. `General.Port` controls the listener, `General."File Extensions"`
+lists supported source extensions (default `src,gs,ms`), and `General.Features`
+lists enabled features (default `terminal-extension`).
 
 The game tests use the Rust client and the isolated runner:
 
@@ -50,31 +54,24 @@ cargo nextest run -p greyhack-message-hook-client --features game
 BEPINEX=6 cargo nextest run -p greyhack-message-hook-client --features game
 ```
 
-See [Game testing](../../../docs/game-testing.md) for shared-session and
-concurrency behavior.
+See [Game testing](../../../docs/game-testing.md).
 
 ## Protocol and updates
 
-The proxy converts generated messages to `NetworkMessages.RpcMessage` JSON:
-`method` plus positional `params`, read by the game with `GetParam<T>()`.
-`Converter.Encode`/`Decode`, `IsExtension` and `GetWindowPids` implement the
-mapping from protocol metadata. Builds and contexts remain notifications;
-clients correlate them using `build_id` and `context_id`.
-
-After a game update, from `greybel/dotnet` and then `greybel/rs`:
+After a game update, from `greybel/dotnet` and then the repository root:
 
 ```sh
 make contracts
 make message-hook
 make test-message-hook
 
-UPDATE_CS=1 cargo test -p greyhack-message-hook-client --test main cs::
+typeport generate
 ```
 
 The last command regenerates the proxy's C# bindings. Review
 `greybel/contracts/fingerprint.json` and `protocols/greyhack`; additions can use
-a new minor protocol version, while changed or removed messages need a major.
-The startup version warning and reflection/Harmony tests identify game changes
-that need code updates. Contract details are in
-[`greyhack-util`](../greyhack-util/README.md), and proxy behavior in
-[`greyhack-message-hook-proxy`](../greyhack-message-hook-proxy/README.md).
+a new minor protocol version, changed or removed messages need a major. The
+startup version warning and the reflection and Harmony tests point at game
+changes that need code updates. See [`greyhack-util`](../greyhack-util/README.md)
+and [`greyhack-message-hook-proxy`](../greyhack-message-hook-proxy/README.md)
+for the message format and its conversion.

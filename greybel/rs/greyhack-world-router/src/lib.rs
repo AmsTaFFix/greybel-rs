@@ -1,8 +1,5 @@
 #![deny(clippy::await_holding_refcell_ref)]
 
-//! World-protocol bindings and the transport-independent state used to route operations between a runtime
-//! and its world.
-
 mod context;
 mod cycles;
 mod operation;
@@ -11,6 +8,7 @@ mod table;
 
 pub use context::{Call, PrintQueue, RouteContext, WorldContext};
 pub use cycles::{CycleAccess, CycleDriver, CycleFuture, ErasedCycleCall, ErasedWorldCall};
+pub use duplex_channel::ResponderOf;
 pub use operation::Operation;
-pub use routes::{OperationResponse, ResponderOf};
+pub use routes::OperationResponse;
 pub use table::{Route, RouteCall, RouteFuture, RouteKind, RouteTable};

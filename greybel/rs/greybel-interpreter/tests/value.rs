@@ -1,16 +1,16 @@
-//! Tests value formatting, equality, and maps against TypeScript interpreter snapshots.
-
 use std::rc::Rc;
 
 use greybel_interpreter::value::{Key, Number};
 use greybel_interpreter::{Closure, FunctionBody, Heap, Param, Value};
 
-use crate::support::value::{Equality, abc, cyclic_maps, keys, list, map};
+use crate::support::value::{
+    Equality, create_abc_map, create_cyclic_maps, create_list, create_map, keys,
+};
 
 #[test]
 fn should_print_maps_in_insertion_order() {
     let mut heap = Heap::default();
-    let value = map(
+    let value = create_map(
         &mut heap,
         vec![
             ("was".into(), 1.0.into()),
@@ -18,9 +18,9 @@ fn should_print_maps_in_insertion_order() {
             ("bar".into(), "xxx".into()),
         ],
     );
-    let printed = heap.display(&value).to_string();
+    let display_text = heap.display(&value).to_string();
 
-    assert_eq!(printed, r#"{"was": 1, "foo": 0, "bar": "xxx"}"#);
+    assert_eq!(display_text, r#"{"was": 1, "foo": 0, "bar": "xxx"}"#);
 }
 
 #[test]
@@ -30,16 +30,16 @@ fn should_elide_nested_maps_after_two_levels() {
         ("was".into(), 1.0.into()),
         ("second".into(), 2.0.into()),
     ]);
-    let x = map(&mut heap, vec![("foo".into(), 2.0.into())]);
+    let x = create_map(&mut heap, vec![("foo".into(), 2.0.into())]);
 
     foo.set(&mut heap, x.clone(), Value::Map(foo));
 
-    let printed = heap
+    let display_text = heap
         .display(&foo.get(&heap, &x).cloned().expect("set"))
         .to_string();
 
     assert_eq!(
-        printed,
+        display_text,
         r#"{"was": 1, "second": 2, {"foo": 2}: {"was": 1, "second": 2, {"foo": 2}: {"was": 1, "second": 2, {...}: {...}}}}"#
     );
 }
@@ -47,20 +47,20 @@ fn should_elide_nested_maps_after_two_levels() {
 #[test]
 fn should_print_nested_lists() {
     let mut heap = Heap::default();
-    let inner = list(&mut heap, vec!["a".into(), Value::Null]);
-    let value = list(&mut heap, vec![1.0.into(), 0.5.into(), inner]);
-    let printed = heap.display(&value).to_string();
+    let inner = create_list(&mut heap, vec!["a".into(), Value::Null]);
+    let value = create_list(&mut heap, vec![1.0.into(), 0.5.into(), inner]);
+    let display_text = heap.display(&value).to_string();
 
-    assert_eq!(printed, r#"[1, 0.5, ["a", null]]"#);
+    assert_eq!(display_text, r#"[1, 0.5, ["a", null]]"#);
 }
 
 #[test]
 fn should_print_strings_without_quotes() {
     let heap = Heap::default();
     let value: Value = "plain".into();
-    let printed = heap.display(&value).to_string();
+    let display_text = heap.display(&value).to_string();
 
-    assert_eq!(printed, "plain");
+    assert_eq!(display_text, "plain");
 }
 
 #[test]
@@ -87,12 +87,13 @@ fn should_print_the_parameters_of_functions() {
         body: FunctionBody::Native {
             call: Rc::new(|_, _| Ok(Value::Null.into())),
             label: None,
+            profile_label: None,
         },
         outer: None,
     });
-    let printed = heap.display(&Value::Function(id)).to_string();
+    let display_text = heap.display(&Value::Function(id)).to_string();
 
-    assert_eq!(printed, r#"FUNCTION(self, delimiter=",")"#);
+    assert_eq!(display_text, r#"FUNCTION(self, delimiter=",")"#);
 }
 
 #[test]
@@ -103,7 +104,7 @@ fn should_compare_lists_deeply() {
         list_b: b,
         ..
     } = Equality::default();
-    let equal = heap.equal(&a, &b);
+    let equal = heap.is_equal(&a, &b);
 
     assert!(equal);
 }
@@ -116,7 +117,7 @@ fn should_tell_lists_of_other_items_apart() {
         list_c: c,
         ..
     } = Equality::default();
-    let equal = heap.equal(&a, &c);
+    let equal = heap.is_equal(&a, &c);
 
     assert!(!equal);
 }
@@ -142,9 +143,9 @@ fn should_find_an_entry_by_an_equal_list_key() {
         table,
         ..
     } = Equality::default();
-    let found = table.get(&heap, &b).map(|v| heap.display(v).to_string());
+    let entry = table.get(&heap, &b).map(|v| heap.display(v).to_string());
 
-    assert_eq!(found, Some("test".to_owned()));
+    assert_eq!(entry, Some("test".to_owned()));
 }
 
 #[test]
@@ -155,7 +156,7 @@ fn should_compare_maps_regardless_of_order() {
         map_y: y,
         ..
     } = Equality::default();
-    let equal = heap.equal(&x, &y);
+    let equal = heap.is_equal(&x, &y);
 
     assert!(equal, "order doesn't matter");
 }
@@ -176,7 +177,7 @@ fn should_hash_equal_maps_alike() {
 #[test]
 fn should_tell_a_map_from_null() {
     let Equality { heap, map_x: x, .. } = Equality::default();
-    let equal = heap.equal(&x, &Value::Null);
+    let equal = heap.is_equal(&x, &Value::Null);
 
     assert!(!equal);
 }
@@ -185,22 +186,22 @@ fn should_tell_a_map_from_null() {
 fn should_compare_one_equal_to_true() {
     let Equality { heap, .. } = Equality::default();
     let one: Value = 1.0.into();
-    let equal = heap.equal(&one, &Value::TRUE);
+    let equal = heap.is_equal(&one, &Value::TRUE);
 
     assert!(equal);
 }
 
 #[test]
 fn should_compare_cyclic_maps() {
-    let (heap, a, b) = cyclic_maps();
-    let equal = heap.equal(&Value::Map(a), &Value::Map(b));
+    let (heap, a, b) = create_cyclic_maps();
+    let equal = heap.is_equal(&Value::Map(a), &Value::Map(b));
 
     assert!(equal);
 }
 
 #[test]
 fn should_hash_cyclic_maps_alike() {
-    let (heap, a, b) = cyclic_maps();
+    let (heap, a, b) = create_cyclic_maps();
     let hashes = (heap.key_hash(&Value::Map(a)), heap.key_hash(&Value::Map(b)));
 
     assert_eq!(hashes.0, hashes.1);
@@ -240,9 +241,9 @@ fn should_find_entries_by_str() {
         (1.0.into(), 2.0.into()),
         ("".into(), 3.0.into()),
     ]);
-    let found = ["a", "1", "", "b"].map(|key| id.get_str(&heap, key).map(Value::to_number));
+    let values = ["a", "1", "", "b"].map(|key| id.get_str(&heap, key).map(Value::to_number));
 
-    assert_eq!(found, [Some(1.0), None, Some(3.0), None]);
+    assert_eq!(values, [Some(1.0), None, Some(3.0), None]);
 }
 
 #[test]
@@ -258,7 +259,7 @@ fn should_drop_a_removed_key() {
 #[test]
 fn should_tell_truthy_values() {
     let mut heap = Heap::default();
-    let empty = list(&mut heap, Vec::new());
+    let empty = create_list(&mut heap, Vec::new());
     let values = [empty, Value::Null, "".into(), 0.1.into()];
     let truthy = values.map(|value| heap.is_truthy(&value));
 
@@ -268,9 +269,7 @@ fn should_tell_truthy_values() {
     assert!(truthy[3]);
 }
 
-/// As C#'s `(int)` cast in the game, which keeps the low 32 bits of the 64-bit truncation: in Grey Hack
-/// `bitAnd(2147483648, 2147483648)` is `-2147483648`, `bitAnd(2^33 + 5, 3)` is `1` and `bitOr(-2147483649, 0)` is
-/// `2147483647`, `bitOr(0 / 0, 0)` is `0` and `bitOr(1e30, 0)` is `-1`.
+/// Grey Hack converts with C#'s `(int)` cast, which retains the low 32 bits of the 64-bit truncation.
 #[test]
 fn should_convert_numbers_to_ints() {
     let numbers = [
@@ -306,10 +305,35 @@ fn should_print_numbers_as_in_csharp() {
         (f64::INFINITY, "Infinity"),
         (f64::NAN, "NaN"),
     ];
-    let printed = cases.map(|(number, _)| Number::new(number).to_string());
+    let display_texts = cases.map(|(number, _)| Number::new(number).to_string());
 
-    for ((number, text), printed) in cases.into_iter().zip(printed) {
-        assert_eq!(printed, text, "{number}");
+    for ((number, text), display_text) in cases.into_iter().zip(display_texts) {
+        assert_eq!(display_text, text, "{number}");
+    }
+}
+
+/// Values verified by greybel-runtime's `number_text` game test.
+#[test]
+fn should_print_the_numbers_of_command_lines_as_grey_hack_does() {
+    let cases = [
+        (1.0 / 256.0, "0.003906"),
+        (359.994_506_835_937_5, "359.994507"),
+        (45.123_456_789, "45.123457"),
+        (0.000_001_5, "0.000002"),
+        (0.000_002_5, "0.000003"),
+        (1.000_000_5, "1.000001"),
+        (100.000_000_4, "100.0"),
+        (0.123_456_5, "0.123457"),
+        (8_388_607.996_093_75, "8388607.996094"),
+        (0.000_000_1, "1.000000E-07"),
+        (-0.000_000_4, "-4.000000E-07"),
+        (0.000_000_953_674_316_406_25, "9.536743E-07"),
+        (-98_765_432_109.25, "-9.876543E+010"),
+        (1e15 + 0.5, "1.000000E+015"),
+    ];
+
+    for (number, text) in cases {
+        assert_eq!(Number::new(number).to_string(), text, "{number}");
     }
 }
 
@@ -317,18 +341,18 @@ fn should_print_numbers_as_in_csharp() {
 #[test]
 fn should_compute_the_hash_codes_the_game_computes() {
     let mut heap = Heap::default();
-    let names = list(&mut heap, vec!["foo".into(), "bar".into()]);
-    let counts = map(
+    let names = create_list(&mut heap, vec!["foo".into(), "bar".into()]);
+    let counts = create_map(
         &mut heap,
         vec![("foo".into(), 2.0.into()), ("bar".into(), 0.0.into())],
     );
-    let inner = map(
+    let inner = create_map(
         &mut heap,
         vec![("myTest".into(), 0.0.into()), (1.0.into(), 2.0.into())],
     );
-    let outer = map(&mut heap, vec![(inner, 1.0.into())]);
-    let with_null = list(&mut heap, vec![Value::Null, 1.0.into()]);
-    let null_key = map(&mut heap, vec![(Value::Null, Value::Null)]);
+    let outer = create_map(&mut heap, vec![(inner, 1.0.into())]);
+    let with_null = create_list(&mut heap, vec![Value::Null, 1.0.into()]);
+    let null_key = create_map(&mut heap, vec![(Value::Null, Value::Null)]);
     let id = heap.add_list(Vec::new());
 
     id.items_mut(&mut heap)
@@ -358,10 +382,10 @@ fn should_compute_the_hash_codes_the_game_computes() {
     assert_eq!(hashes[8], 372_029_399);
 }
 
-/// The game's `Dictionary` reuses a removed key's slot (the last freed first); expected orders come from `ValMap` on Grey Hack's runtime.
+/// Grey Hack's `Dictionary` reuses removed slots in last-freed-first order.
 #[test]
 fn should_reuse_a_removed_keys_slot_like_the_game() {
-    let (mut heap, map) = abc();
+    let (mut heap, map) = create_abc_map();
 
     map.remove(&mut heap, &"a".into());
     map.set(&mut heap, "d".into(), 1.0.into());
@@ -370,7 +394,7 @@ fn should_reuse_a_removed_keys_slot_like_the_game() {
 
 #[test]
 fn should_leave_no_entries_in_the_slots_of_removed_keys() {
-    let (mut heap, map) = abc();
+    let (mut heap, map) = create_abc_map();
 
     map.remove(&mut heap, &"a".into());
     map.set(&mut heap, "d".into(), 1.0.into());
@@ -384,7 +408,7 @@ fn should_leave_no_entries_in_the_slots_of_removed_keys() {
 
 #[test]
 fn should_reuse_the_last_freed_slot_first_like_the_game() {
-    let (mut heap, map) = abc();
+    let (mut heap, map) = create_abc_map();
 
     map.remove(&mut heap, &"a".into());
     map.set(&mut heap, "d".into(), 1.0.into());
@@ -405,7 +429,7 @@ fn should_reuse_the_last_freed_slot_first_like_the_game() {
 
 #[test]
 fn should_hash_a_map_with_reused_slots_like_the_game() {
-    let (mut heap, map) = abc();
+    let (mut heap, map) = create_abc_map();
 
     map.remove(&mut heap, &"a".into());
     map.set(&mut heap, "d".into(), 1.0.into());

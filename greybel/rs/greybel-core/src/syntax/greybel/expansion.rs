@@ -40,15 +40,15 @@ impl ValueExpansions {
         self.blocks.contains(&id)
     }
 
-    pub(crate) fn of(nodes: &mut NodeStore, root: NodeId) -> Self {
+    pub(crate) fn from_root(nodes: &mut NodeStore, root: NodeId) -> Self {
         let mut expander = ValueExpander {
             nodes,
             expansions: Self::default(),
-            temporaries: 0,
-            names: FxHashMap::default(),
+            temporary_count: 0,
+            scope_temporaries: FxHashMap::default(),
             scope: root,
             root,
-            has_values: RefCell::default(),
+            has_values_cache: RefCell::default(),
         };
 
         expander.walk(root);
@@ -59,15 +59,15 @@ impl ValueExpansions {
 }
 
 #[derive(Debug, Clone, Copy)]
-enum Collect {
+enum CollectionTask {
     Values(NodeId, bool),
-    Ahead(NodeId, bool),
+    EvaluationOrder(NodeId, bool),
 }
 
 #[derive(Debug, Clone, Copy)]
 enum Sink {
     Temporary(usize),
-    Assign(NodeId),
+    Assignment(NodeId),
     Return,
     Discard,
 }
@@ -75,11 +75,11 @@ enum Sink {
 struct ValueExpander<'n> {
     nodes: &'n mut NodeStore,
     expansions: ValueExpansions,
-    temporaries: usize,
-    names: FxHashMap<NodeId, Vec<usize>>,
+    temporary_count: usize,
+    scope_temporaries: FxHashMap<NodeId, Vec<usize>>,
     scope: NodeId,
     root: NodeId,
-    has_values: RefCell<FxHashMap<NodeId, bool>>,
+    has_values_cache: RefCell<FxHashMap<NodeId, bool>>,
 }
 
 impl ValueExpander<'_> {
@@ -92,7 +92,7 @@ impl ValueExpander<'_> {
     fn children(&self, id: NodeId) -> Vec<NodeId> {
         let mut children = Vec::new();
 
-        self.nodes.for_each_child(id, |child| children.push(child));
+        self.nodes.visit_children(id, |child| children.push(child));
 
         children
     }
@@ -109,7 +109,7 @@ impl ValueExpander<'_> {
             match step {
                 Step::Enter(node) => {
                     for statement in self.statements(node) {
-                        self.temporaries = 0;
+                        self.temporary_count = 0;
                         self.scope = self.nodes.get(statement).scope.unwrap_or(self.root);
                         self.expand_statement(statement);
                     }
@@ -117,24 +117,24 @@ impl ValueExpander<'_> {
                     steps.push(Step::Exit(node));
                     steps.extend(self.children(node).into_iter().rev().map(Step::Enter));
                 }
-                Step::Exit(node) => self.mark_shortcut_block(node),
+                Step::Exit(node) => self.mark_shorthand_block(node),
             }
         }
     }
 
-    fn mark_shortcut_block(&mut self, node: NodeId) {
+    fn mark_shorthand_block(&mut self, node: NodeId) {
         if let NodeKind::If(statement) = self.kind(node)
-            && statement.shortcut
+            && statement.shorthand
         {
             let clauses = self.nodes.list(statement.clauses).to_vec();
-            let expands = clauses.iter().any(|&clause| {
+            let has_expansion = clauses.iter().any(|&clause| {
                 self.statements(clause).iter().any(|statement| {
                     self.expansions.before.contains_key(statement)
                         || self.expansions.instead.contains_key(statement)
                 })
             });
 
-            if expands {
+            if has_expansion {
                 self.expansions.blocks.insert(node);
                 self.expansions.blocks.extend(clauses);
             }
@@ -162,7 +162,8 @@ impl ValueExpander<'_> {
                     && self.is_conditional(assignment.init)
                     && self.target_operands(assignment.variable).is_empty() =>
             {
-                let statements = self.branch(Sink::Assign(assignment.variable), assignment.init);
+                let statements =
+                    self.branch(Sink::Assignment(assignment.variable), assignment.init);
                 let list = self.nodes.push_list(&statements);
 
                 self.expansions.instead.insert(statement, list);
@@ -216,8 +217,8 @@ impl ValueExpander<'_> {
 
         let mut before = Vec::new();
 
-        for (value, plain) in values {
-            let (statements, temporary) = self.hoist(value, plain);
+        for (value, direct_read) in values {
+            let (statements, temporary) = self.hoist(value, direct_read);
 
             before.extend(statements);
             self.expansions.values.insert(value, temporary);
@@ -229,11 +230,11 @@ impl ValueExpander<'_> {
     }
 
     fn has_values(&self, node: NodeId) -> bool {
-        let mut answers = self.has_values.borrow_mut();
+        let mut cache = self.has_values_cache.borrow_mut();
         let mut steps = vec![(node, false)];
 
         while let Some((current, after_operands)) = steps.pop() {
-            if answers.contains_key(&current) {
+            if cache.contains_key(&current) {
                 continue;
             }
 
@@ -243,16 +244,16 @@ impl ValueExpander<'_> {
                 let has_value = self.is_value(current)
                     || operands
                         .iter()
-                        .any(|operand| answers.get(operand) == Some(&true));
+                        .any(|operand| cache.get(operand) == Some(&true));
 
-                answers.insert(current, has_value);
+                cache.insert(current, has_value);
             } else {
                 steps.push((current, true));
                 steps.extend(operands.into_iter().map(|operand| (operand, false)));
             }
         }
 
-        answers[&node]
+        cache[&node]
     }
 
     fn collected_operands(&self, node: NodeId) -> Vec<NodeId> {
@@ -273,8 +274,8 @@ impl ValueExpander<'_> {
 
         let mut statements = Vec::new();
 
-        for (value, plain) in values {
-            let (computation, read) = self.hoist(value, plain);
+        for (value, direct_read) in values {
+            let (computation, read) = self.hoist(value, direct_read);
 
             statements.extend(computation);
             self.expansions.values.insert(value, read);
@@ -303,7 +304,7 @@ impl ValueExpander<'_> {
         let always = self.alloc(
             Literal {
                 value: LiteralValue::Boolean(true),
-                negated: false,
+                has_negation: false,
             },
             at,
         );
@@ -331,7 +332,7 @@ impl ValueExpander<'_> {
         let first = self.alloc(
             IfClause {
                 kind: IfClauseKind::If,
-                shortcut: false,
+                shorthand: false,
                 ..clause
             },
             at,
@@ -343,7 +344,7 @@ impl ValueExpander<'_> {
         let inner_clauses = self.nodes.push_list(&inner_clauses);
         let inner = self.alloc(
             If {
-                shortcut: false,
+                shorthand: false,
                 clauses: inner_clauses,
             },
             at,
@@ -351,7 +352,7 @@ impl ValueExpander<'_> {
         let body = self.nodes.push_list(&[inner]);
         let otherwise = self.alloc(
             ElseClause {
-                shortcut: false,
+                shorthand: false,
                 body,
             },
             at,
@@ -363,7 +364,7 @@ impl ValueExpander<'_> {
         let outer_clauses = self.nodes.push_list(&outer_clauses);
         let outer = self.alloc(
             If {
-                shortcut: false,
+                shorthand: false,
                 clauses: outer_clauses,
             },
             at,
@@ -438,8 +439,8 @@ impl ValueExpander<'_> {
         }
     }
 
-    fn collect(&self, node: NodeId, plain: bool, values: &mut Vec<(NodeId, bool)>) {
-        self.run_collection(vec![Collect::Values(node, plain)], values);
+    fn collect(&self, node: NodeId, direct_read: bool, values: &mut Vec<(NodeId, bool)>) {
+        self.run_collection(vec![CollectionTask::Values(node, direct_read)], values);
     }
 
     fn collect_in_order(
@@ -453,13 +454,13 @@ impl ValueExpander<'_> {
         self.run_collection(tasks, values);
     }
 
-    fn run_collection(&self, mut tasks: Vec<Collect>, values: &mut Vec<(NodeId, bool)>) {
+    fn run_collection(&self, mut tasks: Vec<CollectionTask>, values: &mut Vec<(NodeId, bool)>) {
         while let Some(task) = tasks.pop() {
             match task {
-                Collect::Values(node, plain) => {
-                    self.collect_values(node, plain, values, &mut tasks)
+                CollectionTask::Values(node, direct_read) => {
+                    self.collect_values(node, direct_read, values, &mut tasks)
                 }
-                Collect::Ahead(node, plain) => match self.kind(node) {
+                CollectionTask::EvaluationOrder(node, direct_read) => match self.kind(node) {
                     NodeKind::Literal(_) | NodeKind::Function(_) => {}
                     NodeKind::Identifier(identifier)
                         if identifier.kind == IdentifierKind::Property => {}
@@ -470,10 +471,10 @@ impl ValueExpander<'_> {
                             children
                                 .into_iter()
                                 .rev()
-                                .map(|child| Collect::Ahead(child, false)),
+                                .map(|child| CollectionTask::EvaluationOrder(child, false)),
                         );
                     }
-                    _ => values.push((node, plain)),
+                    _ => values.push((node, direct_read)),
                 },
             }
         }
@@ -482,24 +483,24 @@ impl ValueExpander<'_> {
     fn collect_values(
         &self,
         node: NodeId,
-        plain: bool,
+        direct_read: bool,
         values: &mut Vec<(NodeId, bool)>,
-        tasks: &mut Vec<Collect>,
+        tasks: &mut Vec<CollectionTask>,
     ) {
         if self.is_value(node) {
-            values.push((node, plain));
+            values.push((node, direct_read));
 
             return;
         }
 
         match self.kind(node) {
-            NodeKind::Logical(logical) => tasks.push(Collect::Values(logical.left, false)),
+            NodeKind::Logical(logical) => tasks.push(CollectionTask::Values(logical.left, false)),
             NodeKind::Function(_) => {}
             NodeKind::Parenthesis(parenthesis) => {
-                tasks.push(Collect::Values(parenthesis.expression, plain));
+                tasks.push(CollectionTask::Values(parenthesis.expression, direct_read));
             }
             NodeKind::Unary(unary) => {
-                tasks.push(Collect::Values(
+                tasks.push(CollectionTask::Values(
                     unary.argument,
                     unary.operator == UnaryOp::AddressOf,
                 ));
@@ -518,17 +519,20 @@ impl ValueExpander<'_> {
         }
     }
 
-    fn push_in_order(&self, children: &[(NodeId, bool, bool)], tasks: &mut Vec<Collect>) {
+    fn push_in_order(&self, children: &[(NodeId, bool, bool)], tasks: &mut Vec<CollectionTask>) {
         let last = children
             .iter()
             .rposition(|&(child, ..)| self.has_values(child));
 
-        for (index, &(child, plain, ahead)) in children.iter().enumerate().rev() {
+        for (index, &(child, direct_read, preserves_order)) in children.iter().enumerate().rev() {
             tasks.push(
-                if ahead && last.is_some_and(|last| index < last) && !self.has_values(child) {
-                    Collect::Ahead(child, plain)
+                if preserves_order
+                    && last.is_some_and(|last| index < last)
+                    && !self.has_values(child)
+                {
+                    CollectionTask::EvaluationOrder(child, direct_read)
                 } else {
-                    Collect::Values(child, plain)
+                    CollectionTask::Values(child, direct_read)
                 },
             );
         }
@@ -602,7 +606,7 @@ impl ValueExpander<'_> {
         current
     }
 
-    fn hoist(&mut self, value: NodeId, plain: bool) -> (Vec<NodeId>, NodeId) {
+    fn hoist(&mut self, value: NodeId, direct_read: bool) -> (Vec<NodeId>, NodeId) {
         let at = self.nodes.get(value).span.start;
         let temporary = self.next_temporary();
         let source = if self.is_value(value) {
@@ -612,7 +616,7 @@ impl ValueExpander<'_> {
         };
         let statements = self.branch(Sink::Temporary(temporary), source);
         let read = self.temporary(temporary, at);
-        let read = if plain {
+        let read = if direct_read {
             read
         } else {
             self.address_of(read, at)
@@ -654,9 +658,9 @@ impl ValueExpander<'_> {
 
     fn ternary_if(&mut self, sink: Sink, ternary: &Ternary) -> NodeId {
         let at = self.nodes.get(ternary.condition).span.start;
-        let if_true = self.branch(sink, ternary.if_true);
-        let if_false = self.branch(sink, ternary.if_false);
-        let statement = self.if_else(ternary.condition, &if_true, Some(&if_false), at);
+        let then_branch = self.branch(sink, ternary.then_branch);
+        let else_branch = self.branch(sink, ternary.else_branch);
+        let statement = self.if_else(ternary.condition, &then_branch, Some(&else_branch), at);
 
         self.expand_statement(statement);
 
@@ -801,7 +805,7 @@ impl ValueExpander<'_> {
 
                 self.assignment(variable, value, at)
             }
-            Sink::Assign(target) => {
+            Sink::Assignment(target) => {
                 let variable = self.nodes.clone_subtree(target);
 
                 self.assignment(variable, value, at)
@@ -821,9 +825,9 @@ impl ValueExpander<'_> {
     }
 
     fn next_temporary(&mut self) -> usize {
-        let temporary = self.temporaries;
+        let temporary = self.temporary_count;
 
-        self.temporaries += 1;
+        self.temporary_count += 1;
 
         temporary
     }
@@ -833,7 +837,7 @@ impl ValueExpander<'_> {
     }
 
     fn temporary(&mut self, temporary: usize, at: u32) -> NodeId {
-        let temporaries = self.names.entry(self.scope).or_default();
+        let temporaries = self.scope_temporaries.entry(self.scope).or_default();
 
         if !temporaries.contains(&temporary) {
             temporaries.push(temporary);
@@ -893,7 +897,7 @@ impl ValueExpander<'_> {
         self.alloc(
             Literal {
                 value: LiteralValue::Nil,
-                negated: false,
+                has_negation: false,
             },
             at,
         )
@@ -910,7 +914,7 @@ impl ValueExpander<'_> {
         let mut clauses = vec![self.alloc(
             IfClause {
                 kind: IfClauseKind::If,
-                shortcut: false,
+                shorthand: false,
                 condition,
                 body,
             },
@@ -922,7 +926,7 @@ impl ValueExpander<'_> {
 
             clauses.push(self.alloc(
                 ElseClause {
-                    shortcut: false,
+                    shorthand: false,
                     body,
                 },
                 at,
@@ -933,7 +937,7 @@ impl ValueExpander<'_> {
 
         self.alloc(
             If {
-                shortcut: false,
+                shorthand: false,
                 clauses,
             },
             at,
@@ -941,8 +945,9 @@ impl ValueExpander<'_> {
     }
 
     fn register_names(&mut self) {
-        let mut scopes: Vec<(NodeId, Vec<usize>)> =
-            std::mem::take(&mut self.names).into_iter().collect();
+        let mut scopes: Vec<(NodeId, Vec<usize>)> = std::mem::take(&mut self.scope_temporaries)
+            .into_iter()
+            .collect();
 
         scopes.sort_unstable_by_key(|(scope, _)| *scope);
 

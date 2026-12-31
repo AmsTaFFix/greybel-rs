@@ -72,20 +72,21 @@ namespace TextMeshReference
 
         private static RectTransform CreateContent(RectTransform parent, FrameSpec frame)
         {
-            var go = new GameObject(
+            var contentObject = new GameObject(
                 "Content",
                 typeof(RectTransform),
                 typeof(VerticalLayoutGroup),
                 typeof(ContentSizeFitter)
             );
-            var rect = (RectTransform)go.transform;
+            var rect = (RectTransform)contentObject.transform;
             rect.SetParent(parent, false);
             rect.anchorMin = new Vector2(0f, 1f);
             rect.anchorMax = new Vector2(1f, 1f);
             rect.pivot = new Vector2(0f, 1f);
             rect.anchoredPosition = Vector2.zero;
-            rect.sizeDelta = Vector2.zero;
-            var layout = go.GetComponent<VerticalLayoutGroup>();
+            // Grey Hack's list viewport gives up this width to the vertical scrollbar.
+            rect.sizeDelta = new Vector2(-frame.viewportInset, 0f);
+            var layout = contentObject.GetComponent<VerticalLayoutGroup>();
             var padding = Mathf.RoundToInt(frame.padding);
             layout.padding = new RectOffset(padding, padding, padding, padding);
             layout.spacing = frame.itemGap;
@@ -94,7 +95,7 @@ namespace TextMeshReference
             layout.childControlHeight = true;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
-            go.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter
+            contentObject.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter
                 .FitMode
                 .PreferredSize;
             return rect;
@@ -102,15 +103,15 @@ namespace TextMeshReference
 
         private TextMeshProUGUI AddLine(string line)
         {
-            var go = new GameObject(
+            var lineObject = new GameObject(
                 "PrototypeTMP",
                 typeof(RectTransform),
                 typeof(CanvasRenderer),
                 typeof(LayoutElement)
             );
-            go.transform.SetParent(content, false);
-            go.GetComponent<LayoutElement>().minHeight = frame.itemMinHeight;
-            var text = go.AddComponent<TextMeshProUGUI>();
+            lineObject.transform.SetParent(content, false);
+            lineObject.GetComponent<LayoutElement>().minHeight = frame.itemMinHeight;
+            var text = lineObject.AddComponent<TextMeshProUGUI>();
             text.font = font;
             text.spriteAsset = sprites;
             text.fontSize = settings.fontSize;

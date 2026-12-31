@@ -1,6 +1,6 @@
 [package]
 name = "greyhack-terminal-text"
-description = "Grey Hack rich-text to ANSI and plain text using text-mesh assets, with a duplex terminal renderer"
+description = "Grey Hack rich text as ANSI or plain text, the terminal view and its layout, a report of its styles, layout and tags, and PNG images of it (feature image); with a duplex terminal renderer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,18 +11,35 @@ autotests = false
 [lib]
 doctest = false
 
+[features]
+image = ["dep:greybel-scene-render", "dep:text-mesh-raster"]
+
 [dependencies]
 duplex-core.workspace = true
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+greybel-io.workspace = true
+greybel-scene-render = { workspace = true, optional = true }
+greybel-terminal-extension.workspace = true
 greyhack-text-mesh-assets.workspace = true
 text-mesh-ansi.workspace = true
 text-mesh-core.workspace = true
 text-mesh-layout.workspace = true
+text-mesh-raster = { workspace = true, optional = true }
+text-mesh-webgl.workspace = true
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typedef-core.workspace = true
 
 [dev-dependencies]
-duplex-driver-stdio.workspace = true
-duplex-test-support = { workspace = true, features = ["tokio"] }
-duplex-ts.workspace = true
-greybel-test-support.workspace = true
+duplex-client.workspace = true
+png.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+duplex-client-driver-worker = { workspace = true, features = ["child"] }
+duplex-provider-driver-worker = { workspace = true, features = ["child"] }
+greybel-test-support = { workspace = true, features = ["memory"] }
 tokio = { workspace = true, features = ["rt"] }
 
 [[test]]

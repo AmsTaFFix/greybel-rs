@@ -1,8 +1,6 @@
-//! Users, ports, forwards, processes, and sessions.
-
 use greyhack_world_storage::TableSet;
 
-pub(super) const GROUP: TableSet = TableSet::new(
+pub(super) const TABLES: TableSet = TableSet::new(
     "CREATE TABLE IF NOT EXISTS computer_users (
     id            INTEGER PRIMARY KEY,
     computer_id   INTEGER NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
@@ -22,7 +20,7 @@ CREATE TABLE IF NOT EXISTS user_groups (
     UNIQUE (user_id, name)
 );
 
--- a service's port; its version is its library's
+-- the port version is its library's
 CREATE TABLE IF NOT EXISTS computer_ports (
     id          INTEGER PRIMARY KEY,
     computer_id INTEGER NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
@@ -35,7 +33,6 @@ CREATE TABLE IF NOT EXISTS computer_ports (
 );
 CREATE INDEX IF NOT EXISTS computer_ports_service ON computer_ports (computer_id, service);
 
--- a router's public port forwarded to a device's port
 CREATE TABLE IF NOT EXISTS port_forwards (
     router_id INTEGER NOT NULL REFERENCES routers(computer_id) ON DELETE CASCADE,
     number    INTEGER NOT NULL,

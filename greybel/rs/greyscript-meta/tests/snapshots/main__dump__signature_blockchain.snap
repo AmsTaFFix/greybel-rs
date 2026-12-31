@@ -1,8 +1,8 @@
 ---
 source: greyscript-meta/tests/dump.rs
-assertion_line: 10
 expression: part
 ---
+classID: blockchainLib
 definitionOrder:
   - coin_price
   - show_history
@@ -411,7 +411,7 @@ descriptionOrder:
   - delete_coin
 descriptions:
   $meta:
-    description: "A `blockchain` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB). The `classID` used for this object is `\"blockchainLib\"`."
+    description: "A `blockchain` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB)."
     example: ~
   amount_mined:
     description: "Returns a `number` representing the total amount of mined coins. In case of an error, it will return a `string` with the details. If the provided coinName is anything other than a `string`, the method will return `null`."

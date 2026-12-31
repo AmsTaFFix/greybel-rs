@@ -32,7 +32,7 @@ namespace GreyHackMessageHook
             byte[] zipArguments
         )
         {
-            var process = ContextManager.GetContextByPid(terminalPID);
+            var process = ContextRegistry.GetContextByPid(terminalPID);
 
             if (process != null)
             {
@@ -89,7 +89,7 @@ namespace GreyHackMessageHook
                 {
                     try
                     {
-                        Logger.Log("PlayerClientEx - Received message: " + line);
+                        Logger.LogMessage("PlayerClientEx - Received message: ", line);
                         ProcessReceivedData(RawMessage.Parse(line), playerClient);
                     }
                     catch (Exception error)
@@ -146,7 +146,50 @@ namespace GreyHackMessageHook
 
         public static void ProcessReceivedData(RawMessage raw, PlayerClient playerClient)
         {
-            if (!Proxy.Converter.IsExtension(raw, Duplex.Role.Provider))
+            Typeport.Duplex.Message message = Proxy.Decode(raw);
+            if (message is GreyHackMessageHook.Protocol.Provider.ClearScreenClientRpc clear)
+            {
+                TerminalExtension.TerminalExtensionHost.ProcessClear(clear.TerminalPid);
+            }
+
+            if (
+                message is GreyHackMessageHook.Protocol.Provider.InputSentClientRpc input
+                && (
+                    TerminalExtension.HiddenPromptTable.Process(input)
+                    || TerminalExtension.TerminalExtensionHost.ProcessPrompt(input, playerClient)
+                )
+            )
+            {
+                return;
+            }
+
+            // Sent when the VM returns to bash: the program that registered ended.
+            if (
+                message
+                is GreyHackMessageHook.Protocol.Provider.UpdateTerminalRemoteClientRpc status
+            )
+            {
+                TerminalExtension.TerminalExtensionHost.EndProgram(status.WindowPid);
+            }
+
+            if (
+                message is GreyHackMessageHook.Protocol.Provider.PrintSentClientRpc deployPrint
+                && DeployRegistry.ProcessPrint(deployPrint, playerClient)
+            )
+            {
+                return;
+            }
+
+            if (
+                message is GreyHackMessageHook.Protocol.Provider.PrintSentClientRpc print
+                && TerminalExtension.TerminalExtensionHost.ProcessPrint(print, playerClient)
+            )
+            {
+                Proxy.Deliver(message);
+                return;
+            }
+
+            if (!Proxy.Converter.IsExtension(raw, Typeport.Duplex.Role.Provider))
             {
                 MessageClient gameMessage = raw.ToGameMessage<MessageClient>();
                 ThreadingHelper.Instance.StartSyncInvoke(() =>
@@ -158,7 +201,10 @@ namespace GreyHackMessageHook
                 });
             }
 
-            Proxy.ProcessReceivedData(raw);
+            if (message != null)
+            {
+                Proxy.Deliver(message);
+            }
         }
     }
 }

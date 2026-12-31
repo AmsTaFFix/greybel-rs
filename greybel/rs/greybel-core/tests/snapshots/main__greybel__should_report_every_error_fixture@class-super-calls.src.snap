@@ -1,0 +1,114 @@
+---
+source: greybel-core/tests/greybel.rs
+expression: rendered
+input_file: greybel-core/tests/fixtures/greybel/errors/class-super-calls.src
+---
+--- strict
+10:13 - 10:30 UnexpectedToken(2001): in a class with instance fields, call 'super.constructor' once, as a statement of the constructor; the fields are assigned after that call
+--- tree
+Chunk[1:1-38:1][
+	ClassStatement[1:1-6:10][
+		AssignmentStatement[1:1-1:11][Identifier[1:7-1:11][Base] = MapConstructor[1:1-1:1][]]
+		AssignmentStatement[1:1-1:1][MemberExpression[1:1-1:1][Identifier[1:7-1:11][Base].Identifier[1:1-1:1][__classID]] = Literal[1:7-1:11][Base]]
+		AssignmentStatement[3:2-5:14][MemberExpression[3:2-3:13][Identifier[1:7-1:11][Base].Identifier[3:2-3:13][constructor]] = Function[3:13-5:14][Identifier[3:14-3:15][x] =>
+			IfStatement[3:13-3:13][
+				IfShorthandClause[3:13-3:13][MemberExpression[3:13-3:13][Identifier[3:13-3:13][self].Identifier[3:13-3:13][__classID]]
+					AssignmentStatement[3:13-3:13][MemberExpression[3:13-3:13][Identifier[3:13-3:13][self].Identifier[3:13-3:13][classID]] = MemberExpression[3:13-3:13][Identifier[3:13-3:13][self].Identifier[3:13-3:13][__classID]]]
+				]
+			]
+			AssignmentStatement[2:2-2:15][MemberExpression[2:2-2:6][Identifier[3:13-3:13][self].Identifier[2:2-2:6][kind]] = Literal[2:9-2:15][base]]
+			AssignmentStatement[4:3-4:13][MemberExpression[4:3-4:9][Identifier[4:3-4:7][self].Identifier[4:8-4:9][x]] = Identifier[4:12-4:13][x]]
+			ReturnStatement[5:14-5:14][Identifier[5:14-5:14][self]]
+		]]
+		AssignmentStatement[6:1-6:1][MemberExpression[6:1-6:1][Identifier[1:7-1:11][Base].Identifier[1:7-1:7][create]] = Function[6:1-6:1][Identifier[3:14-3:15][x] =>
+			ReturnStatement[6:1-6:1][CallExpression[6:1-6:1][MemberExpression[6:1-6:1][UnaryExpression[6:1-6:1][new Identifier[6:1-6:1][self]].Identifier[6:1-6:1][constructor]](UnaryExpression[3:14-3:15][@ Identifier[3:14-3:15][x]])]]
+		]]
+	]
+	ClassStatement[7:1-12:10][
+		AssignmentStatement[7:1-7:26][Identifier[7:7-7:13][Nested] = UnaryExpression[7:22-7:26][new Identifier[7:22-7:26][Base]]]
+		AssignmentStatement[7:1-7:1][MemberExpression[7:1-7:1][Identifier[7:7-7:13][Nested].Identifier[7:1-7:1][__classID]] = Literal[7:7-7:13][Nested]]
+		AssignmentStatement[9:2-11:14][MemberExpression[9:2-9:13][Identifier[7:7-7:13][Nested].Identifier[9:2-9:13][constructor]] = Function[9:13-11:14][Identifier[9:14-9:15][x] =>
+			IfStatement[9:13-9:13][
+				IfShorthandClause[9:13-9:13][MemberExpression[9:13-9:13][Identifier[9:13-9:13][self].Identifier[9:13-9:13][__classID]]
+					AssignmentStatement[9:13-9:13][MemberExpression[9:13-9:13][Identifier[9:13-9:13][self].Identifier[9:13-9:13][classID]] = MemberExpression[9:13-9:13][Identifier[9:13-9:13][self].Identifier[9:13-9:13][__classID]]]
+				]
+			]
+			AssignmentStatement[8:2-8:17][MemberExpression[8:2-8:6][Identifier[9:13-9:13][self].Identifier[8:2-8:6][kind]] = Literal[8:9-8:17][nested]]
+			IfStatement[10:3-10:33][
+				IfShorthandClause[10:3-10:33][Identifier[10:6-10:7][x]
+					CallExpression[10:13-10:33][MemberExpression[10:13-10:30][Identifier[10:13-10:18][super].Identifier[10:19-10:30][constructor]](Identifier[10:31-10:32][x])]
+				]
+			]
+			ReturnStatement[11:14-11:14][Identifier[11:14-11:14][self]]
+		]]
+		AssignmentStatement[12:1-12:1][MemberExpression[12:1-12:1][Identifier[7:7-7:13][Nested].Identifier[7:7-7:7][create]] = Function[12:1-12:1][Identifier[9:14-9:15][x] =>
+			ReturnStatement[12:1-12:1][CallExpression[12:1-12:1][MemberExpression[12:1-12:1][UnaryExpression[12:1-12:1][new Identifier[12:1-12:1][self]].Identifier[12:1-12:1][constructor]](UnaryExpression[9:14-9:15][@ Identifier[9:14-9:15][x]])]]
+		]]
+	]
+	ClassStatement[13:1-22:10][
+		AssignmentStatement[13:1-13:25][Identifier[13:7-13:12][Twice] = UnaryExpression[13:21-13:25][new Identifier[13:21-13:25][Base]]]
+		AssignmentStatement[13:1-13:1][MemberExpression[13:1-13:1][Identifier[13:7-13:12][Twice].Identifier[13:1-13:1][__classID]] = Literal[13:7-13:12][Twice]]
+		AssignmentStatement[15:2-21:14][MemberExpression[15:2-15:13][Identifier[13:7-13:12][Twice].Identifier[15:2-15:13][constructor]] = Function[15:13-21:14][Identifier[15:14-15:15][x] =>
+			IfStatement[15:13-15:13][
+				IfShorthandClause[15:13-15:13][MemberExpression[15:13-15:13][Identifier[15:13-15:13][self].Identifier[15:13-15:13][__classID]]
+					AssignmentStatement[15:13-15:13][MemberExpression[15:13-15:13][Identifier[15:13-15:13][self].Identifier[15:13-15:13][classID]] = MemberExpression[15:13-15:13][Identifier[15:13-15:13][self].Identifier[15:13-15:13][__classID]]]
+				]
+			]
+			CallExpression[16:3-16:23][MemberExpression[16:3-16:20][Identifier[16:3-16:8][super].Identifier[16:9-16:20][constructor]](Identifier[16:21-16:22][x])]
+			AssignmentStatement[14:2-14:16][MemberExpression[14:2-14:6][Identifier[15:13-15:13][self].Identifier[14:2-14:6][kind]] = Literal[14:9-14:16][twice]]
+			For[17:3-19:10][Identifier[17:7-17:8][i] in CallExpression[17:12-17:20][Identifier[17:12-17:17][range](Literal[17:18-17:19][1])]
+				CallExpression[18:4-18:24][MemberExpression[18:4-18:21][Identifier[18:4-18:9][super].Identifier[18:10-18:21][constructor]](Identifier[18:22-18:23][i])]
+			]
+			CallExpression[20:3-20:23][MemberExpression[20:3-20:20][Identifier[20:3-20:8][super].Identifier[20:9-20:20][constructor]](Identifier[20:21-20:22][x])]
+			ReturnStatement[21:14-21:14][Identifier[21:14-21:14][self]]
+		]]
+		AssignmentStatement[22:1-22:1][MemberExpression[22:1-22:1][Identifier[13:7-13:12][Twice].Identifier[13:7-13:7][create]] = Function[22:1-22:1][Identifier[15:14-15:15][x] =>
+			ReturnStatement[22:1-22:1][CallExpression[22:1-22:1][MemberExpression[22:1-22:1][UnaryExpression[22:1-22:1][new Identifier[22:1-22:1][self]].Identifier[22:1-22:1][constructor]](UnaryExpression[15:14-15:15][@ Identifier[15:14-15:15][x]])]]
+		]]
+	]
+	ClassStatement[23:1-31:10][
+		AssignmentStatement[23:1-23:25][Identifier[23:7-23:12][Inner] = UnaryExpression[23:21-23:25][new Identifier[23:21-23:25][Base]]]
+		AssignmentStatement[23:1-23:1][MemberExpression[23:1-23:1][Identifier[23:7-23:12][Inner].Identifier[23:1-23:1][__classID]] = Literal[23:7-23:12][Inner]]
+		AssignmentStatement[25:2-30:14][MemberExpression[25:2-25:13][Identifier[23:7-23:12][Inner].Identifier[25:2-25:13][constructor]] = Function[25:13-30:14][Identifier[25:14-25:15][x] =>
+			IfStatement[25:13-25:13][
+				IfShorthandClause[25:13-25:13][MemberExpression[25:13-25:13][Identifier[25:13-25:13][self].Identifier[25:13-25:13][__classID]]
+					AssignmentStatement[25:13-25:13][MemberExpression[25:13-25:13][Identifier[25:13-25:13][self].Identifier[25:13-25:13][classID]] = MemberExpression[25:13-25:13][Identifier[25:13-25:13][self].Identifier[25:13-25:13][__classID]]]
+				]
+			]
+			CallExpression[26:3-26:23][MemberExpression[26:3-26:20][Identifier[26:3-26:8][super].Identifier[26:9-26:20][constructor]](Identifier[26:21-26:22][x])]
+			AssignmentStatement[24:2-24:16][MemberExpression[24:2-24:6][Identifier[25:13-25:13][self].Identifier[24:2-24:6][kind]] = Literal[24:9-24:16][inner]]
+			AssignmentStatement[27:3-29:15][MemberExpression[27:3-27:13][Identifier[27:3-27:7][self].Identifier[27:8-27:13][later]] = Function[27:16-29:15][ =>
+				ReturnStatement[28:4-28:31][CallExpression[28:11-28:31][MemberExpression[28:11-28:28][Identifier[28:11-28:16][super].Identifier[28:17-28:28][constructor]](Literal[28:29-28:30][1])]]
+			]]
+			ReturnStatement[30:14-30:14][Identifier[30:14-30:14][self]]
+		]]
+		AssignmentStatement[31:1-31:1][MemberExpression[31:1-31:1][Identifier[23:7-23:12][Inner].Identifier[23:7-23:7][create]] = Function[31:1-31:1][Identifier[25:14-25:15][x] =>
+			ReturnStatement[31:1-31:1][CallExpression[31:1-31:1][MemberExpression[31:1-31:1][UnaryExpression[31:1-31:1][new Identifier[31:1-31:1][self]].Identifier[31:1-31:1][constructor]](UnaryExpression[25:14-25:15][@ Identifier[25:14-25:15][x]])]]
+		]]
+	]
+	ClassStatement[32:1-37:10][
+		AssignmentStatement[32:1-32:26][Identifier[32:7-32:13][Static] = UnaryExpression[32:22-32:26][new Identifier[32:22-32:26][Base]]]
+		AssignmentStatement[32:1-32:1][MemberExpression[32:1-32:1][Identifier[32:7-32:13][Static].Identifier[32:1-32:1][__classID]] = Literal[32:7-32:13][Static]]
+		AssignmentStatement[33:9-33:24][MemberExpression[33:9-33:13][Identifier[32:7-32:13][Static].Identifier[33:9-33:13][kind]] = Literal[33:16-33:24][static]]
+		AssignmentStatement[34:2-36:14][MemberExpression[34:2-34:13][Identifier[32:7-32:13][Static].Identifier[34:2-34:13][constructor]] = Function[34:13-36:14][Identifier[34:14-34:15][x] =>
+			IfStatement[34:13-34:13][
+				IfShorthandClause[34:13-34:13][MemberExpression[34:13-34:13][Identifier[34:13-34:13][self].Identifier[34:13-34:13][__classID]]
+					AssignmentStatement[34:13-34:13][MemberExpression[34:13-34:13][Identifier[34:13-34:13][self].Identifier[34:13-34:13][classID]] = MemberExpression[34:13-34:13][Identifier[34:13-34:13][self].Identifier[34:13-34:13][__classID]]]
+				]
+			]
+			IfStatement[35:3-35:33][
+				IfShorthandClause[35:3-35:33][Identifier[35:6-35:7][x]
+					CallExpression[35:13-35:33][MemberExpression[35:13-35:30][Identifier[35:13-35:18][super].Identifier[35:19-35:30][constructor]](Identifier[35:31-35:32][x])]
+				]
+			]
+			ReturnStatement[36:14-36:14][Identifier[36:14-36:14][self]]
+		]]
+		AssignmentStatement[37:1-37:1][MemberExpression[37:1-37:1][Identifier[32:7-32:13][Static].Identifier[32:7-32:7][create]] = Function[37:1-37:1][Identifier[34:14-34:15][x] =>
+			ReturnStatement[37:1-37:1][CallExpression[37:1-37:1][MemberExpression[37:1-37:1][UnaryExpression[37:1-37:1][new Identifier[37:1-37:1][self]].Identifier[37:1-37:1][constructor]](UnaryExpression[34:14-34:15][@ Identifier[34:14-34:15][x]])]]
+		]]
+	]
+]
+--- errors
+10:13 - 10:30 UnexpectedToken(2001): in a class with instance fields, call 'super.constructor' once, as a statement of the constructor; the fields are assigned after that call
+18:4 - 18:21 UnexpectedToken(2001): in a class with instance fields, call 'super.constructor' once, as a statement of the constructor; the fields are assigned after that call
+20:3 - 20:20 UnexpectedToken(2001): in a class with instance fields, call 'super.constructor' once, as a statement of the constructor; the fields are assigned after that call

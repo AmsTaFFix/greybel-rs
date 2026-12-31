@@ -1,18 +1,17 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::access;
+use super::find_access;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AptClientDelRepo;
 
-/// Deletes `repository` from `sources.txt`.
 #[native(method)]
 pub fn del_repo(
     vm: &mut Vm,
     this: &Value,
     repository: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let (Some(access), Some(repository)) = (access(vm, this), repository.as_str()) else {
+    let (Some(access), Some(repository)) = (find_access(vm, this), repository.as_str()) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = AptClientDelRepo {

@@ -1,15 +1,14 @@
-//! Tests inherited, ambiguous, and post-mutation lookups.
-
 use meta_utils::{BaseType, Container, TypeLookup};
 
 use crate::support::{
-    add, inheriting_container, origin, other_described, thing_excluded, thing_included_again,
-    thing_with_size, thing_without_size,
+    add, create_container_with_size, create_container_without_size, create_described_container,
+    create_inheritance_container, create_search_excluded_container,
+    create_search_included_container, origin,
 };
 
 #[test]
 fn should_list_own_members_then_inherited() {
-    let container = inheriting_container();
+    let container = create_inheritance_container();
 
     let members: Vec<(&str, &str, Option<&str>)> = container
         .members("thing", "en")
@@ -28,7 +27,7 @@ fn should_list_own_members_then_inherited() {
 
 #[test]
 fn should_list_members_inherited_through_a_hidden_parent() {
-    let container = inheriting_container();
+    let container = create_inheritance_container();
 
     let names: Vec<&str> = container
         .members("child", "en")
@@ -40,7 +39,7 @@ fn should_list_members_inherited_through_a_hidden_parent() {
 
 #[test]
 fn should_list_no_members_of_an_unknown_type() {
-    let container = inheriting_container();
+    let container = create_inheritance_container();
 
     let count = container.members("nothing", "en").count();
 
@@ -76,7 +75,7 @@ fn should_prefer_any_among_several_origins() {
 
 #[test]
 fn should_find_no_definition_the_type_does_not_have() {
-    let container = thing_without_size();
+    let container = create_container_without_size();
 
     let definition = container.definition(&["thing"], "size", "en");
 
@@ -85,34 +84,34 @@ fn should_find_no_definition_the_type_does_not_have() {
 
 #[test]
 fn should_find_a_definition_added_by_a_later_signature() {
-    let container = thing_with_size();
+    let container = create_container_with_size();
 
-    let found = origin(container.definition(&["thing"], "size", "en"));
+    let definition_origin = origin(container.definition(&["thing"], "size", "en"));
 
-    assert_eq!(found, Some("thing"));
+    assert_eq!(definition_origin, Some("thing"));
 }
 
 #[test]
 fn should_search_a_definition_added_by_a_later_signature() {
-    let container = thing_with_size();
+    let container = create_container_with_size();
 
-    let found = container.search_definitions(&["any"], "size", "en");
+    let definitions = container.search_definitions(&["any"], "size", "en");
 
-    assert_eq!(found.len(), 1);
+    assert_eq!(definitions.len(), 1);
 }
 
 #[test]
 fn should_not_search_a_type_excluded_from_search() {
-    let container = thing_excluded();
+    let container = create_search_excluded_container();
 
-    let found = container.search_definitions(&["any"], "size", "en");
+    let definitions = container.search_definitions(&["any"], "size", "en");
 
-    assert!(found.is_empty());
+    assert!(definitions.is_empty());
 }
 
 #[test]
 fn should_find_no_definition_on_a_type_excluded_from_search() {
-    let container = thing_excluded();
+    let container = create_search_excluded_container();
 
     let definition = container.definition(&["thing"], "size", "en");
 
@@ -121,16 +120,16 @@ fn should_find_no_definition_on_a_type_excluded_from_search() {
 
 #[test]
 fn should_search_a_type_included_in_search_again() {
-    let container = thing_included_again();
+    let container = create_search_included_container();
 
-    let found = container.search_definitions(&["any"], "size", "en");
+    let definitions = container.search_definitions(&["any"], "size", "en");
 
-    assert_eq!(found.len(), 1);
+    assert_eq!(definitions.len(), 1);
 }
 
 #[test]
 fn should_list_no_members_of_a_type_with_only_descriptions() {
-    let container = other_described();
+    let container = create_described_container();
 
     let count = container.members("other", "en").count();
 
@@ -139,7 +138,7 @@ fn should_list_no_members_of_a_type_with_only_descriptions() {
 
 #[test]
 fn should_keep_the_members_of_a_type_after_other_changes() {
-    let container = other_described();
+    let container = create_described_container();
 
     let count = container.members("thing", "en").count();
 

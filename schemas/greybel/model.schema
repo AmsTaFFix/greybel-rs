@@ -1,0 +1,399 @@
+use typedef 1.0;
+
+/// The setting key below the containing struct field's `vscode_section`.
+tag vscode_setting: string on field;
+tag vscode_section: string on field;
+tag vscode_format: ListFormat on field;
+
+enum ListFormat {
+    CommaList,
+    SpaceList,
+    First,
+}
+
+/// A project's `greybel.json`; omitted settings use defaults.
+@overlay
+struct Manifest {
+    /// Address of a JSON schema an editor may read; Greybel ignores it.
+    @json_name("$schema")
+    schema?: string,
+    /// Entry files for builds and runs, relative to the project folder.
+    @vscode_setting("greybel.rootFile") @vscode_format(First)
+    entries: list<string> = [],
+    /// Source file settings, also used as greybel-lsp's `source` settings.
+    flatten source: SourceSettings,
+    build: BuildSettings = {},
+    run: RunSettings = {},
+    /// Named `build` and `run` overrides selected by CLI `--profile`, MCP tool `profile`, or greybel-vs
+    /// `greybel.profile`.
+    profiles: record<string, Profile> = {},
+}
+
+/// How Greybel reads, checks and formats source files; these fields are at the top level of `greybel.json`.
+struct SourceSettings {
+    /// Optional import extensions in resolution order; leading dots are removed.
+    @vscode_setting("greybel.fileExtensions") @vscode_format(CommaList)
+    extensions: list<string> = ["src", "gs", "ms"],
+    /// Project-relative glob for files excluded from type analysis.
+    @vscode_setting("greybel.typeAnalyzer.exclude")
+    exclude: string = "**/{node_modules,.*}/**",
+    /// Restricts syntax to Grey Hack's compiler (MiniScript 1.6.2 for MiniScript files), excluding Greybel extensions
+    /// such as `#include`, `&`, and `+=`.
+    @vscode_setting("greybel.strictMode")
+    strict_mode: bool = false,
+    /// Greybel syntax features turned on or off by name, such as `{"ternary": false}`; unlisted features are on unless
+    /// `strictMode` is set.
+    @vscode_setting("greybel.syntax")
+    syntax: record<SyntaxFeature, bool> = {},
+    /// Diagnostic levels by diagnostic code: `off` drops a diagnostic, a severity replaces its default.
+    @vscode_setting("greybel.typeAnalyzer.diagnostics")
+    diagnostics: record<DiagnosticCode, DiagnosticLevel> = {},
+    /// Formatting used by the editor and beautified builds.
+    format: Format = {},
+}
+
+/// Named overrides of the `build` and `run` settings; objects merge by key, and other values, including lists, replace
+/// the original.
+struct Profile {
+    /// Parent profile to modify instead of the base settings.
+    extends: string? = null,
+    /// Build-setting overrides for this profile.
+    @overlay build: BuildSettings? = null,
+    /// Run-setting overrides for this profile.
+    @overlay run: RunSettings? = null,
+}
+
+struct BuildSettings {
+    /// Project-relative output folder for builds.
+    output: string = "build",
+    @vscode_setting("greybel.transpiler.buildType")
+    mode: BuildMode = Default,
+    /// Output entry filename for single-file builds; empty means no name.
+    @vscode_setting("greybel.transpiler.outputFilename")
+    output_name: string? = null,
+    /// In-game folder from which the build runs.
+    @vscode_setting("greybel.transpiler.ingameDirectory")
+    ingame_directory: string = "/root/",
+    /// Compiles the build in-game and removes its source files.
+    @vscode_setting("greybel.autoCompile")
+    auto_compile: bool = true,
+    /// Preserves repeated literals during uglification.
+    @vscode_setting("greybel.transpiler.dlo")
+    disable_literals_optimization: bool = false,
+    /// Preserves names during uglification.
+    @vscode_setting("greybel.transpiler.dno")
+    disable_namespaces_optimization: bool = false,
+    /// Names excluded from uglification.
+    @vscode_setting("greybel.transpiler.excludedNamespaces")
+    excluded_namespaces: list<string> = [],
+    /// Lets Uglify's shortened names use an expanded set that includes non-ASCII characters.
+    @vscode_setting("greybel.transpiler.obfuscation")
+    obfuscation: bool = false,
+    /// How builds write strings with line breaks, which Grey Hack does not accept.
+    @vscode_setting("greybel.transpiler.multilineStrings")
+    multiline_strings: MultilineStringStyle = Replace,
+    installer: InstallerSettings = {},
+    /// Splits oversized output files into source files joined by `import_code`.
+    split: SplitSettings = {},
+    /// Project files copied unchanged into the game next to the build.
+    assets: AssetSettings = {},
+    /// PNG images the build packs into upload files next to the assets, for `greybel.upload`.
+    pack: list<PackSettings> = [],
+    deploy: DeploySettings = {},
+    /// Build-time values for `#envar`.
+    @vscode_section("greybel.transpiler")
+    variables: VariableSettings = {},
+}
+
+/// Build output mode.
+enum BuildMode {
+    /// Original formatting without comments.
+    Default,
+    /// Minified output.
+    Uglify,
+    /// Output formatted according to `format`.
+    Beautify,
+}
+
+/// How builds write a string with line breaks.
+enum MultilineStringStyle {
+    /// `"a¶b".replace("¶",char(10))` with a marker the string does not contain, or `Concatenation` when it contains
+    /// every marker.
+    Replace,
+    /// `"a"+__NL+"b"` with `__NL=char(10)`; slow for many lines, as each `+` copies the string built so far.
+    Concatenation,
+    /// `__MSTR(["a","b"])`, a function that joins the lines with `char(10)` in one pass.
+    Join,
+}
+
+/// Splitting of oversized build output into files that Grey Hack expands with `import_code`.
+struct SplitSettings {
+    /// Enables split output; each file stays within `maxChars`.
+    @vscode_setting("greybel.transpiler.split.active")
+    active: bool = false,
+    /// Maximum characters per output part, from 1,000 up to the game's limit of 160,000; cuts occur at line breaks.
+    @vscode_setting("greybel.transpiler.split.maxChars")
+    max_chars: u32(1000..=160000) = 160000,
+}
+
+/// Data files, such as maps or pictures encoded as text, that the build copies into the game unchanged; programs
+/// read them with `File(#envar ASSET_FOLDER + "path").get_content`.
+struct AssetSettings {
+    /// Project-relative glob patterns; each must match a file of at most 160,000 characters.
+    @vscode_setting("greybel.transpiler.assets.files")
+    files: list<string> = [],
+    /// Project-relative glob patterns removed from the matches of `files`.
+    @vscode_setting("greybel.transpiler.assets.exclude")
+    exclude: list<string> = [],
+    /// In-game folder the assets go to, relative to `ingameDirectory` or absolute; each asset retains its path relative
+    /// to the project within it.
+    @vscode_setting("greybel.transpiler.assets.ingameFolder")
+    ingame_folder: string = "assets",
+    /// Joins the assets into files of at most 160,000 characters instead of copying each one.
+    bundle?: AssetBundleSettings,
+}
+
+/// `build.assets.bundle`: the assets go into the game joined into files of at most 160,000 characters, filled in the
+/// order of their paths (an asset is never split), so a deploy writes and saves fewer files. Programs read an asset
+/// with `read(path)` of the generated module instead of `File`.
+struct AssetBundleSettings {
+    /// Project-relative GreyScript file the build generates: the bundle files (`FILES`), where each asset is in them
+    /// (`TABLE`) and `read(path)`, which returns the content of the asset at `path`, relative to the asset folder.
+    /// Its first line marks it as generated; a file without the mark is never replaced.
+    module: string = "assets-bundle.src",
+}
+
+/// One `build.pack` entry: PNG images as terminal-extension `Image` commands, compressed, in upload files of at most
+/// 160,000 characters that `greybel.upload` prints. The build and `greybel pack` write them next to the assets and
+/// rewrite `module`.
+struct PackSettings {
+    /// Project-relative glob patterns of PNG files; the images follow their sorted paths.
+    files: list<string>,
+    /// Project-relative text file of `RRGGBB` or `RRGGBBAA` colors separated by spaces or line breaks, as
+    /// `scene.palette` takes them; the first is palette index 0. A fully transparent pixel is the first color with
+    /// alpha `00`.
+    palette: string,
+    /// The upload file's name in the in-game asset folder; further parts are numbered before the extension, such as
+    /// `walls.2.pak`.
+    output: string,
+    /// Project-relative GreyScript file listing the upload files (`FILES`), the palette's colors as `scene.palette`
+    /// takes them (`PALETTE`), the `scene.ImagePack` that takes free image ids when the module loads (`PACK`) and its
+    /// images by path (`IMAGES`). Its first line marks it as generated; a file without the mark is never replaced.
+    module: string,
+    /// DEFLATE level, 0 (stored) to 9 (smallest).
+    level: u8(0..=9) = 6,
+}
+
+/// Installer files that recreate the build when run in-game.
+struct InstallerSettings {
+    /// Enables installer-file output.
+    @vscode_setting("greybel.transpiler.installer.active")
+    active: bool = true,
+    /// Allows installer-compiled programs to import code at runtime.
+    @vscode_setting("greybel.transpiler.installer.allowImport")
+    allow_import: bool = false,
+    /// Maximum characters per installer file, from 1,000 up to the game's limit of 160,000; longer installers are split.
+    @vscode_setting("greybel.transpiler.installer.maxChars")
+    max_chars: u32(1000..=160000) = 160000,
+}
+
+/// In-game builds performed through the message hook.
+struct DeploySettings {
+    /// Allows game-compiled programs to import code at runtime.
+    @vscode_setting("greybel.createIngame.allowImport")
+    allow_import: bool = false,
+}
+
+/// Values for `#envar` and `#if`, from `NAME=value` lines in `files` and then `values`; later entries override earlier
+/// ones. Names go inside `values`: `{"files": [".env"], "values": {"RENDERER": "scene"}}`.
+struct VariableSettings {
+    /// Project-relative files containing `NAME=value` lines; missing files contribute no values.
+    @vscode_setting("environmentFile") @vscode_format(CommaList)
+    files: list<string> = [".env"],
+    /// Values by name, such as `{"RENDERER": "scene"}`; they override those of `files`.
+    @vscode_setting("environmentVariables")
+    values: record<string> = {},
+}
+
+struct RunSettings {
+    /// Values for the program's `params`.
+    @vscode_setting("greybel.interpreter.defaultArgs") @vscode_format(SpaceList)
+    params: list<string> = [],
+    /// Binary name used when building into the user's home folder so the program can launch itself; the binary exists
+    /// only during the run.
+    @vscode_setting("greybel.interpreter.programName")
+    program_name: string = "myprogram",
+    /// Seed text for simulated-world generation; identical seeds produce identical worlds.
+    @vscode_setting("greybel.interpreter.seed")
+    seed: string = "test",
+    /// Simulated-program memory limit in MiB, matching Grey Hack's out-of-memory behavior; call nesting is unlimited.
+    @vscode_setting("greybel.interpreter.memoryLimit")
+    memory_limit: u32(1..) = 1024,
+    /// Account a simulated program runs as on the player's computer: the player's user, or `root` like after `sudo -s`
+    /// in the game.
+    @vscode_setting("greybel.interpreter.user")
+    user: RunUser = User,
+    /// Greybel features a simulated run enables; the default enables all. Without `terminal-extension` the terminal
+    /// is vanilla Grey Hack: `greybel.init` shows its "Press any key to continue" prompt and returns 0, command lines
+    /// print as text, and nothing executes them.
+    @vscode_setting("greybel.features")
+    features: list<Feature> = [TerminalExtension],
+    /// Splits long terminal lines as the greyhack-customizable-output mod does, the way the game did before
+    /// 0.9.5683; absent splits them as the game does now.
+    @vscode_section("greybel.interpreter.lineLimits")
+    line_limits: LineLimits? = null,
+    /// Milliseconds a key without a repeat counts as down after its last character, in terminals without key-up events
+    /// such as VS Code's terminal and the CLI. A value below the keyboard's repeat delay releases a key that stays down
+    /// until its first repeat arrives.
+    @vscode_setting("greybel.interpreter.keyReleaseDelay")
+    key_release_delay: u32 = 300,
+    /// Run-time values for `#envar`.
+    @vscode_section("greybel.interpreter")
+    variables: VariableSettings = {},
+    /// Grey Hack's streaming modes a simulated run applies to script windows: each censors part of every address of
+    /// its kind in window text and items, as the game's `CensorAddress` does; empty censors nothing.
+    streaming: list<StreamingMode> = [],
+}
+
+/// Account a simulated program runs as.
+enum RunUser {
+    /// The player's user, with its home folder in `/home`.
+    User,
+    /// `root`, with its home folder `/root`.
+    Root,
+}
+
+/// A streaming mode of Grey Hack's settings.
+@kebab_case
+enum StreamingMode {
+    /// Public IP addresses.
+    Ip,
+    /// Web addresses such as `www.example.com`.
+    Url,
+    /// Mail addresses.
+    Email,
+    /// Bank account addresses.
+    Bank,
+}
+
+/// A Greybel feature a simulated run enables.
+@kebab_case
+enum Feature {
+    /// The terminal extension: `greybel:terminal` command responses and execution.
+    TerminalExtension,
+}
+
+/// Splits a line whose visible text exceeds `textPerLine` or whose tags exceed `tagsPerLine` UTF-16 code units into
+/// segments of `textPerLine`.
+struct LineLimits {
+    @vscode_setting("textPerLine")
+    text_per_line: u32(1..) = 256,
+    /// `null` for no limit.
+    @vscode_setting("tagsPerLine")
+    tags_per_line: u32? = null,
+}
+
+struct Format {
+    @vscode_setting("greybel.transpiler.beautify.indentation")
+    indentation: Indentation = Tab,
+    /// Spaces per indentation level when using `Whitespace`.
+    @vscode_setting("greybel.transpiler.beautify.indentationSpaces")
+    indentation_spaces: u32(1..=16) = 2,
+    /// Preserves all source parentheses.
+    @vscode_setting("greybel.transpiler.beautify.keepParentheses")
+    retain_parentheses: bool = false,
+}
+
+enum Indentation {
+    Tab,
+    Whitespace,
+}
+
+/// Diagnostic severity override: `off` disables the diagnostic; other values replace its default severity.
+@kebab_case
+enum DiagnosticLevel {
+    Off,
+    Error,
+    Warning,
+    Information,
+    Hint,
+}
+
+/// The code of a type-analyzer diagnostic.
+@kebab_case
+enum DiagnosticCode {
+    SyntaxError,
+    UnresolvedReference,
+    InvalidAnnotation,
+    CallArityMismatch,
+    MissingImport,
+    CyclicImport,
+    DeadCodeAfterTerminator,
+    MapLiteralDuplicateKeys,
+    CallOfNonCallable,
+    IndexOfNonIndexable,
+    CallSignatureMismatch,
+    TypeMismatch,
+    AnnotationSignatureMismatch,
+    UnusedLocal,
+    UnusedParameter,
+    Shadowing,
+    SelfAssignment,
+    ConstantCondition,
+    UsedBeforeDefined,
+    CyclicInheritance,
+    CyclicTypeDefinition,
+    IgnoredImportCode,
+    MisplacedImportCode,
+    NativeOverride,
+    ScopeAssignment,
+    OuterAssignment,
+    UnknownMember,
+    PrivateMember,
+    MissingImplementation,
+    MissingCase,
+    ImpossibleCase,
+    OptionalMember,
+    ReadonlyMember,
+    InvalidOperation,
+    Deprecated,
+    ConstAssignment,
+    DuplicateDeclaration,
+    MissingLet,
+    ImplicitAny,
+    DynamicReference,
+    InactiveCode,
+    UnknownEnvar,
+    ShadowingAcrossFiles,
+    UnreachableLocal,
+    ModuleTopLevelRead,
+    ModuleGlobalRead,
+    AmbiguousTypeof,
+    ImpossibleTypeof,
+    ExportOutsideModule,
+    ImportCodeInBlock,
+    MixedOnceLoad,
+    MisplacedIncludeOnce,
+}
+
+/// A Greybel syntax feature that `syntax` turns on or off.
+@kebab_case
+enum SyntaxFeature {
+    NumberLiterals,
+    Templates,
+    Declarations,
+    Enum,
+    Spread,
+    MapShorthand,
+    Assert,
+    ShortFunctions,
+    DestructuringAssignments,
+    ForIndex,
+    Switch,
+    Export,
+    Ternary,
+    Coalesce,
+    OptionalChains,
+    Classes,
+    Types,
+}

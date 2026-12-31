@@ -1,4 +1,3 @@
-use super::{emit_directive, parse_path};
 use crate::ast::{NodeFieldContainer, TextSpan};
 use crate::parser::{ExprContext, KeywordStatement, PrefixRule, Trigger};
 use crate::{AstNode, DumpContext, Keyword, NodeId, ParseResult, Parser};
@@ -24,24 +23,26 @@ impl AstNode for Inject {
     }
 }
 
-fn parse_inject(parser: &mut Parser<'_>) -> ParseResult<NodeId> {
-    parser.advance()?;
+impl Inject {
+    fn parse(parser: &mut Parser<'_>) -> ParseResult<NodeId> {
+        parser.advance()?;
 
-    let start = parser.prev().span();
-    let path = parse_path(parser)?;
+        let start = parser.prev().span();
+        let path = parser.parse_directive_path()?;
 
-    parser.advance()?;
+        parser.advance()?;
 
-    let item = parser.alloc(Inject { path }, parser.span_from(&start));
+        let item = parser.alloc(Inject { path }, parser.span_from(&start));
 
-    parser
-        .stream
-        .chunk_data_mut()
-        .current_mut()
-        .injects
-        .push(item);
+        parser
+            .stream
+            .chunk_data_mut()
+            .current_mut()
+            .inject_directives
+            .push(item);
 
-    Ok(item)
+        Ok(item)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -53,9 +54,9 @@ impl KeywordStatement for InjectStatementRule {
     }
 
     fn parse(&self, parser: &mut Parser<'_>, _keyword: Keyword) -> ParseResult<()> {
-        let item = parse_inject(parser)?;
+        let item = Inject::parse(parser)?;
 
-        emit_directive(parser, item)
+        parser.emit_directive(item)
     }
 }
 
@@ -68,6 +69,6 @@ impl PrefixRule for InjectExpressionRule {
     }
 
     fn parse(&self, parser: &mut Parser<'_>, _context: ExprContext) -> ParseResult<NodeId> {
-        parse_inject(parser)
+        Inject::parse(parser)
     }
 }

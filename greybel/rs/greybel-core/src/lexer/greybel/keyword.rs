@@ -6,6 +6,8 @@ pub const KEYWORDS: &[Keyword] = &[
     Keyword::Include,
     Keyword::ImportWithComment,
     Keyword::IncludeWithComment,
+    Keyword::IncludeOnce,
+    Keyword::IncludeOnceWithComment,
     Keyword::Debugger,
     Keyword::Line,
     Keyword::Filename,

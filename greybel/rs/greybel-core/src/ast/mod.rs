@@ -1,6 +1,7 @@
 mod atoms;
 mod comments;
 mod dump;
+mod env_condition;
 mod list;
 mod node;
 mod scope;
@@ -9,10 +10,10 @@ mod text_span;
 mod tree;
 mod visit;
 
-pub(crate) use atoms::atom_hash;
 pub use atoms::{Atom, AtomTable};
 pub use comments::{Comment, NodeCommentContainer};
-pub use dump::{DumpContext, span_location};
+pub use dump::DumpContext;
+pub use env_condition::EnvConditionSite;
 pub use greybel_core_macros::NodeFieldContainer;
 pub use list::{NodeList, NodeListStorage};
 pub use node::{AstNode, Block, Child, ChildField, Node, NodeFieldContainer, NodeId, NodeKind};
@@ -20,7 +21,7 @@ pub use scope::{Scope, ScopeData};
 pub use store::{NodeStore, OperatorChain};
 pub use text_span::TextSpan;
 pub use tree::Ast;
-pub use visit::{DescendantIter, Visitor, walk};
+pub use visit::{DescendantIter, Visitor};
 
 pub use crate::syntax::greybel::BitwiseOp;
 pub use crate::syntax::{

@@ -1,9 +1,9 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::{check_process_name, is_valid_ip};
 
-use super::metaxploit_or_crash;
+use super::resolve_metaxploit;
 use crate::error::IntrinsicError;
-use crate::game::client::failure::failure_value;
+use crate::game::client::failure::create_failure_value;
 use crate::game::client::object;
 use crate::game::client::server::{program, raise, refuse, server, settle};
 use crate::protocol::{MetaxploitRshellClient, RshellClientOutcome};
@@ -18,7 +18,7 @@ pub fn rshell_client(
     #[default("rshell_client")]
     process_name: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    if !object::game_map(vm, this) {
+    if !object::is_game_map(vm, this) {
         return Ok(NativeOutput::ready(Value::Null));
     }
 
@@ -40,7 +40,7 @@ pub fn rshell_client(
         return refuse("rshell_client", &refusal);
     }
 
-    let Some(metaxploit) = metaxploit_or_crash(vm, this)? else {
+    let Some(metaxploit) = resolve_metaxploit(vm, this)? else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -58,7 +58,9 @@ pub fn rshell_client(
             let value = match outcome.map_err(|failure| raise("rshell_client", failure))? {
                 RshellClientOutcome::Null => Value::Null,
                 RshellClientOutcome::True => Value::from(true),
-                RshellClientOutcome::Failure(failure) => failure_value("rshell_client", &failure)?,
+                RshellClientOutcome::Failure(failure) => {
+                    create_failure_value("rshell_client", &failure)?
+                }
             };
 
             Ok::<_, IntrinsicError>(value)

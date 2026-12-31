@@ -4,21 +4,21 @@ import { Subject } from "rxjs";
 import { Emitter } from "../../src/index.js";
 import type { BenchGroup } from "../case.js";
 
-function listener(value: unknown): void {
+function consumeValue(value: unknown): void {
   do_not_optimize(value);
 }
 
-function notifyTo(count: number): BenchGroup {
+function createNotificationGroup(count: number): BenchGroup {
   return {
     name: `notifying ${count} listener${count === 1 ? "" : "s"}`,
     cases: [
       {
         name: "CallbackNotifier",
-        setup() {
+        prepare() {
           const notifier = new Emitter();
           const emitter = notifier.emitter;
           for (let i = 0; i < count; i++)
-            emitter.add((value) => listener(value));
+            emitter.add((value) => consumeValue(value));
 
           return () => {
             notifier.emit(1, undefined);
@@ -27,10 +27,10 @@ function notifyTo(count: number): BenchGroup {
       },
       {
         name: "rxjs Subject",
-        setup() {
+        prepare() {
           const subject = new Subject<number>();
           for (let i = 0; i < count; i++)
-            subject.subscribe((value) => listener(value));
+            subject.subscribe((value) => consumeValue(value));
 
           return () => {
             subject.next(1);
@@ -39,11 +39,11 @@ function notifyTo(count: number): BenchGroup {
       },
       {
         name: "node EventEmitter",
-        setup() {
+        prepare() {
           const emitter = new EventEmitter();
           emitter.setMaxListeners(0);
           for (let i = 0; i < count; i++)
-            emitter.on("value", (value) => listener(value));
+            emitter.on("value", (value) => consumeValue(value));
 
           return () => {
             emitter.emit("value", 1);
@@ -52,9 +52,9 @@ function notifyTo(count: number): BenchGroup {
       },
       {
         name: "Set of functions",
-        setup() {
+        prepare() {
           const set = new Set<(value: number) => void>();
-          for (let i = 0; i < count; i++) set.add((value) => listener(value));
+          for (let i = 0; i < count; i++) set.add((value) => consumeValue(value));
 
           return () => {
             for (const fn of set) fn(1);
@@ -65,17 +65,17 @@ function notifyTo(count: number): BenchGroup {
   };
 }
 
-export const notifyOne = notifyTo(1);
-export const notifySixteen = notifyTo(16);
+export const notifyOne = createNotificationGroup(1);
+export const notifySixteen = createNotificationGroup(16);
 
 const RESIDENTS = 16;
 
-export const churn: BenchGroup = {
+export const registrationCycle: BenchGroup = {
   name: `adding then removing one listener beside ${RESIDENTS} others`,
   cases: [
     {
       name: "CallbackNotifier addDisposable",
-      setup() {
+      prepare() {
         const notifier = new Emitter();
         const emitter = notifier.emitter;
         for (let i = 0; i < RESIDENTS; i++) emitter.add(() => {});
@@ -87,7 +87,7 @@ export const churn: BenchGroup = {
     },
     {
       name: "rxjs Subject",
-      setup() {
+      prepare() {
         const subject = new Subject<number>();
         for (let i = 0; i < RESIDENTS; i++) subject.subscribe(() => {});
 
@@ -98,7 +98,7 @@ export const churn: BenchGroup = {
     },
     {
       name: "node EventEmitter",
-      setup() {
+      prepare() {
         const emitter = new EventEmitter();
         emitter.setMaxListeners(0);
         for (let i = 0; i < RESIDENTS; i++) emitter.on("value", () => {});

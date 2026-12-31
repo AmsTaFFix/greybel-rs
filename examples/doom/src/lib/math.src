@@ -1,0 +1,43 @@
+// Helpers every module uses. Modules load this file with #include_once, so it
+// runs once at program start and its names are globals.
+
+DEG = pi / 180
+
+min = function(a: number, b: number): number
+	if a < b then return a
+	return b
+end function
+
+max = function(a: number, b: number): number
+	if a > b then return a
+	return b
+end function
+
+clamp = function(value: number, low: number, high: number): number
+	if value < low then return low
+	if value > high then return high
+	return value
+end function
+
+// The direction from one point to another in degrees, clockwise from +x on
+// the map, whose y grows downward.
+angle_to = function(x0: number, y0: number, x1: number, y1: number): number
+	return atan(y1 - y0, x1 - x0) / DEG
+end function
+
+// The signed turn from angle `b` to angle `a`, in the range -180 to 180 degrees.
+angle_difference = function(a: number, b: number): number
+	turn = (a - b) % 360
+	if turn < 0 then turn += 360
+	if turn > 180 then turn -= 360
+	return turn
+end function
+
+distance = function(x0: number, y0: number, x1: number, y1: number): number
+	return sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
+end function
+
+// A random integer from 0 to 255, Doom's probability unit.
+random_byte = function(): number
+	return floor(rnd * 256)
+end function

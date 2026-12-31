@@ -1,5 +1,6 @@
-use greyhack_world_programs::{Stage, TerminalClose};
-use support::{id, push, terminal, tree};
+use greyhack_world_programs::protocol::ObjectId;
+use greyhack_world_programs::{Stage, TerminalConnection};
+use support::{SESSION, id, push, terminal, tree};
 
 use crate::support;
 
@@ -15,7 +16,10 @@ fn should_put_launched_programs_on_their_launchers_tree() {
         tree.program(child).and_then(|program| program.parent),
         Some(id(0))
     );
-    assert_eq!(tree.current().map(|program| program.id), Some(grandchild));
+    assert_eq!(
+        tree.current_program().map(|program| program.id),
+        Some(grandchild)
+    );
 }
 
 #[test]
@@ -25,8 +29,11 @@ fn should_share_safe_terminal_state_with_launched_programs() {
 
     tree.set_safe_terminal();
 
-    assert!(tree.safe_terminal());
-    assert_eq!(tree.active(child).map(|program| program.depth), Some(1));
+    assert!(tree.is_safe_terminal());
+    assert_eq!(
+        tree.active_program(child).map(|program| program.depth),
+        Some(1)
+    );
 }
 
 #[test]
@@ -47,7 +54,7 @@ fn should_turn_a_popped_program_and_its_children_into_tombstones() {
         tree.program(grandchild).map(|program| program.stage),
         Some(Stage::Termination)
     );
-    assert!(tree.active(id(0)).is_none());
+    assert!(tree.active_program(id(0)).is_none());
     assert!(tree.pop(id(0)).is_none());
 }
 
@@ -59,17 +66,50 @@ fn should_close_nested_terminals_from_their_previous_computer() {
 
     assert_eq!(
         tree.exit_terminal(inner, 1),
-        Some(TerminalClose {
+        Some(TerminalConnection {
             source: 2,
             remote: 3,
         })
     );
     assert_eq!(
         tree.exit_terminal(outer, 1),
-        Some(TerminalClose {
+        Some(TerminalConnection {
             source: 1,
             remote: 2,
         })
+    );
+}
+
+#[test]
+fn should_close_a_terminal_from_the_computer_it_was_opened_from() {
+    let mut tree = tree();
+    let outer = terminal(&mut tree, 1, 0, 2, 1);
+
+    tree.add_remote_terminal(TerminalConnection {
+        source: 4,
+        remote: 2,
+    });
+
+    assert_eq!(
+        tree.exit_terminal(outer, 1),
+        Some(TerminalConnection {
+            source: 4,
+            remote: 2,
+        })
+    );
+}
+
+#[test]
+fn should_list_the_sessions_from_a_program_to_the_root() {
+    let mut tree = tree();
+    let child = push(&mut tree, 1, 0, 1);
+    let session = ObjectId { id: 7 };
+
+    tree.set_session(child, session);
+
+    assert_eq!(
+        tree.launcher_sessions(child).collect::<Vec<_>>(),
+        [session, SESSION]
     );
 }
 
@@ -101,11 +141,11 @@ fn should_find_the_innermost_terminal_and_its_command_process() {
     let inner = terminal(&mut tree, 3, 2, 3, 2);
     let inner_command = push(&mut tree, 4, 3, 3);
 
-    assert_eq!(tree.terminal_of(id(0)), None);
-    assert_eq!(tree.terminal_of(command), Some(outer));
-    assert_eq!(tree.terminal_of(inner), Some(inner));
-    assert_eq!(tree.terminal_of(inner_command), Some(inner));
-    assert_eq!(tree.launcher_of(inner), Some(command));
+    assert_eq!(tree.enclosing_terminal(id(0)), None);
+    assert_eq!(tree.enclosing_terminal(command), Some(outer));
+    assert_eq!(tree.enclosing_terminal(inner), Some(inner));
+    assert_eq!(tree.enclosing_terminal(inner_command), Some(inner));
+    assert_eq!(tree.terminal_launcher(inner), Some(command));
     assert_eq!(tree.command_process(command), Some((2, 2)));
     assert_eq!(tree.command_process(inner_command), Some((3, 4)));
 }

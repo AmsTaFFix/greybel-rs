@@ -1,18 +1,11 @@
-//! File permission and ownership changes (`FileIntrinsics`).
-
 use greyhack_behaviour::FileOwnership;
 use greyhack_world_programs::protocol::{FileChange, FileFailure, ScriptFailure};
 
-use super::{accessible_resolve, file_change};
+use super::{resolve_accessible_node, to_file_change};
 use crate::objects::FileRef;
 use crate::routes::conversions::IntoProtocol as _;
 use crate::routes::{OperationError, Result};
 
-/// Applies a `chmod` expression, optionally recursively.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
 pub async fn chmod(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -25,21 +18,21 @@ pub async fn chmod(
         .module::<crate::CoreModule>()
         .networks
         .topology
-        .computer(computer)
+        .find_computer(computer)
         .await?
         .is_none()
     {
         return Ok(FileChange::Null);
     }
 
-    let Some(node) = accessible_resolve(world, file, true).await? else {
-        return Ok(file_change(FileFailure::NoPermission));
+    let Some(node) = resolve_accessible_node(world, file, true).await? else {
+        return Ok(to_file_change(FileFailure::NoPermission));
     };
     let account = world
         .module::<crate::CoreModule>()
         .computers
         .users
-        .user(computer, &file.access.user)
+        .find_user(computer, &file.access.user)
         .await?;
 
     Ok(
@@ -51,16 +44,12 @@ pub async fn chmod(
             .await?
         {
             Ok(()) => FileChange::Done,
-            Err(failure) => file_change(failure.into_protocol()),
+            Err(failure) => to_file_change(failure.into_protocol()),
         },
     )
 }
 
-/// Changes owner or group with `UpdateOwnerAbsolute` or `UpdateGroupAbsolute` behavior.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
+/// Grey Hack `UpdateOwnerAbsolute` / `UpdateGroupAbsolute`.
 pub async fn set_owner(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
@@ -68,7 +57,7 @@ pub async fn set_owner(
     group: Option<&str>,
     recursive: bool,
 ) -> Result<FileChange> {
-    let Some(node) = accessible_resolve(world, file, true).await? else {
+    let Some(node) = resolve_accessible_node(world, file, true).await? else {
         return Ok(FileChange::Null);
     };
 
@@ -82,7 +71,7 @@ pub async fn set_owner(
         .module::<crate::CoreModule>()
         .computers
         .users
-        .user(node.computer, &file.access.user)
+        .find_user(node.computer, &file.access.user)
         .await?;
 
     Ok(
@@ -94,7 +83,7 @@ pub async fn set_owner(
             .await?
         {
             Ok(()) => FileChange::Done,
-            Err(failure) => file_change(failure.into_protocol()),
+            Err(failure) => to_file_change(failure.into_protocol()),
         },
     )
 }

@@ -1,18 +1,20 @@
-//! Tests the overview and per-type sections streamed by the documentation service.
-
 use crate::support::Harness;
 use crate::support::reader::{Block, Highlight, Link, Literal, MemberKind, Style, TypePart};
-use crate::support::reference::{code, links, member, section, spans, text, type_text};
+use crate::support::reference::{
+    collect_links, collect_spans, find_member, find_section, format_code, format_text,
+    format_type_text,
+};
 
 #[test]
 fn should_list_every_type_with_its_members_before_the_sections() {
     let mut harness = Harness::new();
 
-    let (overview, sections) = harness.reference();
+    let (overview, sections) = harness.fetch_reference();
 
     let contents: Vec<&str> = overview
         .contents
         .iter()
+        .chain(&overview.libraries)
         .map(|entry| entry.name.as_str())
         .collect();
     let names: Vec<&str> = sections
@@ -21,7 +23,7 @@ fn should_list_every_type_with_its_members_before_the_sections() {
         .collect();
 
     assert_eq!(contents, names);
-    assert_eq!(&names[..3], ["admin", "adminComputer", "adminNetwork"]);
+    assert_eq!(names[0], "aptClient");
     assert!(!names.contains(&"any") && !names.contains(&"class"));
 
     let shell = overview
@@ -38,17 +40,17 @@ fn should_list_every_type_with_its_members_before_the_sections() {
 fn should_describe_a_function_with_its_arguments_and_returns() {
     let mut harness = Harness::new();
 
-    let (_, sections) = harness.reference();
+    let (_, sections) = harness.fetch_reference();
 
-    let shell = section(&sections, "shell");
+    let shell = find_section(&sections, "shell");
 
     assert_eq!(shell.extends.as_deref(), Some("map"));
 
-    let host_computer = member(shell, "host_computer");
+    let host_computer = find_member(shell, "host_computer");
 
     assert_eq!(host_computer.tags, ["method"]);
     assert_eq!(
-        text(&host_computer.description),
+        format_text(&host_computer.description),
         "Returns a computer related to the shell."
     );
 
@@ -72,15 +74,15 @@ fn should_describe_a_function_with_its_arguments_and_returns() {
 fn should_write_nested_types_with_their_names_apart() {
     let mut harness = Harness::new();
 
-    let (_, sections) = harness.reference();
+    let (_, sections) = harness.fetch_reference();
 
     let MemberKind::Function { returns, .. } =
-        &member(section(&sections, "computer"), "get_ports").kind
+        &find_member(find_section(&sections, "computer"), "get_ports").kind
     else {
         panic!("get_ports is a function");
     };
 
-    assert_eq!(type_text(&returns[0]), "list<port>");
+    assert_eq!(format_type_text(&returns[0]), "list<port>");
     assert_eq!(
         returns[0].parts[2],
         TypePart::Name {
@@ -93,11 +95,11 @@ fn should_write_nested_types_with_their_names_apart() {
 fn should_resolve_the_groups_of_return_variations() {
     let mut harness = Harness::new();
 
-    let (_, sections) = harness.reference();
+    let (_, sections) = harness.fetch_reference();
 
     let MemberKind::Function {
         return_variations, ..
-    } = &member(section(&sections, "computer"), "create_folder").kind
+    } = &find_member(find_section(&sections, "computer"), "create_folder").kind
     else {
         panic!("create_folder is a function");
     };
@@ -113,13 +115,49 @@ fn should_resolve_the_groups_of_return_variations() {
 }
 
 #[test]
+fn should_say_what_typeof_returns_for_the_objects_of_a_type() {
+    let mut harness = Harness::new();
+
+    let (_, sections) = harness.fetch_reference();
+
+    let descriptions = ["metaxploit", "aptClient", "shell", "general"]
+        .map(|name| format_text(&find_section(&sections, name).description));
+
+    assert!(
+        descriptions[0]
+            .ends_with("include_lib.\ntypeof returns \"MetaxploitLib\" for metaxploit objects."),
+        "{}",
+        descriptions[0]
+    );
+    assert!(
+        descriptions[1].ends_with("\ntypeof returns \"aptclientLib\" for aptClient objects."),
+        "{}",
+        descriptions[1]
+    );
+    assert!(
+        descriptions[2].contains("\ntypeof returns \"shell\" for shell objects."),
+        "{}",
+        descriptions[2]
+    );
+    assert!(
+        !descriptions.iter().any(|text| text.contains("classID")),
+        "{descriptions:?}"
+    );
+    assert!(
+        !descriptions[3].contains("typeof returns"),
+        "{}",
+        descriptions[3]
+    );
+}
+
+#[test]
 fn should_parse_descriptions_with_code_and_links_to_sections() {
     let mut harness = Harness::new();
 
-    let (_, sections) = harness.reference();
+    let (_, sections) = harness.fetch_reference();
 
-    let shell = section(&sections, "shell");
-    let links = links(&shell.description);
+    let shell = find_section(&sections, "shell");
+    let links = collect_links(&shell.description);
 
     assert!(links.contains(&(
         "get_shell".to_owned(),
@@ -136,7 +174,7 @@ fn should_parse_descriptions_with_code_and_links_to_sections() {
         }
     )));
     assert!(
-        spans(&shell.description)
+        collect_spans(&shell.description)
             .iter()
             .any(|span| span.style == Style::Code && span.text == "\"shell\"")
     );
@@ -146,7 +184,7 @@ fn should_parse_descriptions_with_code_and_links_to_sections() {
 fn should_link_every_anchor_of_the_descriptions_to_a_section() {
     let mut harness = Harness::new();
 
-    let (_, sections) = harness.reference();
+    let (_, sections) = harness.fetch_reference();
 
     let descriptions = sections.iter().flat_map(|section| {
         std::iter::once(&section.description)
@@ -154,11 +192,14 @@ fn should_link_every_anchor_of_the_descriptions_to_a_section() {
     });
 
     for description in descriptions {
-        for (_, link) in links(description) {
+        for (_, link) in collect_links(description) {
             match link {
-                Link::Type { name } => assert_eq!(section(&sections, &name).name, name),
+                Link::Type { name } => assert_eq!(find_section(&sections, &name).name, name),
                 Link::Member { owner, name } => {
-                    assert_eq!(member(section(&sections, &owner), &name).name, name);
+                    assert_eq!(
+                        find_member(find_section(&sections, &owner), &name).name,
+                        name
+                    );
                 }
                 Link::Web { url } => assert!(url.starts_with("http"), "{url}"),
                 Link::Page { anchor } => panic!("#{anchor} is no section's anchor"),
@@ -171,9 +212,9 @@ fn should_link_every_anchor_of_the_descriptions_to_a_section() {
 fn should_read_markdown_lists_as_list_blocks() {
     let mut harness = Harness::new();
 
-    let (_, sections) = harness.reference();
+    let (_, sections) = harness.fetch_reference();
 
-    let current_date = member(section(&sections, "general"), "current_date");
+    let current_date = find_member(find_section(&sections, "general"), "current_date");
     let Some(Block::List { items }) = current_date.description.get(1) else {
         panic!(
             "current_date's description has a list: {:?}",
@@ -188,12 +229,12 @@ fn should_read_markdown_lists_as_list_blocks() {
 fn should_highlight_examples_and_link_their_general_functions() {
     let mut harness = Harness::new();
 
-    let (_, sections) = harness.reference();
+    let (_, sections) = harness.fetch_reference();
 
-    let example = &member(section(&sections, "shell"), "host_computer").example;
+    let example = &find_member(find_section(&sections, "shell"), "host_computer").example;
 
     assert_eq!(
-        code(example),
+        format_code(example),
         "shell = get_shell\ncomputer = shell.host_computer\nprint(\"Computer public IP is: \" + computer.public_ip)"
     );
 
@@ -242,7 +283,7 @@ fn should_highlight_examples_and_link_their_general_functions() {
 fn should_keep_every_example_whole() {
     let mut harness = Harness::new();
 
-    let (_, sections) = harness.reference();
+    let (_, sections) = harness.fetch_reference();
 
     for section in &sections {
         for member in &section.members {
@@ -255,7 +296,7 @@ fn should_keep_every_example_whole() {
         }
     }
 
-    let general = section(&sections, "general");
+    let general = find_section(&sections, "general");
 
     assert!(
         general
@@ -276,11 +317,11 @@ fn should_render_headings_code_and_links_to_the_page() {
     );
 
     assert_eq!(
-        text(&blocks),
+        format_text(&blocks),
         "# Values\nSee functions and print.\n## Lists\nprint [1, 2]\n* a\nb\n"
     );
     assert_eq!(
-        links(&blocks),
+        collect_links(&blocks),
         [
             (
                 "functions".to_owned(),
@@ -302,7 +343,7 @@ fn should_render_headings_code_and_links_to_the_page() {
         panic!("a code block: {blocks:?}");
     };
 
-    assert_eq!(code(tokens), "print [1, 2]");
+    assert_eq!(format_code(tokens), "print [1, 2]");
     assert_eq!(
         tokens
             .first()
@@ -360,18 +401,18 @@ fn should_highlight_syntax_features_in_code() {
     let Some(Block::Code { tokens, .. }) = blocks.first() else {
         panic!("a code block: {blocks:?}");
     };
-    let highlight_of = |text: &str| {
+    let find_highlight = |text: &str| {
         tokens
             .iter()
             .find(|token| token.text == text)
             .map(|token| token.highlight)
     };
 
-    assert_eq!(highlight_of("let"), Some(Highlight::Keyword));
-    assert_eq!(highlight_of("number"), Some(Highlight::Type));
-    assert_eq!(highlight_of("class"), Some(Highlight::Keyword));
-    assert_eq!(highlight_of("Dog"), Some(Highlight::Name));
-    assert_eq!(highlight_of("#\"at {"), Some(Highlight::String));
+    assert_eq!(find_highlight("let"), Some(Highlight::Keyword));
+    assert_eq!(find_highlight("number"), Some(Highlight::Type));
+    assert_eq!(find_highlight("class"), Some(Highlight::Keyword));
+    assert_eq!(find_highlight("Dog"), Some(Highlight::Name));
+    assert_eq!(find_highlight("#\"at {"), Some(Highlight::String));
     assert_eq!(
         tokens
             .iter()
@@ -391,12 +432,12 @@ fn should_render_a_table_with_its_header_and_rows() {
     );
 
     assert_eq!(
-        text(&blocks),
+        format_text(&blocks),
         "Command | What it does\ngreybel build | builds print\ngreybel repl | runs code"
     );
     assert!(matches!(blocks.as_slice(), [Block::Table { rows, .. }] if rows.len() == 2));
     assert_eq!(
-        links(&blocks),
+        collect_links(&blocks),
         [(
             "print".to_owned(),
             Link::Member {

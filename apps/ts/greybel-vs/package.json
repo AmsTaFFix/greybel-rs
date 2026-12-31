@@ -8,18 +8,20 @@
     "email": "soerenwehmeier@googlemail.com"
   },
   "icon": "icon.png",
-  "version": "3.1.0",
+  "version": "4.1.1",
   "repository": {
     "type": "git",
     "url": "https://github.com/ayecue/greybel-rs.git",
     "directory": "apps/ts/greybel-vs"
   },
   "devDependencies": {
+    "@types/lodash-es": "^4.17.12",
     "@types/mocha": "^10.0.10",
-    "@types/node": "^12.12.0",
+    "@types/node": "^22.20.5",
     "@types/vscode": "^1.90.0",
     "@typescript-eslint/eslint-plugin": "^5.27.1",
     "@typescript-eslint/parser": "^5.27.1",
+    "@vscode/codicons": "^0.0.36",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/test-web": "^0.0.81",
@@ -39,32 +41,28 @@
     "events": "^3.3.0",
     "mocha": "^11.8.0",
     "ovsx": "^0.10.6",
+    "preact": "11.2.0",
     "source-map-support": "^0.5.12",
+    "type-fest": "^4.41.0",
     "wasm-host": "^0.1.0"
   },
   "scripts": {
     "build": "pnpm run compile",
     "vscode:prepublish": "pnpm run compile",
-    "compile": "node scripts/clean-dist.cjs && pnpm run compile:ts && pnpm run compile:node && pnpm run compile:browser && pnpm run compile:webviews && pnpm run move",
+    "compile": "node scripts/clean-build.cjs && pnpm run compile:ts && pnpm run compile:node && pnpm run compile:browser && pnpm run compile:webviews && pnpm run copy-assets",
     "compile:ts": "tsc -p ./",
     "compile:node": "node scripts/build-node.cjs",
     "compile:browser": "node scripts/build-browser.cjs",
     "compile:webviews": "node scripts/build-webviews.cjs",
-    "build:binaries": "node scripts/build-binaries.cjs",
     "package": "node scripts/package.cjs",
-    "move": "pnpm run move:grammar && pnpm run move:lsp-web && pnpm run move:runtime-web && pnpm run move:world-web && pnpm run move:builder-web && pnpm run move:webviews",
-    "move:grammar": "cp node_modules/greyscript-textmate/dist/greyscript.tmLanguage.json node_modules/greyscript-textmate/dist/greyscript-signature.tmLanguage.json node_modules/greyscript-textmate/dist/greyscriptLanguageConfig.json ./dist/",
-    "move:lsp-web": "cp node_modules/greybel-lsp-web/dist/worker.js ./dist/lsp-web.js && cp node_modules/greybel-lsp-web/dist/greybel-lsp-web.wasm ./dist/lsp-web.wasm",
-    "move:runtime-web": "cp node_modules/greybel-runtime-web/dist/index.js ./dist/runtime-web.js && cp node_modules/greybel-runtime-web/dist/greybel-runtime-web.wasm ./dist/runtime-web.wasm",
-    "move:world-web": "cp node_modules/greyhack-world-operations-web/dist/index.js ./dist/world-web.js && cp node_modules/greyhack-world-operations-web/dist/greyhack-world-operations-web.wasm ./dist/world-web.wasm",
-    "move:builder-web": "cp node_modules/greybel-builder-web/dist/index.js ./dist/builder-web.js && cp node_modules/greybel-builder-web/dist/greybel-builder-web.wasm ./dist/builder-web.wasm",
-    "move:webviews": "cp node_modules/greyhack-terminal-web/dist/greyhack-terminal-web.wasm ./dist/preview.wasm && cp node_modules/greybel-api-reference-web/dist/greybel-api-reference-web.wasm ./dist/api-reference.wasm",
+    "copy-assets": "node scripts/copy-assets.cjs",
     "typecheck": "tsc -p ./ --noEmit && tsc -p test --noEmit",
-    "lint": "eslint ./src/**/*.ts",
+    "lint": "eslint ./src/**/*.ts ./src/**/*.tsx",
     "lint:fix": "eslint --fix ./src/**/*.ts",
     "watch": "tsc -watch -p ./",
     "compile:tests": "node scripts/build-tests.cjs",
-    "test:desktop": "pnpm run compile && node scripts/build-binaries.cjs --debug && pnpm run compile:tests && vscode-test",
+    "test": "node scripts/build-unit-tests.cjs && mocha \"out/test/unit/*.test.js\"",
+    "test:desktop": "pnpm run compile && node scripts/build-node.cjs --test && pnpm run compile:tests && vscode-test",
     "test:web": "node scripts/build-wasm.cjs && pnpm run compile && pnpm run compile:tests && vscode-test-web --browser=chromium --headless --extensionDevelopmentPath=. --extensionTestsPath=out/test/web/index.js test/e2e/fixture"
   },
   "homepage": "https://github.com/ayecue/greybel-rs/tree/main/apps/ts/greybel-vs",
@@ -83,7 +81,8 @@
     "url": "https://github.com/ayecue/greybel-rs/issues"
   },
   "activationEvents": [
-    "onLanguage:greyscript"
+    "onLanguage:greyscript",
+    "onDebugResolve:greyscript"
   ],
   "contributes": {
     "themes": [
@@ -211,11 +210,20 @@
         {
           "command": "greybel.import",
           "group": "z_commands"
+        },
+        {
+          "command": "greybel.createManifest",
+          "when": "explorerResourceIsFolder",
+          "group": "z_commands"
         }
       ],
       "commandPalette": [
         {
           "command": "greybel.setupGame",
+          "when": "!isWeb"
+        },
+        {
+          "command": "greybel.installToolchain",
           "when": "!isWeb"
         },
         {
@@ -340,7 +348,7 @@
       {
         "command": "greybel.resetWorld",
         "category": "Debug",
-        "title": "Greybel: Reset the mock world"
+        "title": "Greybel: Reset the simulated world"
       },
       {
         "command": "greybel.setupGame",
@@ -348,9 +356,19 @@
         "title": "Greybel: Set up Grey Hack"
       },
       {
+        "command": "greybel.installToolchain",
+        "category": "Utility",
+        "title": "Greybel: Install Greybel's programs"
+      },
+      {
+        "command": "greybel.createManifest",
+        "category": "Utility",
+        "title": "Greybel: Create greybel.json"
+      },
+      {
         "command": "greybel.buildRootFile",
         "category": "Build",
-        "title": "Greybel: Build root file"
+        "title": "Greybel: Build entries"
       },
       {
         "command": "greybel.buildFileFromContext",
@@ -385,7 +403,7 @@
       {
         "command": "greybel.api",
         "category": "Utility",
-        "title": "Greybel: API documentation"
+        "title": "Greybel: API reference"
       },
       {
         "command": "greybel.preview",
@@ -395,7 +413,7 @@
       {
         "command": "greybel.import",
         "category": "Utility",
-        "title": "Greybel: Import file into the game"
+        "title": "Greybel: Import into Grey Hack"
       },
       {
         "command": "greybel.snippets",
@@ -418,14 +436,14 @@
       },
       {
         "command": "greybel.debug.debugRootFile",
-        "title": "Greybel: Debug root file",
+        "title": "Greybel: Debug entry",
         "category": "Execution",
         "enablement": "!inDebugMode",
         "icon": "$(debug-alt)"
       },
       {
         "command": "greybel.debug.runRootFile",
-        "title": "Greybel: Run root file",
+        "title": "Greybel: Run entry",
         "category": "Execution",
         "enablement": "!inDebugMode",
         "icon": "$(play)"
@@ -433,12 +451,18 @@
       {
         "command": "greybel.selectProfile",
         "title": "Greybel: Select profile"
-      }
-    ],
-    "jsonValidation": [
+      },
       {
-        "fileMatch": "greybel.json",
-        "url": "./schemas/greybel.schema.json"
+        "command": "greybel.selectEntry",
+        "title": "Greybel: Select entry"
+      },
+      {
+        "command": "greybel.selectBuildEntries",
+        "title": "Greybel: Select entries to build"
+      },
+      {
+        "command": "greybel.createLaunchConfigurations",
+        "title": "Greybel: Create launch configurations"
       }
     ],
     "configuration": [
@@ -516,13 +540,19 @@
             "type": "string",
             "default": "",
             "scope": "resource",
-            "markdownDescription": "Project `greybel.json` profile for builds, runs, and imports; empty uses the base settings. This editor setting does not modify `greybel.json`. Select a profile with `Greybel: Select profile` or the status bar."
+            "markdownDescription": "Project `greybel.json` profile for builds, runs, and imports; empty uses the base settings. This editor setting does not modify `greybel.json`. Select a profile with `Greybel: Select profile`, the status bar or the Overview's Project pane."
           },
           "greybel.autoCompile": {
             "scope": "resource",
             "type": "boolean",
             "default": true,
             "description": "Compile builds in-game and remove their source files."
+          },
+          "greybel.profiler.codeLens": {
+            "scope": "resource",
+            "type": "boolean",
+            "default": true,
+            "description": "Show self time and call counts over functions in the latest profile."
           }
         }
       },
@@ -585,6 +615,8 @@
                 "ignored-import-code",
                 "misplaced-import-code",
                 "native-override",
+                "scope-assignment",
+                "outer-assignment",
                 "unknown-member",
                 "private-member",
                 "missing-implementation",
@@ -597,18 +629,31 @@
                 "const-assignment",
                 "duplicate-declaration",
                 "missing-let",
-                "implicit-any"
+                "implicit-any",
+                "dynamic-reference",
+                "inactive-code",
+                "unknown-envar",
+                "shadowing-across-files",
+                "unreachable-local",
+                "module-top-level-read",
+                "module-global-read",
+                "ambiguous-typeof",
+                "impossible-typeof",
+                "export-outside-module",
+                "import-code-in-block",
+                "mixed-once-load",
+                "misplaced-include-once"
               ]
             },
             "additionalProperties": {
-              "type": "string",
               "enum": [
                 "off",
                 "error",
                 "warning",
                 "information",
                 "hint"
-              ]
+              ],
+              "type": "string"
             },
             "scope": "resource"
           }
@@ -636,7 +681,9 @@
             "type": "number",
             "default": 7777,
             "description": "Message-hook port for the in-game interpreter.",
-            "scope": "resource"
+            "scope": "resource",
+            "minimum": 0,
+            "maximum": 65535
           },
           "greybel.interpreter.memoryLimit": {
             "scope": "resource",
@@ -662,26 +709,38 @@
               "null"
             ],
             "default": null,
-            "minimum": 0,
-            "description": "With greybel.interpreter.lineLimits.textPerLine: also cuts lines whose tags take more than this many characters. Empty for no limit."
+            "description": "With greybel.interpreter.lineLimits.textPerLine: also cuts lines whose tags take more than this many characters. Empty for no limit.",
+            "minimum": 0
           },
-          "greybel.world.port": {
+          "greybel.interpreter.keyReleaseDelay": {
+            "scope": "resource",
             "type": "integer",
-            "default": 41740,
+            "default": 300,
+            "description": "Milliseconds a key without a repeat counts as down after its last character, as VS Code's terminal reports no key-up events. A value below the keyboard's repeat delay releases a key that stays down until its first repeat arrives.",
+            "minimum": 0
+          },
+          "greybel.daemon.port": {
+            "type": "integer",
+            "default": 41741,
             "minimum": 0,
             "maximum": 65535,
-            "description": "Port of the world server that the windows and greybel commands of this machine share. When none runs there, the first debug session starts it. 0 starts a world server for this window."
+            "description": "Port of this machine's Greybel daemon, which runs one world server per seed that the windows and greybel commands share. When none runs there, the desktop extension starts it when it activates and stays connected to it while the window is open. 0 starts a world server for this window instead."
+          },
+          "greybel.daemon.autoUpdate": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "Update this machine's Greybel daemon to the extension's version of greybel when it is older, once no runs or builds use it. Off, connecting to an older daemon fails and prompts to update it."
           },
           "greybel.world.idleTimeout": {
             "type": "integer",
             "default": 600,
             "minimum": 0,
-            "description": "Seconds without connections after which a shared world server this window starts stops. 0 never stops it."
+            "description": "Seconds without connections after which a world server started for this window's debug sessions stops. 0 never stops it."
           },
           "greybel.world.folder": {
             "type": "string",
             "default": "",
-            "description": "Folder in which world servers this window starts save the world of each seed. Empty for greybel/worlds in the user's data folder."
+            "description": "Folder in which world servers this window starts save the world of each seed: a full path, or a path relative to the first workspace folder (`~` is not expanded). Empty for `GREYBEL_WORLDS`, which must be a full path, or else greybel/worlds in the user's data folder."
           },
           "greybel.interpreter.user": {
             "scope": "resource",
@@ -690,12 +749,12 @@
               "User",
               "Root"
             ],
-            "enumDescriptions": [
-              "The player's user, with its home folder in /home.",
-              "root, with its home folder /root, as after sudo -s in the game."
-            ],
             "default": "User",
-            "description": "Account a mock program runs as on the player's computer."
+            "description": "Account a mock program runs as on the player's computer.",
+            "markdownEnumDescriptions": [
+              "The player's user, with its home folder in `/home`.",
+              "`root`, with its home folder `/root`."
+            ]
           },
           "greybel.interpreter.seed": {
             "scope": "resource",
@@ -703,11 +762,28 @@
             "default": "test",
             "description": "Seed for the mock world of debug sessions. Sessions use the shared world server when it runs this seed, and a world server for this window otherwise."
           },
+          "greybel.features": {
+            "scope": "resource",
+            "type": "array",
+            "items": {
+              "enum": [
+                "terminal-extension"
+              ],
+              "type": "string"
+            },
+            "default": [
+              "terminal-extension"
+            ],
+            "description": "Greybel features a simulated run enables. Without terminal-extension the terminal is vanilla Grey Hack: greybel.init shows its \"Press any key to continue\" prompt and returns 0, command lines print as text, and nothing executes them."
+          },
           "greybel.interpreter.environmentVariables": {
             "type": "object",
             "default": {},
             "description": "#envar values for runs.",
-            "scope": "resource"
+            "scope": "resource",
+            "additionalProperties": {
+              "type": "string"
+            }
           },
           "greybel.interpreter.environmentFile": {
             "type": "string",
@@ -746,7 +822,12 @@
             ],
             "default": "Default",
             "description": "Build output mode.",
-            "scope": "resource"
+            "scope": "resource",
+            "markdownEnumDescriptions": [
+              "Original formatting without comments.",
+              "Minified output.",
+              "Output formatted according to `format`."
+            ]
           },
           "greybel.transpiler.watch": {
             "type": "boolean",
@@ -763,7 +844,10 @@
             "type": "object",
             "default": {},
             "description": "#envar values for builds.",
-            "scope": "resource"
+            "scope": "resource",
+            "additionalProperties": {
+              "type": "string"
+            }
           },
           "greybel.transpiler.environmentFile": {
             "type": "string",
@@ -787,7 +871,10 @@
             "type": "array",
             "default": [],
             "description": "Names excluded from uglification.",
-            "scope": "resource"
+            "scope": "resource",
+            "items": {
+              "type": "string"
+            }
           },
           "greybel.transpiler.multilineStrings": {
             "type": "string",
@@ -796,20 +883,20 @@
               "Concatenation",
               "Join"
             ],
-            "enumDescriptions": [
-              "\"a¶b\".replace(\"¶\",char(10)) with a marker character the string doesn't contain. About the size of the source, and one pass at run time.",
-              "\"a\"+__NL+\"b\" with __NL=char(10). Each + copies the string built so far, so strings with many lines are slow to build.",
-              "__MSTR([\"a\",\"b\"]), a function that joins the lines with char(10) in one pass."
-            ],
             "default": "Replace",
             "description": "How builds write strings with line breaks, which Grey Hack does not accept.",
-            "scope": "resource"
+            "scope": "resource",
+            "markdownEnumDescriptions": [
+              "`\"a¶b\".replace(\"¶\",char(10))` with a marker the string does not contain, or `Concatenation` when it contains every marker.",
+              "`\"a\"+__NL+\"b\"` with `__NL=char(10)`; slow for many lines, as each `+` copies the string built so far.",
+              "`__MSTR([\"a\",\"b\"])`, a function that joins the lines with `char(10)` in one pass."
+            ]
           },
           "greybel.transpiler.obfuscation": {
             "scope": "resource",
             "type": "boolean",
             "default": false,
-            "description": "Also shorten names accessed as strings, including map keys, during uglification."
+            "description": "Let shortened names use an expanded set that includes non-ASCII characters during uglification."
           },
           "greybel.transpiler.ingameDirectoryPrompt": {
             "type": "boolean",
@@ -842,6 +929,44 @@
             "default": false,
             "description": "Allow installer-compiled programs to import code at runtime."
           },
+          "greybel.transpiler.split.active": {
+            "type": "boolean",
+            "default": false,
+            "description": "Split oversized build output into source files joined by import_code.",
+            "scope": "resource"
+          },
+          "greybel.transpiler.split.maxChars": {
+            "scope": "resource",
+            "type": "number",
+            "default": 160000,
+            "minimum": 1000,
+            "maximum": 160000,
+            "description": "Maximum characters per split output part; cuts occur at line breaks."
+          },
+          "greybel.transpiler.assets.files": {
+            "type": "array",
+            "default": [],
+            "description": "Project-relative glob patterns of data files the build copies unchanged into the game, each at most 160,000 characters.",
+            "scope": "resource",
+            "items": {
+              "type": "string"
+            }
+          },
+          "greybel.transpiler.assets.exclude": {
+            "type": "array",
+            "default": [],
+            "description": "Project-relative glob patterns removed from the asset matches.",
+            "scope": "resource",
+            "items": {
+              "type": "string"
+            }
+          },
+          "greybel.transpiler.assets.ingameFolder": {
+            "type": "string",
+            "default": "assets",
+            "description": "In-game folder of the assets, relative to the in-game directory or absolute. Programs find it with #envar ASSET_FOLDER.",
+            "scope": "resource"
+          },
           "greybel.transpiler.beautify.keepParentheses": {
             "scope": "resource",
             "type": "boolean",
@@ -862,7 +987,9 @@
             "scope": "resource",
             "type": "number",
             "default": 2,
-            "description": "Spaces per indentation level when Whitespace is selected."
+            "description": "Spaces per indentation level when Whitespace is selected.",
+            "minimum": 1,
+            "maximum": 16
           }
         }
       },
@@ -873,7 +1000,9 @@
             "type": "number",
             "default": 7777,
             "description": "Message-hook port for file upload.",
-            "scope": "resource"
+            "scope": "resource",
+            "minimum": 0,
+            "maximum": 65535
           },
           "greybel.createIngame.active": {
             "type": "boolean",
@@ -913,6 +1042,15 @@
                 "type": "string",
                 "description": "Absolute path to a GreyScript file.",
                 "default": "${command:AskForProgramName}"
+              },
+              "profile": {
+                "type": "boolean",
+                "default": false,
+                "description": "Collect function call counts and self, total, and wait times."
+              },
+              "manifestProfile": {
+                "type": "string",
+                "description": "greybel.json profile for this run; overrides the greybel.profile setting."
               }
             }
           }
@@ -933,7 +1071,8 @@
               "type": "greyscript",
               "request": "launch",
               "name": "Ask for file name",
-              "program": "^\"\\${command:AskForProgramName}\""
+              "program": "^\"\\${command:AskForProgramName}\"",
+              "profile": false
             }
           }
         ],
@@ -941,30 +1080,66 @@
           "AskForProgramName": "greybel.debug.getProgramName"
         }
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "greybel",
+          "title": "Greybel",
+          "icon": "icons/activitybar.svg"
+        }
+      ]
+    },
+    "views": {
+      "greybel": [
+        {
+          "type": "webview",
+          "id": "greybel.overview",
+          "name": "Overview",
+          "icon": "icons/activitybar.svg"
+        }
+      ]
+    }
   },
   "dependencies": {
     "@vscode/debugadapter": "^1.68.0",
     "@vscode/debugprotocol": "^1.68.0",
     "ansi-escapes": "^4.3.2",
     "crlf-normalize": "^1.0.20",
-    "duplex-core": "^0.1.0",
-    "duplex-driver-stdio": "^0.1.0",
-    "duplex-driver-worker": "^0.1.0",
+    "@typeport/duplex-channel": "^1.0.1",
+    "@typeport/duplex-client": "^1.0.1",
+    "@typeport/duplex-client-driver-worker": "^1.0.1",
+    "@typeport/duplex-core": "^1.0.1",
+    "@typeport/duplex-provider": "^1.0.1",
+    "@typeport/duplex-provider-driver-worker": "^1.0.1",
+    "@typeport/duplex-transport": "^1.0.1",
+    "@typeport/duplex-transport-worker": "^1.0.1",
     "greybel-api-reference-web": "^0.1.0",
     "greybel-builder": "^0.1.0",
     "greybel-builder-web": "^0.1.0",
+    "greybel-daemon-client": "^0.1.0",
+    "greybel-daemon-web": "^0.1.0",
     "greybel-documents-host-provider": "^0.1.0",
+    "greybel-editor-service-client": "^0.1.0",
+    "greybel-endpoints": "^0.1.0",
     "greybel-io-web": "^0.1.0",
     "greybel-lsp-web": "^0.1.0",
+    "greybel-project": "^0.1.0",
     "greybel-runtime": "^0.1.0",
-    "greyhack-terminal-text": "^0.1.0",
+    "greybel-runtime-client": "^0.1.0",
     "greybel-runtime-web": "^0.1.0",
+    "greyhack-terminal-text": "^0.1.0",
+    "greyhack-script-window-web": "^0.1.0",
+    "greyhack-terminal-web": "^0.1.0",
     "greyhack-world-operations": "^0.1.0",
     "greyhack-world-operations-web": "^0.1.0",
-    "greyhack-terminal-web": "^0.1.0",
     "greyscript-textmate": "^3.0.0",
-    "vscode-languageclient": "^9.0.1"
+    "lodash-es": "^4.18.1",
+    "@typeport/typecast-binary": "^1.0.1",
+    "@typeport/typecast-json": "^1.0.1",
+    "@typeport/typedef-core": "^1.0.1",
+    "vscode-languageclient": "^9.0.1",
+    "vscode-uri": "^3.2.0"
   },
   "browserslist": "> 0.25%, not dead"
 }

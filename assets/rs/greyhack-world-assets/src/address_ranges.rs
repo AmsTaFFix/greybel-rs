@@ -1,7 +1,5 @@
 use std::sync::LazyLock;
 
-/// Reserved public address ranges from the game's `ReservedIPs` (`IP.reservedIPs`), inclusive of each range's
-/// first and last addresses.
 #[must_use]
 pub fn reserved_address_ranges() -> &'static [(String, String)] {
     static RANGES: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {

@@ -2,7 +2,7 @@ use std::ops::{Add, Sub};
 
 use text_mesh_layout::Position;
 
-/// Point in TMP's mesh space (x right, y up); layout positions have y down and convert by negating y.
+/// Mesh space is y-up; layout positions are y-down and convert by negating y.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct Point {
     pub x: f32,

@@ -15,7 +15,6 @@ async fn should_register_every_lazy_dependency() {
 
 #[tokio::test]
 async fn should_hide_an_npcs_smartphone_while_the_npc_isnt_at_work() {
-    // Arrange
     let world = World::new(&PlayerOptions::default()).await.unwrap();
     let router = world
         .modules
@@ -28,7 +27,7 @@ async fn should_hide_an_npcs_smartphone_while_the_npc_isnt_at_work() {
         .modules
         .core
         .networks
-        .router(router)
+        .find_router(router)
         .await
         .unwrap()
         .unwrap()
@@ -37,7 +36,7 @@ async fn should_hide_an_npcs_smartphone_while_the_npc_isnt_at_work() {
         .modules
         .core
         .computers
-        .computers_in(network)
+        .list_computers_in(network)
         .await
         .unwrap()
         .into_iter()
@@ -54,44 +53,41 @@ async fn should_hide_an_npcs_smartphone_while_the_npc_isnt_at_work() {
     let schedule = owner.schedule.clone();
     let start = world.handle.time_seconds();
     let mut times = (start..start + 7 * SECONDS_PER_DAY).step_by(900);
-    let at_work = times.clone().find(|at| schedule.is_at_work(*at)).unwrap();
-    let off_work = times.find(|at| !schedule.is_at_work(*at)).unwrap();
+    let at_work_time = times.clone().find(|at| schedule.is_at_work(*at)).unwrap();
+    let off_work_time = times.find(|at| !schedule.is_at_work(*at)).unwrap();
 
-    // Act
-    world.handle.world_mut().time_seconds = at_work;
-
-    let lan = world
-        .modules
-        .core
-        .networks
-        .lan
-        .lan(network)
-        .await
-        .unwrap()
-        .unwrap();
-    let visible = !lan.node(lan.find(&phone.local_ip).unwrap()).hidden;
-
-    world.handle.world_mut().time_seconds = off_work;
+    world.handle.world_mut().time_seconds = at_work_time;
 
     let lan = world
         .modules
         .core
         .networks
         .lan
-        .lan(network)
+        .build_lan(network)
         .await
         .unwrap()
         .unwrap();
-    let hidden = lan.node(lan.find(&phone.local_ip).unwrap()).hidden;
+    let is_visible = !lan.node(lan.find(&phone.local_ip).unwrap()).hidden;
 
-    // Assert
-    assert!(visible);
-    assert!(hidden);
+    world.handle.world_mut().time_seconds = off_work_time;
+
+    let lan = world
+        .modules
+        .core
+        .networks
+        .lan
+        .build_lan(network)
+        .await
+        .unwrap()
+        .unwrap();
+    let is_hidden = lan.node(lan.find(&phone.local_ip).unwrap()).hidden;
+
+    assert!(is_visible);
+    assert!(is_hidden);
 }
 
 #[tokio::test]
 async fn should_kill_the_npcs_who_walk_to_an_overridden_appliance_soon() {
-    // Arrange
     let world = World::new(&PlayerOptions::default()).await.unwrap();
     let router = world
         .modules
@@ -104,7 +100,7 @@ async fn should_kill_the_npcs_who_walk_to_an_overridden_appliance_soon() {
         .modules
         .core
         .networks
-        .router(router)
+        .find_router(router)
         .await
         .unwrap()
         .unwrap()
@@ -113,7 +109,7 @@ async fn should_kill_the_npcs_who_walk_to_an_overridden_appliance_soon() {
         .modules
         .core
         .computers
-        .computers_in(network)
+        .list_computers_in(network)
         .await
         .unwrap();
     let phone = computers
@@ -132,22 +128,21 @@ async fn should_kill_the_npcs_who_walk_to_an_overridden_appliance_soon() {
         .unwrap()
         .schedule;
     let monday = 946_857_600 + 7 * SECONDS_PER_DAY;
-    let walk = (monday..monday + SECONDS_PER_DAY)
+    let walk_time = (monday..monday + SECONDS_PER_DAY)
         .step_by(60)
-        .find(|at| schedule.walks_to_appliance_soon(*at) && schedule.is_at_work(*at + 6 * 60))
+        .find(|at| schedule.is_appliance_walk_imminent(*at) && schedule.is_at_work(*at + 6 * 60))
         .expect("the NPC walks to the appliance during the break");
 
-    world.handle.world_mut().time_seconds = walk;
+    world.handle.world_mut().time_seconds = walk_time;
 
-    // Act
-    let killed = world
+    let killed_npcs = world
         .modules
         .npcs
         .schedules
         .kill_npcs_at_appliance(phone.id)
         .await
         .unwrap();
-    let alive_meanwhile = !world
+    let is_alive_before_accident = !world
         .modules
         .npcs
         .npcs
@@ -155,21 +150,21 @@ async fn should_kill_the_npcs_who_walk_to_an_overridden_appliance_soon() {
         .await
         .unwrap()
         .unwrap()
-        .is_dead(walk + 5 * 60 - 1);
+        .is_dead(walk_time + 5 * 60 - 1);
 
-    world.handle.world_mut().time_seconds = walk + 6 * 60;
+    world.handle.world_mut().time_seconds = walk_time + 6 * 60;
 
     let lan = world
         .modules
         .core
         .networks
         .lan
-        .lan(network)
+        .build_lan(network)
         .await
         .unwrap()
         .unwrap();
-    let hidden = lan.node(lan.find(&phone.local_ip).unwrap()).hidden;
-    let again = world
+    let is_hidden = lan.node(lan.find(&phone.local_ip).unwrap()).hidden;
+    let second_kill = world
         .modules
         .npcs
         .schedules
@@ -177,9 +172,8 @@ async fn should_kill_the_npcs_who_walk_to_an_overridden_appliance_soon() {
         .await
         .unwrap();
 
-    // Assert
-    assert!(killed.contains(&npc));
-    assert!(alive_meanwhile);
+    assert!(killed_npcs.contains(&npc));
+    assert!(is_alive_before_accident);
     assert!(
         world
             .modules
@@ -191,6 +185,6 @@ async fn should_kill_the_npcs_who_walk_to_an_overridden_appliance_soon() {
             .unwrap()
             .is_dead(world.handle.time_seconds())
     );
-    assert!(hidden);
-    assert!(!again.contains(&npc));
+    assert!(is_hidden);
+    assert!(!second_kill.contains(&npc));
 }

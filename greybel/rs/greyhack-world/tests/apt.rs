@@ -9,19 +9,23 @@ use greyhack_world_creation::DeviceLayout;
 use greyhack_world_libraries::Library;
 use greyhack_world_services::{AptFailure, AptUpdateLine, PackageEntry, RepositoryConfig};
 
-use crate::support::apt::{file, online, put, shop_file_names, world_with_shop_source};
+use crate::support::apt::{
+    configure_online, create_file, create_world_with_shop_source, put, shop_file_names,
+};
 use crate::support::generation::add_typed_network;
-use crate::support::layout::layout;
+use crate::support::layout::create_layout;
 
 #[tokio::test]
 async fn should_reject_an_official_install_when_the_disk_is_full() {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
+
     world
         .database()
         .conn
         .execute("UPDATE hard_disks SET size_mb = 0", ())
         .await
         .unwrap();
+
     let computer = world.handle.player();
 
     let folder = world
@@ -29,10 +33,11 @@ async fn should_reject_an_official_install_when_the_disk_is_full() {
         .core
         .files
         .lookup
-        .folder(computer, "/etc/apt", false)
+        .find_folder(computer, "/etc/apt", false)
         .await
         .unwrap()
         .unwrap();
+
     world
         .modules
         .core
@@ -40,7 +45,7 @@ async fn should_reject_an_official_install_when_the_disk_is_full() {
         .changes
         .add_node_with(
             &folder,
-            &file(
+            &create_file(
                 "aptcache.bin",
                 FileData {
                     kind: FileKind::Binary,
@@ -73,10 +78,11 @@ async fn should_skip_cached_sources_that_do_not_list_the_package() {
         .core
         .files
         .lookup
-        .folder(computer, "/etc/apt", false)
+        .find_folder(computer, "/etc/apt", false)
         .await
         .unwrap()
         .unwrap();
+
     world
         .modules
         .core
@@ -84,7 +90,7 @@ async fn should_skip_cached_sources_that_do_not_list_the_package() {
         .changes
         .add_node_with(
             &folder,
-            &file(
+            &create_file(
                 "aptcache.bin",
                 FileData {
                     kind: FileKind::Binary,
@@ -118,7 +124,7 @@ async fn should_skip_cached_sources_that_do_not_list_the_package() {
         .changes
         .add_node_with(
             &folder,
-            &file(
+            &create_file(
                 "aptcache.bin",
                 FileData {
                     kind: FileKind::Binary,
@@ -191,7 +197,7 @@ async fn should_edit_sources_and_return_update_lines() {
             .await
             .unwrap(),
         vec![
-            AptUpdateLine::Update(address.to_owned()),
+            AptUpdateLine::RepositoryUpdate(address.to_owned()),
             AptUpdateLine::Connection(ConnectionFailure::MissingPort(DEFAULT_REPOSITORY_PORT)),
         ]
     );
@@ -212,7 +218,7 @@ async fn should_edit_sources_and_return_update_lines() {
             .core
             .files
             .lookup
-            .content(computer, APT_SOURCES_PATH, true)
+            .read_content(computer, APT_SOURCES_PATH, true)
             .await
             .unwrap(),
         Some(format_apt_sources(&[], true))
@@ -276,7 +282,7 @@ async fn should_search_and_show_repository_packages() {
         Err(AptFailure::NoMatch("missing".to_owned()))
     );
 
-    let official = world
+    let official_packages = world
         .modules
         .services
         .apt
@@ -288,7 +294,7 @@ async fn should_search_and_show_repository_packages() {
     for kind in LibraryKind::ALL {
         if !["metaxploit.so", "crypto.so", "librshell.so"].contains(&kind.file_name().as_str()) {
             assert!(
-                official
+                official_packages
                     .iter()
                     .any(|package| package.name == kind.file_name())
             );
@@ -346,7 +352,7 @@ async fn should_install_a_library_with_its_owner_and_default_folder() {
         .core
         .files
         .lookup
-        .file(computer, "/lib/blockchain.so", false)
+        .find_file(computer, "/lib/blockchain.so", false)
         .await
         .unwrap()
         .unwrap();
@@ -414,7 +420,7 @@ async fn should_detect_a_newer_library_in_the_sources() {
         .core
         .files
         .lookup
-        .file(computer, path, false)
+        .find_file(computer, path, false)
         .await
         .unwrap()
         .unwrap();
@@ -468,7 +474,6 @@ async fn should_detect_a_newer_library_in_the_sources() {
     );
 }
 
-/// `AptClientIntrinsics.check_upgrade` needs network access before it looks at the cache.
 #[tokio::test]
 async fn should_refuse_to_check_an_upgrade_without_network_access() {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
@@ -478,7 +483,7 @@ async fn should_refuse_to_check_an_upgrade_without_network_access() {
         .core
         .networks
         .net_cards
-        .net_cards(computer)
+        .list_net_cards(computer)
         .await
         .unwrap()[0]
         .clone();
@@ -507,8 +512,6 @@ async fn should_refuse_to_check_an_upgrade_without_network_access() {
     );
 }
 
-/// The checks of `AptClientIntrinsics.check_upgrade` in the order the game makes them: the cache, the name, the
-/// official server's file, the sources.
 #[tokio::test]
 async fn should_refuse_to_check_an_upgrade_in_the_order_the_game_checks() {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
@@ -588,7 +591,7 @@ async fn should_refuse_to_check_an_upgrade_with_a_cache_that_is_not_one() {
         .core
         .files
         .lookup
-        .file(computer, APT_CACHE_PATH, true)
+        .find_file(computer, APT_CACHE_PATH, true)
         .await
         .unwrap()
         .unwrap();
@@ -634,7 +637,7 @@ async fn should_reject_malformed_cache_for_every_reader() {
         .core
         .files
         .lookup
-        .file(computer, APT_CACHE_PATH, true)
+        .find_file(computer, APT_CACHE_PATH, true)
         .await
         .unwrap()
         .unwrap();
@@ -720,7 +723,7 @@ async fn should_crash_for_null_cache_for_every_reader() {
         .core
         .files
         .lookup
-        .file(computer, APT_CACHE_PATH, true)
+        .find_file(computer, APT_CACHE_PATH, true)
         .await
         .unwrap()
         .unwrap();
@@ -812,7 +815,7 @@ async fn should_crash_for_null_sources_for_every_reader() {
         .core
         .files
         .lookup
-        .file(computer, APT_SOURCES_PATH, true)
+        .find_file(computer, APT_SOURCES_PATH, true)
         .await
         .unwrap()
         .unwrap();
@@ -879,13 +882,13 @@ async fn should_crash_for_null_sources_for_every_reader() {
 #[tokio::test]
 async fn should_crash_for_null_repository_config_for_every_reader() {
     for content in ["", " \n\t", "null"] {
-        let (world, player, shop) = world_with_shop_source().await;
+        let (world, player, shop) = create_world_with_shop_source().await;
         let mut config = world
             .modules
             .core
             .files
             .lookup
-            .file(shop, ServiceId::Repository.config_path(), true)
+            .find_file(shop, ServiceId::Repository.config_path(), true)
             .await
             .unwrap()
             .unwrap();
@@ -936,15 +939,17 @@ async fn should_crash_for_null_repository_config_for_every_reader() {
                 .await,
             Err(WorldError::GameCrash)
         ));
+
         let shop_address = world
             .modules
             .services
             .apt
-            .apt_sources(player)
+            .read_apt_sources(player)
             .await
             .unwrap()[0]
             .address
             .clone();
+
         assert!(matches!(
             world
                 .modules
@@ -959,13 +964,13 @@ async fn should_crash_for_null_repository_config_for_every_reader() {
 
 #[tokio::test]
 async fn should_print_a_malformed_repository_config_and_continue_the_upgrade_check() {
-    let (world, player, shop) = world_with_shop_source().await;
+    let (world, player, shop) = create_world_with_shop_source().await;
     let mut config = world
         .modules
         .core
         .files
         .lookup
-        .file(shop, ServiceId::Repository.config_path(), true)
+        .find_file(shop, ServiceId::Repository.config_path(), true)
         .await
         .unwrap()
         .unwrap();
@@ -997,10 +1002,11 @@ async fn should_print_a_malformed_repository_config_and_continue_the_upgrade_che
 
 #[tokio::test]
 async fn should_catch_null_and_malformed_library_reads_during_an_upgrade_check() {
-    for remote in [false, true] {
+    for is_remote in [false, true] {
         for content in ["", " \n\t", "null", "not json"] {
-            let (world, player, shop) = world_with_shop_source().await;
-            if remote {
+            let (world, player, shop) = create_world_with_shop_source().await;
+
+            if is_remote {
                 // A non-HackShop repository does not run UpdateHackshopLibs before the read.
                 world
                     .database()
@@ -1012,7 +1018,8 @@ async fn should_catch_null_and_malformed_library_reads_during_an_upgrade_check()
                     .await
                     .unwrap();
             }
-            let (computer, path) = if remote {
+
+            let (computer, path) = if is_remote {
                 (shop, "/Public/htdocs/downloads/metaxploit.so")
             } else {
                 (player, "/lib/metaxploit.so")
@@ -1022,7 +1029,7 @@ async fn should_catch_null_and_malformed_library_reads_during_an_upgrade_check()
                 .core
                 .files
                 .lookup
-                .file(computer, path, true)
+                .find_file(computer, path, true)
                 .await
                 .unwrap()
                 .unwrap();
@@ -1054,11 +1061,11 @@ async fn should_catch_null_and_malformed_library_reads_during_an_upgrade_check()
                 .await
                 .unwrap();
 
-            assert_eq!(report.malformed_repositories, 1, "remote={remote}");
+            assert_eq!(report.malformed_repositories, 1, "remote={is_remote}");
             assert_eq!(
                 report.result,
                 Err(AptFailure::UnknownPackage("metaxploit.so".to_owned())),
-                "remote={remote}, content={content:?}"
+                "remote={is_remote}, content={content:?}"
             );
         }
     }
@@ -1073,7 +1080,7 @@ async fn should_validate_sources_before_editing_repositories() {
         .core
         .files
         .lookup
-        .file(computer, APT_SOURCES_PATH, true)
+        .find_file(computer, APT_SOURCES_PATH, true)
         .await
         .unwrap()
         .unwrap();
@@ -1142,19 +1149,18 @@ async fn should_validate_sources_before_editing_repositories() {
     );
 }
 
-/// A server of the cache is asked in the order of the cache, and its failures are the answer.
 #[tokio::test]
 async fn should_refuse_to_check_an_upgrade_when_the_cached_server_fails() {
-    let (world, player, shop) = world_with_shop_source().await;
+    let (world, player, shop) = create_world_with_shop_source().await;
     let path = "/Public/htdocs/downloads/scanlib";
-    let local = "/root/scanlib";
+    let local_path = "/root/scanlib";
 
     assert_eq!(
         world
             .modules
             .services
             .apt
-            .check_apt_upgrade(player, local, &[])
+            .check_apt_upgrade(player, local_path, &[])
             .await
             .unwrap()
             .result,
@@ -1167,7 +1173,7 @@ async fn should_refuse_to_check_an_upgrade_when_the_cached_server_fails() {
         .core
         .files
         .lookup
-        .file(shop, path, false)
+        .find_file(shop, path, false)
         .await
         .unwrap()
         .unwrap();
@@ -1186,7 +1192,7 @@ async fn should_refuse_to_check_an_upgrade_when_the_cached_server_fails() {
             .modules
             .services
             .apt
-            .check_apt_upgrade(player, local, &[])
+            .check_apt_upgrade(player, local_path, &[])
             .await
             .unwrap()
             .result,
@@ -1195,8 +1201,6 @@ async fn should_refuse_to_check_an_upgrade_when_the_cached_server_fails() {
     );
 }
 
-/// `Router.PostGenComputer`: a HackShop's repository serves `/Public/htdocs/downloads` after
-/// `PlayerUtils.UpdateHackshopLibs` added the libraries it sells, each described by its English detail.
 #[tokio::test]
 async fn should_generate_the_repository_catalog_of_a_hackshop_from_its_downloads() {
     let mut world = World::new(&PlayerOptions::default()).await.unwrap();
@@ -1208,7 +1212,7 @@ async fn should_generate_the_repository_catalog_of_a_hackshop_from_its_downloads
             .core
             .files
             .lookup
-            .content(shop, ServiceId::Repository.config_path(), false)
+            .read_content(shop, ServiceId::Repository.config_path(), false)
             .await
             .unwrap()
             .unwrap(),
@@ -1254,7 +1258,7 @@ async fn should_generate_the_repository_catalog_of_a_hackshop_from_its_downloads
             .core
             .files
             .lookup
-            .file(
+            .find_file(
                 shop,
                 &format!("/Public/htdocs/downloads/{}", kind.file_name()),
                 false,
@@ -1283,11 +1287,9 @@ async fn should_generate_the_repository_catalog_of_a_hackshop_from_its_downloads
     }
 }
 
-/// `AptClientIntrinsics.search` and `install`: a custom source adds to the official server instead of replacing it,
-/// and its packages are the files of the repository computer's `path_repo`.
 #[tokio::test]
 async fn should_list_and_install_a_hackshop_repository_next_to_the_official_server() {
-    let (world, player, _) = world_with_shop_source().await;
+    let (world, player, _) = create_world_with_shop_source().await;
 
     assert_eq!(
         world.modules.services.apt.search_apt_packages(player, "scanlib", &[]).await.unwrap(),
@@ -1302,7 +1304,7 @@ async fn should_list_and_install_a_hackshop_repository_next_to_the_official_serv
     );
 
     // Official libraries come first, without a description; the shop's matches follow with theirs.
-    let libs = world
+    let libraries = world
         .modules
         .services
         .apt
@@ -1310,12 +1312,17 @@ async fn should_list_and_install_a_hackshop_repository_next_to_the_official_serv
         .await
         .unwrap()
         .unwrap();
-    let (official, shop) = libs.split_at(libs.len() - 2);
+    let (official_packages, shop_packages) = libraries.split_at(libraries.len() - 2);
 
-    assert!(!official.is_empty());
-    assert!(official.iter().all(|package| package.description.is_none()));
+    assert!(!official_packages.is_empty());
+    assert!(
+        official_packages
+            .iter()
+            .all(|package| package.description.is_none())
+    );
     assert_eq!(
-        shop.iter()
+        shop_packages
+            .iter()
             .map(|package| (package.name.as_str(), package.description.is_some()))
             .collect::<Vec<_>>(),
         [("scanlib", true), ("librshell.so", true)]
@@ -1356,7 +1363,7 @@ async fn should_list_and_install_a_hackshop_repository_next_to_the_official_serv
         .core
         .files
         .lookup
-        .file(player, "/root/scanlib", false)
+        .find_file(player, "/root/scanlib", false)
         .await
         .unwrap()
         .unwrap();
@@ -1365,7 +1372,7 @@ async fn should_list_and_install_a_hackshop_repository_next_to_the_official_serv
         .core
         .files
         .lookup
-        .file(player, "/root/blockchain.so", false)
+        .find_file(player, "/root/blockchain.so", false)
         .await
         .unwrap()
         .unwrap();
@@ -1384,13 +1391,11 @@ async fn should_list_and_install_a_hackshop_repository_next_to_the_official_serv
     );
 }
 
-/// `PlayerUtils.UpdateHackshopLibs` runs when `AptClientIntrinsics.install` reaches a HackShop: a library older than
-/// `VersionsControl.lastLibs` is replaced before it is copied.
 #[tokio::test]
 async fn should_bring_the_libraries_of_a_hackshop_up_to_date_when_installing_from_it() {
-    let (world, player, shop) = world_with_shop_source().await;
+    let (world, player, shop) = create_world_with_shop_source().await;
     let path = "/Public/htdocs/downloads/metaxploit.so";
-    let latest = world
+    let latest_library = world
         .modules
         .libraries
         .generator
@@ -1403,7 +1408,7 @@ async fn should_bring_the_libraries_of_a_hackshop_up_to_date_when_installing_fro
         .core
         .files
         .lookup
-        .file(shop, path, false)
+        .find_file(shop, path, false)
         .await
         .unwrap()
         .unwrap();
@@ -1434,21 +1439,21 @@ async fn should_bring_the_libraries_of_a_hackshop_up_to_date_when_installing_fro
         Ok(())
     );
 
-    let installed = world
+    let installed_file = world
         .modules
         .core
         .files
         .lookup
-        .file(player, "/root/metaxploit.so", false)
+        .find_file(player, "/root/metaxploit.so", false)
         .await
         .unwrap()
         .unwrap();
-    let served = world
+    let served_file = world
         .modules
         .core
         .files
         .lookup
-        .file(shop, path, false)
+        .find_file(shop, path, false)
         .await
         .unwrap()
         .unwrap();
@@ -1458,20 +1463,20 @@ async fn should_bring_the_libraries_of_a_hackshop_up_to_date_when_installing_fro
             .modules
             .libraries
             .generator
-            .full_library_of(&installed)
+            .full_library_of(&installed_file)
             .await
             .unwrap(),
-        Some(latest.clone())
+        Some(latest_library.clone())
     );
     assert_eq!(
         world
             .modules
             .libraries
             .generator
-            .full_library_of(&served)
+            .full_library_of(&served_file)
             .await
             .unwrap(),
-        Some(latest)
+        Some(latest_library)
     );
     assert_eq!(
         shop_file_names(&world, shop)
@@ -1482,36 +1487,37 @@ async fn should_bring_the_libraries_of_a_hackshop_up_to_date_when_installing_fro
     );
 }
 
-/// A copied network: its repository computer serves what its own configuration file says, with the packages in the
-/// folder it names, as the game's computer it was copied from did.
 #[tokio::test]
 async fn should_serve_the_catalog_of_a_copied_repository_computer() {
-    let mut network = layout();
+    let mut network = create_layout();
     let DeviceLayout::Computer(player) = &mut network.nodes[1].device else {
         panic!("the player is a computer");
     };
 
-    online(player);
+    configure_online(player);
     put(
         &mut player.filesystem,
         "/etc/apt",
-        file(
+        create_file(
             "sources.txt",
-            FileData::text(&format_apt_sources(&[], true)),
+            FileData::from_text(&format_apt_sources(&[], true)),
         ),
     );
 
     let DeviceLayout::Computer(server) = &mut network.nodes[3].device else {
         panic!("the server is a computer");
     };
-    let mut library = file(&ServiceId::Repository.library(), FileData::library(1000));
+    let mut library = create_file(
+        &ServiceId::Repository.library(),
+        FileData::from_library_size(1000),
+    );
 
     library.library = Some(Box::new(Library {
         kind: ServiceId::Repository.library_kind(),
         version: "1.0.0".to_owned(),
         zones: Vec::new(),
     }));
-    online(server);
+    configure_online(server);
     server.ports.push(Port {
         number: 1542,
         service: ServiceId::Repository,
@@ -1523,9 +1529,9 @@ async fn should_serve_the_catalog_of_a_copied_repository_computer() {
     put(
         &mut server.filesystem,
         "/server/conf",
-        file(
+        create_file(
             "repod.conf",
-            FileData::text(
+            FileData::from_text(
                 r#"{"path_repo": "/packages", "repo_sources": {"tool": "A copied tool.", "missing": "Not in the folder."}}"#,
             ),
         ),
@@ -1533,7 +1539,7 @@ async fn should_serve_the_catalog_of_a_copied_repository_computer() {
     put(
         &mut server.filesystem,
         "/packages",
-        file("tool", FileData::binary_from_source("print(\"copied\")")),
+        create_file("tool", FileData::from_binary_source("print(\"copied\")")),
     );
 
     let world = World::new(&PlayerOptions {
@@ -1561,7 +1567,7 @@ async fn should_serve_the_catalog_of_a_copied_repository_computer() {
             .update_apt_packages(player, &[])
             .await
             .unwrap(),
-        [AptUpdateLine::Update("172.16.3.7".to_owned())]
+        [AptUpdateLine::RepositoryUpdate("172.16.3.7".to_owned())]
     );
     assert_eq!(
         world
@@ -1598,7 +1604,7 @@ async fn should_serve_the_catalog_of_a_copied_repository_computer() {
             .core
             .files
             .lookup
-            .content(player, "/etc/apt/tool", false)
+            .read_content(player, "/etc/apt/tool", false)
             .await
             .unwrap(),
         Some("print(\"copied\")".to_owned())

@@ -17,11 +17,11 @@ pub fn get_abs_path(
     };
 
     if vm.heap().text_len(path) > MAX_PATH {
-        return Err(IntrinsicError::PathTooLarge);
+        return Err(IntrinsicError::PathSizeLimit);
     }
 
     if vm.heap().text_len(base) > MAX_BASE_PATH {
-        return Err(IntrinsicError::BasePathTooLarge);
+        return Err(IntrinsicError::BasePathSizeLimit);
     }
 
     let session = &game(vm)?.session;
@@ -31,5 +31,5 @@ pub fn get_abs_path(
         base
     };
 
-    Ok(path::absolute(path, current, &session.user))
+    Ok(path::resolve_absolute(path, current, &session.user))
 }

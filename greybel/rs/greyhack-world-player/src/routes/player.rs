@@ -1,5 +1,3 @@
-//! Global player operations (`PlayerIntrinsics`).
-
 use greyhack_behaviour::LibraryClass;
 use greyhack_world_core::routes::conversions::IntoProtocol;
 use greyhack_world_core::routes::{OperationError, require_connection};
@@ -60,7 +58,7 @@ fn register_player_network<
             let router = world
                 .module::<crate::PlayerModule>()
                 .player
-                .network_router(computer, &ctx.terminal_computers(call), &message.address)
+                .resolve_network_router(computer, &ctx.terminal_computers(call), &message.address)
                 .await?;
 
             Ok(router.map(|router| ctx.trees.objects(call.tree).add_router(router)))
@@ -82,7 +80,7 @@ fn register_player_network<
             let router = world
                 .module::<crate::PlayerModule>()
                 .player
-                .lan_switch(computer, &message.address)
+                .resolve_lan_switch(computer, &message.address)
                 .await?;
 
             Ok(router.map(|router| ctx.trees.objects(call.tree).add_router(router)))
@@ -113,7 +111,7 @@ fn register_player_network<
                     .module::<greyhack_world_core::CoreModule>()
                     .networks
                     .dns
-                    .whois(&message.address)
+                    .query_whois(&message.address)
                     .await?
                 {
                     None => Whois::UnknownAddress,
@@ -187,7 +185,7 @@ fn register_player_files<
             let Some(library) = world
                 .module::<crate::PlayerModule>()
                 .player
-                .included_library(access.computer, &message.path)
+                .resolve_included_library(access.computer, &message.path)
                 .await
                 .map_err(|error| match error {
                     WorldError::MalformedLibrary(_) => {
@@ -257,8 +255,6 @@ fn register_player_accounts<
                 computer: session.computer,
                 user: message.user.to_string(),
                 ftp: false,
-                // `PlayerIntrinsics.get_shell` uses `GreyInterpreter.GetLastPrevBounceIP`, the previous
-                // address of the program's current shell.
                 prev_ip: session.prev_ip.clone(),
                 bounces: session.bounces,
             };
@@ -409,7 +405,7 @@ fn register_player_ctf<
             Ok(world
                 .module::<crate::PlayerModule>()
                 .player
-                .ctf_login(&message.event, &message.user, &message.password)
+                .verify_ctf_login(&message.event, &message.user, &message.password)
                 .await?
                 .then(|| {
                     ctx.trees.objects(call.tree).add_ctf(CtfRef {

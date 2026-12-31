@@ -1,13 +1,11 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::router_id;
+use super::find_router_id;
 use crate::error::IntrinsicError;
 use crate::game::classes::port;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{DevicePortList, RouterDevicePorts};
 
-/// Returns ports for device `address` behind the router.
-/// Queries from another network are restricted to devices known to the router.
 #[native(method)]
 pub fn device_ports(
     vm: &mut Vm,
@@ -22,7 +20,7 @@ pub fn device_ports(
         return Err(IntrinsicError::InvalidArguments("device_ports"));
     }
 
-    let Some(router) = router_id(vm, this) else {
+    let Some(router) = find_router_id(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = RouterDevicePorts {

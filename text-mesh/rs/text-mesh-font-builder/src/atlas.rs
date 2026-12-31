@@ -1,6 +1,6 @@
 use crate::error::FontBuildError;
 
-/// Top-down alpha pixels for one atlas texture; glyph rectangles use Unity's bottom-up y coordinates.
+/// Pixels are top-down; glyph rectangles use Unity's bottom-up y.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AtlasImage {
     pub width: u16,
@@ -27,7 +27,6 @@ impl AtlasImage {
         self.pixels[row * usize::from(self.width) + x]
     }
 
-    /// Blits `pixels` with their bottom-left corner at `x`, `y` in y-up coordinates.
     pub fn draw(&mut self, x: usize, y: usize, width: usize, height: usize, pixels: &[u8]) {
         let atlas_width = usize::from(self.width);
         let atlas_height = usize::from(self.height);
@@ -47,10 +46,6 @@ impl AtlasImage {
         }
     }
 
-    /// Image as an 8-bit grayscale PNG.
-    ///
-    /// # Errors
-    /// When the encoder fails.
     pub fn encode_png(&self) -> Result<Vec<u8>, FontBuildError> {
         let mut bytes = Vec::new();
 

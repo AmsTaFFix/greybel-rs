@@ -14,7 +14,6 @@ autotests = false
 doctest = false
 
 [features]
-# Uses Grey Hack's .NET regex engine from the Native AOT library by default.
 dotnet = []
 
 [dependencies]
@@ -26,7 +25,6 @@ thiserror.workspace = true
 [dev-dependencies]
 insta.workspace = true
 
-# Native AOT calls require unsafe code, confined to `src/dotnet/ffi/`.
 [lints.rust]
 unsafe_code = "deny"
 

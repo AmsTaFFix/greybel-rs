@@ -1,0 +1,36 @@
+use typedef 1.0;
+
+/// The first standard output line of `greyhack-test-support game run` and `game start`, once the player's desktop has
+/// booted and both listeners are ready.
+struct GameConnection {
+    /// The message hook's port.
+    port: u16,
+    /// The port of the `greyhack-test-support` protocol.
+    test_port: u16,
+    /// The game's player log.
+    log: string,
+}
+
+/// The first standard output line of `greyhack-test-support proxy`; each later line is a message of the game.
+struct ProxyConnection {
+    port: u16,
+}
+
+/// `headless.json` of a work folder: the process that hosts its shared game session.
+struct SessionRecord {
+    pid: u32,
+    connection: GameConnection,
+    /// The plugins' source hash the session's builds come from; `game start` restarts a session of another hash.
+    source_hash: string,
+}
+
+/// `headless-exit.json` of a work folder: how its last game session ended.
+struct SessionExit {
+    /// RFC 3339.
+    time: string,
+    reason: string,
+    /// On macOS and Linux, 128 + N when the game ended by signal N.
+    game_exit_code: i32? = null,
+    /// The last lines of the game's player log.
+    log_tail: list<string>,
+}

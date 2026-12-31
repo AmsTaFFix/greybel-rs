@@ -1,5 +1,3 @@
-//! Conversions of economy entities and failures into world-protocol values.
-
 pub(crate) use greyhack_world_core::routes::conversions::IntoProtocol;
 pub(crate) use greyhack_world_programs::protocol::*;
 
@@ -45,9 +43,9 @@ impl IntoProtocol for crate::MineJobFailure {
     fn into_protocol(self) -> Self::Output {
         match self {
             Self::ComputerUnavailable => MineJobFailure::ComputerUnavailable,
-            Self::CoinMissing => MineJobFailure::CoinMissing,
-            Self::AllMined(coin) => MineJobFailure::AllMined(coin),
-            Self::SubwalletMissing => MineJobFailure::SubwalletMissing,
+            Self::MissingCoin => MineJobFailure::CoinMissing,
+            Self::ExhaustedSupply(coin) => MineJobFailure::AllMined(coin),
+            Self::MissingSubwallet => MineJobFailure::SubwalletMissing,
             Self::SecondMineJob => MineJobFailure::SecondMineJob,
             Self::DamagedGpu => MineJobFailure::DamagedGpu,
             Self::CorruptedGpu => MineJobFailure::CorruptedGpu,
@@ -66,12 +64,12 @@ impl IntoProtocol for crate::EconomyFailure {
             Self::IncorrectCredentials => EconomyFailure::IncorrectCredentials,
             Self::NoCoin => EconomyFailure::NoCoinCreated,
             Self::NoBankAccount => EconomyFailure::NoBankAccount,
-            Self::WalletUserExists => EconomyFailure::WalletUserTaken,
-            Self::OneWalletPerPlayer => EconomyFailure::OneWalletPerPlayer,
+            Self::DuplicateWalletUser => EconomyFailure::WalletUserTaken,
+            Self::DuplicatePlayerWallet => EconomyFailure::OneWalletPerPlayer,
             Self::UnknownWallet => EconomyFailure::UnknownWallet,
             Self::NotOwner => EconomyFailure::NotOwner,
             Self::PasswordResetTooSoon => EconomyFailure::PasswordResetTooSoon,
-            Self::SubwalletExists => EconomyFailure::SubwalletTaken,
+            Self::DuplicateSubwallet => EconomyFailure::SubwalletTaken,
             Self::IncorrectPin => EconomyFailure::IncorrectPin,
             Self::TooManySubwallets => EconomyFailure::TooManySubwallets,
             Self::UnknownAddress(address) => EconomyFailure::UnknownAddress(address),

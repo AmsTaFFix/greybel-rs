@@ -5,11 +5,11 @@ use std::borrow::Cow;
 use text_mesh_core::{Color, Style};
 use text_mesh_font::{FaceInfo, FontAsset, FontSet, FontStyleSettings};
 use text_mesh_layout::{Element, ElementKind, Layout};
-use text_mesh_test_support::layouts::{LineMetrics, single_line};
-use text_mesh_test_support::styles::plain;
+use text_mesh_test_support::layouts::{LineMetrics, create_single_line};
+use text_mesh_test_support::styles::create_plain_style;
 
-pub fn fonts() -> FontSet {
-    text_mesh_test_support::fonts::font_set(
+pub fn create_fonts() -> FontSet {
+    text_mesh_test_support::fonts::create_font_set(
         vec![FontAsset {
             name: Cow::Borrowed("Mono SDF"),
             face: FaceInfo {
@@ -31,11 +31,11 @@ pub fn fonts() -> FontSet {
     )
 }
 
-pub const fn style() -> Style {
-    plain(Color::WHITE, 20.0)
+pub const fn create_style() -> Style {
+    create_plain_style(Color::WHITE, 20.0)
 }
 
-pub fn glyph(character: char, origin: f32, style: Style) -> Element {
+pub fn create_glyph(character: char, origin: f32, style: Style) -> Element {
     Element {
         kind: ElementKind::Glyph { character, font: 0 },
         style,
@@ -55,7 +55,7 @@ pub fn glyph(character: char, origin: f32, style: Style) -> Element {
     }
 }
 
-pub fn sprite(origin: f32) -> Element {
+pub fn create_sprite(origin: f32) -> Element {
     Element {
         kind: ElementKind::Sprite {
             index: 0,
@@ -63,12 +63,12 @@ pub fn sprite(origin: f32) -> Element {
         },
         left: origin,
         right: origin + 8.0,
-        ..glyph('\u{fffe}', origin, style())
+        ..create_glyph('\u{fffe}', origin, create_style())
     }
 }
 
-pub fn layout(elements: Vec<Element>) -> Layout {
-    single_line(
+pub fn create_layout(elements: Vec<Element>) -> Layout {
+    create_single_line(
         elements,
         24.0,
         LineMetrics {

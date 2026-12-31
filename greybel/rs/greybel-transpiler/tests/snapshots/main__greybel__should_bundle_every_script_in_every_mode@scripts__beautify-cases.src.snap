@@ -307,7 +307,9 @@ for test in [ 123 ] // my for loop
 	print "test" // some print
 end for // end for loop
 
-test = { "was": 123 } // was
+test = {
+	"was": 123, // was
+}
 test = {
 	"was": 123, // was
 	"foo": 13,
@@ -500,7 +502,9 @@ for test in [ 123 ] // my for loop
           print("test") // some print
 end for // end for loop
 
-test = { "was": 123 } // was
+test = {
+          "was": 123, // was
+}
 test = {
           "was": 123, // was
           "foo": 13,

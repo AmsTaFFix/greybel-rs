@@ -1,6 +1,6 @@
 {
   "$meta": {
-    "description": "A `metaLib` object can be obtained by either using [load](#METAXPLOIT_LOAD) or [dump_lib](#NETSESSION_DUMP_LIB). The `classID` used for this object is `\"MetaLib\"`."
+    "description": "A `metaLib` object can be obtained by either using [load](#METAXPLOIT_LOAD) or [dump_lib](#NETSESSION_DUMP_LIB)."
   },
   "overflow": {
     "description": "Exploits a library vulnerability and returns the exploit result. Invalid argument types return `\"overflow: Invalid arguments\"`. For remote router exploits, firewall status is checked when the attack runs: `\"Connection refused. Address unreachable\"` or `\"Connection refused. The target is behind a firewall.\"` is printed and the method returns `null`. Other failed requirements also return `null`; disabled networks return an error `string`.",
@@ -56,7 +56,7 @@
     ]
   },
   "is_patched": {
-    "description": "Returns by default a number indicating whether the library has been patched. A value of one indicates that the library has been patched, while zero indicates that it has not. If the getdate parameter is set to `true`, the function will return a `string` containing the date of the last patch. The data format is as follows: `\"dd/MM/yyyy\"`. Additionally if there is any error the return value will be a `string`. Providing values that deviate from the defined signature will cause `null` to be returned.",
+    "description": "Returns `1` when the library is patched, `0` when not. With `getdate` set to `true`, returns the last patch date as `\"dd/MM/yyyy\"`. Errors return a `string`; invalid argument types return `null`.",
     "example": [
       "metax = include_lib(\"/lib/metaxploit.so\")",
       "metaLib = metax.load(\"/lib/init.so\")",

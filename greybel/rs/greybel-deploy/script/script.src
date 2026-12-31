@@ -1,0 +1,602 @@
+// Generated from script/main.src by greybel-deploy's tests (`reman generate`).
+globals.I=globals
+I.ѧ=@char
+I.Ѩ=@val
+I.ѩ=@user_input
+I.Ѫ=@parent_path
+I.њ="/"
+I.ї=""
+I.Ѡ=","
+I.Ѥ="|"
+I.ј=null
+I.љ=": "
+I.ћ="check"
+I.ќ="write"
+I.ѝ="compile"
+I.ў="cleanup"
+I.џ="finish"
+I.ѡ="plan"
+I.ѣ="kind"
+I.Ѣ="~"
+I.ѥ=16384
+C={}
+D={}
+F=function(cb,ns)
+if D.hasIndex(ns) then return D[ns]
+Ͻ=cb(ns)
+if Ͻ==ј then Ͻ={"exports":ј}
+if not Ͻ.hasIndex("exports") then Ͻ.exports=ј
+D[ns]=Ͻ
+return Ͻ
+end function
+E=function(ns)
+if not C.hasIndex(ns) then
+print("Module "+ns+" cannot be found...")
+return ј
+end if
+return @F(@C[ns],ns).exports
+end function
+C["B"]=function(r)
+H={"exports":{}}
+К=E("C")
+Л=@К.units
+М=@К.escape
+Н=@К.escape_list
+О=@К.unescape
+П=@К.ESCAPE_PATTERN
+S=0
+H.exports.MINOR=@S
+Р={"Check":0,"Write":1,"Compile":2,"Cleanup":3,"Finish":4,"Failure":5,"Skip":6,"Plan":7}
+Р=Р
+H.exports.Response=@Р
+С={0:ћ,1:ќ,2:ѝ,3:ў,4:џ,5:"failure",6:"skip",7:ѡ}
+H.exports.RESPONSE_NAMES=@С
+L=function(Ь,Њ)
+Э=Н(Њ)
+Ю=[0,Ь.len]
+if Ь.len>0 then Ю.push(Ь.join(Ѡ))
+Ю=Ю+[Њ.len]
+for Я in Э
+Ю.push(Я.len)
+end for
+return [Ю.join(Ѡ),Э.join(ї)]
+end function
+H.exports.encode_response_check=@L
+M=function
+return [[1].join(Ѡ),ї]
+end function
+H.exports.encode_response_write=@M
+N=function(path)
+if path.is_match(П) then path=М(path)
+return [[2,path.len].join(Ѡ),path]
+end function
+H.exports.encode_compile=@N
+O=function
+return [[3].join(Ѡ),ї]
+end function
+H.exports.encode_cleanup=@O
+P=function
+return [[4].join(Ѡ),ї]
+end function
+H.exports.encode_finish=@P
+Q=function(а)
+if а.is_match(П) then а=М(а)
+return [[5,а.len].join(Ѡ),а]
+end function
+H.exports.encode_response_failure=@Q
+R=function
+return [[6].join(Ѡ),ї]
+end function
+H.exports.encode_skip=@R
+T=function
+return [[7].join(Ѡ),ї]
+end function
+H.exports.encode_response_plan=@T
+Т={"Check":0,"Deletion":1,"Write":2,"CompilationStart":3,"CompilationEnd":4,"Failure":5,"Completion":6,"Plan":7,"Comparison":8}
+Т=Т
+H.exports.Progress=@Т
+У={0:ћ,1:"deletion",2:ќ,3:"compilation_start",4:"compilation_end",5:"failure",6:"completion",7:ѡ,8:"comparison"}
+H.exports.PROGRESS_NAMES=@У
+V=function(б,в)
+return [[0,б,в].join(Ѡ),ї]
+end function
+H.exports.encode_progress_check=@V
+W=function(path)
+if path.is_match(П) then path=М(path)
+return [[1,path.len].join(Ѡ),path]
+end function
+H.exports.encode_deletion=@W
+X=function(path,г)
+if path.is_match(П) then path=М(path)
+return [[2,path.len,г].join(Ѡ),path]
+end function
+H.exports.encode_progress_write=@X
+Y=function(Г)
+if Г.is_match(П) then Г=М(Г)
+return [[3,Г.len].join(Ѡ),Г]
+end function
+H.exports.encode_compilation_start=@Y
+Z=function(Ж)
+if Ж.is_match(П) then Ж=М(Ж)
+return [[4,Ж.len].join(Ѡ),Ж]
+end function
+H.exports.encode_compilation_end=@Z
+a=function(ϳ,ϻ)
+if ϳ.is_match(П) then ϳ=М(ϳ)
+if ϻ.is_match(П) then ϻ=М(ϻ)
+return [[5,ϳ.len,ϻ.len].join(Ѡ),ϳ+ϻ]
+end function
+H.exports.encode_progress_failure=@a
+b=function(И,б,д,Й)
+return [[6,И,б,д,Й].join(Ѡ),ї]
+end function
+H.exports.encode_completion=@b
+ъ=function(И,Й)
+return [[7,И,Й].join(Ѡ),ї]
+end function
+H.exports.encode_progress_plan=@ъ
+c=function(е,ж)
+return [[8,е,ж].join(Ѡ),ї]
+end function
+H.exports.encode_comparison=@c
+Ф=function(Ю,з,и)
+й={ѣ:ћ}
+к=и[0]
+л=и[1]
+if к+2>Ю.len then return ј
+м=Ѩ(Ю[к])
+if м<0 or л+м>з.len then return ј
+н=з[л:л+м]
+if н.indexOf(Ѣ)!=ј then н=О(н)
+й.folder=н
+л=л+м
+о=Ѩ(Ю[к+1])
+к=к+2
+if о<0 or к+о*2>Ю.len then return ј
+п=[]
+while п.len<о
+р={}
+м=Ѩ(Ю[к])
+if м<0 or л+м>з.len then return ј
+н=з[л:л+м]
+if н.indexOf(Ѣ)!=ј then н=О(н)
+р.path=н
+л=л+м
+м=Ѩ(Ю[к+1])
+if м<0 or л+м>з.len then return ј
+н=з[л:л+м]
+if н.indexOf(Ѣ)!=ј then н=О(н)
+р.md5=н
+л=л+м
+п.push(р)
+к=к+2
+end while
+й.files=п
+и[0]=к
+и[1]=л
+return й
+end function
+Х=function(Ю,з,и)
+й={ѣ:ќ}
+к=и[0]
+л=и[1]
+if к+3>Ю.len then return ј
+м=Ѩ(Ю[к])
+if м<0 or л+м>з.len then return ј
+н=з[л:л+м]
+if н.indexOf(Ѣ)!=ј then н=О(н)
+й.path=н
+л=л+м
+м=Ѩ(Ю[к+1])
+if м<0 or л+м>з.len then return ј
+н=з[л:л+м]
+if н.indexOf(Ѣ)!=ј then н=О(н)
+й.content=н
+л=л+м
+й.is_temporary=Ѩ(Ю[к+2])==1
+к=к+3
+и[0]=к
+и[1]=л
+return й
+end function
+Ц=function(Ю,з,и)
+й={ѣ:ѝ}
+к=и[0]
+л=и[1]
+if к+3>Ю.len then return ј
+м=Ѩ(Ю[к])
+if м<0 or л+м>з.len then return ј
+н=з[л:л+м]
+if н.indexOf(Ѣ)!=ј then н=О(н)
+й.entry=н
+л=л+м
+м=Ѩ(Ю[к+1])
+if м<0 or л+м>з.len then return ј
+н=з[л:л+м]
+if н.indexOf(Ѣ)!=ј then н=О(н)
+й.destination=н
+л=л+м
+й.allow_import=Ѩ(Ю[к+2])==1
+к=к+3
+и[0]=к
+и[1]=л
+return й
+end function
+Ч=function(Ю,з,и)
+й={ѣ:ў}
+к=и[0]
+л=и[1]
+и[0]=к
+и[1]=л
+return й
+end function
+Ш=function(Ю,з,и)
+й={ѣ:џ}
+к=и[0]
+л=и[1]
+if к+1>Ю.len then return ј
+м=Ѩ(Ю[к])
+if м<0 or л+м>з.len then return ј
+н=з[л:л+м]
+if н.indexOf(Ѣ)!=ј then н=О(н)
+й.folder=н
+л=л+м
+к=к+1
+и[0]=к
+и[1]=л
+return й
+end function
+Щ=function(Ю,з,и)
+й={ѣ:ѡ}
+к=и[0]
+л=и[1]
+if к+2>Ю.len then return ј
+й.write_count=Ѩ(Ю[к])
+й.compile_count=Ѩ(Ю[к+1])
+к=к+2
+и[0]=к
+и[1]=л
+return й
+end function
+Ъ={0:@Ф,1:@Х,2:@Ц,3:@Ч,4:@Ш,5:@Щ}
+Ы=function(Ю,з,и)
+if и[0]>=Ю.len then return ј
+с=Ѩ(Ю[и[0]])
+if not Ъ.hasIndex(с) then return ј
+и[0]=и[0]+1
+т=@Ъ[с]
+return т(Ю,з,и)
+end function
+K=function(у)
+ф=у.indexOf(Ѥ)
+if ф==ј then return ј
+х=у[:ф].split(Ѡ)
+з=у[ф+1:]
+ф=з.indexOf(Ѥ)
+if ф==ј then return ј
+Ю=з[:ф].split(Ѡ)
+з=з[ф+1:]
+if х.len!=3 or Ѩ(х[0])!=S or х[1]!="0" then return ј
+ц=Ѩ(х[2])
+if ц==0 then
+if з==ї and Ю==[ї] then return []
+return ј
+end if
+и=[0,0]
+ч=[]
+while ч.len<ц
+й=Ы(Ю,з,и)
+if й==ј then return ј
+ч.push(й)
+end while
+if и[0]!=Ю.len or и[1]!=з.len then return ј
+return ч
+end function
+H.exports.decode_command=@K
+return H
+end function
+C["C"]=function(r)
+H={"exports":{}}
+К={}
+ш=function
+ь=[0]*ѥ
+for ђ in range(0,16383,8)
+ь[ђ]=ѧ(ђ+ѥ)
+ь[ђ+1]=ѧ(ђ+16385)
+ь[ђ+2]=ѧ(ђ+16386)
+ь[ђ+3]=ѧ(ђ+16387)
+ь[ђ+4]=ѧ(ђ+16388)
+ь[ђ+5]=ѧ(ђ+16389)
+ь[ђ+6]=ѧ(ђ+16390)
+ь[ђ+7]=ѧ(ђ+16391)
+end for
+К.U=ь
+end function
+К.U=function
+ш
+return К.U
+end function
+К.uint=function(ϸ)
+if ϸ<ѥ then return К.U[ϸ]
+у=ї
+while ϸ>=ѥ
+у=у+ѧ(32768+ϸ%ѥ)
+ϸ=floor(ϸ/ѥ)
+end while
+return у+К.U[ϸ]
+end function
+К.units=function(values)
+if typeof(values)=="string" then return values
+ь=К.U
+є=[]
+for ϸ in values
+if ϸ<ѥ then є.push(ь[ϸ]) else є.push(К.uint(ϸ))
+end for
+return є.join(ї)
+end function
+К.ESCAPE_PATTERN="[~"+ѧ(10)+ѧ(13)+ѧ(7)+ѧ(27)+"]"
+К.escape=function(у)
+return у.replace(Ѣ,"~t").replace(ѧ(10),"~n").replace(ѧ(13),"~r").replace(ѧ(7),"~a").replace(ѧ(27),"~e")
+end function
+К.escape_list=function(values)
+ѕ=К.ESCAPE_PATTERN
+і=[]
+for ϸ in values
+if ϸ.is_match(ѕ) then і.push(К.escape(ϸ)) else і.push(ϸ)
+end for
+return і
+end function
+К.unescape=function(у)
+return у.replace("~n",ѧ(10)).replace("~r",ѧ(13)).replace("~a",ѧ(7)).replace("~e",ѧ(27)).replace("~t",Ѣ)
+end function
+H.exports=К
+return H
+end function
+J=E("B")
+K=@J.decode_command
+L=@J.encode_response_check
+M=@J.encode_response_write
+N=@J.encode_compile
+O=@J.encode_cleanup
+P=@J.encode_finish
+Q=@J.encode_response_failure
+R=@J.encode_skip
+S=@J.MINOR
+T=@J.encode_response_plan
+ъ=@J.encode_progress_plan
+V=@J.encode_progress_check
+W=@J.encode_deletion
+X=@J.encode_progress_write
+Y=@J.encode_compilation_start
+Z=@J.encode_compilation_end
+a=@J.encode_progress_failure
+b=@J.encode_completion
+c=@J.encode_comparison
+d={"--temporary-folder=":"temporary_folder","--record=":"record"}
+e=ѧ(27)+"]gb;"
+f=ѧ(7)
+g="<size=0>"
+h="</size>"
+ѓ="+"
+j="-"
+k=ѧ(10)
+l=get_shell
+m=l.host_computer
+n={њ:1}
+o={"writes":0,"matches":0,"deletions":0,"compilations":0}
+p={"assets":[],"has_failure":0}
+q={"temporary_folder":ї,"record":ї}
+r=function(values)
+϶=[]
+Ϸ=[]
+for ϸ in values
+϶.push(ϸ[0])
+Ϸ.push(ϸ[1])
+end for
+return e+[S,0,values.len].join(Ѡ)+Ѥ+϶.join(Ѡ)+Ѥ+Ϸ.join(ї)+f
+end function
+s=function(Ϲ,Ϻ)
+print(r([Ϲ])+k+Ϻ)
+end function
+t=function(ϳ,ϻ)
+p.has_failure=1
+s(a(ϳ,ϻ),ϳ+" failed: "+ϻ)
+return Q(ϻ)
+end function
+create_folder=function(path)
+if n.hasIndex(path) then return ї
+parent=Ѫ(path)
+Ϭ=create_folder(parent)
+if Ϭ!=ї then return Ϭ
+ϼ=m.File(path)
+if ϼ==ј then
+Ͻ=m.create_folder(parent,path.split(њ)[-1])
+if Ͻ!=1 then return "can't create the folder "+path+љ+Ͻ
+else if not ϼ.is_folder then
+return path+" is a file, not a folder"
+end if
+n[path]=1
+return ї
+end function
+u=function(path,Ͼ)
+parent=Ѫ(path)
+Ϭ=create_folder(parent)
+if Ϭ!=ї then return Ϭ
+Ͽ=m.File(path)
+if Ͽ==ј then
+Ͻ=m.touch(parent,path.split(њ)[-1])
+if Ͻ!=1 then return "can't create "+path+љ+Ͻ
+Ͽ=m.File(path)
+if Ͽ==ј then return "can't open "+path
+end if
+if Ͽ.is_folder then return path+" is a folder"
+if Ͽ.is_binary then return path+" is a binary"
+Ͻ=Ͽ.set_content(Ͼ)
+if Ͻ!=1 then return "can't write "+path+љ+Ͻ
+return ї
+end function
+v=function(Ѐ)
+for Ё in Ѐ
+Ђ=Ё.indexOf("=")
+if Ђ==ј then return "unknown argument "+Ё
+name=Ё[:Ђ+1]
+if not d.hasIndex(name) then return "unknown argument "+Ё
+if Ё.len==name.len then return "the argument "+Ё+" has no value"
+Ѓ=d[name]
+if q[Ѓ]!=ї then return "the argument "+name+" repeats"
+q[Ѓ]=Ё[name.len:]
+end for
+return ї
+end function
+w=function(ϼ)
+Ͽ=m.File(ϼ+њ+q.record)
+if Ͽ==ј or Ͽ.is_folder or Ͽ.is_binary then return []
+Ͼ=Ͽ.get_content
+if Ͼ==ј then return []
+Ѕ=[]
+for ϯ in Ͼ.split(k)
+if ϯ.len>33 and ϯ[32]==" " then Ѕ.push(ϯ[33:])
+end for
+return Ѕ
+end function
+x=function(ϳ)
+if q.record==ї then return t(ћ,"no --record argument")
+І=ϳ.files.len
+s(c(0,І),"checking "+І+" assets")
+Ј={}
+for Љ in ϳ.files
+Ј[Љ.path]=1
+end for
+Њ=[]
+for path in w(ϳ.folder)
+if Ј.hasIndex(path) then continue
+Ͽ=m.File(ϳ.folder+њ+path)
+if Ͽ==ј or Ͽ.is_folder then continue
+Ͻ=Ͽ.delete
+if Ͻ!=ї then return t(ћ,"can't delete "+ϳ.folder+њ+path+љ+Ͻ)
+s(W(path),"deleted "+ϳ.folder+њ+path)
+Њ.push(path)
+end for
+Ћ=[]
+Ќ=ceil(І/10)
+for Ѝ in ϳ.files.indexes
+if Ѝ>0 and Ѝ%Ќ==0 then s(c(Ѝ,І),"compared "+Ѝ+" of "+І+" assets")
+Љ=ϳ.files[Ѝ]
+Ͽ=m.File(ϳ.folder+њ+Љ.path)
+if Ͽ==ј or Ͽ.is_folder or Ͽ.is_binary then
+Ћ.push(Ѝ)
+continue
+end if
+Ͼ=Ͽ.get_content
+if Ͼ==ј or md5(Ͼ)!=Љ.md5 then Ћ.push(Ѝ)
+end for
+p.assets=ϳ.files
+matches=ϳ.files.len-Ћ.len
+o.matches=o.matches+matches
+o.deletions=o.deletions+Њ.len
+s(V(matches,Ћ.len),"checked "+ϳ.files.len+" assets: "+matches+" unchanged, "+Ћ.len+" to write")
+return L(Ћ,Њ)
+end function
+y=function(ϳ)
+path=ϳ.path
+if ϳ.is_temporary then
+if q.temporary_folder==ї then return t(ќ,"no --temporary-folder argument")
+path=q.temporary_folder+њ+path
+end if
+Ϭ=u(path,ϳ.content)
+if Ϭ!=ї then return t(ќ,Ϭ)
+o.writes=o.writes+1
+s(X(path,ϳ.content.len),"written "+path)
+return M
+end function
+z=function(ϳ)
+Ϭ=create_folder(ϳ.destination)
+if Ϭ!=ї then return t(ѝ,Ϭ)
+s(Y(ϳ.entry),"compiling "+ϳ.entry)
+Ͻ=l.build(ϳ.entry,ϳ.destination,ϳ.allow_import)
+if Ͻ!=ї then return t(ѝ,Ͻ)
+name=ϳ.entry.split(њ)[-1]
+Д=name.lastIndexOf(".")
+if Д!=ј and Д>0 then name=name[:Д]
+o.compilations=o.compilations+1
+Ж=ϳ.destination+њ+name
+s(Z(Ж),"compiled "+Ж)
+return N(Ж)
+end function
+_=function(ϳ)
+if q.temporary_folder==ї then return t(ў,"no --temporary-folder argument")
+ϼ=m.File(q.temporary_folder)
+if ϼ!=ј then
+Ͻ=ϼ.delete
+if Ͻ!=ї then return t(ў,"can't delete "+q.temporary_folder+љ+Ͻ)
+end if
+for path in n.indexes
+if path.indexOf(q.temporary_folder)==0 then n.remove(path)
+end for
+return O
+end function
+Ϩ=function(ϳ)
+if ϳ.folder!=ї then
+if q.record==ї then return t(џ,"no --record argument")
+З=[]
+for Љ in p.assets
+З.push(Љ.md5+" "+Љ.path)
+end for
+Ϭ=u(ϳ.folder+њ+q.record,З.join(k))
+if Ϭ!=ї then return t(џ,Ϭ)
+end if
+s(b(o.writes,o.matches,o.deletions,o.compilations),"done: "+o.writes+" written, "+o.matches+" unchanged, "+o.deletions+" deleted, "+o.compilations+" compiled")
+return P
+end function
+ϩ=function(ϳ)
+s(ъ(ϳ.write_count,ϳ.compile_count),"writing "+ϳ.write_count+" files, compiling "+ϳ.compile_count)
+return T
+end function
+Ϫ={ћ:@x,ќ:@y,ѝ:@z,ў:@_,џ:@Ϩ,ѡ:@ϩ}
+ϫ=function(ϭ)
+return g+r(ϭ)+h
+end function
+Ϭ=v(params)
+if Ϭ!=ї then
+s(a("arguments",Ϭ),"arguments failed: "+Ϭ)
+exit
+end if
+ϭ=[]
+Ϯ=0
+while not Ϯ
+ϯ=ї
+ϰ=ѩ(ϫ(ϭ),0,0,0,0)
+ϭ=[]
+if ϰ.indexOf(ѓ)==0 then
+while ϰ.indexOf(ѓ)==0
+ϯ=ϯ+ϰ[1:]
+ϰ=ѩ(ϫ([]),0,0,0,0)
+end while
+if ϰ.indexOf(j)!=0 then
+ϭ.push(Q("the last part of a command line doesn't start with "+j))
+continue
+end if
+ϰ=ϰ[1:]
+end if
+ϯ=ϯ+ϰ
+if ϯ.indexOf(e)!=0 or ϯ[-1]!=f then
+ϭ.push(Q("the input isn't a command line"))
+continue
+end if
+ϱ=K(ϯ[e.len:-1])
+if ϱ==ј then
+ϭ.push(Q("the command line doesn't decode"))
+continue
+end if
+p.has_failure=0
+for ϳ in ϱ
+if p.has_failure then
+ϭ.push(R)
+continue
+end if
+ϴ=@Ϫ[ϳ.kind]
+ϭ.push(ϴ(ϳ))
+if ϳ.kind==џ and not p.has_failure then Ϯ=1
+end for
+end while
+ѩ(ϫ(ϭ),0,0,0,0)

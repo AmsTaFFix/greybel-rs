@@ -1,8 +1,5 @@
-//! Converts greybel-js multi-letter short options, including `-fe`, to Clap long-option names.
-
 use std::ffi::OsString;
 
-/// greybel-js multi-letter short options mapped to Clap long options.
 const LONG_NAMES: &[(&str, &str)] = &[
     ("-fe", "--file-extensions"),
     ("-ev", "--env-files"),
@@ -27,23 +24,34 @@ const LONG_NAMES: &[(&str, &str)] = &[
     ("-pg", "--program-name"),
 ];
 
-/// Converts greybel-js short options in `arguments` to long names; arguments after `--` stay unchanged.
-pub fn with_long_names(arguments: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
-    let mut options = true;
+pub struct CommandLine {
+    arguments: Vec<OsString>,
+}
 
-    arguments
-        .into_iter()
-        .map(|argument| {
-            if argument == "--" {
-                options = false;
-            }
+impl CommandLine {
+    pub fn from_env() -> Self {
+        Self {
+            arguments: std::env::args_os().collect(),
+        }
+    }
 
-            let long_name = options
-                .then(|| argument.to_str())
-                .flatten()
-                .and_then(|text| LONG_NAMES.iter().find(|(short, _)| *short == text));
+    pub fn into_long_names(self) -> Vec<OsString> {
+        let mut options = true;
 
-            long_name.map_or(argument, |(_, long)| OsString::from(long))
-        })
-        .collect()
+        self.arguments
+            .into_iter()
+            .map(|argument| {
+                if argument == "--" {
+                    options = false;
+                }
+
+                let long_name = options
+                    .then(|| argument.to_str())
+                    .flatten()
+                    .and_then(|text| LONG_NAMES.iter().find(|(short, _)| *short == text));
+
+                long_name.map_or(argument, |(_, long)| OsString::from(long))
+            })
+            .collect()
+    }
 }

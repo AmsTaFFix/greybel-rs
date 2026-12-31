@@ -1,0 +1,160 @@
+{
+  "window": 1,
+  "title": "Login",
+  "program": "myprogram",
+  "width": 400,
+  "height": 300,
+  "isShown": true,
+  "isFocused": true,
+  "widgets": [
+    {
+      "id": "title",
+      "kind": "label",
+      "parent": null,
+      "text": "Welcome <b>back</b>",
+      "items": null,
+      "value": null,
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 51.0,
+        "width": 368.0,
+        "height": 18.96
+      }
+    },
+    {
+      "id": "user",
+      "kind": "input",
+      "parent": null,
+      "text": null,
+      "items": null,
+      "value": "bob",
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 77.96,
+        "width": 368.0,
+        "height": 30.0
+      }
+    },
+    {
+      "id": "pass",
+      "kind": "password",
+      "parent": null,
+      "text": null,
+      "items": null,
+      "value": "secret",
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 115.96,
+        "width": 368.0,
+        "height": 30.0
+      }
+    },
+    {
+      "id": "opts",
+      "kind": "row",
+      "parent": null,
+      "text": null,
+      "items": null,
+      "value": null,
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 153.95999,
+        "width": 368.0,
+        "height": 30.0
+      }
+    },
+    {
+      "id": "remember",
+      "kind": "checkbox",
+      "parent": "opts",
+      "text": "Remember me",
+      "items": null,
+      "value": "1",
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 157.95999,
+        "width": 175.0,
+        "height": 22.0
+      }
+    },
+    {
+      "id": "mode",
+      "kind": "dropdown",
+      "parent": "opts",
+      "text": null,
+      "items": [
+        "fast",
+        "safe"
+      ],
+      "value": "0",
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 199.0,
+        "y": 153.95999,
+        "width": 185.0,
+        "height": 30.0
+      }
+    },
+    {
+      "id": "ok",
+      "kind": "button",
+      "parent": null,
+      "text": "OK",
+      "items": null,
+      "value": null,
+      "progress": null,
+      "isVisible": true,
+      "isEnabled": true,
+      "color": null,
+      "rect": {
+        "x": 16.0,
+        "y": 191.95999,
+        "width": 368.0,
+        "height": 30.0
+      }
+    }
+  ],
+  "dictionary": [
+    "title",
+    "user",
+    "pass",
+    "opts",
+    "remember",
+    "mode",
+    "ok"
+  ],
+  "focus": [
+    "user",
+    "pass",
+    "remember",
+    "mode",
+    "ok"
+  ],
+  "selection": null,
+  "edit": null,
+  "openDropdown": null,
+  "pendingEvents": []
+}

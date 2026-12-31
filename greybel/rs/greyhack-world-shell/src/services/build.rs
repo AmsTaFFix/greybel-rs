@@ -1,69 +1,42 @@
-//! Compiling and installing programs for a script's shell (`ShellIntrinsics.build`,
-//! `PlayerUtils.ImportCode`).
-
 use greybel_source_map::SourceMap;
 use greyhack_behaviour::{
-    FileData, FileKind, Import, MAX_IMPORTED_CODE, Permission, PermissionSet, import_paths, path,
-    put_imports,
+    FileData, FileKind, Import, MAX_IMPORTED_CODE, Permission, PermissionSet, inline_imports,
+    parse_import_paths, path,
 };
 use greyhack_world_core::{ComputerId, NodeDraft, Result};
 
-/// Why `import_code` does not produce a file (`PlayerUtils.ImportCode`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportFailure {
-    /// The path is not absolute.
     RelativePath(String),
-    /// No file is at the path.
     MissingFile(String),
-    /// The file is imported already.
     DuplicateImport(String),
-    /// The code with the imports is over the game's size limit.
-    TooLarge,
-    /// The file is binary, not a program.
+    OversizedSource,
     BinaryFile(String),
-    /// The program does not allow being imported.
     NoImportPermission(String),
-    /// The user cannot read the file.
     Unreadable(String),
 }
 
-/// Why a build or a binary write fails (`ShellIntrinsics.build`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BuildFailure {
-    /// The shell's computer no longer exists.
     ComputerUnavailable,
-    /// No source file is at the path.
     MissingSource(String),
-    /// No folder is at the path.
     MissingFolder(String),
-    /// The user cannot read the source.
     UnreadableSource(String),
-    /// The named source file is binary.
     BinarySource(String),
-    /// The user cannot write into the folder.
     UnwritableFolder(String),
-    /// The named source file has no extension to remove.
     InvalidExtension(String),
-    /// The source is empty.
     EmptySource,
-    /// An import fails.
     Import(ImportFailure),
-    /// An `import_code(` has no closing parenthesis, which crashes the game.
     UnclosedImport,
 }
 
-/// Source of a build with the name of its binary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuiltSource {
-    /// Source with its imports expanded.
     pub source: String,
-    /// Name of the binary.
     pub name: String,
-    /// Source map of the expanded code.
     pub source_map: SourceMap,
 }
 
-/// Source builds, imports, binary writes, and shell copies.
 impl BuildService {
     pub async fn build_source(
         &self,
@@ -72,18 +45,27 @@ impl BuildService {
         source: &str,
         folder: &str,
     ) -> Result<std::result::Result<BuiltSource, BuildFailure>> {
-        if self.networks.topology.computer(computer).await?.is_none() {
+        if self
+            .networks
+            .topology
+            .find_computer(computer)
+            .await?
+            .is_none()
+        {
             return Ok(Err(BuildFailure::ComputerUnavailable));
         }
 
-        let (code, name) = match self.source_code(computer, user, source, folder).await? {
+        let (code, name) = match self
+            .read_source_code(computer, user, source, folder)
+            .await?
+        {
             Ok(code) => code,
             Err(failure) => return Ok(Err(failure)),
         };
         let session_computer = self
             .networks
             .topology
-            .computer(session_computer)
+            .find_computer(session_computer)
             .await?
             .map(|computer| computer.id);
 
@@ -110,14 +92,25 @@ impl BuildService {
         name: &str,
         (source, allow_import, source_map): (&str, bool, SourceMap),
     ) -> Result<std::result::Result<(), BuildFailure>> {
-        if self.networks.topology.computer(computer).await?.is_none() {
+        if self
+            .networks
+            .topology
+            .find_computer(computer)
+            .await?
+            .is_none()
+        {
             return Ok(Err(BuildFailure::ComputerUnavailable));
         }
 
-        let Some(folder_node) = self.files.lookup.folder(computer, folder, true).await? else {
+        let Some(folder_node) = self
+            .files
+            .lookup
+            .find_folder(computer, folder, true)
+            .await?
+        else {
             return Ok(Err(BuildFailure::MissingFolder(folder.to_owned())));
         };
-        let account = self.computers.users.user(computer, user).await?;
+        let account = self.computers.users.find_user(computer, user).await?;
 
         if !self
             .files
@@ -128,14 +121,14 @@ impl BuildService {
             return Ok(Err(BuildFailure::UnwritableFolder(folder.to_owned())));
         }
 
-        let mut data = FileData::binary_from_source(source);
+        let mut data = FileData::from_binary_source(source);
 
         data.allow_import = allow_import;
         data.source_map = source_map;
         self.generator
             .add_full_node(
                 &folder_node,
-                &NodeDraft::file(name, user, PermissionSet::default_for(false), data),
+                &NodeDraft::new_file(name, user, PermissionSet::from_folder_flag(false), data),
             )
             .await?;
 
@@ -144,22 +137,22 @@ impl BuildService {
 
     pub async fn scp(
         &self,
-        from: (ComputerId, &str),
-        to: Option<(ComputerId, &str)>,
+        source_host: (ComputerId, &str),
+        target_host: Option<(ComputerId, &str)>,
         source: &str,
         destination: &str,
         upload: bool,
     ) -> Result<std::result::Result<bool, greyhack_world_core::FileFailure>> {
         let default_user;
-        let to = match to {
-            Some(to) => to,
+        let target_host = match target_host {
+            Some(target_host) => target_host,
             None => {
                 let player = self.world.player();
 
                 default_user = self
                     .computers
                     .users
-                    .users(player)
+                    .list_users(player)
                     .await?
                     .get(1)
                     .map_or_else(
@@ -170,30 +163,39 @@ impl BuildService {
                 (player, default_user.as_str())
             }
         };
-        let (from, to) = if upload { (to, from) } else { (from, to) };
+        let (source_host, target_host) = if upload {
+            (target_host, source_host)
+        } else {
+            (source_host, target_host)
+        };
 
         Ok(self
             .files
             .changes
-            .copy_between(from, source, to, destination)
+            .copy_between(source_host, source, target_host, destination)
             .await?
-            .map(|report| report.skipped))
+            .map(|report| report.partial))
     }
 }
 
 impl BuildService {
-    pub async fn source_code(
+    pub async fn read_source_code(
         &self,
         computer: ComputerId,
         user: &str,
         source: &str,
         folder: &str,
     ) -> Result<std::result::Result<(String, String), BuildFailure>> {
-        let account = self.computers.users.user(computer, user).await?;
-        let Some(source_node) = self.files.lookup.file(computer, source, true).await? else {
+        let account = self.computers.users.find_user(computer, user).await?;
+        let Some(source_node) = self.files.lookup.find_file(computer, source, true).await? else {
             return Ok(Err(BuildFailure::MissingSource(source.to_owned())));
         };
-        let Some(folder_node) = self.files.lookup.folder(computer, folder, true).await? else {
+        let Some(folder_node) = self
+            .files
+            .lookup
+            .find_folder(computer, folder, true)
+            .await?
+        else {
             return Ok(Err(BuildFailure::MissingFolder(folder.to_owned())));
         };
 
@@ -244,7 +246,7 @@ impl BuildService {
         user: &str,
         code: String,
     ) -> Result<std::result::Result<(String, SourceMap), BuildFailure>> {
-        let Ok(paths) = import_paths(&code) else {
+        let Ok(paths) = parse_import_paths(&code) else {
             return Ok(Err(BuildFailure::UnclosedImport));
         };
         let mut imports: Vec<Import> = Vec::with_capacity(paths.len());
@@ -275,7 +277,7 @@ impl BuildService {
             let lines = u32::try_from(content.matches('\n').count() + 1).unwrap_or(u32::MAX);
 
             imports.push(Import {
-                source_map: SourceMap::entire(path::file_name(&import_path), lines),
+                source_map: SourceMap::from_source(path::file_name(&import_path), lines),
                 path: import_path,
                 code: content,
             });
@@ -287,13 +289,13 @@ impl BuildService {
 
         let lines = u32::try_from(code.matches('\n').count() + 1).unwrap_or(u32::MAX);
 
-        Ok(put_imports(
+        Ok(inline_imports(
             code,
-            SourceMap::entire("", lines),
+            SourceMap::from_source("", lines),
             &imports,
             Some(MAX_IMPORTED_CODE),
         )
-        .map_err(|_| BuildFailure::Import(ImportFailure::TooLarge)))
+        .map_err(|_| BuildFailure::Import(ImportFailure::OversizedSource)))
     }
 
     pub async fn read_import(
@@ -305,7 +307,12 @@ impl BuildService {
         let Some(computer) = computer else {
             return Ok(Ok(None));
         };
-        let Some(node) = self.files.lookup.file(computer, file_path, true).await? else {
+        let Some(node) = self
+            .files
+            .lookup
+            .find_file(computer, file_path, true)
+            .await?
+        else {
             return Ok(Ok(None));
         };
         let Some(data) = node.data() else {
@@ -325,7 +332,7 @@ impl BuildService {
         if !self
             .files
             .permissions
-            .user_has_permission(computer, user, &node, Permission::Read)
+            .has_user_permission(computer, user, &node, Permission::Read)
             .await?
         {
             return Ok(Err(ImportFailure::Unreadable(file_path.to_owned())));
@@ -335,13 +342,12 @@ impl BuildService {
     }
 }
 
-/// A world service with only its declared dependencies.
 pub struct BuildService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
     pub(crate) files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
     pub(crate) networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,
-    pub(crate) generator: greyhack_world_modules::Dep<greyhack_world_libraries::Generator>,
+    pub(crate) generator: greyhack_world_modules::Dep<greyhack_world_libraries::LibraryFileService>,
 }
 
 impl BuildService {
@@ -350,7 +356,7 @@ impl BuildService {
         computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
         files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
         networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,
-        generator: greyhack_world_modules::Dep<greyhack_world_libraries::Generator>,
+        generator: greyhack_world_modules::Dep<greyhack_world_libraries::LibraryFileService>,
     ) -> Self {
         Self {
             world: world.clone(),

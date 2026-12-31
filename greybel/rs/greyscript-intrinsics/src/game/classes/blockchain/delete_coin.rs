@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::blockchain;
+use super::find_blockchain;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::BlockchainDeleteCoin;
@@ -13,7 +13,7 @@ pub fn delete_coin(
     user: &Value,
     password: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let Some(blockchain) = blockchain(vm, this) else {
+    let Some(blockchain) = find_blockchain(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = BlockchainDeleteCoin {
@@ -27,6 +27,6 @@ pub fn delete_coin(
     Ok(respond(
         vm,
         server(vm)?.send_blockchain_delete_coin(&message),
-        |_, outcome| outcome.response("delete_coin"),
+        |_, outcome| outcome.into_value("delete_coin"),
     ))
 }

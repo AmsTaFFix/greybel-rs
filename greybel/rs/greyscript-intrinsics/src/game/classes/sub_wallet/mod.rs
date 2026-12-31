@@ -1,10 +1,8 @@
-//! `subwallet` queries and info-note updates (`SubWalletIntrinsics`), one file per method.
-
 use greybel_interpreter::{Native, Value, Vm};
 
 use crate::error::IntrinsicError;
 use crate::game::client::object::{GameObject, Kind};
-use crate::game::client::receiver::receiver;
+use crate::game::client::receiver::find_receiver;
 use crate::game::client::{object, receiver};
 use crate::protocol::ObjectId;
 
@@ -36,12 +34,10 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ("delete", &delete_subwallet::delete_subwallet::NATIVE),
 ];
 
-/// Constructs the sub-wallet object for server-issued `id`.
 pub(crate) fn create(vm: &mut Vm, id: ObjectId) -> Result<Value, IntrinsicError> {
-    object::create_of(vm, Kind::SubWallet, GameObject::SubWallet, id)
+    object::create_from_id(vm, Kind::SubWallet, GameObject::SubWallet, id)
 }
 
-/// Returns the server identity of sub-wallet object `this`.
-fn sub_wallet(vm: &Vm, this: &Value) -> Option<ObjectId> {
-    receiver::<receiver::SubWallet>(vm, this).map(|sub_wallet| sub_wallet.reference())
+fn find_sub_wallet(vm: &Vm, this: &Value) -> Option<ObjectId> {
+    find_receiver::<receiver::SubWallet>(vm, this).map(|sub_wallet| sub_wallet.reference())
 }

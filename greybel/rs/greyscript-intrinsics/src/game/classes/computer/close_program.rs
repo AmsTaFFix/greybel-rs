@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::computer;
+use super::find_computer;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{ComputerCloseProgram, ProgramClose};
@@ -14,7 +14,7 @@ pub fn close_program(
     let Some(pid) = pid.as_int() else {
         return Ok(NativeOutput::ready(Value::Null));
     };
-    let Some(access) = computer(vm, this, "close_program") else {
+    let Some(access) = find_computer(vm, this, "close_program") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = ComputerCloseProgram {
@@ -27,7 +27,7 @@ pub fn close_program(
         vm,
         server(vm)?.send_computer_close_program(&message),
         |vm, result| match result {
-            ProgramClose::Outcome(outcome) => outcome.response("close_program"),
+            ProgramClose::Outcome(outcome) => outcome.into_value("close_program"),
             ProgramClose::OwnProcess => {
                 vm.exit();
 

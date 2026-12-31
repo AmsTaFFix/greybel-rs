@@ -1,0 +1,8 @@
+window = create_window("Paused", 300, 200)
+window.add_button("ok", "OK")
+window.show
+print("shown")
+paused = 1
+event = window.wait_event
+print("after the pause " + event.type)
+event = window.wait_event

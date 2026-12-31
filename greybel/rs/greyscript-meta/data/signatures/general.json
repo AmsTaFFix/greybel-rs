@@ -691,17 +691,18 @@
         "string"
       ]
     },
-    "get_greybel_util": {
-      "id": "get_greybel_util",
+    "__get_internal_greybel": {
+      "id": "__get_internal_greybel",
       "type": "function",
       "tags": [
         "function",
         "general",
-        "greybel"
+        "greybel",
+        "internal"
       ],
       "arguments": [],
       "returnVariations": [
-        "get_greybel_util() is disabled by the host"
+        "the host disables Greybel's admin object"
       ],
       "returns": [
         "admin",
@@ -6848,6 +6849,742 @@
       "returns": [
         "number",
         "string",
+        "null"
+      ]
+    },
+    "create_window": {
+      "id": "create_window",
+      "type": "function",
+      "tags": [
+        "function",
+        "general",
+        "ssh incompatible"
+      ],
+      "arguments": [
+        {
+          "label": "title",
+          "type": "string"
+        },
+        {
+          "label": "width",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 400
+          }
+        },
+        {
+          "label": "height",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 300
+          }
+        }
+      ],
+      "returnVariations": [
+        "create_window: Invalid arguments"
+      ],
+      "returns": [
+        "window",
+        "string",
+        "null"
+      ]
+    },
+    "add_label": {
+      "id": "add_label",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "types": [
+            "window",
+            "container"
+          ]
+        },
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "text",
+          "type": "string",
+          "default": {
+            "type": "string",
+            "value": ""
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_label: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_button": {
+      "id": "add_button",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "types": [
+            "window",
+            "container"
+          ]
+        },
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "text",
+          "type": "string",
+          "default": {
+            "type": "string",
+            "value": ""
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_button: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_input": {
+      "id": "add_input",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "types": [
+            "window",
+            "container"
+          ]
+        },
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "value",
+          "type": "string",
+          "default": {
+            "type": "string",
+            "value": ""
+          }
+        },
+        {
+          "label": "isPassword",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 0
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_input: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_textarea": {
+      "id": "add_textarea",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "types": [
+            "window",
+            "container"
+          ]
+        },
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "value",
+          "type": "string",
+          "default": {
+            "type": "string",
+            "value": ""
+          }
+        },
+        {
+          "label": "rows",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 5
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_textarea: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_checkbox": {
+      "id": "add_checkbox",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "types": [
+            "window",
+            "container"
+          ]
+        },
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "text",
+          "type": "string",
+          "default": {
+            "type": "string",
+            "value": ""
+          }
+        },
+        {
+          "label": "value",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 0
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_checkbox: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_dropdown": {
+      "id": "add_dropdown",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "types": [
+            "window",
+            "container"
+          ]
+        },
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "items",
+          "type": {
+            "type": "list",
+            "valueType": "string"
+          },
+          "opt": true
+        },
+        {
+          "label": "value",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 0
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_dropdown: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_list": {
+      "id": "add_list",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "types": [
+            "window",
+            "container"
+          ]
+        },
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "items",
+          "type": {
+            "type": "list",
+            "valueType": "string"
+          },
+          "opt": true
+        },
+        {
+          "label": "value",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": -1
+          }
+        },
+        {
+          "label": "rows",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 5
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_list: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_progress": {
+      "id": "add_progress",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "types": [
+            "window",
+            "container"
+          ]
+        },
+        {
+          "label": "id",
+          "type": "string"
+        },
+        {
+          "label": "value",
+          "type": "number",
+          "default": {
+            "type": "number",
+            "value": 0
+          }
+        }
+      ],
+      "returnVariations": [
+        "add_progress: Invalid arguments"
+      ],
+      "returns": [
+        "widget",
+        "string",
+        "null"
+      ]
+    },
+    "add_row": {
+      "id": "add_row",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "types": [
+            "window",
+            "container"
+          ]
+        },
+        {
+          "label": "id",
+          "type": "string"
+        }
+      ],
+      "returnVariations": [
+        "add_row: Invalid arguments"
+      ],
+      "returns": [
+        "container",
+        "string",
+        "null"
+      ]
+    },
+    "add_column": {
+      "id": "add_column",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "types": [
+            "window",
+            "container"
+          ]
+        },
+        {
+          "label": "id",
+          "type": "string"
+        }
+      ],
+      "returnVariations": [
+        "add_column: Invalid arguments"
+      ],
+      "returns": [
+        "container",
+        "string",
+        "null"
+      ]
+    },
+    "show_window": {
+      "id": "show_window",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "type": "window"
+        }
+      ],
+      "returnVariations": [
+        1
+      ],
+      "returns": [
+        "number",
+        "null"
+      ]
+    },
+    "close_window": {
+      "id": "close_window",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "type": "window"
+        }
+      ],
+      "returnVariations": [
+        1
+      ],
+      "returns": [
+        "number",
+        "null"
+      ]
+    },
+    "wait_event": {
+      "id": "wait_event",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached",
+        "ssh incompatible"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "type": "window"
+        }
+      ],
+      "returns": [
+        "windowEvent",
+        "null"
+      ]
+    },
+    "poll_event": {
+      "id": "poll_event",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached",
+        "ssh incompatible"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "type": "window"
+        }
+      ],
+      "returns": [
+        "windowEvent",
+        "null"
+      ]
+    },
+    "set_color": {
+      "id": "set_color",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "types": [
+            "container",
+            "widget"
+          ]
+        },
+        {
+          "label": "color",
+          "type": "string"
+        }
+      ],
+      "returnVariations": [
+        1,
+        "set_color: Invalid arguments"
+      ],
+      "returns": [
+        "number",
+        "string",
+        "null"
+      ]
+    },
+    "set_visible": {
+      "id": "set_visible",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "types": [
+            "container",
+            "widget"
+          ]
+        },
+        {
+          "label": "visible",
+          "type": "number"
+        }
+      ],
+      "returnVariations": [
+        1,
+        "set_visible: Invalid arguments"
+      ],
+      "returns": [
+        "number",
+        "string",
+        "null"
+      ]
+    },
+    "remove_widget": {
+      "id": "remove_widget",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "types": [
+            "container",
+            "widget"
+          ]
+        }
+      ],
+      "returnVariations": [
+        1
+      ],
+      "returns": [
+        "number",
+        "null"
+      ]
+    },
+    "set_text": {
+      "id": "set_text",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "type": "widget"
+        },
+        {
+          "label": "text",
+          "type": "string"
+        }
+      ],
+      "returnVariations": [
+        1,
+        "set_text: Invalid arguments"
+      ],
+      "returns": [
+        "number",
+        "string",
+        "null"
+      ]
+    },
+    "set_value": {
+      "id": "set_value",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "type": "widget"
+        },
+        {
+          "label": "value",
+          "types": [
+            "string",
+            "number"
+          ]
+        }
+      ],
+      "returnVariations": [
+        1
+      ],
+      "returns": [
+        "number",
+        "null"
+      ]
+    },
+    "set_items": {
+      "id": "set_items",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "type": "widget"
+        },
+        {
+          "label": "items",
+          "type": {
+            "type": "list",
+            "valueType": "string"
+          }
+        }
+      ],
+      "returnVariations": [
+        1,
+        "set_items: Invalid arguments"
+      ],
+      "returns": [
+        "number",
+        "string",
+        "null"
+      ]
+    },
+    "set_enabled": {
+      "id": "set_enabled",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "type": "widget"
+        },
+        {
+          "label": "enabled",
+          "type": "number"
+        }
+      ],
+      "returnVariations": [
+        1,
+        "set_enabled: Invalid arguments"
+      ],
+      "returns": [
+        "number",
+        "string",
+        "null"
+      ]
+    },
+    "get_value": {
+      "id": "get_value",
+      "type": "function",
+      "tags": [
+        "function",
+        "detached"
+      ],
+      "arguments": [
+        {
+          "label": "self",
+          "type": "widget"
+        }
+      ],
+      "returns": [
+        "string",
+        "number",
         "null"
       ]
     }

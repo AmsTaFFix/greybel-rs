@@ -4,7 +4,7 @@ type Repository<T> extends map
 	name: string
 	timeout?: number
 	readonly id: Id
-	find(id: Id, fallback): T|null
+	find(id: Id, fallback, limit?: number): T|null
 end type
 let repo: Repository<string> = {"name": "users"}
 print repo.name

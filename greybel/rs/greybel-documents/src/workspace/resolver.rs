@@ -70,7 +70,7 @@ impl DependencyResolver {
         workspace: &mut Workspace<DB>,
         provider: &impl ResourceProvider,
     ) -> Result<()> {
-        while let Resolution::Requests(requests) = self.next(workspace) {
+        while let Resolution::Requests(requests) = self.advance(workspace) {
             let responses = ResourceRequest::run_all(requests, provider)?;
 
             self.process_responses(workspace, responses);
@@ -84,7 +84,7 @@ impl DependencyResolver {
         workspace: &mut Workspace<DB>,
         provider: &impl AsyncResourceProvider,
     ) -> Result<()> {
-        while let Resolution::Requests(requests) = self.next(workspace) {
+        while let Resolution::Requests(requests) = self.advance(workspace) {
             let responses = ResourceRequest::run_all_async(requests, provider).await?;
 
             self.process_responses(workspace, responses);
@@ -93,7 +93,7 @@ impl DependencyResolver {
         Ok(())
     }
 
-    pub fn next<DB: Db>(&mut self, workspace: &Workspace<DB>) -> Resolution {
+    pub fn advance<DB: Db>(&mut self, workspace: &Workspace<DB>) -> Resolution {
         if self.is_outdated(workspace) {
             self.restart();
         }

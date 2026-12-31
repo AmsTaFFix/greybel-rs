@@ -1,0 +1,62 @@
+// The window of options before the game starts: skill, turn speed and
+// renderer, with the best time on the chosen skill. Script windows work in
+// every Grey Hack, with or without Greybel's extension.
+
+#import save from "save.src"
+
+export const SKILLS = ["Very easy", "Easy", "Medium", "Hard"]
+const RENDERERS = ["Scene (Greybel's terminal extension)", "Rich text"]
+
+best_time_text = function(settings: Settings, skill: number): string
+	if not settings.best_times.hasIndex(skill) then return "No best time on this skill yet."
+	return "Best time on this skill: " + save.format_time(settings.best_times[skill])
+end function
+
+// Shows the window with the saved settings and returns the chosen ones, or
+// null when the player quits or closes the window. Without the extension
+// only rich text is offered; the saved renderer is preserved for a later run
+// with the extension.
+export prompt = function(settings: Settings, has_extension: number): Settings|null
+	window = create_window("Doom for Grey Hack", 400, 400)
+	window.add_label("heading", "Fight through the base and find the exit.")
+	window.add_label("skill_label", "Skill")
+	window.add_dropdown("skill", SKILLS, settings.skill)
+	window.add_label("turn_label", "Turn speed in degrees a second (60 to 360)")
+	window.add_input("turn_speed", str(settings.turn_speed))
+	window.add_label("renderer_label", "Renderer")
+	renderer = window.add_dropdown("renderer", RENDERERS, settings.renderer == "text")
+	if not has_extension then
+		renderer.set_value(1)
+		renderer.set_enabled(0)
+	end if
+	best = window.add_label("best", best_time_text(settings, settings.skill))
+	status = window.add_label("status", "")
+	buttons = window.add_row("buttons")
+	buttons.add_button("start", "Start")
+	buttons.add_button("quit", "Quit")
+	window.show
+	while true
+		event = window.wait_event
+		if event == null or event.type == "close" or event.id == "quit" then
+			window.close
+			return null
+		end if
+		if event.id == "skill" then
+			best.set_text(best_time_text(settings, event.values.skill))
+			continue
+		end if
+		if event.id != "start" and event.type != "submit" then continue
+		turn_speed = event.values.turn_speed.val
+		if turn_speed < 60 or turn_speed > 360 then
+			status.set_text("The turn speed must be a number from 60 to 360.")
+			continue
+		end if
+		window.close
+		renderer_name = settings.renderer
+		if has_extension then
+			renderer_name = "scene"
+			if event.values.renderer == 1 then renderer_name = "text"
+		end if
+		return {"skill": event.values.skill, "turn_speed": turn_speed, "renderer": renderer_name, "best_times": settings.best_times}
+	end while
+end function

@@ -4,8 +4,6 @@ use super::is_admin;
 use crate::error::IntrinsicError;
 use crate::game::classes::admin_network;
 
-/// Returns a handle to the network at `publicIp` without resolving it.
-/// Operations on a missing network fail normally.
 #[native(method)]
 pub fn network(
     vm: &mut Vm,

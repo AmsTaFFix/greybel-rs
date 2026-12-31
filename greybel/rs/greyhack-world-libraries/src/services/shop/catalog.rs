@@ -1,19 +1,15 @@
-//! The hack shop's catalog: the exploits of a library version (`VersionsControl.GeneraExploit`,
-//! `NetworkHelperServer.GetExploitListServerRpc`).
-
 use std::cmp::Ordering;
 
 use greyhack_behaviour::{
-    ExploitPart, LibraryKind, Rng, Word, compare_versions, exploit_part_choices, is_valid_version,
-    unique_exploit_name,
+    ExploitPart, LibraryKind, Rng, Word, compare_versions, exploit_part_choices,
+    generate_unique_exploit_name, is_valid_version,
 };
 use greyhack_world_core::{LibraryId, Result};
 
 use super::failure::ExploitShopFailure;
-use crate::{Exploit, ExploitOffer, Library, Shop};
+use crate::{Exploit, ExploitOffer, Library, ShopService};
 
-/// Methods of [`World`] for exploits shop catalog.
-impl Shop {
+impl ShopService {
     pub async fn exploit_offers(
         &self,
         library: LibraryKind,
@@ -54,7 +50,7 @@ impl Shop {
         version: &str,
         exploits: &[Exploit],
     ) -> Result<bool> {
-        let Some(id) = self.files.library_of(library, version).await? else {
+        let Some(id) = self.files.find_library_of(library, version).await? else {
             return Ok(false);
         };
 
@@ -78,11 +74,11 @@ impl Shop {
             .iter()
             .map(|exploit| exploit.source(&library))
             .collect();
+
         self.patch_known_exploit_description(id, &exploits, &sources, zone_address, unsec_value)
             .await
     }
 
-    /// Patches an exploit of an already loaded catalog and its source texts.
     pub(crate) async fn patch_known_exploit_description(
         &self,
         id: LibraryId,
@@ -91,8 +87,7 @@ impl Shop {
         zone_address: &str,
         unsec_value: &str,
     ) -> Result<bool> {
-        // The game looks for the overflow call in the script, which a password exploit's call (with the new password as
-        // a third argument) never contains, so the description of that exploit is never patched.
+        // A password exploit's three-argument overflow call never matches, so its description is never patched.
         let call = format!(".overflow(\"{zone_address}\", \"{unsec_value}\")");
         let Some((exploit, _)) = exploits
             .iter()
@@ -114,7 +109,7 @@ impl Shop {
         kind: LibraryKind,
         version: &str,
     ) -> Result<Option<(LibraryId, Library)>> {
-        let Some(id) = self.files.library_of(kind, version).await? else {
+        let Some(id) = self.files.find_library_of(kind, version).await? else {
             return Ok(None);
         };
 
@@ -131,7 +126,7 @@ impl Shop {
                 continue;
             }
 
-            if hide && !self.is_replaced(library).await? {
+            if hide && !self.has_newer_version(library).await? {
                 continue;
             }
 
@@ -141,9 +136,7 @@ impl Shop {
         self.exploits.library_exploits(id).await
     }
 
-    /// Generates the visible batch of a library that has just become the newest version. Its hidden batch does not
-    /// exist until a later version replaces it.
-    pub(crate) async fn new_library_exploits(
+    pub(crate) async fn find_or_create_library_exploits(
         &self,
         id: LibraryId,
         library: &Library,
@@ -156,8 +149,8 @@ impl Shop {
     }
 }
 
-impl Shop {
-    pub async fn is_replaced(&self, library: &Library) -> Result<bool> {
+impl ShopService {
+    pub async fn has_newer_version(&self, library: &Library) -> Result<bool> {
         if library.kind == LibraryKind::KernelRouter {
             return Ok(false);
         }
@@ -187,7 +180,7 @@ impl Shop {
         for zone in library.zones.iter().filter(|zone| zone.hide == hide) {
             for weakness in &zone.weaknesses {
                 let base = Word::Exploit.generate(&mut rng).to_lowercase();
-                let name = unique_exploit_name(&base, |name| {
+                let name = generate_unique_exploit_name(&base, |name| {
                     siblings.iter().any(|exploit| exploit.name == name)
                 });
                 let choices = exploit_part_choices(weakness.reward);

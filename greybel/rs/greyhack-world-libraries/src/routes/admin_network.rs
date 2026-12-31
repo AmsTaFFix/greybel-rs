@@ -1,5 +1,3 @@
-//! Network administrator reports of newly released libraries (`adminNetwork`).
-
 use greyhack_world_router::RouteTable;
 
 use crate::LibraryReportFailure;

@@ -1,4 +1,4 @@
-//! File-object operations (`FileIntrinsics`) with current-path resolution per call.
+//! Each call resolves the file object's current path (`FileIntrinsics`).
 
 mod changes;
 mod content;
@@ -16,13 +16,13 @@ use greyhack_world_programs::protocol::{
 use greyhack_world_router::{RouteContext, RouteTable};
 
 use self::changes::{copy, delete, r#move, rename, symlink};
-use self::content::{content, entries, set_content};
+use self::content::{list_entries, read_content, set_content};
 use self::ownership::{chmod, set_owner};
 use self::properties::{
     allow_import, date, group, has_permission, is_binary, is_folder, is_symlink, name, owner,
     parent, path, permissions, size,
 };
-use super::node;
+use super::find_node;
 use crate::objects::{FileHandle, FileRef, ObjectTableExt};
 use crate::routes::Result;
 use crate::{ComputerId, Node};
@@ -33,8 +33,7 @@ enum EntryResult {
     Failure(Failure),
 }
 
-/// Lists the subfolders or files of folder object `id` as file objects.
-async fn file_entries(
+async fn list_file_entries(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     objects: &mut ObjectTableHandle<ComputerId>,
     id: ObjectId,
@@ -42,7 +41,7 @@ async fn file_entries(
 ) -> Result<FileEntries> {
     let file = objects.file(id)?.clone();
 
-    Ok(match entries(world, &file, folders).await? {
+    Ok(match list_entries(world, &file, folders).await? {
         EntryResult::Nodes(entries) => FileEntries::Entries(
             entries
                 .into_iter()
@@ -54,7 +53,6 @@ async fn file_entries(
     })
 }
 
-/// Points file object `id` at `node` after a copy, move, or rename.
 fn retarget(objects: &mut ObjectTableHandle<ComputerId>, id: ObjectId, node: Node) -> Result<()> {
     let mut file = objects.file_mut(id)?;
 
@@ -65,7 +63,6 @@ fn retarget(objects: &mut ObjectTableHandle<ComputerId>, id: ObjectId, node: Nod
     Ok(())
 }
 
-/// Registers `node` as a file object with `file`'s access identity.
 fn add_file(objects: &mut ObjectTableHandle<ComputerId>, file: &FileRef, node: Node) -> ObjectId {
     objects.insert(FileHandle(FileRef {
         access: file.access.clone(),
@@ -158,14 +155,14 @@ fn register_file_contents<
         async |ctx: &RouteContext<'_, W>, call, message: FileGetFolders| {
             let world = &*ctx.modules;
 
-            file_entries(world, &mut ctx.trees.objects(call.tree), message.file, true).await
+            list_file_entries(world, &mut ctx.trees.objects(call.tree), message.file, true).await
         },
     );
     routes.read::<_, _, W, crate::WorldError>(
         async |ctx: &RouteContext<'_, W>, call, message: FileGetFiles| {
             let world = &*ctx.modules;
 
-            file_entries(
+            list_file_entries(
                 world,
                 &mut ctx.trees.objects(call.tree),
                 message.file,
@@ -178,7 +175,7 @@ fn register_file_contents<
         async |ctx: &RouteContext<'_, W>, call, message: FileGetContent| {
             let world = &*ctx.modules;
 
-            content(world, &ctx.trees.objects(call.tree).file(message.file)?).await
+            read_content(world, &ctx.trees.objects(call.tree).file(message.file)?).await
         },
     );
     routes.change::<_, _, W, crate::WorldError>(
@@ -386,13 +383,12 @@ fn register_file_permissions<
     );
 }
 
-/// Looks up the node and optionally resolves its final symlink.
 async fn resolve(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
     follow: bool,
 ) -> Result<Option<Node>> {
-    let Some(node) = node(world, file).await? else {
+    let Some(node) = find_node(world, file).await? else {
         return Ok(None);
     };
 
@@ -401,15 +397,14 @@ async fn resolve(
             .module::<crate::CoreModule>()
             .files
             .lookup
-            .entry(node.computer, &node.path, true)
+            .find_entry(node.computer, &node.path, true)
             .await?)
     } else {
         Ok(Some(node))
     }
 }
 
-/// Resolves the node only if the shell user exists and has path traversal access.
-async fn accessible_resolve(
+async fn resolve_accessible_node(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     file: &FileRef,
     follow: bool,
@@ -418,17 +413,15 @@ async fn accessible_resolve(
         .module::<crate::CoreModule>()
         .files
         .lookup
-        .entry_for_user(file.access.computer, &file.path, follow, &file.access.user)
+        .find_entry_for_user(file.access.computer, &file.path, follow, &file.access.user)
         .await
         .map_err(Into::into)
 }
 
-/// Wraps file `failure` as an operation outcome.
-const fn file_failure(failure: FileFailure) -> Outcome {
+const fn to_failure_outcome(failure: FileFailure) -> Outcome {
     Outcome::Failure(Failure::File(failure))
 }
 
-/// Converts file `failure` into a change response.
-const fn file_change(failure: FileFailure) -> FileChange {
+const fn to_file_change(failure: FileFailure) -> FileChange {
     FileChange::Failure(Failure::File(failure))
 }

@@ -1,5 +1,3 @@
-//! Metaxploit network-session failures.
-
 mod net_use;
 mod rshell;
 

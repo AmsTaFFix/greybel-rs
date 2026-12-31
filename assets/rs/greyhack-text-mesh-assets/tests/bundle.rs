@@ -1,22 +1,20 @@
-//! Verifies that bundle contents match their fingerprint and that setup-referenced assets are consistent with the
-//! setup.
-
 use asset_bundle::{Bundle, Fingerprint};
 use greyhack_text_mesh_assets::{AtlasFile, FontFile, TERMINAL_TEXT};
 use text_mesh_setup::Setup;
 
 #[test]
 fn should_hold_the_files_its_fingerprint_lists() {
-    let committed = include_str!("../fingerprint.json");
-    let fingerprint = Fingerprint::read(committed).expect("fingerprint.json is a fingerprint");
+    let fingerprint_json = include_str!("../fingerprint.json");
+    let fingerprint =
+        Fingerprint::read(fingerprint_json).expect("fingerprint.json is a fingerprint");
     let bundle =
         Bundle::read(include_bytes!("../assets.bundle")).expect("assets.bundle is a bundle");
 
-    let actual = bundle.fingerprint(&fingerprint.game);
+    let actual = bundle.compute_fingerprint(&fingerprint.game);
 
     assert_eq!(
         actual.to_json(),
-        committed,
+        fingerprint_json,
         "run `make assets` in greybel/dotnet"
     );
 }
@@ -25,7 +23,7 @@ fn should_hold_the_files_its_fingerprint_lists() {
 fn should_hold_every_atlas_of_every_font_at_its_size() {
     let fonts = &TERMINAL_TEXT.font_set.fonts;
 
-    let mismatched: Vec<String> = fonts
+    let size_mismatches: Vec<String> = fonts
         .iter()
         .flat_map(|font| {
             let atlas = font.atlas.expect("the game's fonts have atlases");
@@ -39,7 +37,50 @@ fn should_hold_every_atlas_of_every_font_at_its_size() {
         })
         .collect();
 
-    assert!(mismatched.is_empty(), "{mismatched:?}");
+    assert!(size_mismatches.is_empty(), "{size_mismatches:?}");
+}
+
+#[test]
+fn should_resolve_fullwidth_forms_from_the_first_cjk_fallback() {
+    let fonts = &TERMINAL_TEXT.font_set;
+    let global_names: Vec<&str> = fonts
+        .global_fallbacks
+        .iter()
+        .map(|&index| fonts.fonts[index].name.as_ref())
+        .collect();
+
+    assert_eq!(
+        global_names,
+        [
+            "JetBrainsMono-Regular SDF_RUUK",
+            "NotoSansMonoCJKsc-Regular SDF_ZH_01",
+            "Mplus1Code-Regular SDF_JP",
+            "Taviraj-Medium SDF",
+            "GreyHackNull SDF",
+        ]
+    );
+
+    let cjk = fonts
+        .find("NotoSansMonoCJKsc-Regular SDF_ZH_01")
+        .expect("the first CJK atlas is bundled");
+    let font = fonts.font(cjk);
+    let atlas = font.atlas.expect("the CJK font has an atlas");
+
+    assert_eq!(
+        (
+            font.face.point_size,
+            atlas.padding,
+            atlas.render_mode.unity()
+        ),
+        (36.0, 4, 4165)
+    );
+    assert!(font.fallbacks.is_empty());
+    for character in ['Ａ', '\u{3000}', '一'] {
+        assert_eq!(
+            fonts.glyph(fonts.primary, character).map(|font| font.0),
+            Some(cjk)
+        );
+    }
 }
 
 #[test]
@@ -58,7 +99,7 @@ fn should_hold_the_sprite_sheet_at_its_texture_size() {
 fn should_place_every_glyph_inside_its_atlas() {
     let fonts = &TERMINAL_TEXT.font_set.fonts;
 
-    let outside: Vec<String> = fonts
+    let misplaced_glyphs: Vec<String> = fonts
         .iter()
         .flat_map(|font| {
             let atlas = font.atlas.expect("the game's fonts have atlases");
@@ -74,20 +115,20 @@ fn should_place_every_glyph_inside_its_atlas() {
         })
         .collect();
 
-    assert!(outside.is_empty(), "{outside:?}");
+    assert!(misplaced_glyphs.is_empty(), "{misplaced_glyphs:?}");
 }
 
 #[test]
 fn should_keep_the_glyph_and_kerning_tables_sorted() {
     let fonts = &TERMINAL_TEXT.font_set.fonts;
 
-    let unsorted: Vec<&str> = fonts
+    let unsorted_fonts: Vec<&str> = fonts
         .iter()
         .filter(|font| !font.is_sorted())
         .map(|font| font.name.as_ref())
         .collect();
 
-    assert!(unsorted.is_empty(), "{unsorted:?}");
+    assert!(unsorted_fonts.is_empty(), "{unsorted_fonts:?}");
 }
 
 #[test]
@@ -102,26 +143,26 @@ fn should_have_a_font_file_for_every_font_asset_made_from_one() {
     .expect("text-mesh.json is the game's setup");
 
     let sources = setup.font_sources();
-    let missing: Vec<&str> = sources
+    let missing_fonts: Vec<&str> = sources
         .iter()
         .map(|&(name, _)| name)
         .filter(|name| FontFile::find(name).is_none())
         .collect();
 
     assert!(!sources.is_empty());
-    assert!(missing.is_empty(), "{missing:?}");
+    assert!(missing_fonts.is_empty(), "{missing_fonts:?}");
 }
 
 #[test]
 fn should_read_the_games_terminal_settings() {
     let terminal = &*TERMINAL_TEXT;
 
-    let read = (
+    let terminal_settings = (
         terminal.settings.font_size,
         terminal.settings.line_spacing,
         terminal.frame.padding,
         terminal.frame.item_min_height,
     );
 
-    assert_eq!(read, (16.5, 4.5, 10.0, 24.0));
+    assert_eq!(terminal_settings, (16.5, 4.5, 10.0, 24.0));
 }

@@ -1,0 +1,14 @@
+# 1.0
+
++ import typedef
++ union SetupEvent
++ tag value SetupEvent
++ struct StatusReport
++ struct GameStatus
++ struct BepInExInstallation
++ enum Feature
++ tag value Feature
++ enum BepInExMajor
++ struct BepInExReleaseLink
++ union HookReleaseTag
++ union Readiness

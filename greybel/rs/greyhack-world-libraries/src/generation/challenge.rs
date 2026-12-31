@@ -1,6 +1,3 @@
-//! Deterministic generation of flawed MiniScript functions for library debugging
-//! (`ChallengeGenerator`, `CodeGenerator`).
-
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
@@ -22,8 +19,7 @@ const KEYWORDS: [&str; 8] = [
     "then",
 ];
 
-/// Generated source and deliberately injected errors (`ChallengeGenerator.GenerateChallenge`).
-pub(crate) fn challenge(seed: i32) -> DebugChallenge {
+pub(crate) fn generate_challenge(seed: i32) -> DebugChallenge {
     CodeGenerator::new(seed).generate()
 }
 
@@ -51,11 +47,11 @@ impl CodeGenerator {
     }
 
     pub(crate) fn generate(mut self) -> DebugChallenge {
-        self.main_function = self.function_name();
+        self.main_function = self.generate_function_name();
 
-        let parameter = self.variable_name();
+        let parameter = self.generate_variable_name();
         let mut description = String::new();
-        let lines = self.function_body(&parameter, &mut description, true);
+        let lines = self.generate_function_body(&parameter, &mut description, true);
         let mut correct_code = format!("{} = function({parameter})\n", self.main_function);
 
         for line in lines {
@@ -96,7 +92,7 @@ impl CodeGenerator {
         clippy::match_same_arms,
         reason = "CodeGenerator.GenerateFunctionBody has distinct random cases for arithmetic and case-four fallback"
     )]
-    pub(crate) fn function_body(
+    pub(crate) fn generate_function_body(
         &mut self,
         parameter: &str,
         description: &mut String,
@@ -110,15 +106,16 @@ impl CodeGenerator {
             match 1 + self.random.next_below(5) {
                 1 => {
                     let (operation, operation_description) =
-                        self.arithmetic(&current, lines.last().map(String::as_str));
+                        self.generate_arithmetic(&current, lines.last().map(String::as_str));
 
                     lines.push(format!("{current} = {operation}"));
 
                     let _ = write!(description, "calculates {operation_description}. ");
                 }
                 2 => {
-                    let (condition, condition_description) = self.condition(&current);
-                    let (operation, operation_description) = self.arithmetic(&current, None);
+                    let (condition, condition_description) = self.generate_condition(&current);
+                    let (operation, operation_description) =
+                        self.generate_arithmetic(&current, None);
 
                     lines.push(format!("if {condition} then"));
                     lines.push(format!("    {current} = {operation}"));
@@ -144,7 +141,7 @@ impl CodeGenerator {
                     );
                 }
                 4 if allow_function && !self.has_additional_function => {
-                    let (call, call_description) = self.function_call(&current);
+                    let (call, call_description) = self.generate_function_call(&current);
 
                     lines.push(format!("{current} = {call}"));
                     description.push_str(&call_description);
@@ -153,14 +150,14 @@ impl CodeGenerator {
                 }
                 4 => {
                     let (operation, operation_description) =
-                        self.arithmetic(&current, lines.last().map(String::as_str));
+                        self.generate_arithmetic(&current, lines.last().map(String::as_str));
 
                     lines.push(format!("{current} = {operation}"));
 
                     let _ = write!(description, "calculates {operation_description}. ");
                 }
                 5 => {
-                    let list = self.variable_name();
+                    let list = self.generate_variable_name();
 
                     lines.push(format!("{list} = []"));
 
@@ -184,7 +181,7 @@ impl CodeGenerator {
         lines
     }
 
-    pub(crate) fn arithmetic(
+    pub(crate) fn generate_arithmetic(
         &mut self,
         variable: &str,
         previous: Option<&str>,
@@ -211,7 +208,7 @@ impl CodeGenerator {
         }
     }
 
-    pub(crate) fn condition(&mut self, variable: &str) -> (String, String) {
+    pub(crate) fn generate_condition(&mut self, variable: &str) -> (String, String) {
         const COMPARISONS: [&str; 6] = ["==", "!=", "<", "<=", ">", ">="];
         const DESCRIPTIONS: [&str; 6] = [
             "equal to",
@@ -233,8 +230,8 @@ impl CodeGenerator {
         )
     }
 
-    pub(crate) fn function_call(&mut self, variable: &str) -> (String, String) {
-        let function = self.function_name();
+    pub(crate) fn generate_function_call(&mut self, variable: &str) -> (String, String) {
+        let function = self.generate_function_name();
         let call_description = format!("calls the function {function} with {variable}");
 
         if !self
@@ -243,7 +240,7 @@ impl CodeGenerator {
             .any(|(name, _)| name == &function)
         {
             let mut description = String::new();
-            let lines = self.function_body(variable, &mut description, false);
+            let lines = self.generate_function_body(variable, &mut description, false);
             let mut code = format!("{function} = function({variable})\n");
 
             for line in lines {
@@ -273,9 +270,9 @@ impl CodeGenerator {
 
         for _ in 0..count {
             let mut attempts = 0;
-            let mut introduced = false;
+            let mut has_mutation = false;
 
-            while !introduced && attempts < 10 {
+            while !has_mutation && attempts < 10 {
                 let operation = self.random.next_below(8);
 
                 if operation_indexes.contains(&operation) {
@@ -288,13 +285,13 @@ impl CodeGenerator {
 
                 self.apply_error(operation, &mut candidate, &mut candidate_errors);
 
-                if normalized_code(&candidate.join("\n")) == normalized_code(&lines.join("\n")) {
+                if normalize_code(&candidate.join("\n")) == normalize_code(&lines.join("\n")) {
                     attempts += 1;
                 } else {
                     lines = candidate;
                     self.error_lines.extend(candidate_errors);
                     operation_indexes.insert(operation);
-                    introduced = true;
+                    has_mutation = true;
                 }
             }
         }
@@ -302,7 +299,7 @@ impl CodeGenerator {
         if self.error_lines.is_empty() {
             let mut errors = BTreeSet::new();
 
-            self.syntax_error(&mut lines, &mut errors);
+            self.introduce_syntax_error(&mut lines, &mut errors);
 
             if errors.is_empty() {
                 self.remove_line(&mut lines, &mut errors);
@@ -323,17 +320,21 @@ impl CodeGenerator {
         match operation {
             0 => self.remove_keyword(lines, errors),
             1 => self.remove_line(lines, errors),
-            2 => self.syntax_error(lines, errors),
+            2 => self.introduce_syntax_error(lines, errors),
             3 => self.alter_loop(lines, errors),
             4 => self.change_operator(lines, errors),
-            5 => self.incorrect_variable(lines, errors),
-            6 => self.math_error(lines, errors),
+            5 => self.introduce_variable_error(lines, errors),
+            6 => self.introduce_math_error(lines, errors),
             7 => self.change_number(lines, errors),
             _ => unreachable!(),
         }
     }
 
-    pub(crate) fn syntax_error(&mut self, lines: &mut [String], errors: &mut BTreeSet<usize>) {
+    pub(crate) fn introduce_syntax_error(
+        &mut self,
+        lines: &mut [String],
+        errors: &mut BTreeSet<usize>,
+    ) {
         let mut indexes = (0..lines.len()).collect::<Vec<_>>();
 
         self.shuffle(&mut indexes);
@@ -463,7 +464,7 @@ impl CodeGenerator {
         }
     }
 
-    pub(crate) fn incorrect_variable(
+    pub(crate) fn introduce_variable_error(
         &mut self,
         lines: &mut [String],
         errors: &mut BTreeSet<usize>,
@@ -472,7 +473,7 @@ impl CodeGenerator {
             return;
         }
 
-        let replacement = self.variable_name();
+        let replacement = self.generate_variable_name();
         let variable = lines.iter().find_map(|line| {
             split_tokens(line).into_iter().find(|token| {
                 token.starts_with("var_")
@@ -494,7 +495,11 @@ impl CodeGenerator {
         }
     }
 
-    pub(crate) fn math_error(&mut self, lines: &mut [String], errors: &mut BTreeSet<usize>) {
+    pub(crate) fn introduce_math_error(
+        &mut self,
+        lines: &mut [String],
+        errors: &mut BTreeSet<usize>,
+    ) {
         let mut indexes = (0..lines.len()).collect::<Vec<_>>();
 
         self.shuffle(&mut indexes);
@@ -559,15 +564,15 @@ impl CodeGenerator {
         }
     }
 
-    pub(crate) fn function_name(&mut self) -> String {
-        format!("func_{}", self.random_string(6))
+    pub(crate) fn generate_function_name(&mut self) -> String {
+        format!("func_{}", self.generate_random_string(6))
     }
 
-    pub(crate) fn variable_name(&mut self) -> String {
-        format!("var_{}", self.random_string(6))
+    pub(crate) fn generate_variable_name(&mut self) -> String {
+        format!("var_{}", self.generate_random_string(6))
     }
 
-    pub(crate) fn random_string(&mut self, length: usize) -> String {
+    pub(crate) fn generate_random_string(&mut self, length: usize) -> String {
         (0..length)
             .map(|_| ALPHANUMERIC[self.random.next_below(ALPHANUMERIC.len())] as char)
             .collect()
@@ -583,7 +588,7 @@ fn split_tokens(line: &str) -> Vec<String> {
     .collect()
 }
 
-pub(crate) fn normalized_code(code: &str) -> String {
+pub(crate) fn normalize_code(code: &str) -> String {
     code.chars()
         .filter(|character| !character.is_whitespace())
         .flat_map(char::to_lowercase)

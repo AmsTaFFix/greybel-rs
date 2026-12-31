@@ -11,13 +11,13 @@ use crate::{BuildMode, MultilineStringStyle, TranspileOptions};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LiteralStyle {
     Source,
-    Short,
+    ShortForm,
     Value,
     Output,
 }
 
-/// Characters a `Replace` build writes in place of line breaks, one UTF-16 unit each, so the game counts one character
-/// per line break; none is special to Grey Hack's `replace`.
+/// One UTF-16 unit each so the game counts one character per line break; none is special to Grey Hack's
+/// `replace`.
 const LINE_BREAK_MARKERS: &[char] = &[
     '¶', '¤', '§', '¦', '¬', 'µ', '¢', '£', '¥', '¨', '¯', '°', '±', '×', '÷',
 ];
@@ -61,13 +61,13 @@ impl<'a> LiteralText<'a> {
 
     #[must_use]
     pub fn raw_text(&self) -> Option<&'a str> {
-        match (&self.literal.value, self.style, self.literal.negated) {
+        match (&self.literal.value, self.style, self.literal.has_negation) {
             (LiteralValue::Nil, ..) => Some(NULL),
             (LiteralValue::String(_), ..) if self.rewrites() || !self.source.starts_with(QUOTE) => {
                 None
             }
             (LiteralValue::String(_), ..) => Some(self.source),
-            (LiteralValue::Number(_), LiteralStyle::Source | LiteralStyle::Short, false)
+            (LiteralValue::Number(_), LiteralStyle::Source | LiteralStyle::ShortForm, false)
                 if NumericLiteral::is_plain(self.source) =>
             {
                 Some(self.source)
@@ -79,11 +79,11 @@ impl<'a> LiteralText<'a> {
 
 impl fmt::Display for LiteralText<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let sign = if self.literal.negated { "-" } else { "" };
+        let sign = if self.literal.has_negation { "-" } else { "" };
 
         match (&self.literal.value, self.style) {
             (LiteralValue::Nil, _) => f.write_str(NULL),
-            (LiteralValue::Boolean(value), LiteralStyle::Short | LiteralStyle::Output) => {
+            (LiteralValue::Boolean(value), LiteralStyle::ShortForm | LiteralStyle::Output) => {
                 write!(f, "{sign}{}", u8::from(*value))
             }
             (LiteralValue::Boolean(value), _) => write!(f, "{sign}{value}"),
@@ -116,14 +116,14 @@ impl fmt::Display for LiteralText<'_> {
 
 impl<'a> LineBreakStyle<'a> {
     #[must_use]
-    pub fn of(options: &TranspileOptions, helper: &'a str) -> Self {
+    pub fn from_options(options: &TranspileOptions, helper: &'a str) -> Self {
         let compact = !matches!(options.mode, BuildMode::Beautify(_));
 
         if options.retain_multiline_strings {
             return Self::Retain;
         }
 
-        match options.multiline_strings {
+        match options.multiline_string_style {
             MultilineStringStyle::Join => Self::Join {
                 function: helper,
                 compact,
@@ -155,7 +155,6 @@ impl LiteralText<'_> {
         source.contains(['\n', '\r'])
     }
 
-    /// Whether the text is a `+` chain, which needs parentheses as an operand.
     #[must_use]
     pub fn concatenates(&self) -> bool {
         self.rewrites()

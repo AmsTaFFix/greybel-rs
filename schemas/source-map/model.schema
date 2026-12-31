@@ -1,0 +1,9 @@
+// Stored as `.greybel-source-maps.json`, sent to the message hook with a program, and kept in the world's `source_map`
+// column.
+
+struct LineMap {
+    /// `mappings` refer to them by index.
+    sources: list<string> = [],
+    /// `[first, last, source, line]`: built lines `first..=last` map to the lines of `source` from `line`; 1-based.
+    mappings: list<list<u32>(4..=4)> = [],
+}

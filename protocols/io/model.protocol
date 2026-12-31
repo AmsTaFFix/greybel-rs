@@ -1,0 +1,85 @@
+use core 2.0;
+use io 2.0;
+unsupported 1.0;
+
+protocol Io = "greybel-io" {
+    provider Page {
+        /// Output of the program. A batch with `update` ends a terminal update, which also contains the batches
+        /// without one since the previous update: the simulator ends an update with every batch, an in-game run with
+        /// Grey Hack's report of each game frame that drew output.
+        message OutputBatch {
+            entries: list<Output>,
+            update?: TerminalUpdate,
+        } limit 16MiB
+        message ReadLine {
+            prompt: string,
+            echo: Echo,
+        } -> Result<string, ReadFailure>
+        message ReadKey {
+            prompt: string,
+        } -> Result<Key, ReadFailure>
+        /// Returns the key pressed since the previous poll, else the key still down, without waiting (`poll_input`).
+        message PollKey {
+            /// The program reads the result's presses and active keys (terminal-extension key capture); false when it
+            /// reads only `key`, as `poll_input` does in a vanilla terminal.
+            has_key_capture: bool = false,
+        } -> KeyPollResult
+        /// Grey Hack's output limit discarded the oldest `excess_units` UTF-16 units before they reached the terminal.
+        message OutputLimit {
+            excess_units: u64,
+        }
+        /// Key press times count from here.
+        message ProgramStart {}
+        /// Replaces the shown screen with a new one that shows `entries`: a screen's text and terminal-extension state
+        /// as greybel-terminal-text's `ReadScreen` writes them, not output of the program.
+        message ShowScreen {
+            entries: list<Output>,
+        } limit 64MiB
+        /// A terminal-extension transaction ended.
+        message TransactionEnd {
+            transaction: u32,
+            /// The `TransactionStatus` member, such as `Success`.
+            status: string,
+            arrival_count: u32,
+            /// The variant indexes of the commands that failed while it was applied.
+            failures: list<u32>,
+        }
+        /// The window changes of one flush of Grey Hack's script GUI (GuiState.TakePendingOps), in order. Ops of another
+        /// window id than the page's open window are ignored, as Terminal.ApplyGuiOps ignores them.
+        message ApplyGuiOps {
+            ops: list<GuiOp>,
+            /// Streaming modes whose CensorAddress the page applies to window text and items; absent censors nothing.
+            censor?: list<CensorMode>,
+        } limit 1MiB
+        /// The program is about to read its window events: a `wait_event` call, or a `poll_event` call its 100 ms limit
+        /// lets through. Sent only in simulated runs whose launch requests it, for events scheduled by reads (MCP's
+        /// and the CLI's `at_wait`). The page sends the window events due before this read as `GuiEvent`s, then replies.
+        message ReadGuiEvents {
+            /// The program's reads so far, this one included.
+            count: u32,
+        } -> bool
+        /// What the program did with a window event: took it in `wait_event` or `poll_event`, or dropped it. Sent by
+        /// the simulator, whose `GuiState` and `AppLauncher` queue run in Greybel.
+        message GuiEventReport {
+            window: u32,
+            id?: string,
+            kind: GuiEventKind,
+            /// The `values` map the program got, in GreyScript notation; absent for a dropped event.
+            values?: string,
+            /// Why the program dropped the event; absent when it took it.
+            drop?: GuiEventDrop,
+        }
+    }
+
+    client Program {
+        /// A window event as ScriptWindow.SendToScript sends it: after the window's 200 ms spacing and de-duplication;
+        /// `close` at once. `values` contains every widget value the window reports.
+        message GuiEvent {
+            window: u32,
+            /// Absent for `Close`.
+            id?: string,
+            kind: GuiEventKind,
+            values: record<string>,
+        }
+    }
+}

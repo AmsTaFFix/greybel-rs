@@ -1,27 +1,29 @@
-using Duplex;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
+using Typeport.Duplex;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Connection;
 
-/// <summary>Test-to-bridge connection used to return request replies.</summary>
 internal sealed class TestConnection(Hub hub)
 {
     private TestSupportPluginChannel channel;
-    private bool closed;
+    private bool isCloseComplete;
 
-    /// <summary>Starts sending through <paramref name="connectionChannel"/>, created with this connection's router.</summary>
     public void Attach(TestSupportPluginChannel connectionChannel)
     {
         channel = connectionChannel;
-        channel.OnClose += _ => closed = true;
+        channel.OnClose += _ => isCloseComplete = true;
     }
 
-    /// <summary>Sends <paramref name="reply"/> from any thread and discards it if the test has disconnected.</summary>
+    public void AddCloseListener(System.Action listener)
+    {
+        channel.OnClose += _ => listener();
+    }
+
     public void Send(ReplyRpc reply)
     {
         hub.Post(() =>
         {
-            if (!closed)
+            if (!isCloseComplete)
             {
                 channel.Send(reply);
             }

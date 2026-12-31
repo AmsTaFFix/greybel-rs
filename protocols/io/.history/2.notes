@@ -1,0 +1,82 @@
+# 2.0
+
+- enum Echo
+- member Echo.Visible
+- member Echo.Masked
+- member Echo.Hidden
+- enum ReadFailure
+- member ReadFailure.Cancellation
+- union Output
+- variant Output.Print
+- field Output.Print.text
+- field Output.Print.options
+- variant Output.Clear
+- struct PrintOptions
+- field PrintOptions.new_line
+- field PrintOptions.replace
+- union Key
+- variant Key.Char
+- variant Key.Enter
+- variant Key.Escape
+- variant Key.Tab
+- variant Key.Backspace
+- variant Key.Delete
+- variant Key.Insert
+- variant Key.Home
+- variant Key.End
+- variant Key.PageUp
+- variant Key.PageDown
+- variant Key.Up
+- variant Key.Down
+- variant Key.Left
+- variant Key.Right
+- variant Key.F
+- variant Key.Shift
+- variant Key.Control
+- variant Key.Alt
+- enum Side
+- member Side.Left
+- member Side.Right
++ field provider.OutputBatch.update
++ message provider.PollKey
++ message settings provider.PollKey
++ field provider.PollKey.has_key_capture
++ message provider.OutputLimit
++ message settings provider.OutputLimit
++ field provider.OutputLimit.excess_units
++ message provider.ProgramStart
++ message settings provider.ProgramStart
++ message provider.ShowScreen
++ message settings provider.ShowScreen
++ field provider.ShowScreen.entries
++ message provider.TransactionEnd
++ message settings provider.TransactionEnd
++ field provider.TransactionEnd.transaction
++ field provider.TransactionEnd.status
++ field provider.TransactionEnd.arrival_count
++ field provider.TransactionEnd.failures
++ message provider.ApplyGuiOps
++ message settings provider.ApplyGuiOps
++ field provider.ApplyGuiOps.ops
++ field provider.ApplyGuiOps.censor
++ message provider.ReadGuiEvents
++ message settings provider.ReadGuiEvents
++ field provider.ReadGuiEvents.count
++ message provider.GuiEventReport
++ message settings provider.GuiEventReport
++ field provider.GuiEventReport.window
++ field provider.GuiEventReport.id
++ field provider.GuiEventReport.kind
++ field provider.GuiEventReport.values
++ field provider.GuiEventReport.drop
++ message client.GuiEvent
++ message settings client.GuiEvent
++ field client.GuiEvent.window
++ field client.GuiEvent.id
++ field client.GuiEvent.kind
++ field client.GuiEvent.values
++ import io
+
+migration
+up
+down unavailable

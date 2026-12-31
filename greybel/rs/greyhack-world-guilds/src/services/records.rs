@@ -1,11 +1,7 @@
-//! Guilds, company ownership and CrownShield: who owns a company, the guild ranking and the Crown
-//! (`Guilds`, `StocksCompany`, `Database.GetGuildRanking`, `NetworkHelperServer.ActivateCrownShieldProtection`).
-
 use greyhack_world_core::Result;
 
 use crate::{Guild, GuildDraft, GuildFailure, GuildId, GuildService, GuildsLayout};
 
-/// Methods of [`World`] for guilds records.
 impl GuildService {
     pub async fn create_guild(
         &self,
@@ -25,7 +21,7 @@ impl GuildService {
 
         self.world
             .world_mut()
-            .state_mut::<crate::CrownRank>()
+            .state_mut::<crate::CrownRankState>()
             .mark_dirty();
 
         Ok(Ok(id))
@@ -56,8 +52,8 @@ impl GuildService {
                 continue;
             };
 
-            for public_ip in &guild.admin_restore_off {
-                if let Some(router) = self.networks.router_at(public_ip).await? {
+            for public_ip in &guild.admin_restore_off_ips {
+                if let Some(router) = self.networks.find_router_at(public_ip).await? {
                     self.guilds
                         .set_guild_admin_restore(row.id, router.network, false)
                         .await?;
@@ -73,7 +69,7 @@ impl GuildService {
 
         self.world
             .world_mut()
-            .state_mut::<crate::CrownRank>()
+            .state_mut::<crate::CrownRankState>()
             .mark_dirty();
 
         Ok(())
@@ -83,13 +79,11 @@ impl GuildService {
         self.guilds.guilds().await
     }
 
-    /// Returns whether `bank_account` belongs to a guild with the player as a member
-    /// (`Guilds.FindGuildByBankAccount`).
     pub async fn is_player_guild_account(&self, bank_account: &str) -> Result<bool> {
         Ok(self
             .guilds
-            .guild_of_account(bank_account)
+            .guild_by_account(bank_account)
             .await?
-            .is_some_and(|guild| guild.player_member))
+            .is_some_and(|guild| guild.is_player_member))
     }
 }

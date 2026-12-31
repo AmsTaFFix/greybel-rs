@@ -1,10 +1,6 @@
-//! What the world does when a script program ends (`GreyScriptHelperServer.PostEndScript`,
-//! `HelperScript.CloseRemotePrograms`).
-
 use greyhack_behaviour::LogAction;
 use greyhack_world_core::{ComputerId, LogWrite, Result};
 
-/// Process, trace, and terminal-log effects of ending a program.
 impl ShellService {
     pub async fn end_program_effects(
         &self,
@@ -31,7 +27,7 @@ impl ShellService {
         let mut result = Ok(());
 
         for &(computer, pid) in processes {
-            let outcome = match self.networks.topology.computer(computer).await {
+            let outcome = match self.networks.topology.find_computer(computer).await {
                 Ok(Some(_)) => self
                     .computers
                     .processes
@@ -50,28 +46,38 @@ impl ShellService {
         result
     }
 
-    pub async fn is_terminal_running(
+    pub async fn is_terminal_active(
         &self,
         host: ComputerId,
         root: (ComputerId, u32),
     ) -> Result<bool> {
-        Ok(self.networks.topology.computer(host).await?.is_some()
+        Ok(self.networks.topology.find_computer(host).await?.is_some()
             && self
                 .computers
                 .processes
-                .process(root.0, root.1)
+                .find_process(root.0, root.1)
                 .await?
                 .is_some())
     }
 
     pub async fn log_terminal_exit(&self, source: ComputerId, remote: ComputerId) -> Result<()> {
-        if self.networks.topology.computer(source).await?.is_none()
-            || self.networks.topology.computer(remote).await?.is_none()
+        if self
+            .networks
+            .topology
+            .find_computer(source)
+            .await?
+            .is_none()
+            || self
+                .networks
+                .topology
+                .find_computer(remote)
+                .await?
+                .is_none()
         {
             return Ok(());
         }
 
-        let source = self.networks.topology.public_ip(source).await?;
+        let source = self.networks.topology.read_public_ip(source).await?;
 
         self.computers
             .logs
@@ -89,7 +95,6 @@ impl ShellService {
     }
 }
 
-/// A world service with only its declared dependencies.
 pub struct ShellService {
     pub(crate) computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
     pub(crate) networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,

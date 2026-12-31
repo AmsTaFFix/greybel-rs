@@ -17,7 +17,7 @@ fn as_i64(len: usize) -> i64 {
     i64::try_from(len).unwrap_or(i64::MAX)
 }
 
-fn in_range(index: &Value, len: usize) -> bool {
+fn is_in_range(index: &Value, len: usize) -> bool {
     let Value::Number(_) = index else {
         return false;
     };
@@ -31,8 +31,8 @@ pub fn has_index(vm: &mut Vm, this: &Value, index: &Value) -> Value {
     let heap = vm.heap();
 
     match this {
-        Value::List(id) => in_range(index, id.items(heap).len()).into(),
-        Value::String(text) => in_range(index, heap.text_len(text)).into(),
+        Value::List(id) => is_in_range(index, id.items(heap).len()).into(),
+        Value::String(text) => is_in_range(index, heap.text_units(text).len()).into(),
         Value::Map(id) => id.contains(heap, index).into(),
         _ => Value::Null,
     }
@@ -42,7 +42,7 @@ pub fn has_index(vm: &mut Vm, this: &Value, index: &Value) -> Value {
     clippy::cast_precision_loss,
     reason = "MiniScript exposes collection indexes as f64 numbers"
 )]
-fn numbers(len: usize) -> Vec<Value> {
+fn create_index_values(len: usize) -> Vec<Value> {
     (0..len).map(|index| Value::from(index as f64)).collect()
 }
 
@@ -52,8 +52,8 @@ pub fn indexes(vm: &mut Vm, this: &Value) -> Option<Vec<Value>> {
 
     match this {
         Value::Map(id) => Some(id.entries(heap).keys().cloned().collect()),
-        Value::String(text) => Some(numbers(heap.text_len(text))),
-        Value::List(id) => Some(numbers(id.items(heap).len())),
+        Value::String(text) => Some(create_index_values(heap.text_units(text).len())),
+        Value::List(id) => Some(create_index_values(id.items(heap).len())),
         _ => None,
     }
 }
@@ -93,7 +93,7 @@ pub fn index_of_value(vm: &mut Vm, this: &Value, value: &Value, after: &Value) -
                 .and_then(|start| {
                     items[start..]
                         .iter()
-                        .position(|item| heap.equal(item, value))
+                        .position(|item| heap.is_equal(item, value))
                         .map(|offset| Value::from((start + offset) as f64))
                 })
                 .unwrap_or_default()
@@ -111,12 +111,12 @@ pub fn index_of_value(vm: &mut Vm, this: &Value, value: &Value, after: &Value) -
                 .map_or(Value::Null, |position| Value::from(position as f64))
         }
         Value::Map(id) => {
-            let mut seen_after = after.is_null();
+            let mut is_search_active = after.is_null();
 
             for (key, item) in id.entries(heap) {
-                if !seen_after {
-                    seen_after = heap.equal(key, after);
-                } else if heap.equal(item, value) {
+                if !is_search_active {
+                    is_search_active = heap.is_equal(key, after);
+                } else if heap.is_equal(item, value) {
                     return key.clone();
                 }
             }
@@ -135,9 +135,9 @@ pub fn insert(
     value: &Value,
 ) -> Result<Value, IntrinsicError> {
     match index {
-        Value::Null => return Err(IntrinsicError::InsertIndexMissing),
+        Value::Null => return Err(IntrinsicError::MissingInsertIndex),
         Value::Number(_) => {}
-        _ => return Err(IntrinsicError::InsertIndexNotANumber),
+        _ => return Err(IntrinsicError::NonNumericInsertIndex),
     }
 
     let mut index = i64::from(index.to_int());
@@ -202,7 +202,7 @@ pub fn len(vm: &mut Vm, this: &Value) -> Option<usize> {
 
     match this {
         Value::List(id) => Some(id.items(heap).len()),
-        Value::String(text) => Some(heap.text_len(text)),
+        Value::String(text) => Some(heap.text_units(text).len()),
         Value::Map(id) => Some(id.entries(heap).len()),
         _ => None,
     }
@@ -326,7 +326,7 @@ pub fn replace(
             let keys: Vec<Value> = id
                 .entries(heap)
                 .iter()
-                .filter(|(_, item)| heap.equal(item, oldval))
+                .filter(|(_, item)| heap.is_equal(item, oldval))
                 .map(|(key, _)| key.clone())
                 .take(limit)
                 .collect();
@@ -343,7 +343,7 @@ pub fn replace(
                 .items(heap)
                 .iter()
                 .enumerate()
-                .filter(|(_, item)| heap.equal(item, oldval))
+                .filter(|(_, item)| heap.is_equal(item, oldval))
                 .map(|(index, _)| index)
                 .take(limit)
                 .collect();
@@ -364,21 +364,25 @@ pub fn replace(
                     heap.display(value).to_string()
                 }
             };
-            let old = text(oldval);
+            let old_text = text(oldval);
 
-            if old.is_empty() {
+            if old_text.is_empty() {
                 return Err(IntrinsicError::ReplaceEmpty);
             }
 
-            let new = text(newval);
+            let new_text = text(newval);
 
-            Ok(Value::from(subject.replacen(old.as_str(), &new, limit)))
+            Ok(Value::from(subject.replacen(
+                old_text.as_str(),
+                &new_text,
+                limit,
+            )))
         }
         _ => Err(IntrinsicError::ReplaceType),
     }
 }
 
-fn bound(index: i64, len: i64) -> i64 {
+fn resolve_bound(index: i64, len: i64) -> i64 {
     let index = if index < 0 { index + len } else { index };
 
     index.min(len)
@@ -389,11 +393,11 @@ pub fn slice(vm: &mut Vm, seq: &Value, #[default(0)] from: i32, to: &Value) -> V
     let heap = vm.heap();
     let range = |len: usize| {
         let len = as_i64(len);
-        let start = bound(i64::from(from), len).max(0);
+        let start = resolve_bound(i64::from(from), len).max(0);
         let end = if to.is_null() {
             len
         } else {
-            bound(i64::from(to.to_int()), len)
+            resolve_bound(i64::from(to.to_int()), len)
         };
         let start = usize::try_from(start).unwrap_or_default();
         let end = usize::try_from(end).unwrap_or_default();
@@ -448,7 +452,7 @@ pub fn sort(
             .map(|item| {
                 let key = match item {
                     Value::Map(map) => vm
-                        .map_lookup(*map, by_key)?
+                        .lookup_in_map(*map, by_key)?
                         .map(|(value, _)| value.clone())
                         .unwrap_or_default(),
                     Value::List(list) => {
@@ -473,9 +477,9 @@ pub fn sort(
     };
     let order = |a: &(Value, Value), b: &(Value, Value)| -> Ordering {
         if ascending {
-            heap.order(&a.0, &b.0)
+            heap.compare(&a.0, &b.0)
         } else {
-            heap.order(&b.0, &a.0)
+            heap.compare(&b.0, &a.0)
         }
     };
 
@@ -528,7 +532,7 @@ pub fn sum(vm: &mut Vm, this: &Value) -> f64 {
     let add = |values: &mut dyn Iterator<Item = &Value>| {
         values
             .map(|value| match value {
-                Value::Number(number) => number.get(),
+                Value::Number(number) => number.to_f64(),
                 _ => 0.0,
             })
             .sum()

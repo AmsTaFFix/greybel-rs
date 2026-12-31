@@ -3,3 +3,7 @@ export twice = function(n)
 end function
 export count = 1
 export = 2
+export class Dog
+end class
+export Box = class
+end class

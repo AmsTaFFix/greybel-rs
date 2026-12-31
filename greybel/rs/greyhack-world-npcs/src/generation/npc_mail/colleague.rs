@@ -1,13 +1,13 @@
 use greyhack_behaviour::{JobRole, WorkPerformance};
 
-/// An NPC of the network (`NpcInfo`) as the mails read it.
+/// Mail-generation view of Grey Hack `NpcInfo`.
 #[derive(Debug, Clone)]
 pub(crate) struct Colleague {
-    /// Account name (`NpcInfo.GetSurname`), the key of `NetworkLan.npcInfos`.
+    /// Grey Hack `NpcInfo.GetSurname`; the key of `NetworkLan.npcInfos`.
     pub surname: String,
-    /// First name (`NpcInfo.GetName`).
+    /// Grey Hack `NpcInfo.GetName`.
     pub first_name: String,
-    /// Mail address (`NpcInfo.GetMailAddress`).
+    /// Grey Hack `NpcInfo.GetMailAddress`.
     pub address: String,
     pub job_role: JobRole,
     pub work_performance: WorkPerformance,

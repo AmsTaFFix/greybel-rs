@@ -1,5 +1,3 @@
-//! Process listing, process termination, and rebooting (`ComputerIntrinsics`).
-
 use greyhack_world_programs::protocol::{Outcome, ProcessUsage, ProgramClose};
 
 use crate::objects::Access;
@@ -7,11 +5,7 @@ use crate::routes::Result;
 use crate::routes::conversions::IntoProtocol as _;
 use crate::{ComputerId, ProcessClose};
 
-/// Returns `ps`-style process usage; NPC user processes are intentionally omitted.
-///
-/// # Errors
-///
-/// Returns errors from database reads.
+/// NPC user processes are omitted.
 pub async fn show_procs(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     access: &Access,
@@ -20,7 +14,7 @@ pub async fn show_procs(
         .module::<crate::CoreModule>()
         .computers
         .processes
-        .process_usage(access.computer)
+        .list_process_usage(access.computer)
         .await?
         .map(|processes| {
             processes
@@ -36,12 +30,7 @@ pub async fn show_procs(
         }))
 }
 
-/// Terminates `pid` with the object's permissions and closes service-daemon ports. The caller's own process, when it
-/// is a command a terminal runs (`terminal_command`), stops the caller instead.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
+/// Closing the terminal's running command stops the caller instead.
 pub async fn close_program(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     access: &Access,
@@ -63,8 +52,8 @@ pub async fn close_program(
             )
             .await?
         {
-            ProcessClose::ComputerMissing => ProgramClose::Outcome(Outcome::Null),
-            ProcessClose::Missing => ProgramClose::Outcome(Outcome::False),
+            ProcessClose::NoComputer => ProgramClose::Outcome(Outcome::Null),
+            ProcessClose::NoProcess => ProgramClose::Outcome(Outcome::False),
             ProcessClose::Success => ProgramClose::Outcome(Outcome::True),
             ProcessClose::OwnProcess => ProgramClose::OwnProcess,
             ProcessClose::Refusal(failure) => {
@@ -74,11 +63,7 @@ pub async fn close_program(
     )
 }
 
-/// Requires root or root-group access. Safe mode is restricted to the player's computer.
-///
-/// # Errors
-///
-/// Returns errors from database reads or writes.
+/// Requires root or root-group access; safe mode only on the player's computer.
 pub async fn reboot(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     access: &Access,

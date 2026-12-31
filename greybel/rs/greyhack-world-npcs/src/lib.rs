@@ -1,13 +1,5 @@
 #![deny(clippy::await_holding_refcell_ref)]
 
-//! The Grey Hack NPC domain: people and network administrators, employment, work schedules and
-//! phone alarms, mail accounts and messages, and generated NPC inboxes.
-//!
-//! [`NpcModule`] registers the domain schema, services, routine kind, and lazy dependencies. The
-//! composition root registers [`routes::register`] for its concrete world and implements the
-//! domain's upward traits for creation, guilds, and intrusion. Public entities and services are
-//! re-exported at the crate root; repositories remain private to the domain.
-
 pub mod generation;
 pub mod model;
 pub mod objects;
@@ -28,18 +20,12 @@ pub use routines::{NpcRoutineState, NpcSwitch};
 pub use services::*;
 use storage::{MailRepository, NetworkAdminRepository, NpcRepository};
 
-/// Services and repositories of the NPC domain.
 #[derive(Clone)]
 pub struct NpcModule {
-    /// NPC people, accounts, phones, and network administrators.
     pub npcs: Rc<NpcService>,
-    /// NPC employment and rented-server administrators.
     pub jobs: Rc<JobService>,
-    /// NPC work schedules, logins, lateness, and alarms.
     pub schedules: Rc<ScheduleService>,
-    /// Mail accounts, messages, NPC inboxes, and SMTP users.
     pub mail: Rc<Mail>,
-    /// NPC login and logout routine.
     pub switch: Rc<NpcSwitch>,
     pub(crate) smtp_access: Dep<dyn SmtpAccess>,
 }
@@ -51,28 +37,28 @@ impl NpcModule {
         let db = world.db().clone();
         let npcs = Rc::new(NpcRepository::new(db.clone()));
         let network_admins = Rc::new(NetworkAdminRepository::new(db.clone()));
-        let mail = Rc::new(MailRepository::new(db, registry.get()));
+        let mail = Rc::new(MailRepository::new(db, registry.request()));
 
         let mail_service = Rc::new(Mail::new(
             world,
             mail,
             npcs.clone(),
             network_admins.clone(),
-            registry.get(),
-            registry.get(),
-            registry.get(),
+            registry.request(),
+            registry.request(),
+            registry.request(),
         ));
         let npc_service = Rc::new(NpcService::new(
             world,
             NpcServiceSupport {
                 npcs,
                 network_admins,
-                computers: registry.get(),
-                files: registry.get(),
-                mail: registry.get(),
-                bank: registry.get(),
+                computers: registry.request(),
+                files: registry.request(),
+                mail: registry.request(),
+                bank: registry.request(),
                 scheduler: scheduler.clone(),
-                network_creation: registry.get(),
+                network_creation: registry.request(),
             },
         ));
         let jobs = Rc::new(JobService::new(world, registry, scheduler.clone()));
@@ -83,12 +69,11 @@ impl NpcModule {
             jobs,
             schedules,
             mail: mail_service,
-            switch: Rc::new(NpcSwitch::new(world, registry.get(), scheduler)),
-            smtp_access: registry.get(),
+            switch: Rc::new(NpcSwitch::new(world, registry.request(), scheduler)),
+            smtp_access: registry.request(),
         }
     }
 
-    /// Returns the NPC schema in creation order.
     #[must_use]
     pub fn schema() -> DomainSchema {
         DomainSchema::new(
@@ -101,6 +86,10 @@ impl NpcModule {
             ],
         )
         .with_dependencies(&["core"])
+        .with_migrations(
+            storage::schema::migrations::VERSION,
+            storage::schema::migrations::MIGRATIONS,
+        )
     }
 }
 

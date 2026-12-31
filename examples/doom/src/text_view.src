@@ -1,0 +1,925 @@
+// The rich-text renderer, for Grey Hack's own terminal: a software renderer
+// that draws a frame of 128 x 80 cells, each a `█` in a colour tag standing
+// for 2.5 x 2.5 of Doom's pixels, 67 rows of view and 13 of status bar.
+//
+// The view walks the map's BSP tree from the camera outward, so nearer
+// walls come first: each seg facing the camera is projected, and in each of
+// its columns the floor and ceiling of the sector in front are drawn, then
+// the seg's wall parts, which narrow the column's opening, until a solid
+// wall closes it. Subtrees whose box covers only closed columns are skipped.
+// Sprites and bars on two-sided lines are drawn afterwards from far to near,
+// clipped to the opening each column had in front of them. Light follows
+// Doom's light tables: a wall column or floor row uses the table of its
+// sector's light, darker with distance.
+//
+// A frame is one replacing print of 40 printed lines, two rows each joined
+// with <br>, so each line stays within Grey Hack's 256 visible and 2,048 tag
+// characters and the frame within its 160,000 characters per update.
+
+#include_once "lib/math.src"
+#include type "interfaces.src"
+#import assets from "assets.src"
+#import {View} from "view.src"
+#import status_bar from "status_bar.src"
+#import {UPPER_UNPEGGED, LOWER_UNPEGGED, HIDDEN} from "map.src"
+
+const WIDTH = 128
+const VIEW_ROWS = 67
+const STATUS_ROWS = 13
+const CENTER_X = 64
+const CENTER_Y = 33.6
+// Cells per unit of slope: Doom's 160 pixels over 2.5.
+const PROJECTION = 64
+const NEAR = 4
+// Walls and floors use their blur versions where a cell covers more than
+// about 1.5 texels: walls beyond this distance, floors and ceilings where a
+// cell spans 3 or 6 world units, the geometric mean of its width and its
+// longer depth on the slanted plane.
+const WALL_BLUR_DISTANCE = 192
+const FLAT_BLUR_SPANS = [3, 6]
+const LINE_STYLE = "<size=9.54><line-height=11.26px><scale=1.9><cspace=-0.95px>"
+// Pictures store one character per pixel, FIRST_CHARACTER + palette index.
+const FIRST_CHARACTER = 16384
+const CLEAR = char(16384 + 256)
+const BLACK = "<#000>█"
+const HEX = "0123456789abcdef"
+// Doom's automap colours in its palette: walls, floor and ceiling steps, the player.
+const MAP_WALL = 176
+const MAP_FLOOR_STEP = 64
+const MAP_CEILING_STEP = 231
+const MAP_PLAYER = 209
+// Status bar pictures that are too small for cells, written as text instead.
+const TEXT_FONTS = ["STYSNUM", "STGNUM"]
+const BIG_PICTURES = ["ammo0", "ammo1", "ammo2", "health0", "health1", "health2", "health_percent", "armor0", "armor1", "armor2", "armor_percent", "face", "key0", "key1", "key2"]
+
+// Doom's light table for a light level (0 to 255) at distance z: darker by
+// 4 tables for each 16 levels less than 255, brighter near the camera by
+// the nearness, 1280 / z, up to 23 tables.
+light_table = function(light: number, z: number): number
+	return clamp((15 - clamp(floor(light / 16), 0, 15)) * 4 - min(floor(1280 / z), 23), 0, 31)
+end function
+
+export class TextView extends View
+	constructor(game_map: GameMap, colors: map, sprite_table: map)
+		super.constructor(sprite_table)
+		self.map = game_map
+		self.palettes = colors.palettes
+		self.light_tables = colors.light_tables
+		self.characters = []
+		for index in range(0, 256)
+			self.characters.push(char(FIRST_CHARACTER + index))
+		end for
+		self.cell_tables = {}
+		self.wall_cell_tables = {}
+		return self
+	end function
+
+	start(): string|null
+		self.load_art
+		self.frame = [BLACK] * (WIDTH * VIEW_ROWS)
+		self.row_slope = []
+		for y in range(0, VIEW_ROWS - 1)
+			self.row_slope.push(PROJECTION / (y + 0.5 - CENTER_Y))
+		end for
+		self.column_slope = []
+		for x in range(0, WIDTH - 1)
+			self.column_slope.push((x + 0.5 - CENTER_X) / PROJECTION)
+		end for
+		for line in self.map.lines
+			contrast = 0
+			if line.dy == 0 then contrast = -16
+			if line.dx == 0 then contrast = 16
+			line.text_sides = [self.side_info(line, line.front, line.front_sector, line.back_sector, contrast), null]
+			if line.back != null then line.text_sides[1] = self.side_info(line, line.back, line.back_sector, line.front_sector, contrast)
+		end for
+		for seg in self.map.segs
+			seg.length = distance(seg.x0, seg.y0, seg.x1, seg.y1)
+		end for
+		for node in self.map.nodes
+			for side in ["right", "left"]
+				box = node[side + "_box"]
+				node[side + "_corners"] = [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]]
+			end for
+		end for
+		for sector in self.map.sectors
+			sector.text_floor = self.flat_columns(sector.floor_flat)
+			sector.text_ceiling = self.flat_columns(sector.ceiling_flat)
+		end for
+		self.sky = self.art.sky.values[0]
+		// the sky's texture row of each view row: 16 of Doom's rows lower
+		self.sky_rows = []
+		for y in range(0, VIEW_ROWS - 1)
+			self.sky_rows.push(min(self.sky.height - 1, floor(((y + 0.5) * 2.5 + 16) / 2)))
+		end for
+		self.plane_cache = {}
+		self.start_status_bar
+		self.automap = null
+		return null
+	end function
+
+	// The pictures of assets/text: art[group][name] = {width, height,
+	// pivot_x, pivot_y, pixels}, the pixels column by column. A wall keeps
+	// its blurred version as `blur`, a flat its versions as `columns`.
+	load_art()
+		self.art = {}
+		for row in assets.read_parts("text/art").split(char(10))
+			fields = row.split(" ")
+			if fields.len < 7 then continue
+			if not self.art.hasIndex(fields[0]) then self.art[fields[0]] = {}
+			self.art[fields[0]][fields[1]] = {"width": fields[2].to_int, "height": fields[3].to_int, "pivot_x": fields[4].val, "pivot_y": fields[5].val, "pixels": fields[6]}
+		end for
+		for entry in self.art.walls
+			entry.value.blur = self.art.walls1[entry.key].pixels
+		end for
+		// a flat's versions as columns: a texel is columns[level][u][v],
+		// indexed with the texture coordinates as they are; an index drops
+		// its fraction, which costs less than floor in Grey Hack
+		for entry in self.art.flats
+			flat = entry.value
+			flat.columns = []
+			for group in ["flats", "flats1", "flats2"]
+				pixels = self.art[group][entry.key].pixels
+				columns = []
+				for u in range(0, flat.width - 1)
+					columns.push(pixels[u * flat.height:(u + 1) * flat.height])
+				end for
+				flat.columns.push(columns)
+			end for
+		end for
+	end function
+
+	side_info(line: map, side: map, me: map, other: map|null, contrast: number): map
+		return {"line": line, "side": side, "me": me, "other": other, "contrast": contrast, "upper": self.wall_picture(side.upper), "middle": self.wall_picture(side.middle), "lower": self.wall_picture(side.lower)}
+	end function
+
+	wall_picture(name: string): map|null
+		if not self.art.walls.hasIndex(name) then return null
+		return self.art.walls[name]
+	end function
+
+	flat_columns(name: string): list|null
+		if not self.art.flats.hasIndex(name) then return null
+		return self.art.flats[name].columns
+	end function
+
+	// For each light table, a map from a picture character to its cell in
+	// palette `palette` (a damage or pickup tint), built when it first shows.
+	cells_for_palette(palette: number): list
+		if self.cell_tables.hasIndex(palette) then return self.cell_tables[palette]
+		colors = []
+		for color in self.palettes[palette][:256]
+			tag = "<#"
+			for k in [0, 2, 4]
+				tag += HEX[min(15, floor((HEX.indexOf(color[k]) * 16 + HEX.indexOf(color[k + 1]) + 8) / 17))]
+			end for
+			colors.push(tag + ">█")
+		end for
+		tables = []
+		for level in range(0, 31)
+			light = self.light_tables[level]
+			cells = {}
+			for index in range(0, 255)
+				cells[self.characters[index]] = colors[light[index]]
+			end for
+			cells[CLEAR] = null
+			tables.push(cells)
+		end for
+		self.cell_tables[palette] = tables
+		return tables
+	end function
+
+	// The cells of a wall by its light level / 16 and its nearness, as
+	// light_table chooses them, in palette `palette`.
+	wall_cells_for_palette(palette: number): list
+		if self.wall_cell_tables.hasIndex(palette) then return self.wall_cell_tables[palette]
+		tables = self.cells_for_palette(palette)
+		by_light = []
+		for light in range(0, 15)
+			by_nearness = []
+			for nearness in range(0, 23)
+				by_nearness.push(tables[clamp((15 - light) * 4 - nearness, 0, 31)])
+			end for
+			by_light.push(by_nearness)
+		end for
+		self.wall_cell_tables[palette] = by_light
+		return by_light
+	end function
+
+	begin(_game: World)
+		self.status_key = null
+	end function
+
+	draw(game: World, show_map: number)
+		player = game.player
+		// switches show their other texture
+		for line in game.line_changes.values
+			line.text_sides[0] = self.side_info(line, line.front, line.front_sector, line.back_sector, line.text_sides[0].contrast)
+		end for
+		game.line_changes = {}
+		game.sector_changes = {}
+		game.light_changes = {}
+		palette = status_bar.palette_index(player)
+		self.cells = self.cells_for_palette(palette)
+		self.wall_cells = self.wall_cells_for_palette(palette)
+		self.extra_light = 0
+		if not player.weapon.flash.is_removed then self.extra_light = 16
+		// Plane rows are cached by palette, eye-relative height and light.
+		if not self.plane_cache.hasIndex(palette) or self.plane_cache[palette].len > 512 then self.plane_cache[palette] = {}
+		self.plane_rows = self.plane_cache[palette]
+		if show_map then
+			self.draw_automap(player)
+		else
+			self.draw_view(player)
+			self.draw_mask_columns(game, player)
+			self.draw_weapon(player)
+		end if
+		self.draw_status_bar(player)
+		self.draw_message(player)
+		self.print_frame
+	end function
+
+	draw_view(player: PlayerState)
+		angle = player.angle * DEG
+		self.forward_x = cos(angle)
+		self.forward_y = sin(angle)
+		self.camera_x = player.x
+		self.camera_y = player.y
+		self.camera_z = player.view_z
+		self.flat_x = player.x * 0.5 + 65536
+		self.flat_y = player.y * 0.5 + 65536
+		self.ray_x = []
+		self.ray_y = []
+		self.sky_columns = []
+		sky = self.sky
+		for x in range(0, WIDTH - 1)
+			self.ray_x.push(self.forward_x - self.forward_y * self.column_slope[x])
+			self.ray_y.push(self.forward_y + self.forward_x * self.column_slope[x])
+			column = floor(player.angle * 512 / 360 + x) % sky.width
+			self.sky_columns.push(sky.pixels[column * sky.height:(column + 1) * sky.height])
+		end for
+		self.tops = [0] * WIDTH
+		self.bottoms = [VIEW_ROWS] * WIDTH
+		self.openings = []
+		for x in range(0, WIDTH - 1)
+			self.openings.push([])
+		end for
+		self.open_count = WIDTH
+		self.mask_columns = []
+		self.draw_node(self.map.nodes.len - 1)
+		frame = self.frame
+		for x in range(0, WIDTH - 1)
+			if self.tops[x] >= self.bottoms[x] then continue
+			for i in range(self.tops[x] * WIDTH + x, (self.bottoms[x] - 1) * WIDTH + x, WIDTH)
+				frame[i] = BLACK
+			end for
+		end for
+	end function
+
+	// Draws the side of a node's partition line with the camera first, then
+	// the other side if any column its box covers is still open.
+	draw_node(index: number)
+		if self.open_count <= 0 then return
+		if index < 0 then
+			for seg in self.map.subsectors[-1 - index].segs
+				self.draw_seg(seg)
+			end for
+			return
+		end if
+		node = self.map.nodes[index]
+		if node.dx * (self.camera_y - node.y) - node.dy * (self.camera_x - node.x) > 0 then
+			self.draw_node(node.right)
+			if self.sees_box(node.left_box, node.left_corners) then self.draw_node(node.left)
+		else
+			self.draw_node(node.left)
+			if self.sees_box(node.right_box, node.right_corners) then self.draw_node(node.right)
+		end if
+	end function
+
+	// Whether any open column shows part of a box, given by its corners.
+	sees_box(box: list, corners: list): number
+		px = self.camera_x
+		py = self.camera_y
+		if px >= box[0] and px <= box[2] and py >= box[1] and py <= box[3] then return true
+		fx = self.forward_x
+		fy = self.forward_y
+		left = 1e9
+		right = -1e9
+		previous = corners[3]
+		previous_z = (previous[0] - px) * fx + (previous[1] - py) * fy
+		previous_l = (previous[1] - py) * fx - (previous[0] - px) * fy
+		for corner in corners
+			z = (corner[0] - px) * fx + (corner[1] - py) * fy
+			l = (corner[1] - py) * fx - (corner[0] - px) * fy
+			if z >= NEAR then
+				x = l / z
+				if x < left then left = x
+				if x > right then right = x
+			end if
+			// an edge that crosses the near plane is seen up to where it crosses
+			if (z >= NEAR) != (previous_z >= NEAR) then
+				x = (previous_l + (l - previous_l) * (NEAR - previous_z) / (z - previous_z)) / NEAR
+				if x < left then left = x
+				if x > right then right = x
+			end if
+			previous_z = z
+			previous_l = l
+		end for
+		if left > right then return false
+		x0 = floor(CENTER_X + left * PROJECTION)
+		if x0 < 0 then x0 = 0
+		x1 = ceil(CENTER_X + right * PROJECTION)
+		if x1 > WIDTH - 1 then x1 = WIDTH - 1
+		if x0 > x1 then return false
+		tops = self.tops
+		bottoms = self.bottoms
+		for x in range(x0, x1)
+			if tops[x] < bottoms[x] then return true
+		end for
+		return false
+	end function
+
+	// A seg facing the camera: in each open column of it, the floor and
+	// ceiling in front, then its wall parts. This is the renderer's hottest
+	// code, so it computes in locals and avoids function calls per column.
+	draw_seg(seg: map)
+		px = self.camera_x
+		py = self.camera_y
+		ax = seg.x0 - px
+		ay = seg.y0 - py
+		bx = seg.x1 - px
+		by = seg.y1 - py
+		if (seg.y1 - seg.y0) * ax - (seg.x1 - seg.x0) * ay <= 0 then return
+		fx = self.forward_x
+		fy = self.forward_y
+		za = ax * fx + ay * fy
+		zb = bx * fx + by * fy
+		if za < NEAR and zb < NEAR then return
+		la = ay * fx - ax * fy
+		lb = by * fx - bx * fy
+		ua = seg.u
+		ub = seg.u + seg.length
+		if za < NEAR then
+			t = (NEAR - za) / (zb - za)
+			la += (lb - la) * t
+			ua += (ub - ua) * t
+			za = NEAR
+		else if zb < NEAR then
+			t = (NEAR - zb) / (za - zb)
+			lb += (la - lb) * t
+			ub += (ua - ub) * t
+			zb = NEAR
+		end if
+		left = CENTER_X + la / za * PROJECTION
+		right = CENTER_X + lb / zb * PROJECTION
+		x0 = ceil(left - 0.5)
+		if x0 < 0 then x0 = 0
+		x1 = ceil(right - 0.5) - 1
+		if x1 > WIDTH - 1 then x1 = WIDTH - 1
+		if x0 > x1 then return
+		info = seg.line.text_sides[seg.side]
+		side = info.side
+		me = info.me
+		other = info.other
+		flags = info.line.flags
+		// 1 / z and u / z change linearly across the screen: per column x,
+		// the scale is scale_origin + scale_step * x and u / z likewise
+		span = right - left
+		inverse_a = 1 / za
+		inverse_step = (1 / zb - inverse_a) / span
+		u_a = ua * inverse_a
+		u_step = (ub / zb - u_a) / span
+		scale_step = PROJECTION * inverse_step
+		scale_origin = PROJECTION * (inverse_a + inverse_step * (0.5 - left))
+		u_origin = u_a + u_step * (0.5 - left)
+		vz = self.camera_z
+		ceiling_above = me.ceiling - vz
+		floor_above = me.floor - vz
+		x_offset = side.x_offset
+		wall_cells = self.wall_cells[clamp(floor((me.light + info.contrast + self.extra_light) / 16), 0, 15)]
+		plane_light = me.light + self.extra_light
+		if me.text_ceiling != null and not me.is_sky then ceiling_rows = self.plane_rows_for(-ceiling_above, plane_light, me.ceiling_flat, me.text_ceiling)
+		if me.text_floor != null then floor_rows = self.plane_rows_for(-floor_above, plane_light, me.floor_flat, me.text_floor)
+		tops = self.tops
+		bottoms = self.bottoms
+		openings = self.openings
+		if other != null then
+			upper_above = other.ceiling - vz
+			lower_above = other.floor - vz
+			has_upper = other.ceiling < me.ceiling
+			has_lower = other.floor > me.floor
+			sky_both = me.is_sky and other.is_sky
+		end if
+		for x in range(x0, x1)
+			top = tops[x]
+			bottom = bottoms[x]
+			if top >= bottom then continue
+			scale = scale_origin + scale_step * x
+			z = PROJECTION / scale
+			u = (u_origin + u_step * x) * z + x_offset
+			ceiling_row = ceil(CENTER_Y - ceiling_above * scale - 0.5)
+			if ceiling_row < top then ceiling_row = top
+			if ceiling_row > bottom then ceiling_row = bottom
+			floor_row = ceil(CENTER_Y - floor_above * scale - 0.5)
+			if floor_row < top then floor_row = top
+			if floor_row > bottom then floor_row = bottom
+			if ceiling_row > top then
+				if me.is_sky then
+					self.draw_sky(x, top, ceiling_row)
+				else if me.text_ceiling != null then
+					self.draw_plane(x, top, ceiling_row, ceiling_rows)
+				end if
+			end if
+			if floor_row < bottom and me.text_floor != null then self.draw_plane(x, floor_row, bottom, floor_rows)
+			if floor_row < ceiling_row then floor_row = ceiling_row
+			// the nearness, 1280 / z, indexes the light's list, which drops its fraction
+			nearness = scale * 20
+			if nearness > 23 then nearness = 23
+			cells = wall_cells[nearness]
+			if other == null then
+				picture = info.middle
+				if picture != null then
+					texture_top = me.ceiling
+					if flags & LOWER_UNPEGGED then texture_top = me.floor + picture.height * 2
+					self.draw_wall(x, ceiling_row, floor_row, picture, u, texture_top + side.y_offset, scale, cells)
+				end if
+				tops[x] = bottom
+				openings[x].push([z, 0, 0])
+				self.open_count -= 1
+				continue
+			end if
+			opening_top = ceiling_row
+			opening_bottom = floor_row
+			if has_upper then
+				row = ceil(CENTER_Y - upper_above * scale - 0.5)
+				if row < opening_top then row = opening_top
+				if row > opening_bottom then row = opening_bottom
+				if sky_both then
+					self.draw_sky(x, opening_top, row)
+				else if info.upper != null then
+					texture_top = other.ceiling + info.upper.height * 2
+					if flags & UPPER_UNPEGGED then texture_top = me.ceiling
+					self.draw_wall(x, opening_top, row, info.upper, u, texture_top + side.y_offset, scale, cells)
+				end if
+				opening_top = row
+			end if
+			if has_lower then
+				row = ceil(CENTER_Y - lower_above * scale - 0.5)
+				if row < opening_top then row = opening_top
+				if row > opening_bottom then row = opening_bottom
+				if info.lower != null then
+					texture_top = other.floor
+					if flags & LOWER_UNPEGGED then texture_top = me.ceiling
+					self.draw_wall(x, row, opening_bottom, info.lower, u, texture_top + side.y_offset, scale, cells)
+				end if
+				opening_bottom = row
+			end if
+			if info.middle != null and opening_top < opening_bottom then self.add_mask_column(x, z, u, info, opening_top, opening_bottom, scale, cells)
+			tops[x] = opening_top
+			bottoms[x] = opening_bottom
+			openings[x].push([z, opening_top, opening_bottom])
+			if opening_top >= opening_bottom then self.open_count -= 1
+		end for
+	end function
+
+	// One wall part in column x, rows y0 to y1 - 1: texture column at u
+	// world units, the texture's top at height `texture_top`. Pictures are
+	// half size, two world units per texel; a texel index keeps its
+	// fraction, which the string index drops, cheaper than floor in Grey Hack.
+	draw_wall(x: number, y0: number, y1: number, picture: map, u: number, texture_top: number, scale: number, cells: map)
+		if y1 <= y0 then return
+		height = picture.height
+		column = floor(u * 0.5) % picture.width
+		if column < 0 then column += picture.width
+		pixels = picture.pixels
+		if scale * WALL_BLUR_DISTANCE < PROJECTION then pixels = picture.blur
+		texels = pixels[column * height:(column + 1) * height]
+		step = 0.5 / scale
+		v = (texture_top - self.camera_z - (CENTER_Y - y0 - 0.5) / scale) * 0.5
+		frame = self.frame
+		for i in range(y0 * WIDTH + x, (y1 - 1) * WIDTH + x, WIDTH)
+			frame[i] = cells[texels[v % height]]
+			v += step
+		end for
+	end function
+
+	// A floor or ceiling in column x, rows y0 to y1 - 1, with the distance,
+	// light and flat columns of each row in `rows`.
+	draw_plane(x: number, y0: number, y1: number, rows: list)
+		origin_x = self.flat_x
+		origin_y = self.flat_y
+		ray_x = self.ray_x[x] * 0.5
+		ray_y = self.ray_y[x] * 0.5
+		frame = self.frame
+		i = y0 * WIDTH + x
+		for row in rows[y0:y1]
+			z = row[0]
+			frame[i] = row[1][row[2][(origin_x + z * ray_x) % 32][(origin_y + z * ray_y) % 32]]
+			i += WIDTH
+		end for
+	end function
+
+	// Each view row of a plane of flat `name` `below` the eye (negative
+	// above it): its distance, the cells of its light and the version of the
+	// flat's columns for its distance.
+	plane_rows_for(below: number, light: number, name: string, columns: list): list
+		key = round(below) + " " + light + " " + name
+		if self.plane_rows.hasIndex(key) then return self.plane_rows[key]
+		rows = []
+		for slope in self.row_slope
+			z = below * slope
+			if z <= 0 then
+				rows.push([0, self.cells[31], columns[0]])
+				continue
+			end if
+			span = z / PROJECTION * sqrt(max(1, abs(z / below)))
+			level = 0
+			if span > FLAT_BLUR_SPANS[0] then level = 1
+			if span > FLAT_BLUR_SPANS[1] then level = 2
+			rows.push([z, self.cells[light_table(light, z)], columns[level]])
+		end for
+		self.plane_rows[key] = rows
+		return rows
+	end function
+
+	// The sky: its column follows the camera's angle, 4 repeats a turn.
+	draw_sky(x: number, y0: number, y1: number)
+		column = self.sky_columns[x]
+		cells = self.cells[0]
+		frame = self.frame
+		i = y0 * WIDTH + x
+		for row in self.sky_rows[y0:y1]
+			frame[i] = cells[column[row]]
+			i += WIDTH
+		end for
+	end function
+
+	// A bar or grate on a two-sided line, drawn once from its pegged top,
+	// remembered to be drawn with the sprites.
+	add_mask_column(x: number, z: number, u: number, info: map, y0: number, y1: number, scale: number, cells: map)
+		picture = info.middle
+		me = info.me
+		other = info.other
+		texture_top = min(me.ceiling, other.ceiling)
+		if info.line.flags & LOWER_UNPEGGED then texture_top = max(me.floor, other.floor) + picture.height * 2
+		texture_top += info.side.y_offset
+		top_row = max(y0, ceil(CENTER_Y - (texture_top - self.camera_z) * scale - 0.5))
+		bottom_row = min(y1, ceil(CENTER_Y - (texture_top - picture.height * 2 - self.camera_z) * scale - 0.5))
+		if top_row >= bottom_row then return
+		self.mask_columns.push([z, x, top_row, bottom_row, picture, u, texture_top, scale, cells])
+	end function
+
+	// Sprites and mask columns from far to near; a sprite column is
+	// clipped to the opening its column had in front of it.
+	draw_mask_columns(game: World, player: PlayerState)
+		fx = self.forward_x
+		fy = self.forward_y
+		drawables = []
+		for entry in self.mask_columns
+			drawables.push([entry[0], entry])
+		end for
+		for actor in game.actors
+			if actor.is_removed then continue
+			dx = actor.x - player.x
+			dy = actor.y - player.y
+			z = dx * fx + dy * fy
+			if z < NEAR then continue
+			lateral = dy * fx - dx * fy
+			if abs(lateral) > z * 1.2 + 64 then continue
+			picture = self.sprite_picture(actor, player.x, player.y)
+			if picture == null or not self.art.sprites.hasIndex(picture[0]) then continue
+			drawables.push([z, [lateral, actor, self.art.sprites[picture[0]], picture[1]]])
+		end for
+		drawables.sort(0, 0)
+		for drawable in drawables
+			item = drawable[1]
+			if item.len == 9 then
+				[z, x, y0, y1, picture, u, texture_top, scale, cells] = item
+				height = picture.height
+				column = floor(u * 0.5) % picture.width
+				texels = picture.pixels[column * height:(column + 1) * height]
+				self.draw_texels(x, y0, y1, texels, (texture_top - self.camera_z - (CENTER_Y - y0 - 0.5) / scale) * 0.5, 0.5 / scale, cells)
+			else
+				self.draw_sprite(drawable[0], item[0], item[1], item[2], item[3])
+			end if
+		end for
+	end function
+
+	draw_sprite(z: number, lateral: number, actor: map, picture: map, is_mirrored: number)
+		scale = PROJECTION / z
+		// two world units per half-size texel
+		left = lateral - picture.pivot_x * 2
+		if is_mirrored then left = lateral - (picture.width - picture.pivot_x) * 2
+		screen_left = CENTER_X + left * scale
+		x0 = max(0, ceil(screen_left - 0.5))
+		x1 = min(WIDTH - 1, ceil(screen_left + picture.width * 2 * scale - 0.5) - 1)
+		if x0 > x1 then return
+		top = CENTER_Y - (actor.z + picture.pivot_y * 2 - self.camera_z) * scale
+		bottom = top + picture.height * 2 * scale
+		if actor.bright then
+			cells = self.cells[0]
+		else
+			cells = self.cells[light_table(actor.sector.light + self.extra_light, z)]
+		end if
+		step = 0.5 / scale
+		is_ghost = actor.hasIndex("is_ghost")
+		for x in range(x0, x1)
+			opening_top = 0
+			opening_bottom = VIEW_ROWS
+			for opening in self.openings[x]
+				if opening[0] >= z then break
+				opening_top = opening[1]
+				opening_bottom = opening[2]
+			end for
+			y0 = max(opening_top, ceil(top - 0.5))
+			y1 = min(opening_bottom, ceil(bottom - 0.5))
+			if y0 >= y1 then continue
+			column = floor((x + 0.5 - screen_left) * step)
+			if is_mirrored then column = picture.width - 1 - column
+			if column < 0 or column >= picture.width then continue
+			// a ghost shows every other cell
+			if is_ghost and x % 2 then continue
+			self.draw_texels(x, y0, y1, picture.pixels[column * picture.height:(column + 1) * picture.height], (y0 + 0.5 - top) * step, step, cells)
+		end for
+	end function
+
+	// Texels of a column from row v on, `step` rows per cell, skipping clear ones.
+	draw_texels(x: number, y0: number, y1: number, texels: string, v: number, step: number, cells: map)
+		height = texels.len
+		frame = self.frame
+		i = y0 * WIDTH + x
+		for y in range(y0, y1 - 1)
+			if v >= 0 and v < height then
+				cell = cells[texels[v]]
+				if cell != null then frame[i] = cell
+			end if
+			v += step
+			i += WIDTH
+		end for
+	end function
+
+	// The weapon and its flash, their offset pixel at Doom's x, y - 16.5,
+	// lit by the player's sector.
+	draw_weapon(player: PlayerState)
+		weapon = player.weapon
+		cells = self.cells[light_table(player.sector.light + self.extra_light, 1)]
+		self.draw_weapon_picture(weapon.sprite + weapon.frame + "0", weapon.x, weapon.y, cells)
+		if not weapon.flash.is_removed then self.draw_weapon_picture(weapon.flash.sprite + weapon.flash.frame + "0", weapon.x, weapon.y, self.cells[0])
+	end function
+
+	draw_weapon_picture(name: string, x: number, y: number, cells: map)
+		if not self.art.weapons.hasIndex(name) then return
+		picture = self.art.weapons[name]
+		left = x - picture.pivot_x * 2
+		top = y - 16.5 - picture.pivot_y * 2
+		x0 = max(0, ceil(left / 2.5 - 0.5))
+		x1 = min(WIDTH - 1, ceil((left + picture.width * 2) / 2.5 - 0.5) - 1)
+		y0 = max(0, ceil(top / 2.5 - 0.5))
+		y1 = min(VIEW_ROWS, ceil((top + picture.height * 2) / 2.5 - 0.5))
+		if x0 > x1 or y0 >= y1 then return
+		height = picture.height
+		for x in range(x0, x1)
+			column = floor(((x + 0.5) * 2.5 - left) / 2)
+			if column < 0 or column >= picture.width then continue
+			self.draw_texels(x, y0, y1, picture.pixels[column * height:(column + 1) * height], ((y0 + 0.5) * 2.5 - top) / 2, 1.25, cells)
+		end for
+	end function
+
+	// The automap over the view: the map fitted to it, its lines drawn cell
+	// by cell in Doom's automap colours, and the player as an arrow.
+	draw_automap(player: PlayerState)
+		frame = self.frame
+		for i in range(0, frame.len - 1)
+			frame[i] = BLACK
+		end for
+		game_map = self.map
+		if self.automap == null then
+			scale = min((WIDTH - 4) / (game_map.right - game_map.left), (VIEW_ROWS - 4) / (game_map.bottom - game_map.top))
+			self.automap = {"scale": scale, "left": WIDTH / 2 - (game_map.left + game_map.right) / 2 * scale, "top": VIEW_ROWS / 2 - (game_map.top + game_map.bottom) / 2 * scale}
+		end if
+		automap = self.automap
+		cells = self.cells[0]
+		for line in game_map.lines
+			if line.flags & HIDDEN then continue
+			color = MAP_WALL
+			if line.back != null then
+				if line.front_sector.floor != line.back_sector.floor then
+					color = MAP_FLOOR_STEP
+				else if line.front_sector.ceiling != line.back_sector.ceiling then
+					color = MAP_CEILING_STEP
+				else
+					continue
+				end if
+			end if
+			self.draw_line(automap.left + line.x0 * automap.scale, automap.top + line.y0 * automap.scale, automap.left + line.x1 * automap.scale, automap.top + line.y1 * automap.scale, cells[self.characters[color]])
+		end for
+		angle = player.angle * DEG
+		x = automap.left + player.x * automap.scale
+		y = automap.top + player.y * automap.scale
+		white = cells[self.characters[MAP_PLAYER]]
+		tip_x = x + cos(angle) * 3
+		tip_y = y + sin(angle) * 3
+		self.draw_line(x - cos(angle) * 3, y - sin(angle) * 3, tip_x, tip_y, white)
+		self.draw_line(tip_x, tip_y, x + cos(angle + 2.5) * 2, y + sin(angle + 2.5) * 2, white)
+		self.draw_line(tip_x, tip_y, x + cos(angle - 2.5) * 2, y + sin(angle - 2.5) * 2, white)
+	end function
+
+	draw_line(x0: number, y0: number, x1: number, y1: number, cell: string)
+		steps = max(1, ceil(max(abs(x1 - x0), abs(y1 - y0))))
+		frame = self.frame
+		for k in range(0, steps)
+			x = floor(x0 + (x1 - x0) * k / steps)
+			y = floor(y0 + (y1 - y0) * k / steps)
+			if x >= 0 and x < WIDTH and y >= 0 and y < VIEW_ROWS then frame[y * WIDTH + x] = cell
+		end for
+	end function
+
+	// The status bar is composed at Doom's 320 x 32 from its pictures and
+	// sampled at the cells' centres; the small numbers and the labels, which
+	// are less than three cells high, are written as text in their cells.
+	start_status_bar()
+		self.status_base = [CLEAR] * (320 * 32)
+		self.blit(self.status_base, "STBAR", 0, 168)
+		self.blit(self.status_base, "STARMS", 104, 168)
+		self.status_pixels = self.status_base[0:]
+		self.status_slots = {}
+		self.status_cells = []
+		for row in range(0, STATUS_ROWS - 1)
+			self.status_cells.push([BLACK] * WIDTH)
+		end for
+		self.status_rows = [""] * STATUS_ROWS
+		self.status_text = {}
+		self.status_key = null
+	end function
+
+	// Draws a status bar picture into `pixels`, 320 x 32, its offset pixel at
+	// Doom's x, y; returns its box [x0, y0, x1, y1] in `pixels`.
+	blit(pixels: list, name: string, x: number, y: number): list|null
+		if not self.art.hud.hasIndex(name) then return null
+		picture = self.art.hud[name]
+		left = floor(x - picture.pivot_x)
+		top = floor(y - 168 - picture.pivot_y)
+		height = picture.height
+		for column in range(0, picture.width - 1)
+			cx = left + column
+			if cx < 0 or cx >= 320 then continue
+			texels = picture.pixels[column * height:(column + 1) * height]
+			for row in range(0, height - 1)
+				cy = top + row
+				if cy >= 0 and cy < 32 and texels[row] != CLEAR then pixels[cy * 320 + cx] = texels[row]
+			end for
+		end for
+		return [left, top, left + picture.width, top + height]
+	end function
+
+	is_text_picture(name: string): number
+		for font in TEXT_FONTS
+			if name.indexOf(font) == 0 then return true
+		end for
+		return false
+	end function
+
+	draw_status_bar(player: PlayerState)
+		// everything the status bar shows, to skip the frames where none of it changed
+		key = [player.health, player.armor, player.weapon.ammo_type, player.weapons.len, player.face.picture(player)] + player.ammo + player.max_ammo + player.keys
+		if key == self.status_key then return
+		self.status_key = key
+		slots = status_bar.slots(player)
+		// the boxes of the pictures that changed, restored and drawn again
+		dirty = []
+		for entry in slots
+			name = entry.value[0]
+			if self.is_text_picture(name) then continue
+			if self.status_slots.hasIndex(entry.key) then
+				old = self.status_slots[entry.key]
+				if old[0] == name then continue
+				if old[1] != null then dirty.push(old[1])
+			end if
+			box = null
+			if name != "" and self.art.hud.hasIndex(name) then
+				picture = self.art.hud[name]
+				left = floor(entry.value[1] - picture.pivot_x)
+				top = floor(entry.value[2] - 168 - picture.pivot_y)
+				box = [left, top, left + picture.width, top + picture.height]
+				dirty.push(box)
+			end if
+			self.status_slots[entry.key] = [name, box, entry.value[1], entry.value[2]]
+		end for
+		pixels = self.status_pixels
+		for box in dirty
+			for cy in range(max(0, box[1]), min(31, box[3] - 1))
+				for cx in range(max(0, box[0]), min(319, box[2] - 1))
+					pixels[cy * 320 + cx] = self.status_base[cy * 320 + cx]
+				end for
+			end for
+		end for
+		for name in BIG_PICTURES
+			if not self.status_slots.hasIndex(name) then continue
+			slot = self.status_slots[name]
+			if slot[1] == null then continue
+			for box in dirty
+				if slot[1][0] < box[2] and box[0] < slot[1][2] and slot[1][1] < box[3] and box[1] < slot[1][3] then
+					self.blit(pixels, slot[0], slot[2], slot[3])
+					break
+				end if
+			end for
+		end for
+		texts = self.status_texts(player)
+		// cells to sample again: those of the changed boxes, and those of text that is gone
+		resample_cells = {}
+		for box in dirty
+			for row in range(max(0, floor(box[1] / 2.5)), min(STATUS_ROWS - 1, floor((box[3] - 1) / 2.5)))
+				for column in range(max(0, floor(box[0] / 2.5)), min(WIDTH - 1, floor((box[2] - 1) / 2.5)))
+					resample_cells[row * WIDTH + column] = 1
+				end for
+			end for
+		end for
+		for index in self.status_text.indexes
+			if not texts.hasIndex(index) then resample_cells[index] = 1
+		end for
+		rows_to_update = {}
+		cells = self.cells_for_palette(0)[0]
+		for index in resample_cells.indexes
+			row = floor(index / WIDTH)
+			column = index % WIDTH
+			if texts.hasIndex(index) then
+				cell = texts[index]
+			else
+				cell = cells[pixels[floor((row + 0.5) * 2.5) * 320 + floor((column + 0.5) * 2.5)]]
+				if cell == null then cell = BLACK
+			end if
+			self.status_cells[row][column] = cell
+			rows_to_update[row] = 1
+		end for
+		for entry in texts
+			row = floor(entry.key / WIDTH)
+			if self.status_cells[row][entry.key % WIDTH] == entry.value then continue
+			self.status_cells[row][entry.key % WIDTH] = entry.value
+			rows_to_update[row] = 1
+		end for
+		self.status_text = texts
+		for row in rows_to_update.indexes
+			self.status_rows[row] = self.status_cells[row].join("")
+		end for
+	end function
+
+	// The status bar's labels, the ammunition table and the ARMS numbers
+	// (yellow when owned) as text: cell index -> cell.
+	status_texts(player: PlayerState): map
+		label = "<#ccc>"
+		gray = "<#aaa>"
+		yellow = "<#fd5>"
+		texts = [[11, 7, label, "AMMO"], [11, 30, label, "HEALTH"], [11, 48, label, "ARMS"], [11, 79, label, "ARMOR"]]
+		rows = [3, 5, 8, 10]
+		names = ["BULL", "SHEL", "RCKT", "CELL"]
+		for kind in range(0, 3)
+			current_ammo = str(player.ammo[kind])
+			most = str(player.max_ammo[kind])
+			texts.push([rows[kind], 101, gray, names[kind]])
+			texts.push([rows[kind], 116 - current_ammo.len, yellow, current_ammo])
+			texts.push([rows[kind], 117, gray, "/"])
+			texts.push([rows[kind], 126 - most.len, yellow, most])
+		end for
+		weapon_slots = player.get_weapon_slots
+		for slot in range(2, 7)
+			color = gray
+			if weapon_slots.hasIndex(slot) then color = yellow
+			texts.push([2 + floor((slot - 2) / 3) * 4, 45 + ((slot - 2) % 3) * 5, color, str(slot)])
+		end for
+		cells = {}
+		for text in texts
+			index = text[0] * WIDTH + text[1]
+			for character in text[3]
+				cells[index] = text[2] + character
+				index += 1
+			end for
+		end for
+		return cells
+	end function
+
+	// The message line in the view's first row.
+	draw_message(player: PlayerState)
+		if player.message_tics <= 0 or player.message == "" then return
+		frame = self.frame
+		column = 0
+		for character in player.message.upper[:WIDTH]
+			if character != " " then frame[column] = "<#f33>" + character
+			column += 1
+		end for
+	end function
+
+	print_frame()
+		frame = self.frame
+		lines = []
+		for row in range(0, VIEW_ROWS - 2, 2)
+			i = row * WIDTH
+			lines.push(LINE_STYLE + frame[i:i + WIDTH].join("") + "<br>" + frame[i + WIDTH:i + WIDTH * 2].join(""))
+		end for
+		// the view's last row shares its line with the status bar's first
+		i = (VIEW_ROWS - 1) * WIDTH
+		lines.push(LINE_STYLE + frame[i:i + WIDTH].join("") + "<br>" + self.status_rows[0])
+		for row in range(1, STATUS_ROWS - 1, 2)
+			lines.push(LINE_STYLE + self.status_rows[row] + "<br>" + self.status_rows[row + 1])
+		end for
+		print(lines.join(char(10)), true)
+	end function
+end class

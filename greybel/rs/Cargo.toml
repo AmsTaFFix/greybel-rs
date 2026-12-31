@@ -3,7 +3,7 @@ resolver = "3"
 members = ["greybel-*", "greyscript-*", "greyhack-*", "miniscript-*", "meta-utils"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.2"
 edition = "2024"
 license = "MIT"
 rust-version = "1.93"
@@ -13,34 +13,50 @@ repository = "https://github.com/ayecue/greybel-rs"
 greybel-api-reference = { path = "greybel-api-reference" }
 greybel-api-reference-web = { path = "greybel-api-reference-web" }
 greybel-bundler = { path = "greybel-bundler" }
-greybel-builder = { path = "greybel-builder" }
+greybel-deploy = { path = "greybel-deploy" }
+greybel-doctor = { path = "greybel-doctor" }
+greybel-builder = { path = "greybel-builder", default-features = false }
 greybel-builder-web = { path = "greybel-builder-web" }
 greybel-core = { path = "greybel-core" }
 greybel-core-macros = { path = "greybel-core-macros" }
 greybel-documents = { path = "greybel-documents" }
 greybel-documents-fs-provider = { path = "greybel-documents-fs-provider" }
-greybel-documents-host-provider = { path = "greybel-documents-host-provider" }
+greybel-documents-host-provider = { path = "greybel-documents-host-provider", default-features = false }
 greybel-documents-memory-provider = { path = "greybel-documents-memory-provider" }
 greybel-interpreter = { path = "greybel-interpreter" }
 greybel-interpreter-macros = { path = "greybel-interpreter-macros" }
 greybel-io = { path = "greybel-io" }
+greybel-library = { path = "greybel-library" }
 greybel-io-terminal = { path = "greybel-io-terminal" }
-greybel-io-web = { path = "greybel-io-web" }
+greybel-io-web = { path = "greybel-io-web", default-features = false }
 greybel-lsp = { path = "greybel-lsp" }
 greybel-mcp = { path = "greybel-mcp" }
+greybel-daemon-client = { path = "greybel-daemon-client" }
+greybel-daemon-web = { path = "greybel-daemon-web" }
+greybel-daemon-server = { path = "greybel-daemon-server", default-features = false }
+greybel-runtime-client = { path = "greybel-runtime-client" }
+greybel-builder-client = { path = "greybel-builder-client" }
+greybel-data-manager = { path = "greybel-data-manager" }
+greybel-endpoints = { path = "greybel-endpoints" }
+greybel-toolchain = { path = "greybel-toolchain" }
 greybel-project = { path = "greybel-project" }
 greybel-lsp-web = { path = "greybel-lsp-web" }
 greybel-ms-intrinsics = { path = "greybel-ms-intrinsics" }
-greybel-runtime = { path = "greybel-runtime" }
+greybel-runtime = { path = "greybel-runtime", default-features = false }
 greybel-runtime-web = { path = "greybel-runtime-web" }
-greybel-runtime-world = { path = "greybel-runtime-world" }
+greybel-scene-render = { path = "greybel-scene-render" }
 greybel-symbols = { path = "greybel-symbols" }
 greybel-source-map = { path = "greybel-source-map" }
+greybel-terminal-extension = { path = "greybel-terminal-extension" }
 greybel-test-support = { path = "greybel-test-support" }
 greybel-transpiler = { path = "greybel-transpiler" }
 greybel-type-analyzer = { path = "greybel-type-analyzer" }
+greyhack-browser-bridge = { path = "greyhack-browser-bridge" }
 greyhack-message-hook-client = { path = "greyhack-message-hook-client" }
+greyhack-script-window = { path = "greyhack-script-window" }
+greyhack-setup = { path = "greyhack-setup" }
 greyhack-terminal-text = { path = "greyhack-terminal-text" }
+greyhack-terminal-video = { path = "greyhack-terminal-video" }
 greyhack-terminal-web = { path = "greyhack-terminal-web" }
 greyhack-test-support-client = { path = "greyhack-test-support-client" }
 greyscript-intrinsics = { path = "greyscript-intrinsics" }
@@ -48,18 +64,38 @@ greyscript-meta = { path = "greyscript-meta" }
 meta-utils = { path = "meta-utils" }
 miniscript-meta = { path = "miniscript-meta" }
 
-# Crates of the other workspaces in the repository.
-scheduler = { path = "../../common/rs/scheduler" }
+duplex-scheduler = "1.0.1"
+duplex-protocol = "1.0.1"
 thin-str = { path = "../../common/rs/thin-str" }
 vscode-uri = { path = "../../common/rs/vscode-uri" }
-duplex-core = { path = "../../duplex/rs/duplex-core" }
-duplex-cs = { path = "../../duplex/rs/duplex-cs" }
-duplex-driver-memory = { path = "../../duplex/rs/duplex-driver-memory" }
-duplex-driver-stdio = { path = "../../duplex/rs/duplex-driver-stdio" }
-duplex-tokio = { path = "../../duplex/rs/duplex-tokio" }
-duplex-driver-web = { path = "../../duplex/rs/duplex-driver-web" }
-duplex-test-support = { path = "../../duplex/rs/duplex-test-support" }
-duplex-ts = { path = "../../duplex/rs/duplex-ts" }
+duplex-core = "1.0.1"
+duplex-provider = "1.0.1"
+duplex-client = "1.0.1"
+duplex-transport = "1.0.1"
+duplex-channel = "1.0.1"
+duplex-local-messaging = "1.0.1"
+duplex-relay = "1.0.1"
+typecast-binary = "1.0.1"
+typecast-core = "1.0.1"
+typecast-json = "1.0.1"
+typecast-stream = "1.0.1"
+typecast-termbase = "1.0.1"
+typecast-termbase-layout = "1.0.1"
+typecast-binary-layout = "1.0.1"
+typecast-binary-layout-cs = "1.0.1"
+typecast-binary-cs = "1.0.1"
+typecast-termbase-cs = "1.0.1"
+typecast-termbase-greyscript = "1.0.1"
+typedef-core = "1.0.1"
+typedef-cs = "1.0.1"
+typecast-cs = "1.0.1"
+typecast-json-cs = "1.0.1"
+typedef-schema = "1.0.1"
+duplex-client-driver-stream = "1.0.1"
+duplex-provider-driver-stream = "1.0.1"
+duplex-client-driver-worker = "1.0.1"
+duplex-provider-driver-worker = "1.0.1"
+duplex-tokio = "1.0.1"
 greyhack-text-mesh-assets = { path = "../../assets/rs/greyhack-text-mesh-assets" }
 asset-bundle = { path = "../../assets/rs/asset-bundle" }
 greyhack-behaviour = { path = "greyhack-behaviour" }
@@ -73,7 +109,8 @@ greyhack-world-libraries = { path = "greyhack-world-libraries" }
 greyhack-world-missions = { path = "greyhack-world-missions" }
 greyhack-world-modules = { path = "greyhack-world-modules" }
 greyhack-world-npcs = { path = "greyhack-world-npcs" }
-greyhack-world-host = { path = "greyhack-world-host" }
+greyhack-game-watch = { path = "greyhack-game-watch" }
+greyhack-world-host = { path = "greyhack-world-host", default-features = false }
 greyhack-world-operations = { path = "greyhack-world-operations" }
 greyhack-world-player = { path = "greyhack-world-player" }
 greyhack-world-programs = { path = "greyhack-world-programs" }
@@ -98,6 +135,7 @@ text-mesh-font = { path = "../../text-mesh/rs/text-mesh-font" }
 text-mesh-font-builder = { path = "../../text-mesh/rs/text-mesh-font-builder" }
 text-mesh-html = { path = "../../text-mesh/rs/text-mesh-html" }
 text-mesh-layout = { path = "../../text-mesh/rs/text-mesh-layout" }
+text-mesh-raster = { path = "../../text-mesh/rs/text-mesh-raster" }
 text-mesh-test-support = { path = "../../text-mesh/rs/text-mesh-test-support" }
 text-mesh-unity = { path = "../../text-mesh/rs/text-mesh-unity" }
 text-mesh-webgl = { path = "../../text-mesh/rs/text-mesh-webgl" }
@@ -105,21 +143,33 @@ text-mesh-webgl = { path = "../../text-mesh/rs/text-mesh-webgl" }
 base64 = "0.22"
 clap = { version = "4.6", features = ["derive"] }
 const-fnv1a-hash = "1"
+csbindgen = "1.9"
 criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
 crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
 fastrand = "2"
 flate2 = "1"
+futures-channel = { version = "0.3", default-features = false, features = ["alloc"] }
 futures-core = { version = "0.3", default-features = false }
 futures-util = { version = "0.3", default-features = false }
+getrandom = "0.3"
 gen-lsp-types = "0.11"
+glam = "0.30"
 globset = "0.4"
 indexmap = { version = "2", features = ["serde"] }
 insta = { version = "1.48", features = ["glob", "yaml"] }
 itoa = "1"
 js-sys = "0.3"
+landlock = "0.4"
+libc = "0.2"
+libloading = "0.8"
+jpeg-encoder = "0.7"
+zune-core = "0.5"
+zune-jpeg = "0.5"
 md-5 = "0.10"
+miniz_oxide = "0.9"
 sha2 = { version = "0.10", default-features = false }
 png = "0.18"
+oxc_allocator = "0.155"
 proc-macro2 = "1"
 pulldown-cmark = { version = "0.13", default-features = false }
 pelite = { version = "0.10", default-features = false, features = ["std"] }
@@ -127,16 +177,25 @@ quote = "1"
 rand_core = "0.10"
 rand_xoshiro = "0.8"
 rapidhash = { version = "4", default-features = false }
-rmcp = { version = "3.8", default-features = false, features = ["server", "macros", "transport-io", "local"] }
+rmcp = { version = "3.11", default-features = false, features = ["server", "macros", "transport-io", "local", "elicitation"] }
 rustc-hash = "2"
 smallvec = "1.16"
 salsa = { version = "0.28", default-features = false, features = ["macros", "inventory", "accumulator"] }
 schemars = "1"
+seccompiler = "0.5"
+self-replace = "1"
+signal-hook = { version = "0.3", default-features = false }
+semver = "1"
 serde = { version = "1", features = ["derive"] }
+path-slash = "0.2"
 serde_json = "1"
 str_indices = "0.4"
 syn = "2"
+sysinfo = { version = "0.37.2", default-features = false, features = ["system"] }
+rustix = "1"
+tar = { version = "0.4", default-features = false }
 thiserror = "2"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip"] }
 tokio = "1"
 turso = { version = "0.8.3", default-features = false }
@@ -147,12 +206,12 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 wasm-bindgen-test = "0.3"
 web-sys = "0.3"
+windows-sys = "0.61"
 
-# Keep local line tables, omitting other debug info and all dependency debug info.
 [profile.dev]
 debug = "line-tables-only"
 
-# Optimized dependencies: the workspace's integration tests run about three times faster.
+# Integration tests run about three times faster with optimized dependencies.
 [profile.dev.package."*"]
 debug = false
 opt-level = 2
@@ -163,36 +222,22 @@ lto = "fat"
 codegen-units = 1
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
-# Public APIs do not document every error variant.
 missing_errors_doc = "allow"
-# Public APIs do not document every panic path.
 missing_panics_doc = "allow"
-# Methods are not annotated solely to advertise their return values.
 must_use_candidate = "allow"
-# Documentation uses the project's existing technical spelling.
 doc_markdown = "allow"
-# Assertions may use the more descriptive direct form.
 assert_is_empty = "allow"
-# Single-pattern matches may use either expression style.
 single_match_else = "allow"
-# Function bodies may omit a trailing semicolon for readability.
 semicolon_if_nothing_returned = "allow"
-# Lifetime names may remain where they clarify relationships.
 elidable_lifetime_names = "allow"
-# Closures may remain where they make call sites clearer.
 redundant_closure_for_method_calls = "allow"
-# Raw strings may retain hashes for visual consistency.
 needless_raw_string_hashes = "allow"
-# Related variables may use names with common prefixes or suffixes.
 similar_names = "allow"
-# Configuration structs may contain several independent switches.
 struct_excessive_bools = "allow"
-# Module context may be repeated in public type names.
 module_name_repetitions = "allow"
-# Trait signatures determine whether implementations are asynchronous.
 unused_async_trait_impl = "allow"

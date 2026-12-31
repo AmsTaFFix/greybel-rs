@@ -1,7 +1,7 @@
-import { MessageTargetDriver } from 'duplex-driver-worker';
+import { ProviderWorkerDriver } from '@typeport/duplex-provider-driver-worker';
 
 import type { ApiReference } from '../../src/index.js';
-import { EditorChannel, EditorRouter, type OpenDocument } from '../../src/workbench-editor.generated.js';
+import { EditorChannel, EditorRouter, type OpenDocument } from '../../src/workbench.provider.generated.js';
 
 class EditorRecorder extends EditorRouter {
   readonly #record: (message: OpenDocument) => void;
@@ -11,7 +11,7 @@ class EditorRecorder extends EditorRouter {
     this.#record = record;
   }
 
-  override onOpenDocument(message: OpenDocument): void {
+  override handleOpenDocument(message: OpenDocument): void {
     this.#record(message);
   }
 }
@@ -22,11 +22,14 @@ class ReferenceClient {
   #onOpen: (() => void) | undefined;
   #reference: ApiReference | undefined;
 
-  /** Opens the reference, its WebAssembly the bytes `wasm` encodes in base64. */
+  /** `wasm` is base64-encoded WebAssembly. */
   async open(wasm: string, repositoryUrl?: string): Promise<void> {
     const { port1, port2 } = new MessageChannel();
 
-    new EditorChannel(new MessageTargetDriver(port2)).use(new EditorRecorder((message) => this.#record(message)));
+    const editor = ProviderWorkerDriver.adopt(port2);
+
+    new EditorChannel(editor.transport, { routers: [new EditorRecorder((message) => this.#record(message))] });
+    editor.start();
     this.#reference = greybelApiReferenceWeb.openApiReference(document.getElementById('reference')!, {
       wasm: Uint8Array.from(atob(wasm), (character) => character.charCodeAt(0)),
       editor: port1,

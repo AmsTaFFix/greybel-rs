@@ -1,17 +1,17 @@
-use super::roles::IdentifierRoles;
+use super::roles::IdentifierRoleTable;
 use super::{HighlightKind, HighlightToken};
 use crate::lexer::{AnyToken, TemplateScan};
 use crate::{Lexer, Punct, Span, TokenKind, TokenStream};
 
 pub(super) struct TokenScanner<'a> {
-    roles: &'a IdentifierRoles<'a>,
+    roles: &'a IdentifierRoleTable<'a>,
     library: Option<&'a dyn Fn(&str) -> bool>,
     tokens: Vec<HighlightToken>,
 }
 
 impl<'a> TokenScanner<'a> {
     pub(super) fn new(
-        roles: &'a IdentifierRoles<'a>,
+        roles: &'a IdentifierRoleTable<'a>,
         library: Option<&'a dyn Fn(&str) -> bool>,
     ) -> Self {
         Self {
@@ -39,7 +39,7 @@ impl<'a> TokenScanner<'a> {
                 TokenKind::NumericLiteral => HighlightKind::Number,
                 TokenKind::BooleanLiteral | TokenKind::NilLiteral => HighlightKind::Constant,
                 TokenKind::Comment => HighlightKind::Comment,
-                TokenKind::Identifier => self.roles.of_token(span),
+                TokenKind::Identifier => self.roles.highlight_kind(span),
                 TokenKind::Punctuator => Self::punctuator_kind(&token),
                 TokenKind::SliceOperator => HighlightKind::Punctuator,
                 TokenKind::Eol | TokenKind::Invalid => continue,

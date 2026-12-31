@@ -28,6 +28,20 @@ impl NodeStore {
         self.lists.reserve(source_len / 12);
     }
 
+    pub fn shrink_to_fit(&mut self) {
+        self.nodes.shrink_to_fit();
+        self.comments.shrink_to_fit();
+        self.atoms.shrink_to_fit();
+        self.lists.shrink_to_fit();
+    }
+
+    #[cfg(test)]
+    fn excess_capacity(&self) -> usize {
+        self.nodes.capacity() - self.nodes.len()
+            + self.lists.excess_capacity()
+            + self.atoms.excess_capacity()
+    }
+
     #[must_use]
     pub fn list(&self, list: NodeList) -> &[NodeId] {
         self.lists.get(list)
@@ -42,8 +56,8 @@ impl NodeStore {
         self.lists.push(ids)
     }
 
-    pub fn list_buffer(&mut self) -> Vec<NodeId> {
-        self.lists.buffer()
+    pub fn take_list_buffer(&mut self) -> Vec<NodeId> {
+        self.lists.take_buffer()
     }
 
     pub fn finish_list(&mut self, buffer: Vec<NodeId>) -> NodeList {
@@ -59,8 +73,8 @@ impl NodeStore {
         self.get(id).kind.children(&self.lists)
     }
 
-    pub fn for_each_child(&self, id: NodeId, mut f: impl FnMut(NodeId)) {
-        self.get(id).kind.for_each_child(&self.lists, &mut f);
+    pub fn visit_children(&self, id: NodeId, mut f: impl FnMut(NodeId)) {
+        self.get(id).kind.visit_children(&self.lists, &mut f);
     }
 
     pub fn insert_atom(&mut self, text: &str) -> Atom {
@@ -94,7 +108,7 @@ impl NodeStore {
         let chain_left = kind.chain_left();
         let mut depth = 0;
 
-        kind.for_each_child(&self.lists, &mut |child| {
+        kind.visit_children(&self.lists, &mut |child| {
             let node = &self.nodes[child.index()];
             let continues_chain = Some(child) == chain_left && node.kind.chain_left().is_some();
 
@@ -218,3 +232,7 @@ impl NodeStore {
         copies[&id]
     }
 }
+
+#[cfg(test)]
+#[path = "tests/store.rs"]
+mod tests;

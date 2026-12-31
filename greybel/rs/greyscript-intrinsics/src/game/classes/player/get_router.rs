@@ -5,7 +5,6 @@ use crate::game::classes::router;
 use crate::game::client::server::{program, raise, server, settle};
 use crate::protocol::PlayerGetRouter;
 
-/// Returns the script's router without `address`, or the network router at public `address` otherwise.
 #[native]
 pub fn get_router(
     vm: &mut Vm,

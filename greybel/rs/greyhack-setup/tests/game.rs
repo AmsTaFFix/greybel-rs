@@ -9,7 +9,7 @@ use crate::support::TemporaryFolder;
 fn should_read_the_library_folders_steam_lists() {
     let library_folders = include_str!("fixtures/libraryfolders.vdf");
 
-    let libraries = SteamLibraryCatalog::library_paths(library_folders);
+    let libraries = SteamLibraryCatalog::parse_library_paths(library_folders);
 
     assert_eq!(
         libraries,
@@ -61,7 +61,7 @@ fn should_find_no_game_without_its_manifest() {
 fn should_read_the_macos_games_data_folder_in_its_app() {
     let folder = TemporaryFolder::new();
 
-    let game = folder.game();
+    let game = folder.create_game();
 
     assert_eq!(
         game.managed_folder(),

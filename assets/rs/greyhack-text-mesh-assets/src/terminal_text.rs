@@ -3,7 +3,6 @@ use std::sync::LazyLock;
 use text_mesh_font::FontSet;
 use text_mesh_layout::{TerminalFrame, TextSettings};
 
-/// Image with four RGBA bytes per pixel, ordered by row from top to bottom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RgbaImage {
     pub width: u16,
@@ -16,7 +15,6 @@ pub struct TerminalText {
     pub font_set: FontSet,
     pub settings: TextSettings,
     pub frame: TerminalFrame,
-    /// RGBA sheet for the terminal `caret` sprite.
     pub sprite_sheet: RgbaImage,
 }
 
@@ -41,10 +39,13 @@ pub static TERMINAL_TEXT: LazyLock<TerminalText> = LazyLock::new(|| {
 });
 
 impl TerminalText {
-    /// Returns TextMesh Pro setup JSON in `text-mesh-setup` format, including font generation, fallbacks, sprites,
-    /// text settings, frame, and colors.
     #[must_use]
     pub fn game_setup() -> &'static str {
         crate::bundle::text("text-mesh.json")
+    }
+
+    #[must_use]
+    pub fn uses_unavailable_font(character: char) -> bool {
+        crate::bundle::SETUP.uses_unavailable_font(character)
     }
 }

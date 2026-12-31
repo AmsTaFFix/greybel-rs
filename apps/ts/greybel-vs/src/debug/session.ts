@@ -11,7 +11,9 @@ import {
   Thread
 } from '@vscode/debugadapter';
 import { DebugProtocol } from '@vscode/debugprotocol';
-import { ChannelError } from 'duplex-core';
+import { ChannelError, ChannelErrorKind } from '@typeport/duplex-transport';
+import type { ControlledTask } from 'greybel-daemon-client/web';
+import type { Project } from 'greybel-project';
 import {
   Continue,
   EditorRouter,
@@ -19,9 +21,13 @@ import {
   EvaluationFailure,
   Exit,
   LaunchFailure,
+  HookVersionNotice,
   LogMessage,
   Pause,
+  ProfileReport,
+  ResizeTerminal,
   Scopes,
+  PROFILE_FUNCTIONS,
   SetBreakpoints,
   SetVariable,
   SourceBreakpoint,
@@ -30,19 +36,27 @@ import {
   Step,
   StepMode,
   StopReason,
+  TerminalArea,
   Terminate,
   Variables,
   type StopNotice
 } from 'greybel-runtime';
 import vscode, { Uri } from 'vscode';
+import { URI } from 'vscode-uri';
 
-import type { Peer } from '../launcher';
-import type { Preview } from '../preview';
-import type { ProjectReader, Project } from '../project';
+import type { JobDetail } from '../jobs/job';
+import type { JobHandle, JobList } from '../jobs/job-list';
+import type { Preview } from '../preview/panel';
+import { PreviewSource } from '../preview/source-list';
+import type { ProjectReader } from '../project/reader';
 import { RuntimeConnection } from '../runtime/connection';
+import type { RunWindowFactory } from '../script-window/run-window-manager';
 import { ErrorReporter } from '../runtime/error-message';
-import { Configuration } from '../settings';
-import { GameSetupOffer } from '../setup/offer';
+import { Configuration } from '../settings/configuration';
+import { Environment } from '../settings/greybel-vs.generated';
+import type { HookVersionWarning } from '../setup/hook-version-warning';
+import { GameSetupPrompt } from '../setup/prompt';
+import { LibraryUri } from '../language-server/library-uri';
 
 const THREAD = 1;
 const CONFIGURATION_TIMEOUT = 2000;
@@ -51,6 +65,8 @@ interface LaunchConfiguration extends DebugProtocol.LaunchRequestArguments {
   program: string;
   noDebug?: boolean;
   stopOnEntry?: boolean;
+  profile?: boolean;
+  manifestProfile?: string;
 }
 
 const STOP_REASONS: Record<StopReason, string> = {
@@ -61,7 +77,11 @@ const STOP_REASONS: Record<StopReason, string> = {
   [StopReason.Pause]: 'pause'
 };
 
-export function toUri(path: string): Uri {
+export function readManifestProfile(manifestProfile: unknown): string | undefined {
+  return typeof manifestProfile === 'string' && manifestProfile !== '' ? manifestProfile : undefined;
+}
+
+export function parseUri(path: string): Uri {
   return /^[a-z][\w+.-]+:/i.test(path) && !/^[a-z]:[\\/]/i.test(path) ? Uri.parse(path) : Uri.file(path);
 }
 
@@ -69,22 +89,38 @@ export class RuntimeDebugSession extends LoggingDebugSession {
   readonly #connection: RuntimeConnection;
   readonly #projects: ProjectReader;
   readonly #preview: Preview;
-  readonly #errors = new ErrorReporter();
-  readonly #configurationDeferrable: Promise<void>;
+  #previewSource: PreviewSource | undefined;
+  readonly #errorReporter = new ErrorReporter();
+  readonly #jobs: JobList;
+  readonly #configurationDonePromise: Promise<void>;
 
-  #resolveConfigurationDeferrable!: () => void;
-  #ended = false;
+  #completeConfiguration!: () => void;
+  #isOver = false;
+  #job: JobHandle | undefined;
 
-  constructor(runtime: Peer, projects: ProjectReader, preview: Preview) {
+  constructor(
+    task: ControlledTask,
+    projects: ProjectReader,
+    preview: Preview,
+    warning: HookVersionWarning,
+    jobs: JobList,
+    windows: RunWindowFactory
+  ) {
     super();
     this.#projects = projects;
     this.#preview = preview;
+    this.#jobs = jobs;
     this.setDebuggerLinesStartAt1(true);
     this.setDebuggerColumnsStartAt1(true);
 
-    this.#connection = new RuntimeConnection(runtime, new StopReporter(this), preview);
-    this.#configurationDeferrable = new Promise((resolve) => {
-      this.#resolveConfigurationDeferrable = resolve;
+    this.#connection = new RuntimeConnection(
+      task,
+      new RuntimeEventReporter(this, warning),
+      { show: (entries) => this.#previewSource?.show(entries) },
+      windows
+    );
+    this.#configurationDonePromise = new Promise((resolve) => {
+      this.#completeConfiguration = resolve;
     });
   }
 
@@ -112,7 +148,7 @@ export class RuntimeDebugSession extends LoggingDebugSession {
     args: DebugProtocol.ConfigurationDoneArguments
   ): void {
     super.configurationDoneRequest(response, args);
-    this.#resolveConfigurationDeferrable();
+    this.#completeConfiguration();
   }
 
   protected override async launchRequest(
@@ -120,16 +156,17 @@ export class RuntimeDebugSession extends LoggingDebugSession {
     args: LaunchConfiguration
   ): Promise<void> {
     await Promise.race([
-      this.#configurationDeferrable,
+      this.#configurationDonePromise,
       new Promise((resolve) => setTimeout(resolve, CONFIGURATION_TIMEOUT))
     ]);
 
-    const config = new Configuration();
-    const entry = toUri(args.program);
+    const entry = parseUri(args.program);
+    const config = new Configuration(entry);
+    const manifestProfile = readManifestProfile(args.manifestProfile);
     let project: Project;
 
     try {
-      project = await this.#projects.read(entry);
+      project = await this.#projects.read(entry, manifestProfile);
     } catch (error) {
       this.sendErrorResponse(response, 1, error instanceof Error ? error.message : String(error));
 
@@ -137,29 +174,107 @@ export class RuntimeDebugSession extends LoggingDebugSession {
     }
 
     const params = await this.#getParams(config, project);
-    const environment = project.getEnvironment(
-      config.get('interpreter.environmentType') === 'In-Game' ? config.get('interpreter.port') : undefined
+    const settings = config.getSettings();
+    const environment = project.createEnvironment(
+      settings.interpreter.environmentType === Environment.InGame ? settings.interpreter.port : undefined
     );
 
-    this.#preview.clear();
-    this.#preview.setLineLimits(project.getLineLimits());
-    this.#connection.page.setLineLimits(project.getLineLimits());
+    const name = vscode.workspace.asRelativePath(entry);
+    const details: JobDetail[] = [
+      { label: 'Entry', value: name },
+      { label: 'Mode', value: args.noDebug ? 'Run' : 'Debug' },
+      {
+        label: 'Environment',
+        value:
+          settings.interpreter.environmentType === Environment.InGame
+            ? `Grey Hack, port ${settings.interpreter.port}`
+            : `Simulated, seed ${project.manifest.run.seed}, ${settings.daemon.port === 0 ? 'own world' : 'shared world'}`
+      },
+      { label: 'greybel.json profile', value: manifestProfile ?? (settings.profile || 'Base') },
+      { label: 'Parameters', value: params.join(' ') || 'None' },
+      { label: 'Profiling', value: args.profile ? 'On' : 'Off' }
+    ];
+
+    this.#previewSource = this.#preview.createSource(name, project.lineLimits);
+    this.#previewSource.attachScreenReader(this.#connection.page);
+    this.#connection.page.setLineLimits(project.lineLimits);
     this.sendResponse(response);
 
+    const job = this.#jobs.start({
+      kind: args.noDebug ? 'run' : 'debug',
+      title: `${args.noDebug ? 'Running' : 'Debugging'} ${name}`,
+      details,
+      outputSource: this.#previewSource.id,
+      rerun: {
+        kind: 'debug',
+        folder: vscode.workspace.getWorkspaceFolder(entry)?.uri.toString(),
+        configuration: {
+          ...Object.fromEntries(Object.entries(args).filter(([key]) => !key.startsWith('__'))),
+          type: 'greyscript',
+          name,
+          request: 'launch',
+          noDebug: args.noDebug ?? false,
+          profile: args.profile ?? false
+        }
+      }
+    });
+
+    this.#job = job;
+
+    const stopListener = job.cancellation.onCancellationRequested(() => this.#terminate());
+    const isGameRun = settings.interpreter.environmentType === Environment.InGame;
+    // Grey Hack sizes an in-game run's terminal, so its preview follows the page's terminal.
+    const previewSize = isGameRun ? undefined : await this.#preview.awaitTerminalSize();
+    // A simulated program lays out for the terminal size it starts with, so one that starts without a measured preview
+    // retains the default size, which a preview opened later centers.
+    const terminalSize = previewSize ?? PreviewSource.DEFAULT_TERMINAL_SIZE;
+    const resizeListener =
+      previewSize === undefined
+        ? undefined
+        : this.#preview.onDidResizeTerminal(
+            (size) => void this.#connection.runtime.send(new ResizeTerminal({ size: new TerminalArea(size) }))
+          );
+
+    this.#previewSource.setTerminalSize(previewSize === undefined && !isGameRun ? terminalSize : undefined);
+
     try {
-      const exit = await this.#connection.runtime.send(
-        project.createLaunch(entry, environment, params, {
-          debug: !args.noDebug,
-          stopOnEntry: args.stopOnEntry ?? false
-        })
+      const exit = await this.#connection.awaitStartup(
+        this.#connection.runtime.send(
+          project.createLaunch(URI.from(entry), environment, {
+            debug: !args.noDebug,
+            stopOnEntry: args.stopOnEntry ?? false,
+            profileFlags: args.profile ? PROFILE_FUNCTIONS : undefined,
+            params,
+            terminalSize: { ...terminalSize }
+          })
+        )
       );
 
       this.#report(exit, config);
+      job.addDetail({ label: 'Frames', value: String(this.#connection.page.updateCount) });
+      await this.#previewSource.readScreen();
+      job.setOutput(this.#previewSource.store());
+      if (exit instanceof Exit.Crash) {
+        job.addDetail({ label: 'Ended', value: `Crashed: ${exit.message}` });
+        job.finish('failure', exit.message);
+      } else {
+        job.addDetail({ label: 'Ended', value: exit instanceof Exit.Termination ? 'Stopped' : 'Exited' });
+        job.finish(exit instanceof Exit.Termination ? 'cancellation' : 'success');
+      }
     } catch (error) {
-      this.#reportLaunchFailure(error, config);
+      const message = this.#reportLaunchFailure(error, config);
+
+      job.setOutput(this.#previewSource.store());
+      job.addDetail({ label: 'Ended', value: `Failed to start: ${message}` });
+      job.finish('failure', message);
+    } finally {
+      this.#job = undefined;
+      this.#previewSource.end();
+      stopListener.dispose();
+      resizeListener?.dispose();
     }
 
-    this.#ended = true;
+    this.#isOver = true;
     this.sendEvent(new TerminatedEvent());
   }
 
@@ -176,7 +291,7 @@ export class RuntimeDebugSession extends LoggingDebugSession {
           logMessage: breakpoint.logMessage || undefined
         })
     );
-    const uri = toUri(args.source.path ?? '').toString();
+    const uri = LibraryUri.toProtocol(parseUri(args.source.path ?? '')).toString();
     const sendUnverifiedBreakpoints = (): void => {
       response.body = {
         breakpoints: sourceBreakpoints.map(
@@ -186,32 +301,32 @@ export class RuntimeDebugSession extends LoggingDebugSession {
       this.sendResponse(response);
     };
 
-    if (this.#ended) {
+    if (this.#isOver) {
       sendUnverifiedBreakpoints();
 
       return;
     }
 
     try {
-      const breakpoints = await this.#connection.runtime.send(
-        new SetBreakpoints({ uri, breakpoints: sourceBreakpoints })
+      const breakpoints = await this.#connection.awaitStartup(
+        this.#connection.runtime.send(new SetBreakpoints({ uri, breakpoints: sourceBreakpoints }))
       );
 
       response.body = {
         breakpoints: breakpoints.map((breakpoint) => {
-          const set: DebugProtocol.Breakpoint = new Breakpoint(
+          const clientBreakpoint: DebugProtocol.Breakpoint = new Breakpoint(
             breakpoint.verified,
             this.convertDebuggerLineToClient(breakpoint.line)
           );
 
-          if (breakpoint.message) set.message = breakpoint.message;
+          if (breakpoint.message) clientBreakpoint.message = breakpoint.message;
 
-          return set;
+          return clientBreakpoint;
         })
       };
       this.sendResponse(response);
     } catch (error) {
-      if (this.#ended) {
+      if (this.#isOver) {
         sendUnverifiedBreakpoints();
 
         return;
@@ -240,7 +355,7 @@ export class RuntimeDebugSession extends LoggingDebugSession {
           ? new StackFrame(
               frame.id,
               frame.name,
-              this.#toSource(location.uri),
+              this.#createSource(location.uri),
               this.convertDebuggerLineToClient(location.line),
               this.convertDebuggerColumnToClient(location.character)
             )
@@ -362,24 +477,48 @@ export class RuntimeDebugSession extends LoggingDebugSession {
     _args: DebugProtocol.TerminateArguments
   ): void {
     this.#connection.page.end();
-    this.#connection.runtime.send(new Terminate());
+    this.#terminate();
     this.sendResponse(response);
+  }
+
+  /** A program that already ended has closed its channel and needs no termination. */
+  #terminate(): void {
+    try {
+      this.#connection.runtime.send(new Terminate());
+    } catch (error) {
+      if (!(error instanceof ChannelError && error.kind === ChannelErrorKind.ChannelEnd)) throw error;
+    }
   }
 
   protected override disconnectRequest(
     response: DebugProtocol.DisconnectResponse,
     _args: DebugProtocol.DisconnectArguments
   ): void {
-    this.#ended = true;
+    this.#isOver = true;
     this.#connection.close();
     this.sendResponse(response);
+  }
+
+  reportProfile(message: ProfileReport): void {
+    this.#job?.setProfile({
+      functions: message.functions.map((item) => ({
+        name: item.name,
+        location: item.location
+          ? { uri: item.location.uri, line: item.location.line, character: item.location.character }
+          : undefined,
+        calls: item.calls,
+        totalMicroseconds: Number(item.totalMicroseconds),
+        selfMicroseconds: Number(item.selfMicroseconds),
+        waitMicroseconds: Number(item.waitMicroseconds)
+      }))
+    });
   }
 
   reportLog(message: LogMessage): void {
     const event = new OutputEvent(`${message.text}\n`, 'console') as DebugProtocol.OutputEvent;
 
     if (message.location) {
-      event.body.source = this.#toSource(message.location.uri);
+      event.body.source = this.#createSource(message.location.uri);
       event.body.line = this.convertDebuggerLineToClient(message.location.line);
     }
 
@@ -405,9 +544,8 @@ export class RuntimeDebugSession extends LoggingDebugSession {
     }
   }
 
-  /** Returns project run parameters when defaults are active; otherwise, returns space-separated user input. */
   async #getParams(config: Configuration, project: Project): Promise<readonly string[]> {
-    if (config.get('interpreter.useDefaultArgs')) return project.manifest.run.params;
+    if (config.getSettings().interpreter.useDefaultArgs) return project.manifest.run.params;
 
     const text = await vscode.window.showInputBox({ title: 'Enter program arguments', ignoreFocusOut: true });
 
@@ -417,14 +555,14 @@ export class RuntimeDebugSession extends LoggingDebugSession {
   #report(exit: Exit, config: Configuration): void {
     if (!(exit instanceof Exit.Crash)) return;
 
-    const stack = exit.stack.map((location) => `  at ${this.#errors.describeLocation(location)}`).join('\n');
+    const stack = exit.stack.map((location) => `  at ${this.#errorReporter.describeLocation(location)}`).join('\n');
 
     this.#connection.page.printError(`Runtime error: ${exit.message}${stack ? `\n${stack}` : ''}`);
-    if (config.get('interpreter.silenceErrorPopups')) return;
-    this.#errors.show(exit.message, exit.stack[0]);
+    if (config.getSettings().interpreter.silenceErrorPopups) return;
+    this.#errorReporter.show(exit.message, exit.stack[0]);
   }
 
-  #reportLaunchFailure(error: unknown, config: Configuration): void {
+  #reportLaunchFailure(error: unknown, config: Configuration): string {
     const failure = error instanceof ChannelError ? error.failure : undefined;
     let message: string;
     let location: SourceLocation | undefined;
@@ -443,18 +581,20 @@ export class RuntimeDebugSession extends LoggingDebugSession {
     }
 
     this.#connection.page.printError(`Could not start the program: ${message}`);
-    if (config.get('interpreter.silenceErrorPopups')) return;
+    if (config.getSettings().interpreter.silenceErrorPopups) return message;
     if (failure instanceof LaunchFailure.Unreachable) {
-      void GameSetupOffer.show(message);
+      void GameSetupPrompt.show(message);
 
-      return;
+      return message;
     }
 
-    this.#errors.show(message, location);
+    this.#errorReporter.show(message, location);
+
+    return message;
   }
 
-  #toSource(uri: string): Source {
-    const location = Uri.parse(uri);
+  #createSource(uri: string): Source {
+    const location = LibraryUri.parseProtocol(uri);
     const name = location.path.split('/').pop() ?? uri;
 
     return new Source(name, location.scheme === 'file' ? location.fsPath : location.toString());
@@ -470,19 +610,29 @@ export class RuntimeDebugSession extends LoggingDebugSession {
   }
 }
 
-class StopReporter extends EditorRouter {
+class RuntimeEventReporter extends EditorRouter {
   readonly #session: RuntimeDebugSession;
+  readonly #warning: HookVersionWarning;
 
-  constructor(session: RuntimeDebugSession) {
+  constructor(session: RuntimeDebugSession, warning: HookVersionWarning) {
     super();
     this.#session = session;
+    this.#warning = warning;
   }
 
-  override onStopNotice(message: StopNotice): void {
+  override handleStopNotice(message: StopNotice): void {
     this.#session.reportStop(message);
   }
 
-  override onLogMessage(message: LogMessage): void {
+  override handleLogMessage(message: LogMessage): void {
     this.#session.reportLog(message);
+  }
+
+  override handleProfileReport(message: ProfileReport): void {
+    this.#session.reportProfile(message);
+  }
+
+  override handleHookVersionNotice(notice: HookVersionNotice): void {
+    this.#warning.show(notice);
   }
 }

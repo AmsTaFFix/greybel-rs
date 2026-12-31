@@ -45,17 +45,17 @@ impl Container {
         let any_position = self.signatures.get_index_of(any);
         let mut slots = self.search(types, property);
         let first = slots.next()?;
-        let mut found_in_several_types = false;
+        let mut has_multiple_types = false;
         let mut on_any = (Some(first.signature) == any_position).then_some(first);
 
         for slot in slots {
-            found_in_several_types |= slot.signature != first.signature;
+            has_multiple_types |= slot.signature != first.signature;
             if Some(slot.signature) == any_position {
                 on_any = Some(slot);
             }
         }
 
-        if found_in_several_types {
+        if has_multiple_types {
             if let Some(slot) = on_any {
                 return Some(self.localize(slot, language));
             }
@@ -85,15 +85,15 @@ impl Container {
         property: &'a str,
     ) -> impl Iterator<Item = Slot> + 'a {
         let index = self.index();
-        let everything = includes_any(types);
-        let visible = if everything {
+        let is_unrestricted = includes_any(types);
+        let visible = if is_unrestricted {
             index.by_name(property)
         } else {
             &[]
         };
         let named_slots = types
             .iter()
-            .filter(move |_| !everything)
+            .filter(move |_| !is_unrestricted)
             .map(AsRef::as_ref)
             .filter(|type_name| !self.search_exclusions.contains(*type_name))
             .filter_map(|type_name| self.signatures.get_index_of(type_name))

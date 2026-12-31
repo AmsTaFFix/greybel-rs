@@ -17,16 +17,16 @@ pub struct NativeReturn(pub(crate) NativeReturnKind);
 pub(crate) enum NativeReturnKind {
     Value(Value),
     Sequence(Box<dyn SequenceReturn>),
-    Pending(NativeFuture),
+    Future(NativeFuture),
 }
 
 impl NativeReturn {
-    pub(crate) fn sequence(items: Box<dyn SequenceReturn>) -> Self {
+    pub(crate) fn from_sequence(items: Box<dyn SequenceReturn>) -> Self {
         Self(NativeReturnKind::Sequence(items))
     }
 
     pub(crate) fn from_future(future: NativeFuture) -> Self {
-        Self(NativeReturnKind::Pending(future))
+        Self(NativeReturnKind::Future(future))
     }
 }
 

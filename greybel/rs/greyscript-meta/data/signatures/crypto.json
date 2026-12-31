@@ -1,6 +1,7 @@
 {
   "type": "crypto",
   "extends": "map",
+  "classID": "cryptoLib",
   "definitions": {
     "aircrack": {
       "id": "aircrack",

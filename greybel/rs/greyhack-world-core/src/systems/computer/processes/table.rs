@@ -1,22 +1,14 @@
-//! Computer processes and RAM backed by database rows.
-
 use greybel_source_map::SourceMap;
 use greyhack_behaviour::{
     BASH_PATH, FileKind, MAX_TERMINALS, PROCESS_RAM_MB, SAFE_MODE_TERMINAL, SESSION_PROCESS,
-    ServiceId, session_pid,
+    ServiceId, derive_session_pid,
 };
 use greyhack_world_assets::Script;
 
-use crate::systems::ProcessService as ProcessesService;
+use crate::systems::ProcessService;
 use crate::{ComputerId, Process, ProcessFailure, Result};
 
-impl ProcessesService {
-    /// Checks RAM for `additional_ram` MB and terminal capacity when `is_terminal`. Returns the
-    /// resource failure if unavailable.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
+impl ProcessService {
     #[expect(
         clippy::cast_precision_loss,
         reason = "ShellIntrinsics.launch and Computer.AddProcess compare RAM with C# floats"
@@ -27,10 +19,10 @@ impl ProcessesService {
         additional_ram: f32,
         is_terminal: bool,
     ) -> Result<Result<(), ProcessFailure>> {
-        let Some(row) = self.computer_rows.computer(computer).await? else {
+        let Some(row) = self.computer_rows.find_computer(computer).await? else {
             return Ok(Err(ProcessFailure::ComputerUnavailable));
         };
-        let processes = self.computer_rows.processes(computer).await?;
+        let processes = self.computer_rows.list_processes(computer).await?;
 
         if is_terminal
             && processes
@@ -42,9 +34,11 @@ impl ProcessesService {
             return Ok(Err(ProcessFailure::TooManyTerminals));
         }
 
-        let used_ram: f32 = processes.iter().map(|process| process.ram_mb).sum();
+        let ram_usage: f32 = processes.iter().map(|process| process.ram_mb).sum();
 
-        if used_ram + additional_ram > self.hardware_rows.hardware(row.id).await?.ram_mb() as f32 {
+        if ram_usage + additional_ram
+            > self.hardware_rows.read_hardware(row.id).await?.ram_mb() as f32
+        {
             return Ok(Err(ProcessFailure::NoRam {
                 remote: !self.world.is_player(computer),
             }));
@@ -53,25 +47,15 @@ impl ProcessesService {
         Ok(Ok(()))
     }
 
-    /// Returns `computer` processes ordered by PID.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn processes(&self, computer: ComputerId) -> Result<Vec<Process>> {
-        self.computer_rows.processes(computer).await
+    pub async fn list_processes(&self, computer: ComputerId) -> Result<Vec<Process>> {
+        self.computer_rows.list_processes(computer).await
     }
 
-    /// Returns processes shown by `ps`: one `dsession` per login in login order, then processes by
-    /// PID (`ComputerIntrinsics` `show_procs`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn process_table(&self, computer: ComputerId) -> Result<Vec<Process>> {
+    /// One `dsession` per login first, then processes by PID (`show_procs`).
+    pub async fn build_process_table(&self, computer: ComputerId) -> Result<Vec<Process>> {
         let mut users: Vec<String> = Vec::new();
 
-        for user in self.computer_rows.sessions(computer).await? {
+        for user in self.computer_rows.list_sessions(computer).await? {
             if !users.contains(&user) {
                 users.push(user);
             }
@@ -82,68 +66,51 @@ impl ProcessesService {
         for user in users {
             let surname = match self
                 .user_rows
-                .user(computer, &user)
+                .find_user(computer, &user)
                 .await?
                 .and_then(|user| user.person)
             {
                 Some(person) => self
                     .person_rows
-                    .person(person)
+                    .find_person(person)
                     .await?
                     .map(|person| person.surname),
                 None => None,
             };
 
             table.push(Process {
-                pid: session_pid(&surname.unwrap_or_default()),
+                pid: derive_session_pid(&surname.unwrap_or_default()),
                 user,
                 name: SESSION_PROCESS.to_owned(),
                 cpu: 0.0,
                 ram_mb: PROCESS_RAM_MB,
-                protected: false,
+                system: false,
                 service: None,
                 is_terminal: false,
             });
         }
 
-        table.extend(self.computer_rows.processes(computer).await?);
+        table.extend(self.computer_rows.list_processes(computer).await?);
 
         Ok(table)
     }
 
-    /// Returns whether `computer` runs the safe-mode terminal that [`Self::reboot_player`] starts
-    /// (`PlayerHelperServer.CheckIniErrorServerRpc`). Its programs run in that terminal
-    /// (`GreyScriptHelperServer.PrepareTerminalServerRpc`, `GreyInterpreter.isSafeTerminal`): the
-    /// desktop is not running until the computer restarts normally.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn in_safe_mode(&self, computer: ComputerId) -> Result<bool> {
+    /// The safe-mode terminal means the desktop is not running (`PlayerHelperServer.CheckIniErrorServerRpc`).
+    pub async fn is_in_safe_mode(&self, computer: ComputerId) -> Result<bool> {
         Ok(self
             .computer_rows
-            .processes(computer)
+            .list_processes(computer)
             .await?
             .iter()
             .any(|process| {
-                process.protected && process.is_terminal && process.name == SAFE_MODE_TERMINAL
+                process.system && process.is_terminal && process.name == SAFE_MODE_TERMINAL
             }))
     }
 
-    /// Returns `computer` process `pid`.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn process(&self, computer: ComputerId, pid: u32) -> Result<Option<Process>> {
-        self.computer_rows.process(computer, pid).await
+    pub async fn find_process(&self, computer: ComputerId, pid: u32) -> Result<Option<Process>> {
+        self.computer_rows.find_process(computer, pid).await
     }
 
-    /// Runs `command` as `user` on `computer` and returns its PID.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database write error.
     pub async fn spawn_process(
         &self,
         computer: ComputerId,
@@ -156,11 +123,6 @@ impl ProcessesService {
             .await
     }
 
-    /// Starts a terminal process subject to the terminal limit and returns its PID.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database write error.
     pub async fn spawn_terminal(
         &self,
         computer: ComputerId,
@@ -172,19 +134,14 @@ impl ProcessesService {
             .await
     }
 
-    /// Returns code and line source map for `start_terminal` (`Computer.GetExecutableBash`). Uses
-    /// executable `/bin/bash` code when present, otherwise Grey Hack's built-in bash.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn bash_program(
+    /// Falls back to the built-in bash (`Computer.GetExecutableBash`).
+    pub async fn find_bash_program(
         &self,
         computer: ComputerId,
         user: &str,
     ) -> Result<(String, SourceMap)> {
-        let account = self.users.user(computer, user).await?;
-        let program = match self.lookup.file(computer, BASH_PATH, true).await? {
+        let account = self.users.find_user(computer, user).await?;
+        let program = match self.lookup.find_file(computer, BASH_PATH, true).await? {
             Some(node)
                 if self
                     .permissions
@@ -209,11 +166,6 @@ impl ProcessesService {
         }))
     }
 
-    /// Ends `computer` process `pid` and returns whether it was running.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database write error.
     pub async fn end_process(&self, computer: ComputerId, pid: u32) -> Result<bool> {
         self.world.world_mut().process_ends.insert(computer);
 

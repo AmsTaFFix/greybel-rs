@@ -10,12 +10,12 @@ describe('the world of the page', () => {
 
     await editor.runToEnd('write');
     await editor.runToEnd('');
-    expect(await editor.getTerminalText()).toContain('content: from the writer');
+    await expect.poll(() => editor.getTerminalText()).toContain('content: from the writer');
 
     await page.locator('button.clear').click();
     await page.locator('button.reset-world').click();
     await editor.runToEnd('');
-    expect(await editor.getTerminalText()).toContain('content: none');
+    await expect.poll(() => editor.getTerminalText()).toContain('content: none');
   });
 
   it("should let a terminal's program read what another terminal's program wrote while both run", async () => {
@@ -29,7 +29,7 @@ describe('the world of the page', () => {
     await page.locator('button.terminal-add').click();
     await expect.poll(() => editor.getTerminalTab('Terminal 2').getAttribute('aria-selected')).toBe('true');
     await editor.runToEnd('write');
-    expect(await editor.getTerminalText()).toContain('written');
+    await expect.poll(() => editor.getTerminalText()).toContain('written');
 
     await editor.getTerminalTab('Terminal 1').click();
     expect(await editor.getTerminalTab('Terminal 1').getAttribute('data-state')).toBe('running');

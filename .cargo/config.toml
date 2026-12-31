@@ -12,21 +12,30 @@ split-debuginfo = "packed"
 # Repository-relative paths available to crates and definition macros.
 [env]
 PROTOCOLS = { value = "protocols", relative = true, force = true }
-DUPLEX = { value = "duplex", relative = true, force = true }
-DUPLEX_TS = { value = "duplex/ts", relative = true, force = true }
-DUPLEX_DOTNET = { value = "duplex/dotnet", relative = true, force = true }
+SCHEMAS = { value = "schemas", relative = true, force = true }
 GREYBEL_TS = { value = "greybel/ts", relative = true, force = true }
 APPS_TS = { value = "apps/ts", relative = true, force = true }
+APPS_RS = { value = "apps/rs", relative = true, force = true }
 GREYBEL_DOTNET = { value = "greybel/dotnet", relative = true, force = true }
 BENCH_CORPUS = { value = "greybel/benches/corpus", relative = true, force = true }
+EXAMPLES = { value = "examples", relative = true, force = true }
 MONO_REGEX_DIST = { value = "mono/dotnet/mono-regex/dist", relative = true, force = true }
 TEXT_MESH_REFERENCE = { value = "text-mesh/unity/text-mesh-reference", relative = true, force = true }
 TEXT_MESH_SHADERS = { value = "text-mesh/shaders", relative = true, force = true }
 
-# `cargo reman <command>` from the root: the release manager (tools/reman).
 [alias]
-reman = "run --quiet --manifest-path tools/reman/Cargo.toml --"
+vm = "run --quiet --manifest-path tools/vm/Cargo.toml --"
 
 # Runs wasm tests in Node; install the Cargo.lock version of wasm-bindgen-cli.
 [target.wasm32-unknown-unknown]
 runner = "wasm-bindgen-test-runner"
+
+# Windows reserves 1 MiB for the main thread, where the programs run their current-thread runtimes; other platforms
+# reserve 8 MiB. The embedded `asInvoker` manifest keeps Windows from requesting elevation for executables named
+# `*setup*`.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = [
+    "-C", "link-arg=/STACK:8388608",
+    "-C", "link-arg=/MANIFEST:EMBED",
+    "-C", "link-arg=/MANIFESTUAC:level='asInvoker'",
+]

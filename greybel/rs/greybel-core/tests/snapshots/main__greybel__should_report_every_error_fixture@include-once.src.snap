@@ -1,0 +1,14 @@
+---
+source: greybel-core/tests/greybel.rs
+expression: rendered
+input_file: greybel-core/tests/fixtures/greybel/errors/include-once.src
+---
+--- strict
+4:15 - 4:19 UnexpectedToken(2001): '#include_once' runs a file's code; use '#include type' to read only its types
+--- tree
+Chunk[1:1-5:1][
+	FeatureIncludeExpression[1:1-1:22][path = a.src, once]
+	FeatureIncludeExpression[2:1-2:23][path = b.src, once]
+]
+--- errors
+4:15 - 4:19 UnexpectedToken(2001): '#include_once' runs a file's code; use '#include type' to read only its types

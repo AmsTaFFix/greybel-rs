@@ -1,5 +1,3 @@
-//! Flooding a network session's target (`NetSessionIntrinsics.flood_connection`).
-
 use greyhack_world_router::RouteTable;
 
 use crate::routes::OperationError;
@@ -50,7 +48,6 @@ pub(crate) fn register<
 
                         Ok(match attempt.flood {
                             Flood::Active(work) => {
-                                // Flood work continues until program termination cancels it (`WaitResultDownload`).
                                 drop(cycles.defer::<()>(program, work));
 
                                 FloodResult::Active

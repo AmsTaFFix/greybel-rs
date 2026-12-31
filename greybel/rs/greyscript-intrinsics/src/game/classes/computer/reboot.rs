@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::computer;
+use super::find_computer;
 use crate::error::IntrinsicError;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::server::{program, respond, server};
@@ -14,7 +14,7 @@ pub fn reboot(
     #[default(0)]
     safe_mode: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let Some(access) = computer(vm, this, "reboot") else {
+    let Some(access) = find_computer(vm, this, "reboot") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let Some(safe_mode) = safe_mode.as_number() else {
@@ -32,6 +32,6 @@ pub fn reboot(
     Ok(respond(
         vm,
         server(vm)?.send_computer_reboot(&message),
-        |_, outcome| outcome.response("reboot"),
+        |_, outcome| outcome.into_value("reboot"),
     ))
 }

@@ -5,8 +5,7 @@ use crate::protocol::{
     Evaluation, EvaluationFailure, InspectionFailure, Scope, SourceLocation, StackFrame, Variable,
 };
 
-/// Debugger references for stopped scopes and values. Heap values stay pinned until resume to prevent evaluated
-/// code from collecting them.
+/// Heap values stay pinned until resume so evaluated code cannot collect them.
 #[derive(Default)]
 pub(super) struct MockInspection {
     references: Vec<Reference>,
@@ -17,13 +16,12 @@ enum Reference {
     Globals,
     Value {
         pin: Pin,
-        /// Optional expression for reading the value in the innermost frame.
         evaluate_name: Option<String>,
     },
 }
 
 impl MockInspection {
-    pub(super) fn stack_trace(vm: &Vm) -> Vec<StackFrame> {
+    pub(super) fn read_stack_trace(vm: &Vm) -> Vec<StackFrame> {
         let frames = vm.frames();
         let entry = frames.len().saturating_sub(1);
 
@@ -35,12 +33,11 @@ impl MockInspection {
                     .location
                     .as_ref()
                     .or(frame.start.as_ref())
-                    .map_or("", |location| file_name(&location.uri));
-                let name = match &frame.start {
-                    Some(start) if index != entry => {
-                        format!("function {}:{}", file_name(&start.uri), start.line)
-                    }
-                    _ => file.to_owned(),
+                    .map_or("", |location| extract_file_name(&location.uri));
+                let name = if index == entry {
+                    file.to_owned()
+                } else {
+                    frame.name.clone()
                 };
 
                 StackFrame {
@@ -52,7 +49,11 @@ impl MockInspection {
             .collect()
     }
 
-    pub(super) fn scopes(&mut self, vm: &Vm, frame: u32) -> Result<Vec<Scope>, InspectionFailure> {
+    pub(super) fn create_scopes(
+        &mut self,
+        vm: &Vm,
+        frame: u32,
+    ) -> Result<Vec<Scope>, InspectionFailure> {
         let frame = frame as usize;
 
         if frame >= vm.depth() {
@@ -71,7 +72,7 @@ impl MockInspection {
         ])
     }
 
-    pub(super) fn variables(
+    pub(super) fn create_variables(
         &mut self,
         vm: &mut Vm,
         reference: u32,
@@ -80,12 +81,11 @@ impl MockInspection {
 
         Ok(entries
             .into_iter()
-            .map(|entry| self.variable(vm, entry))
+            .map(|entry| self.create_variable(vm, entry))
             .collect())
     }
 
-    /// Converts a pinned expression result to a protocol evaluation. Lists/maps retain references; scalars are unpinned.
-    pub(super) fn evaluation(&mut self, vm: &mut Vm, pin: Pin, code: &str) -> Evaluation {
+    pub(super) fn create_evaluation(&mut self, vm: &mut Vm, pin: Pin, code: &str) -> Evaluation {
         let value = vm.pinned_value(&pin).clone();
         let reference = match value {
             Value::List(_) | Value::Map(_) => self.add(Reference::Value {
@@ -106,7 +106,6 @@ impl MockInspection {
         }
     }
 
-    /// Finds variable `name` in the referenced scope or value.
     pub(super) fn find_variable(
         &mut self,
         vm: &mut Vm,
@@ -115,17 +114,16 @@ impl MockInspection {
     ) -> Result<Variable, EvaluationFailure> {
         let entries = self
             .entries(vm, reference)
-            .map_err(|_| unknown_variable(name))?;
+            .map_err(|_| create_unknown_variable_error(name))?;
         let entry = entries
             .into_iter()
             .find(|entry| entry.name == name)
-            .ok_or_else(|| unknown_variable(name))?;
+            .ok_or_else(|| create_unknown_variable_error(name))?;
 
-        Ok(self.variable(vm, entry))
+        Ok(self.create_variable(vm, entry))
     }
 
-    /// Builds assignments for innermost locals, globals, or referenced collection entries; rejects other scopes.
-    pub(super) fn assignable(
+    pub(super) fn resolve_assignment_target(
         &self,
         vm: &Vm,
         reference: u32,
@@ -142,19 +140,18 @@ impl MockInspection {
 
         match self.references.get(index).ok_or_else(unassignable)? {
             Reference::Locals(0) => Ok(name.to_owned()),
-            Reference::Globals => Ok(format!("globals{}", Entry::string_accessor(name))),
+            Reference::Globals => Ok(format!("globals{}", Entry::format_string_accessor(name))),
             Reference::Value {
                 pin,
                 evaluate_name: Some(parent),
             } => match vm.pinned_value(pin) {
                 Value::List(_) => Ok(format!("{parent}[{name}]")),
-                _ => Ok(format!("{parent}{}", Entry::string_accessor(name))),
+                _ => Ok(format!("{parent}{}", Entry::format_string_accessor(name))),
             },
             Reference::Locals(_) | Reference::Value { .. } => Err(unassignable()),
         }
     }
 
-    /// Releases all pinned heap values at resume.
     pub(super) fn release(self, vm: &mut Vm) {
         for reference in self.references {
             if let Reference::Value { pin, .. } = reference {
@@ -189,7 +186,7 @@ impl MockInspection {
                     })
                     .collect(),
                 Reference::Globals => {
-                    Entry::of_map(heap, vm.globals().entries(heap).iter(), Some("globals"))
+                    Entry::from_map(heap, vm.globals().entries(heap).iter(), Some("globals"))
                 }
                 Reference::Value { pin, evaluate_name } => match vm.pinned_value(pin) {
                     Value::List(list) => list
@@ -205,7 +202,7 @@ impl MockInspection {
                         })
                         .collect(),
                     Value::Map(map) => {
-                        Entry::of_map(heap, map.entries(heap).iter(), evaluate_name.as_deref())
+                        Entry::from_map(heap, map.entries(heap).iter(), evaluate_name.as_deref())
                     }
                     _ => Vec::new(),
                 },
@@ -213,7 +210,7 @@ impl MockInspection {
         )
     }
 
-    fn variable(&mut self, vm: &mut Vm, entry: Entry) -> Variable {
+    fn create_variable(&mut self, vm: &mut Vm, entry: Entry) -> Variable {
         let Entry {
             name,
             evaluate_name,
@@ -249,12 +246,12 @@ impl MockInspection {
     }
 }
 
-fn unknown_variable(name: &str) -> EvaluationFailure {
+fn create_unknown_variable_error(name: &str) -> EvaluationFailure {
     EvaluationFailure::CodeError {
         message: format!("\"{name}\" is no longer available."),
     }
 }
 
-fn file_name(uri: &str) -> &str {
+fn extract_file_name(uri: &str) -> &str {
     uri.rsplit('/').next().unwrap_or(uri)
 }

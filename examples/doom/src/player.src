@@ -1,0 +1,233 @@
+// The player: an actor moved by the keys, with health, armour, ammunition,
+// keys and weapons, and the view height, weapon bob and screen tints that
+// the renderers show.
+
+#include_once "lib/math.src"
+#include type "interfaces.src"
+#import {Actor} from "actors.src"
+#import weapons from "weapons.src"
+#import {Face} from "status_bar.src"
+
+export const VIEW_HEIGHT = 41
+const MAX_BOB = 16
+// Doom's running speeds: forward 50 and sideways 40 units of 1/32 per tic.
+const FORWARD_THRUST = 50 * 2048 / 65536
+const SIDE_THRUST = 40 * 2048 / 65536
+// A sustained turn starts at 0.7 degrees per tic, grows by 1.25 each tic,
+// and stops at the player's turn speed.
+const FIRST_TURN = 0.7
+const TURN_GROWTH = 1.25
+// Which weapon an empty one switches to, best first.
+const FALLBACK_WEAPONS = ["plasma rifle", "chaingun", "shotgun", "pistol", "chainsaw", "rocket launcher", "fist"]
+
+export class Player extends Actor implements PlayerState
+	static radius = 16
+	static height = 56
+	static is_solid = 1
+	static is_shootable = 1
+	static spawn_health = 100
+
+	constructor(game: World, x: number, y: number, angle: number)
+		super.constructor(game, x, y, null, angle)
+		self.armor = 0
+		self.armor_class = 0
+		// bullets, shells, rockets, cells
+		self.ammo = [50, 0, 0, 0]
+		self.max_ammo = [200, 50, 50, 300]
+		// the sprite of the blue, yellow and red key the player has, or ""
+		self.keys = ["", "", ""]
+		self.berserk = 0
+		self.weapons = {"fist": weapons.Fist.create(self), "pistol": weapons.Pistol.create(self)}
+		self.weapon = self.weapons.pistol
+		self.weapon.set_sequence("raise")
+		self.next_weapon = null
+		self.view_height = VIEW_HEIGHT
+		self.view_height_change = 0
+		self.view_z = self.z + VIEW_HEIGHT
+		self.bob = 0
+		self.turn_tics = 0
+		self.is_fire_active = 0
+		self.refire = 0
+		self.damage_count = 0
+		self.bonus_count = 0
+		self.attacker = null
+		self.message = ""
+		self.message_tics = 0
+		self.face = Face.create
+	end function
+
+	// One tic of the player, moved by `command`: forward and side from -1 to
+	// 1, turn -1, 0 or 1 (left, none, right), fire, use, and the weapon slot
+	// of a number key or 0.
+	think(command: map)
+		if self.health <= 0 then
+			self.view_height = max(6, self.view_height - 1)
+			self.view_z = self.z + self.view_height
+			self.count_down
+			self.weapon.tic
+			return
+		end if
+		if command.turn != 0 then
+			step = min(FIRST_TURN * TURN_GROWTH ^ self.turn_tics, self.game.turn_speed / 35)
+			self.angle = (self.angle + command.turn * step + 360) % 360
+			self.turn_tics += 1
+		else
+			self.turn_tics = 0
+		end if
+		if self.z <= self.floor_z then
+			forward = command.forward * FORWARD_THRUST
+			side = command.side * SIDE_THRUST
+			angle = self.angle * DEG
+			self.momentum_x += cos(angle) * forward - sin(angle) * side
+			self.momentum_y += sin(angle) * forward + cos(angle) * side
+		end if
+		if self.momentum_x != 0 or self.momentum_y != 0 then self.move_xy
+		self.move_z
+		self.update_view
+		if command.use then self.game.use_line(self)
+		if command.slot > 0 then self.select_slot(command.slot)
+		self.is_fire_active = command.fire
+		self.weapon.tic
+		self.game.touch_pickups(self)
+		self.count_down
+		self.face.update(self)
+	end function
+
+	// The eye bobs with the walk. After a step up squats the view, it rises
+	// back to VIEW_HEIGHT like Doom's P_CalcHeight: the change grows by 0.25
+	// each tic, and the height is clamped between half VIEW_HEIGHT and
+	// VIEW_HEIGHT so stairs cannot push the eye below the floor.
+	update_view()
+		self.view_height += self.view_height_change
+		if self.view_height > VIEW_HEIGHT then
+			self.view_height = VIEW_HEIGHT
+			self.view_height_change = 0
+		end if
+		if self.view_height < VIEW_HEIGHT / 2 then
+			self.view_height = VIEW_HEIGHT / 2
+			if self.view_height_change <= 0 then self.view_height_change = 1
+		end if
+		if self.view_height_change != 0 then self.view_height_change += 0.25
+		self.bob = min(MAX_BOB, (self.momentum_x ^ 2 + self.momentum_y ^ 2) / 4)
+		self.view_z = self.z + self.view_height + self.bob / 2 * sin(2 * pi * (self.game.leveltime % 20) / 20)
+		if self.view_z > self.ceiling_z - 4 then self.view_z = self.ceiling_z - 4
+	end function
+
+	count_down()
+		if self.damage_count > 0 then self.damage_count -= 1
+		if self.bonus_count > 0 then self.bonus_count -= 1
+		if self.message_tics > 0 then self.message_tics -= 1
+	end function
+
+	try_move(x: number, y: number): number
+		from_x = self.x
+		from_y = self.y
+		old_z = self.floor_z
+		if not super.try_move(x, y) then return false
+		// A step up squats the view; its first recovery tic covers an eighth of
+		// the remaining distance to VIEW_HEIGHT.
+		if self.floor_z > old_z and self.z < self.floor_z then
+			self.view_height -= self.floor_z - self.z
+			self.view_height_change = (VIEW_HEIGHT - self.view_height) / 8
+			self.z = self.floor_z
+		end if
+		self.game.cross_lines(self, from_x, from_y)
+		return true
+	end function
+
+	show_message(text: string)
+		self.message = text
+		self.message_tics = 4 * 35
+	end function
+
+	// Damage less what the armour takes; the easiest skill halves it before
+	// the armour does.
+	damage(amount: number, source: Actor|null)
+		if self.health <= 0 then return
+		if self.game.skill == 0 then amount = floor(amount / 2)
+		if self.armor_class > 0 then
+			armor_absorption = floor(amount / 3)
+			if self.armor_class == 2 then armor_absorption = floor(amount / 2)
+			if self.armor <= armor_absorption then
+				armor_absorption = self.armor
+				self.armor_class = 0
+			end if
+			self.armor -= armor_absorption
+			amount -= armor_absorption
+		end if
+		self.health = max(0, self.health - amount)
+		self.attacker = source
+		self.damage_count = min(100, self.damage_count + amount)
+		if self.health <= 0 then self.die(source)
+	end function
+
+	die(_source: Actor|null)
+		self.message = "You died. Press Enter to restart."
+		self.message_tics = 1e9
+		self.face.update(self)
+	end function
+
+	// Adds ammunition up to the most the player carries, doubled on the
+	// easiest skill; false when the player can't carry more.
+	give_ammo(kind: number, amount: number): number
+		if self.ammo[kind] >= self.max_ammo[kind] then return false
+		if self.game.skill == 0 then amount *= 2
+		is_empty = self.ammo[kind] == 0
+		self.ammo[kind] = min(self.max_ammo[kind], self.ammo[kind] + amount)
+		// A bullet pickup selects the pistol when only the fist is active.
+		if is_empty and kind == weapons.BULLETS and self.weapon.name == "fist" then self.select_weapon("pistol")
+		return true
+	end function
+
+	// The status bar's ARMS numbers: the slots of the weapons the player has.
+	get_weapon_slots(): map
+		slots = {}
+		for weapon in self.weapons.values
+			slots[weapon.slot] = 1
+		end for
+		return slots
+	end function
+
+	select_weapon(name: string)
+		if not self.weapons.hasIndex(name) then return
+		weapon = self.weapons[name]
+		if weapon == self.weapon then
+			self.next_weapon = null
+		else
+			self.next_weapon = weapon
+		end if
+	end function
+
+	// A number key: 1 changes between the fist and the chainsaw.
+	select_slot(slot: number)
+		if slot == 1 then
+			if self.weapon.name != "chainsaw" and self.weapons.hasIndex("chainsaw") then
+				self.select_weapon("chainsaw")
+			else
+				self.select_weapon("fist")
+			end if
+			return
+		end if
+		for weapon in self.weapons.values
+			if weapon.slot == slot and weapon.has_ammo then self.select_weapon(weapon.name)
+		end for
+	end function
+
+	switch_from_empty_weapon()
+		for name in FALLBACK_WEAPONS
+			if self.weapons.hasIndex(name) and self.weapons[name].has_ammo then
+				self.select_weapon(name)
+				return
+			end if
+		end for
+	end function
+
+	raise_next_weapon()
+		if self.next_weapon != null then
+			self.weapon = self.next_weapon
+			self.next_weapon = null
+		end if
+		self.weapon.y = weapons.BOTTOM
+		self.weapon.set_sequence("raise")
+	end function
+end class

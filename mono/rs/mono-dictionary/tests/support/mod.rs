@@ -13,7 +13,7 @@ pub fn hash(key: &str) -> u64 {
     BuildHasherDefault::<DefaultHasher>::default().hash_one(key)
 }
 
-pub fn dictionary(keys: &[&'static str]) -> Dictionary<&'static str, usize> {
+pub fn create_dictionary(keys: &[&'static str]) -> Dictionary<&'static str, usize> {
     let mut dictionary = Dictionary::new();
 
     for (value, key) in keys.iter().enumerate() {
@@ -29,24 +29,22 @@ pub fn remove(dictionary: &mut Dictionary<&'static str, usize>, key: &str) -> Op
     dictionary.remove_at(slot).map(|(_, value)| value)
 }
 
-pub fn keys(dictionary: &Dictionary<&'static str, usize>) -> Vec<&'static str> {
+pub fn collect_keys(dictionary: &Dictionary<&'static str, usize>) -> Vec<&'static str> {
     dictionary.keys().copied().collect()
 }
 
-/// `a`, `b`, `c`, `d` with `b` and then `d` removed, and the slot `b` had.
 pub fn without_b_and_d() -> (Dictionary<&'static str, usize>, usize) {
-    let mut map = dictionary(&["a", "b", "c", "d"]);
-    let b = map.find(hash("b"), |key| *key == "b").expect("b");
+    let mut map = create_dictionary(&["a", "b", "c", "d"]);
+    let b_slot = map.find(hash("b"), |key| *key == "b").expect("b");
 
     remove(&mut map, "b");
     remove(&mut map, "d");
 
-    (map, b)
+    (map, b_slot)
 }
 
-/// The first four `KEYS` with `c` replaced by `x`, grown by the other eight.
-pub fn grown() -> Dictionary<&'static str, usize> {
-    let mut map = dictionary(&KEYS[..4]);
+pub fn create_grown_dictionary() -> Dictionary<&'static str, usize> {
+    let mut map = create_dictionary(&KEYS[..4]);
 
     remove(&mut map, "c");
     map.insert_unique(hash("x"), "x", 20);
@@ -57,12 +55,10 @@ pub fn grown() -> Dictionary<&'static str, usize> {
     map
 }
 
-pub fn number(value: &Json) -> i64 {
+pub fn to_number(value: &Json) -> i64 {
     value.as_i64().expect("an integer")
 }
 
-/// Applies one recorded change; `false` when the dictionary responded
-/// differently than the game.
 pub fn apply(dictionary: &mut Dictionary<i64, i64>, change: &[Json]) -> bool {
     let hash = |key: i64| Hasher::default().hash_one(key);
 
@@ -73,15 +69,15 @@ pub fn apply(dictionary: &mut Dictionary<i64, i64>, change: &[Json]) -> bool {
             true
         }
         "remove" => {
-            let key = number(&change[1]);
-            let removed = dictionary
+            let key = to_number(&change[1]);
+            let removed_entry = dictionary
                 .find(hash(key), |other| *other == key)
                 .and_then(|slot| dictionary.remove_at(slot));
 
-            removed.is_some() == change[2].as_bool().expect("a bool")
+            removed_entry.is_some() == change[2].as_bool().expect("a bool")
         }
         "set" => {
-            let (key, value) = (number(&change[1]), number(&change[2]));
+            let (key, value) = (to_number(&change[1]), to_number(&change[2]));
 
             match dictionary.find(hash(key), |other| *other == key) {
                 Some(slot) => {
@@ -98,55 +94,62 @@ pub fn apply(dictionary: &mut Dictionary<i64, i64>, change: &[Json]) -> bool {
     }
 }
 
-/// One replayed change and what the dictionary contained after it.
 pub struct Step {
-    pub number_of_series: usize,
+    pub series_index: usize,
     pub step: usize,
     pub change: Vec<Json>,
-    pub applied: bool,
-    pub expected: Vec<(i64, i64)>,
-    pub actual: Vec<(i64, i64)>,
+    pub matches_game: bool,
+    pub expected_entries: Vec<(i64, i64)>,
+    pub actual_entries: Vec<(i64, i64)>,
     pub len: usize,
-    pub indexed: Vec<Option<(i64, i64)>>,
-    pub past_the_end: Option<(i64, i64)>,
+    pub indexed_entries: Vec<Option<(i64, i64)>>,
+    pub end_entry: Option<(i64, i64)>,
 }
 
-/// Replays every recorded series on a fresh dictionary each.
-pub fn replay(series: &[Json]) -> Vec<Step> {
+pub fn replay(series_list: &[Json]) -> Vec<Step> {
     let mut steps = Vec::new();
 
-    for (number_of_series, series) in series.iter().enumerate() {
+    for (series_index, series) in series_list.iter().enumerate() {
         let mut dictionary = Dictionary::new();
 
-        for (step, recorded) in series["steps"]
+        for (step, recorded_step) in series["steps"]
             .as_array()
             .expect("steps")
             .iter()
             .enumerate()
         {
-            let change = recorded["change"].as_array().expect("a change");
-            let applied = apply(&mut dictionary, change);
-            let expected: Vec<(i64, i64)> = recorded["entries"]
+            let change = recorded_step["change"].as_array().expect("a change");
+            let matches_game = apply(&mut dictionary, change);
+            let expected_entries: Vec<(i64, i64)> = recorded_step["entries"]
                 .as_array()
                 .expect("entries")
                 .iter()
-                .map(|entry| (number(&entry[0]), number(&entry[1])))
+                .map(|entry| (to_number(&entry[0]), to_number(&entry[1])))
                 .collect();
-            let actual: Vec<(i64, i64)> = dictionary.iter().map(|(k, v)| (*k, *v)).collect();
-            let indexed = (0..expected.len())
-                .map(|position| dictionary.get_index(position).map(|(k, v)| (*k, *v)))
+            let actual_entries: Vec<(i64, i64)> = dictionary
+                .iter()
+                .map(|(key, value)| (*key, *value))
+                .collect();
+            let indexed_entries = (0..expected_entries.len())
+                .map(|position| {
+                    dictionary
+                        .get_index(position)
+                        .map(|(key, value)| (*key, *value))
+                })
                 .collect();
 
             steps.push(Step {
-                number_of_series,
+                series_index,
                 step,
                 change: change.clone(),
-                applied,
+                matches_game,
                 len: dictionary.len(),
-                past_the_end: dictionary.get_index(expected.len()).map(|(k, v)| (*k, *v)),
-                expected,
-                actual,
-                indexed,
+                end_entry: dictionary
+                    .get_index(expected_entries.len())
+                    .map(|(key, value)| (*key, *value)),
+                expected_entries,
+                actual_entries,
+                indexed_entries,
             });
         }
     }

@@ -19,7 +19,7 @@ end if
 
 The block form requires `then` after each condition and a final `end if`. Each `else if`, `else`, and `end if` appears on its own line.
 
-A single-line `if` contains one statement after `then` and optionally one statement after `else`; it has no `end if`. Use the block form for multiple statements or an `else if` chain.
+A shorthand `if` contains one statement on the same line after `then` and optionally one statement after `else`; it has no `end if`. Use the block form for multiple statements or an `else if` chain.
 
 ```
 level = 7
@@ -73,7 +73,7 @@ entries.sort
 print entries.join(",") // a=1,b=2
 ```
 
-Inside the loop, `__name_idx` holds the current position, where `name` is the loop variable's name.
+Inside the loop, `__name_idx` contains the current position, where `name` is the loop variable's name.
 
 ```
 for item in ["a", "b"]
@@ -101,7 +101,7 @@ With one argument, `range(n)` counts down from `n` to `0`, so it has `n + 1` ele
 print range(3) // [3, 2, 1, 0]
 ```
 
-Use [indexes](#LIST_INDEXES) or `range(0, items.len - 1)` when a loop needs list indices. Take care with an empty list: `items.indexes` directly expresses the intended empty sequence.
+Use [indexes](#LIST_INDEXES) or `range(0, items.len - 1)` when a loop needs list indices. Take care with an empty list: `items.indexes` directly expresses the intended empty sequence. Because the direction follows the endpoints, a loop over `range(a, b)` whose end can fall below its start runs backwards instead of not at all: `for t in range(1, n)` with `n = 0` runs for `1` and `0`. Check the bounds first when they can cross.
 
 ## break
 

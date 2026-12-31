@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { captureTasks, thrownBy } from "./support/capture-tasks.js";
-import { fakeProcess } from "./support/fake-process.js";
-import { withGlobal } from "./support/globals.js";
-import { cleanups, freshHandleError, runFixture } from "./support/handle-error.js";
+import { captureTasks, getThrownError } from "./support/capture-tasks.js";
+import { createFakeProcess } from "./support/fake-process.js";
+import { runWithGlobal } from "./support/globals.js";
+import { cleanups, importFreshHandleError, runFixture } from "./support/handle-error.js";
 
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
@@ -12,7 +12,7 @@ afterEach(() => {
 describe("handleError", () => {
   describe("with a context handler", () => {
     it("should hand the error to the context handler", async () => {
-      const handleError = await freshHandleError();
+      const handleError = await importFreshHandleError();
       const context = {};
       const handler = vi.fn(() => true);
       handleError.add(context, handler);
@@ -26,23 +26,23 @@ describe("handleError", () => {
     it("should not reach the host reporters once the context handler took the error", async () => {
       const reportError = vi.fn();
       vi.stubGlobal("reportError", reportError);
-      const handleError = await freshHandleError();
+      const handleError = await importFreshHandleError();
       const context = {};
       handleError.add(context, () => true);
-      const fake = fakeProcess();
+      const fake = createFakeProcess();
 
-      withGlobal("process", fake.process, () =>
+      runWithGlobal("process", fake.process, () =>
         handleError(new Error("boom"), context),
       );
 
       expect(reportError).not.toHaveBeenCalled();
-      expect(fake.emitted).toEqual([]);
+      expect(fake.emittedEvents).toEqual([]);
     });
 
     it("should fall through to the host reporters when the context handler declines", async () => {
       const reportError = vi.fn();
       vi.stubGlobal("reportError", reportError);
-      const handleError = await freshHandleError();
+      const handleError = await importFreshHandleError();
       const context = {};
       handleError.add(context, () => false);
       const failure = new Error("boom");
@@ -54,7 +54,7 @@ describe("handleError", () => {
 
     it("should no longer reach a handler once it was removed", async () => {
       vi.stubGlobal("reportError", vi.fn());
-      const handleError = await freshHandleError();
+      const handleError = await importFreshHandleError();
       const context = {};
       const handler = vi.fn(() => true);
       handleError.add(context, handler);
@@ -66,22 +66,22 @@ describe("handleError", () => {
     });
 
     it("should propagate an error thrown by the context handler", async () => {
-      const handleError = await freshHandleError();
+      const handleError = await importFreshHandleError();
       const context = {};
       const handlerFailure = new Error("handler broke");
       handleError.add(context, () => {
         throw handlerFailure;
       });
 
-      const act = (): void => handleError(new Error("boom"), context);
+      const reportFailure = (): void => handleError(new Error("boom"), context);
 
-      expect(act).toThrow(handlerFailure);
+      expect(reportFailure).toThrow(handlerFailure);
     });
 
     it("should ignore a context that cannot carry a handler", async () => {
       const reportError = vi.fn();
       vi.stubGlobal("reportError", reportError);
-      const handleError = await freshHandleError();
+      const handleError = await importFreshHandleError();
       const failure = new Error("boom");
 
       handleError(failure, "not a context");
@@ -92,7 +92,7 @@ describe("handleError", () => {
 
   describe("without a context", () => {
     it("should use a handler registered on the global object", async () => {
-      const handleError = await freshHandleError();
+      const handleError = await importFreshHandleError();
       const handler = vi.fn(() => true);
       handleError.add(globalThis, handler);
       cleanups.push(() => handleError.remove(globalThis));
@@ -108,7 +108,7 @@ describe("handleError", () => {
     it("should hand the error to reportError", async () => {
       const reportError = vi.fn();
       vi.stubGlobal("reportError", reportError);
-      const handleError = await freshHandleError();
+      const handleError = await importFreshHandleError();
       const failure = new Error("boom");
 
       handleError(failure);
@@ -118,70 +118,70 @@ describe("handleError", () => {
 
     it("should not emit on the process once reportError took the error", async () => {
       vi.stubGlobal("reportError", vi.fn());
-      const handleError = await freshHandleError();
-      const fake = fakeProcess();
+      const handleError = await importFreshHandleError();
+      const fake = createFakeProcess();
 
-      withGlobal("process", fake.process, () => handleError(new Error("boom")));
+      runWithGlobal("process", fake.process, () => handleError(new Error("boom")));
 
-      expect(fake.emitted).toEqual([]);
+      expect(fake.emittedEvents).toEqual([]);
     });
 
     it("should rethrow the error from a microtask when reportError throws", async () => {
       vi.stubGlobal("reportError", () => {
         throw new Error("reporter broke");
       });
-      const { tasks, scheduler } = captureTasks();
-      vi.stubGlobal("queueMicrotask", scheduler);
-      const handleError = await freshHandleError();
+      const { tasks, scheduleTask } = captureTasks();
+      vi.stubGlobal("queueMicrotask", scheduleTask);
+      const handleError = await importFreshHandleError();
       const failure = new Error("boom");
 
       handleError(failure);
 
-      expect(tasks.map(thrownBy)).toEqual([failure]);
+      expect(tasks.map(getThrownError)).toEqual([failure]);
     });
   });
 
   describe("without reportError", () => {
     it("should emit the error on the process", async () => {
-      const handleError = await freshHandleError();
-      const fake = fakeProcess();
+      const handleError = await importFreshHandleError();
+      const fake = createFakeProcess();
       const failure = new Error("boom");
 
-      withGlobal("process", fake.process, () => handleError(failure));
+      runWithGlobal("process", fake.process, () => handleError(failure));
 
-      expect(fake.emitted).toEqual([
+      expect(fake.emittedEvents).toEqual([
         ["uncaughtExceptionMonitor", failure, "uncaughtException"],
         ["uncaughtException", failure, "uncaughtException"],
       ]);
     });
 
     it("should not throw when a process listener throws", async () => {
-      const handleError = await freshHandleError();
-      const fake = fakeProcess(() => {
+      const handleError = await importFreshHandleError();
+      const fake = createFakeProcess(() => {
         throw new Error("listener broke");
       });
-      const { scheduler } = captureTasks();
-      vi.stubGlobal("queueMicrotask", scheduler);
+      const { scheduleTask } = captureTasks();
+      vi.stubGlobal("queueMicrotask", scheduleTask);
 
-      const act = (): void =>
-        withGlobal("process", fake.process, () =>
+      const reportFailure = (): void =>
+        runWithGlobal("process", fake.process, () =>
           handleError(new Error("boom")),
         );
 
-      expect(act).not.toThrow();
+      expect(reportFailure).not.toThrow();
     });
   });
 
   describe("without reportError and process.emit", () => {
     it("should rethrow the error from a microtask", async () => {
-      const { tasks, scheduler } = captureTasks();
-      vi.stubGlobal("queueMicrotask", scheduler);
-      const handleError = await freshHandleError();
+      const { tasks, scheduleTask } = captureTasks();
+      vi.stubGlobal("queueMicrotask", scheduleTask);
+      const handleError = await importFreshHandleError();
       const failure = new Error("boom");
 
-      withGlobal("process", {}, () => handleError(failure));
+      runWithGlobal("process", {}, () => handleError(failure));
 
-      expect(tasks.map(thrownBy)).toEqual([failure]);
+      expect(tasks.map(getThrownError)).toEqual([failure]);
     });
   });
 

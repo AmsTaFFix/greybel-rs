@@ -11,7 +11,7 @@ impl Server {
         &mut self,
         params: lsp::FoldingRangeParams,
     ) -> Result<Option<Vec<lsp::FoldingRange>>> {
-        let Some(document) = AnalyzedDocument::of(self, &params.text_document.uri)? else {
+        let Some(document) = AnalyzedDocument::resolve(self, &params.text_document.uri)? else {
             return Ok(None);
         };
 
@@ -29,7 +29,7 @@ impl Server {
         &mut self,
         params: lsp::SelectionRangeParams,
     ) -> Result<Option<Vec<lsp::SelectionRange>>> {
-        let Some(document) = AnalyzedDocument::of(self, &params.text_document.uri)? else {
+        let Some(document) = AnalyzedDocument::resolve(self, &params.text_document.uri)? else {
             return Ok(None);
         };
 
@@ -56,7 +56,9 @@ impl Server {
         &mut self,
         params: lsp::InlayHintParams,
     ) -> Result<Option<Vec<lsp::InlayHint>>> {
-        let Some(document) = AnalyzedDocument::of(self, &params.text_document.uri)? else {
+        let Some(document) =
+            AnalyzedDocument::resolve_with_analysis(self, &params.text_document.uri)?
+        else {
             return Ok(None);
         };
         let range = Range::from_lsp(params.range);
@@ -76,7 +78,7 @@ impl Server {
         &mut self,
         params: lsp::DocumentColorParams,
     ) -> Result<Vec<lsp::ColorInformation>> {
-        let Some(document) = AnalyzedDocument::of(self, &params.text_document.uri)? else {
+        let Some(document) = AnalyzedDocument::resolve(self, &params.text_document.uri)? else {
             return Ok(Vec::new());
         };
 

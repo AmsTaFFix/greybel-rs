@@ -1,5 +1,3 @@
-//! Debug authentication, library inspection, patching, tests, and zero-day payloads.
-
 use greyhack_behaviour::{
     CompanyAlign, FileKind, LIBRARY_FOLDER, MAX_DEBUG_LOGIN_ATTEMPTS, ROOT_USER, Word,
     error_lines_match, fixed_payload_user, format_auto_patch_date, is_rumor_time, path,
@@ -8,115 +6,73 @@ use greyhack_world_assets::GameTextTable;
 use greyhack_world_core::{ComputerId, NodeId, Result};
 use greyhack_world_economy::{BankTransaction, PurchaseFailure};
 
-use crate::generation::challenge::normalized_code;
+use crate::generation::challenge::normalize_code;
 use crate::model::zero_day_rumor::{
     CREDENTIALS_IN_USE, DebugCredentials, DebugOffer, DebugPurchase, INCORRECT_OFFER_CREDENTIALS,
-    NpcDebugCredentials, OFFER_NOT_AVAILABLE, ONE_OFFER_PER_PLAYER, SALE_CLOSED,
+    NpcDebugCredentials, OFFER_UNAVAILABLE, ONE_OFFER_PER_PLAYER, SALE_UNAVAILABLE,
     USED_OFFER_CREDENTIALS, ZeroDayRumor,
 };
 use crate::{DebugChallenge, DebugLibraryState, ZeroDay, ZeroDayObjectKind};
 
-/// Patch status returned by debug-library inspection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DebugLibraryPatch {
-    /// The library is missing or unpatched at its current seed.
     NoPatch,
-    /// The library is patched at its current seed.
     PatchPresent,
-    /// Scheduled automatic patch date.
     AutoPatchAt(String),
 }
 
-/// Result of a debug-library zero-day payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DebugPayload {
-    /// Payload execution error.
     Failure(DebugFailure),
-    /// Partial objects returned by the payload.
     Objects(Vec<PartialObject>),
 }
 
-/// Debug-library errors (`MetaLibIntrinsics.debug_tools`, `DebugLibraryIntrinsics.payload`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DebugFailure {
-    /// The password is invalid or the NPC credentials do not exist.
     IncorrectPassword,
-    /// The password belongs to a different player.
     CredentialsInUse,
-    /// The account exceeded its login-failure limit.
     LoginLockout,
-    /// No library file exists at the path.
     MissingFile,
-    /// The library is outside `/lib`.
     OutsideLib,
-    /// The library is patched against this zero-day.
     PatchPresent,
-    /// The memory zone contains no zero-day.
     NoVulnerability,
-    /// The supplied payload file cannot be accessed.
     UnreachableResource(String),
-    /// Inspection found that the current challenge was already patched.
     ScanPatchPresent,
-    /// Testing found that the current challenge was already patched.
     TestPatchPresent,
-    /// The patch file is missing or binary.
     InvalidPatchFile,
-    /// The submitted patch differs from the generated correct code.
     IncorrectPatch,
-    /// This challenge is already patched.
     PatchAlreadyPresent,
-    /// An earlier incorrect unit-test response blocked the debug account.
     UnitTestLockout,
-    /// Submitted error lines do not exactly match challenge error lines.
     IncorrectErrorLines,
 }
 
-/// Zero-day result object limited to `methods`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PartialObject {
-    /// Partial computer access using `user` privileges.
     Computer {
-        /// Computer accessed by the object.
         computer: ComputerId,
-        /// User privileges exposed by the object.
         user: String,
-        /// Exposed object methods.
         methods: Vec<String>,
     },
-    /// Partial file access as `user`.
     File {
-        /// Computer storing the file.
         computer: ComputerId,
-        /// File returned by the payload.
         node: NodeId,
-        /// File acquisition path.
         path: String,
-        /// User privileges exposed by the object.
         user: String,
-        /// Exposed object methods.
         methods: Vec<String>,
     },
-    /// Partial library-file access as `user`.
     Library {
-        /// Computer storing the library.
         computer: ComputerId,
-        /// Library acquisition path.
         path: String,
-        /// User privileges exposed by the object.
         user: String,
-        /// Exposed object methods.
         methods: Vec<String>,
     },
 }
 
-/// Methods of [`World`] for exploits debug.
-impl Debug {
-    /// Reads the saved zero-day system and all per-player request state.
+impl DebugService {
     pub async fn rumor(&self) -> Result<ZeroDayRumor> {
         self.rows.zero_day_state().await
     }
 
-    /// Restores mirrored game state without manufacturing credentials through an administrator action.
     pub async fn restore_rumor(&self, rumor: &ZeroDayRumor) -> Result<()> {
         self.rows.save_zero_day_state(rumor).await
     }
@@ -125,24 +81,25 @@ impl Debug {
         Ok(self.rumor().await?.ip_address)
     }
 
-    /// Stores the Neurobox address after its network has been fully generated and configured.
     pub async fn set_rumor_ip(&self, public_ip: &str) -> Result<()> {
         let mut rumor = self.rumor().await?;
+
         rumor.ip_address = public_ip.to_owned();
+
         self.restore_rumor(&rumor).await
     }
 
-    /// Clears exactly the state `IsAvailableRumor` clears when the rumor window closes.
     pub async fn clear_rumor(&self) -> Result<()> {
         let mut rumor = self.rumor().await?;
+
         rumor.ip_address.clear();
         rumor.requested_credentials.clear();
         rumor.npc_passwords.clear();
         rumor.offers.clear();
+
         self.restore_rumor(&rumor).await
     }
 
-    /// Applies the strict, per-player thirty-day request rule. Network lifecycle belongs to creation.
     pub async fn is_available_rumor(&self, player_id: &str, sync_db: bool) -> Result<bool> {
         if !is_rumor_time(self.world.time_seconds()) {
             return Ok(false);
@@ -153,7 +110,7 @@ impl Debug {
         let player = rumor.players.entry(player_id.to_owned()).or_default();
         let available = player
             .requested_at
-            .is_none_or(|requested| now.saturating_sub(requested) > 30 * 86_400);
+            .is_none_or(|request_time| now.saturating_sub(request_time) > 30 * 86_400);
 
         if available && sync_db {
             player.requested_at = Some(now);
@@ -168,9 +125,9 @@ impl Debug {
         Ok(available)
     }
 
-    /// Returns the same credentials on every request by one player, and a unique surname-plus-number user otherwise.
-    pub async fn get_npc_password(&self, player_id: &str) -> Result<DebugCredentials> {
+    pub async fn npc_password(&self, player_id: &str) -> Result<DebugCredentials> {
         let mut rumor = self.rumor().await?;
+
         if let Some(credentials) = rumor.requested_credentials.get(player_id) {
             return Ok(credentials.clone());
         }
@@ -181,8 +138,9 @@ impl Debug {
             let candidate = format!(
                 "{}{}",
                 Word::Surname.generate(&mut random),
-                random.range(0, 99_999)
+                random.draw_in_range(0, 99_999)
             );
+
             if !rumor.npc_passwords.contains_key(&candidate) {
                 break candidate;
             }
@@ -191,6 +149,7 @@ impl Debug {
             user: user.clone(),
             password: password.clone(),
         };
+
         rumor.npc_passwords.insert(
             user,
             NpcDebugCredentials {
@@ -206,16 +165,15 @@ impl Debug {
         Ok(credentials)
     }
 
-    /// Answers a good/bad zero-day social-engineering mail as `Persona.ProcesaCredsDebug` does.
-    pub async fn answer_zero_day(
+    pub async fn respond_zero_day(
         &self,
         public_ip: &str,
         user: &str,
         from_mail: &str,
-        answer: CompanyAlign,
+        alignment: CompanyAlign,
         player_id: &str,
     ) -> Result<Option<String>> {
-        let Some(router) = self.networks.routers.router_at(public_ip).await? else {
+        let Some(router) = self.networks.routers.find_router_at(public_ip).await? else {
             return Ok(None);
         };
         let Some(npc) = self
@@ -227,37 +185,42 @@ impl Debug {
         else {
             return Ok(None);
         };
+
         if npc.company_align == CompanyAlign::None {
             return Ok(Some("I don't know what you're talking about".to_owned()));
         }
+
         let Some(address) = self.npcs_mail.mail_address(npc.person).await? else {
             return Ok(None);
         };
+
         if from_mail == address {
             return Ok(Some(
                 "Wait... is this message from my account? Who are you and how did you get in??"
                     .to_owned(),
             ));
         }
+
         if npc.day_zero_contact.as_deref() != Some(from_mail) {
             return Ok(Some(
                 "Who are you? I don't recognize that email address and I don't plan to give you anything."
                     .to_owned(),
             ));
         }
-        if answer != CompanyAlign::None && answer != npc.company_align {
-            return Ok(Some(game_text("ANSWER_ZERODAY_WRONG")));
+
+        if alignment != CompanyAlign::None && alignment != npc.company_align {
+            return Ok(Some(read_game_text("ANSWER_ZERODAY_WRONG")));
         }
 
-        let credentials = self.get_npc_password(player_id).await?;
+        let credentials = self.npc_password(player_id).await?;
+
         Ok(Some(
-            game_text("ANSWER_ZERODAY_OK")
+            read_game_text("ANSWER_ZERODAY_OK")
                 .replace("$USER", &credentials.user)
                 .replace("$PASSWORD", &credentials.password),
         ))
     }
 
-    /// Validates and, on the first successful login, binds NPC credentials to `player_id`.
     pub async fn login_debug_for_player(
         &self,
         player_id: &str,
@@ -265,6 +228,7 @@ impl Debug {
         password: &str,
     ) -> Result<Result<(), DebugFailure>> {
         let mut rumor = self.rumor().await?;
+
         if rumor
             .players
             .get(player_id)
@@ -277,6 +241,7 @@ impl Debug {
             .npc_passwords
             .get(user)
             .is_some_and(|credentials| credentials.password == password);
+
         if !valid {
             rumor
                 .players
@@ -284,6 +249,7 @@ impl Debug {
                 .or_default()
                 .login_attempts += 1;
             self.restore_rumor(&rumor).await?;
+
             return Ok(Err(DebugFailure::IncorrectPassword));
         }
 
@@ -291,6 +257,7 @@ impl Debug {
             .npc_passwords
             .get_mut(user)
             .expect("valid credentials exist");
+
         if credentials
             .player_id
             .as_deref()
@@ -298,6 +265,7 @@ impl Debug {
         {
             return Ok(Err(DebugFailure::CredentialsInUse));
         }
+
         credentials.player_id = Some(player_id.to_owned());
         self.restore_rumor(&rumor).await?;
 
@@ -309,7 +277,7 @@ impl Debug {
         computer: ComputerId,
         path: &str,
     ) -> Result<Option<DebugLibraryState>> {
-        let Some(node) = self.files.lookup.file(computer, path, false).await? else {
+        let Some(node) = self.files.lookup.find_file(computer, path, false).await? else {
             return Ok(None);
         };
 
@@ -323,9 +291,8 @@ impl Debug {
             .await
     }
 
-    /// Inserts the seed-derived zero-day into a saved library, as `Library.GenerateZeroDayVulnerability` does.
     pub async fn unlock_debug_library(&self, computer: ComputerId, path: &str) -> Result<bool> {
-        let Some(node) = self.files.lookup.file(computer, path, false).await? else {
+        let Some(node) = self.files.lookup.find_file(computer, path, false).await? else {
             return Ok(false);
         };
         let Some(state) = self.debug_library(computer, path).await? else {
@@ -338,24 +305,27 @@ impl Debug {
         else {
             return Ok(false);
         };
-        let zero_day = state.zero_day();
+        let zero_day = state.generate_zero_day();
         let zone = crate::MemoryZone {
             address: zero_day.address.clone(),
             hide: false,
             weaknesses: vec![zero_day.vulnerability],
         };
-        if let Some(existing) = library
+
+        if let Some(existing_zone) = library
             .zones
             .iter_mut()
             .find(|zone| zone.address == zero_day.address)
         {
-            *existing = zone;
+            *existing_zone = zone;
         } else {
             library.zones.push(zone);
         }
-        let Some(id) = self.files.node_library(node.id).await? else {
+
+        let Some(id) = self.files.find_node_library(node.id).await? else {
             return Ok(false);
         };
+
         self.generator
             .libraries
             .replace_library_zones(id, &library)
@@ -406,7 +376,7 @@ impl Debug {
             return Ok(Err(DebugFailure::ScanPatchPresent));
         }
 
-        Ok(Ok(library.challenge()))
+        Ok(Ok(library.generate_challenge()))
     }
 
     pub async fn patch_debug_library(
@@ -421,7 +391,7 @@ impl Debug {
         let content = self
             .files
             .lookup
-            .file(computer, patch_path, true)
+            .find_file(computer, patch_path, true)
             .await?
             .and_then(|node| node.data().cloned());
         let Some(content) = content else {
@@ -432,8 +402,9 @@ impl Debug {
             return Ok(Err(DebugFailure::InvalidPatchFile));
         }
 
-        // `CodeComparer.IsCodeCorrect` ignores all whitespace and letter case.
-        if normalized_code(&content.content) != normalized_code(&library.challenge().correct_code) {
+        if normalize_code(&content.content)
+            != normalize_code(&library.generate_challenge().correct_code)
+        {
             return Ok(Err(DebugFailure::IncorrectPatch));
         }
 
@@ -472,8 +443,9 @@ impl Debug {
             return Ok(Err(DebugFailure::TestPatchPresent));
         }
 
-        if !error_lines_match(error_lines, &library.challenge().error_lines) {
+        if !error_lines_match(error_lines, &library.generate_challenge().error_lines) {
             let mut rumor = self.rumor().await?;
+
             rumor
                 .players
                 .entry(player_id.to_owned())
@@ -484,10 +456,10 @@ impl Debug {
             return Ok(Err(DebugFailure::IncorrectErrorLines));
         }
 
-        Ok(Ok(library.zero_day()))
+        Ok(Ok(library.generate_zero_day()))
     }
 
-    pub async fn debug_library_payload(
+    pub async fn create_debug_library_payload(
         &self,
         computer: ComputerId,
         library_path: &str,
@@ -507,7 +479,7 @@ impl Debug {
             return fail(DebugFailure::PatchPresent);
         }
 
-        let zero_day = library.zero_day();
+        let zero_day = library.generate_zero_day();
 
         if zero_day.address != mem_zone {
             return fail(DebugFailure::NoVulnerability);
@@ -518,7 +490,12 @@ impl Debug {
         } else {
             path_file.to_owned()
         };
-        let Some(file) = self.files.lookup.file(computer, &file_path, true).await? else {
+        let Some(file) = self
+            .files
+            .lookup
+            .find_file(computer, &file_path, true)
+            .await?
+        else {
             return fail(DebugFailure::UnreachableResource(file_path));
         };
         let Some(file_type) = file.data().map(|data| data.kind) else {
@@ -528,7 +505,7 @@ impl Debug {
         let mut objects = Vec::new();
 
         for object in &zero_day.objects {
-            let user = self.payload_user(computer, &object.access).await?;
+            let user = self.resolve_payload_user(computer, &object.access).await?;
 
             match object.kind {
                 ZeroDayObjectKind::Computer => {
@@ -567,8 +544,7 @@ impl Debug {
     }
 }
 
-impl Debug {
-    /// Publishes credentials through `ZeroDaySystem.AddOfferCreds`; the returned text is the game's value.
+impl DebugService {
     pub async fn add_offer_creds(
         &self,
         player_id: &str,
@@ -578,19 +554,23 @@ impl Debug {
         password: &str,
     ) -> Result<String> {
         if !is_rumor_time(self.world.time_seconds()) {
-            return Ok(SALE_CLOSED.to_owned());
+            return Ok(SALE_UNAVAILABLE.to_owned());
         }
 
         let mut rumor = self.rumor().await?;
+
         if rumor.offers.contains_key(player_id) {
             return Ok(ONE_OFFER_PER_PLAYER.to_owned());
         }
+
         let Some(credentials) = rumor.npc_passwords.get(user) else {
             return Ok(INCORRECT_OFFER_CREDENTIALS.to_owned());
         };
+
         if credentials.password != password {
             return Ok(INCORRECT_OFFER_CREDENTIALS.to_owned());
         }
+
         if credentials.player_id.is_some() {
             return Ok(USED_OFFER_CREDENTIALS.to_owned());
         }
@@ -611,13 +591,13 @@ impl Debug {
         Ok(String::new())
     }
 
-    /// Returns the cheapest unused offer, retaining insertion order for equal prices.
-    pub async fn get_best_offer_creds(&self) -> Result<Option<DebugOffer>> {
+    pub async fn best_offer_creds(&self) -> Result<Option<DebugOffer>> {
         if !is_rumor_time(self.world.time_seconds()) {
             return Ok(None);
         }
 
         let rumor = self.rumor().await?;
+
         Ok(rumor
             .offers
             .values()
@@ -632,7 +612,6 @@ impl Debug {
             .cloned())
     }
 
-    /// Pays the player's bank, credits the seller, then binds and marks the offer (`BuyOfferCreds`).
     pub async fn buy_offer_creds(
         &self,
         seller: &str,
@@ -641,18 +620,21 @@ impl Debug {
     ) -> Result<DebugPurchase> {
         let mut rumor = self.rumor().await?;
         let Some(offer) = rumor.offers.get(seller) else {
-            return Ok(DebugPurchase::Refused(OFFER_NOT_AVAILABLE.to_owned()));
+            return Ok(DebugPurchase::Refusal(OFFER_UNAVAILABLE.to_owned()));
         };
+
         if !is_rumor_time(self.world.time_seconds()) || offer.purchased || offer.price != price {
-            return Ok(DebugPurchase::Refused(OFFER_NOT_AVAILABLE.to_owned()));
+            return Ok(DebugPurchase::Refusal(OFFER_UNAVAILABLE.to_owned()));
         }
+
         if rumor
             .npc_passwords
             .get(&offer.user)
             .is_none_or(|credentials| credentials.player_id.is_some())
         {
-            return Ok(DebugPurchase::Refused(CREDENTIALS_IN_USE.to_owned()));
+            return Ok(DebugPurchase::Refusal(CREDENTIALS_IN_USE.to_owned()));
         }
+
         let offer = offer.clone();
 
         if let Err(failure) = self
@@ -660,7 +642,7 @@ impl Debug {
             .pay_purchase(price, "Debug Tools Credentials", false)
             .await?
         {
-            return Ok(DebugPurchase::Refused(purchase_text(failure)));
+            return Ok(DebugPurchase::Refusal(format_purchase_failure(failure)));
         }
 
         if let Some(mut bank) = self.bank.bank(&offer.bank).await? {
@@ -673,6 +655,7 @@ impl Debug {
             self.bank.save_bank(&bank).await?;
             self.bank.save_bank_transactions(&bank).await?;
         }
+
         rumor
             .npc_passwords
             .get_mut(&offer.user)
@@ -685,7 +668,7 @@ impl Debug {
             .purchased = true;
         self.restore_rumor(&rumor).await?;
 
-        Ok(DebugPurchase::Purchased(offer))
+        Ok(DebugPurchase::Purchase(offer))
     }
 
     #[must_use]
@@ -693,7 +676,7 @@ impl Debug {
         format!("player:{}", self.world.player().0)
     }
 
-    pub async fn payload_user(&self, computer: ComputerId, choice: &str) -> Result<String> {
+    pub async fn resolve_payload_user(&self, computer: ComputerId, choice: &str) -> Result<String> {
         if let Some(user) = fixed_payload_user(choice) {
             return Ok(user.to_owned());
         }
@@ -701,14 +684,13 @@ impl Debug {
         Ok(self
             .computers
             .users
-            .normal_user(computer)
+            .find_normal_user(computer)
             .await?
             .unwrap_or_else(|| ROOT_USER.to_owned()))
     }
 }
 
-/// A world service with only its declared dependencies.
-pub struct Debug {
+pub struct DebugService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) rows: std::rc::Rc<crate::storage::DebugRepository>,
     pub(crate) computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
@@ -717,10 +699,10 @@ pub struct Debug {
     pub(crate) npcs: greyhack_world_modules::Dep<greyhack_world_npcs::NpcService>,
     pub(crate) npcs_mail: greyhack_world_modules::Dep<greyhack_world_npcs::Mail>,
     pub(crate) bank: greyhack_world_modules::Dep<greyhack_world_economy::Bank>,
-    pub(crate) generator: greyhack_world_modules::Dep<crate::Generator>,
+    pub(crate) generator: greyhack_world_modules::Dep<crate::LibraryFileService>,
 }
 
-impl Debug {
+impl DebugService {
     #[expect(
         clippy::too_many_arguments,
         reason = "The service receives its independent repositories and domain dependencies from the module root"
@@ -734,7 +716,7 @@ impl Debug {
         npcs: greyhack_world_modules::Dep<greyhack_world_npcs::NpcService>,
         npcs_mail: greyhack_world_modules::Dep<greyhack_world_npcs::Mail>,
         bank: greyhack_world_modules::Dep<greyhack_world_economy::Bank>,
-        generator: greyhack_world_modules::Dep<crate::Generator>,
+        generator: greyhack_world_modules::Dep<crate::LibraryFileService>,
     ) -> Self {
         Self {
             world: world.clone(),
@@ -750,11 +732,11 @@ impl Debug {
     }
 }
 
-fn game_text(key: &str) -> String {
+fn read_game_text(key: &str) -> String {
     GameTextTable::english().get(key).unwrap_or(key).to_owned()
 }
 
-fn purchase_text(failure: PurchaseFailure) -> String {
+fn format_purchase_failure(failure: PurchaseFailure) -> String {
     match failure {
         PurchaseFailure::NoBankAccount => {
             "You must register a bank account in order to buy".to_owned()

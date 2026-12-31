@@ -1,21 +1,39 @@
-//! Executes and debugs GreyScript programs. [`Runtime`] runs one launch at a time with [`Host`] resources and
-//! [`Controller`] commands. [`EditorHost`] connects editors through duplex runtime, io, and documents protocols.
-
+#[cfg(feature = "program")]
 mod breakpoints;
+#[cfg(feature = "program")]
 mod editor;
+#[cfg(feature = "program")]
 mod program;
 pub mod protocol;
+#[cfg(feature = "program")]
 mod runtime;
+#[cfg(all(feature = "program", not(target_family = "wasm")))]
+mod runtime_program;
+#[cfg(feature = "program")]
 mod uri;
+#[cfg(feature = "program")]
 mod world;
+#[allow(
+    clippy::all,
+    clippy::pedantic,
+    clippy::nursery,
+    reason = "the modules of `typeport generate`, from typeport.toml"
+)]
+#[rustfmt::skip]
+mod bindings {
+    pub mod runtime_provider;
+}
 
-pub use editor::EditorHost;
+#[cfg(feature = "program")]
+pub use editor::{EditorHost, SetupError};
+#[cfg(feature = "program")]
 pub use program::PLAYER_USER;
-pub use runtime::{Controller, Host, Io, Runtime, Yielder};
+#[cfg(feature = "program")]
+pub use runtime::{Controller, Host, Runtime, Yielder};
+#[cfg(all(feature = "program", not(target_family = "wasm")))]
+pub use runtime_program::{RuntimeProgram, RuntimeServiceContainer};
 #[cfg(not(target_family = "wasm"))]
-pub use world::machine::{
-    DEFAULT_IDLE_TIMEOUT, DEFAULT_PORT, ServerCommand, SharedWorld, SharedWorldFailure,
-};
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "program")]
 pub use world::tcp::connect_over_tcp;
+#[cfg(feature = "program")]
 pub use world::{LaunchWorld, WorldFactory, WorldFuture};

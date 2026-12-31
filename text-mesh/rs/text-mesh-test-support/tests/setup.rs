@@ -1,6 +1,4 @@
-//! The exported setup gives every font `setup.json` names, with its atlases.
-
-use support::setup::names;
+use support::setup::collect_font_names;
 
 use crate::support;
 
@@ -8,7 +6,7 @@ use crate::support;
 fn should_export_every_font_of_the_setup() {
     let setup = text_mesh_test_support::setup();
 
-    let names = names(&setup.fonts);
+    let names = collect_font_names(&setup.fonts);
 
     assert_eq!(
         names,
@@ -24,7 +22,7 @@ fn should_export_every_font_of_the_setup() {
 fn should_export_every_fonts_atlases() {
     let setup = text_mesh_test_support::setup();
 
-    let missing: Vec<String> = setup
+    let missing_files: Vec<String> = setup
         .fonts
         .fonts
         .iter()
@@ -41,7 +39,7 @@ fn should_export_every_fonts_atlases() {
         })
         .collect();
 
-    assert!(missing.is_empty(), "{missing:?}");
+    assert!(missing_files.is_empty(), "{missing_files:?}");
 }
 
 #[test]

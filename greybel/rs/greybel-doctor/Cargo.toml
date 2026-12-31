@@ -1,0 +1,59 @@
+[package]
+name = "greybel-doctor"
+description = "Checks Greybel's programs, toolchains, daemon, Grey Hack setup and message hook, and applies their fixes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+autotests = false
+
+[lib]
+doctest = false
+
+[dependencies]
+clap = { workspace = true, optional = true }
+duplex-core.workspace = true
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel = { workspace = true, features = ["handler"] }
+duplex-client-driver-worker = { workspace = true, features = ["child"] }
+duplex-provider-driver-worker = { workspace = true, features = ["child"] }
+duplex-tokio.workspace = true
+greybel-daemon-client.workspace = true
+greybel-daemon-server = { workspace = true, features = ["protocol", "launch"] }
+greybel-data-manager.workspace = true
+greybel-endpoints.workspace = true
+greybel-toolchain.workspace = true
+greyhack-message-hook-client.workspace = true
+greyhack-setup.workspace = true
+self-replace.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "macros"] }
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typecast-json.workspace = true
+typedef-core.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
+
+[features]
+program = ["dep:clap"]
+
+[dev-dependencies]
+flate2.workspace = true
+greybel-test-support = { workspace = true, features = ["examples", "message-hook"] }
+sha2 = { workspace = true, features = ["std"] }
+tar.workspace = true
+zip = { workspace = true, features = ["deflate"] }
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

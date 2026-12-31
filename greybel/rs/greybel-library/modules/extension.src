@@ -1,0 +1,658 @@
+// Shared terminal-extension channel for greybel:util, greybel:scene and greybel:terminal. The program's one Extension
+// queues commands within Grey Hack's terminal update limit, sends requests, reads snapshots and dispatches events.
+#import codec from "greybel:termbase/terminal-extension"
+
+const { decode_response, encode_hello, encode_begin, encode_image_offset, encode_set_snapshot_sections } = codec
+const { MINOR, COMMAND_NAMES, TRANSACTION_COMMANDS, Key, SnapshotSection } = codec
+
+const PREFIX = char(27) + "]gb;"
+const SUFFIX = char(7)
+// Wraps a user_input request in zero-size text: terminals without the extension show only the following prompt.
+const PROMPT_START = "<size=0>"
+const PROMPT_END = "</size>"
+const VERSION = 1
+// Command-line characters per terminal update; below Grey Hack's 160,000 limit, reserving capacity for program text.
+const UPDATE_LIMIT = 140000
+const FAILURE_LIMIT = 16
+const NEW_LINE = char(10)
+// The snapshot sections by the names greybel.enable_snapshot_sections takes, in SnapshotSection order.
+const SECTION_NAMES = ["terminal", "input", "stats"]
+const SECTIONS = {"terminal": SnapshotSection.Terminal, "input": SnapshotSection.Input, "stats": SnapshotSection.Stats}
+
+// Built-ins captured before greybel.init replaces them.
+const native_print = @print
+const native_poll_input = @poll_input
+const native_user_input = @user_input
+const native_clear_screen = @clear_screen
+const native_wait = @wait
+
+// The open transaction of greybel:util, whose drawing commands the queue counts.
+type OpenTransaction
+	id: number
+	count: number
+end type
+
+// Maps snapshot key codes to poll_input text, such as "UpArrow" for key 5.
+const KEY_TEXTS = {}
+for entry in Key
+	KEY_TEXTS[entry.value] = entry.key
+end for
+
+// Converts a snapshot key code to poll_input text: named keys below 32, otherwise the corresponding character.
+key_text = (code: number) => code < 32 ? KEY_TEXTS[code] : char(code)
+
+// The failed command of variant index `kind`.
+export create_failure = (kind: number) => {"kind": COMMAND_NAMES.hasIndex(kind) ? COMMAND_NAMES[kind] : str(kind)}
+
+// Uncompressed command line: header (minor, sequence number, compression 0, count), encoded command numbers, then
+// buffer strings. Printed lines are numbered from 1 after each Hello; 0 is a request line, which the terminal doesn't
+// check.
+export create_line = (sequence: number, commands: list<string>, buffer: list<string>) => PREFIX + MINOR + "," + sequence + ",0," + commands.len + "|" + commands.join(",") + "|" + buffer.join("") + SUFFIX
+
+// Decodes a response line containing exactly one response; returns null for any other line.
+decode_line = function(input: string)
+	responses = decode_response(input[PREFIX.len : -1])
+	if responses == null or responses.len != 1 then return null
+	return responses[0]
+end function
+
+// The callbacks of greybel.on.
+export class EventEmitter
+	// By event name; an event without callbacks has no entry.
+	listeners = {} as map<string, list<function>>
+
+	on(name: string, callback: function): null
+		if not self.listeners.hasIndex(name) then self.listeners[name] = []
+		self.listeners[name].push(@callback)
+	end function
+
+	off(name: string, callback: function): null
+		if not self.listeners.hasIndex(name) then return
+		callbacks = self.listeners[name]
+		index = callbacks.indexOf(@callback)
+		if index != null then callbacks.remove(index)
+		if callbacks.len == 0 then self.listeners.remove(name)
+	end function
+
+	// Calls the callbacks of event `name` with `event`.
+	emit(name: string, event: map): null
+		if not self.listeners.hasIndex(name) then return
+		for callback in self.listeners[name][:]
+			callback(event)
+		end for
+	end function
+end class
+
+// The commands waiting for greybel.flush.
+export class CommandQueue
+	// The numbers of each queued command, separated by commas.
+	commands = [] as list<string>
+	// The strings of each queued command.
+	buffer = [] as list<string>
+	// Characters of the queued commands' numbers and strings, with one separator each.
+	length = 0
+	transaction = null as OpenTransaction|null
+	// The sequence number of the next printed command line; each Hello starts it at 1 again, so the terminal can count
+	// the lines that never arrive.
+	sequence = 1
+
+	// Adds an encoded command. While a transaction is open, drawing commands count toward its Commit.
+	add(command: TermbaseValue): null
+		self.commands.push(command[0])
+		self.buffer.push(command[1])
+		self.length += command[0].len + command[1].len + 1
+		if self.transaction == null then return
+		numbers = command[0]
+		comma = numbers.indexOf(",")
+		variant = (comma == null ? numbers : numbers[:comma]).to_int
+		if TRANSACTION_COMMANDS.hasIndex(variant) then self.transaction.count += 1
+	end function
+
+	// Empties the queue into lines of at most UPDATE_LIMIT characters. Commands are never split; an oversized command
+	// gets its own line.
+	take_lines(): list<string>
+		commands = self.commands
+		if commands.len == 0 then return []
+		buffer = self.buffer
+		length = self.length
+		self.commands = []
+		self.buffer = []
+		self.length = 0
+		if length <= UPDATE_LIMIT then return [self.create_batch_line(commands, buffer)]
+		lines = []
+		start = 0
+		length = 0
+		for i in commands.indexes
+			command_length = commands[i].len + buffer[i].len + 1
+			if length + command_length > UPDATE_LIMIT and i > start then
+				lines.push(self.create_batch_line(commands[start:i], buffer[start:i]))
+				start = i
+				length = 0
+			end if
+			length += command_length
+		end for
+		lines.push(self.create_batch_line(commands[start:], buffer[start:]))
+		return lines
+	end function
+
+	// The caller must print the line with this sequence number.
+	take_sequence(): number
+		self.sequence += 1
+		return self.sequence - 1
+	end function
+
+	// In a transaction, prefixes every line with Begin so dropped earlier lines cannot produce drawing commands outside
+	// the transaction.
+	create_batch_line(commands: list<string>, buffer: list<string>): string
+		if self.transaction == null then return create_line(self.take_sequence, commands, buffer)
+		begin = encode_begin(self.transaction.id)
+		return create_line(self.take_sequence, [begin[0]] + commands, [begin[1]] + buffer)
+	end function
+
+	// Replaces an upload line's sequence number 0 with the next sequence number.
+	number_line(line: string): string
+		minor_end = line.indexOf(",")
+		return line[:minor_end + 1] + self.take_sequence + line[line.indexOf(",", minor_end):]
+	end function
+end class
+
+// Grey Hack sends prints together at a wait or at most every 0.2 s, dropping the oldest characters past 160,000.
+// Waits before a line would exceed UPDATE_LIMIT with earlier output, preventing command truncation during image uploads.
+export class UpdateBudget
+	// Characters printed since the last wait; Grey Hack may combine them with the next line in one update.
+	length = 0
+	print_time = 0
+	events = null as EventEmitter
+
+	constructor(events: EventEmitter)
+		self.events = events
+	end function
+
+	// Emits "wait" when a print requires a wait.
+	print(line: string, replace_text: number = 0): null
+		if time - self.print_time >= 0.2 then self.length = 0
+		if self.length > 0 and self.length + line.len > UPDATE_LIMIT then
+			characters = self.length
+			self.wait(0.01)
+			self.events.emit("wait", {"characters": characters, "seconds": 0.01})
+		end if
+		native_print(line, replace_text)
+		self.length += line.len
+		self.print_time = time
+	end function
+
+	// Waiting flushes pending Grey Hack output, so the next update starts empty.
+	wait(seconds: number): null
+		native_wait(seconds)
+		self.length = 0
+	end function
+end class
+
+// A key press of a snapshot that poll_input or greybel.key_history didn't return yet.
+type KeyHistoryEntry
+	// As poll_input returns it, such as "w" or "LeftArrow".
+	key: string
+	// Milliseconds between the press and the snapshot that carried it. In Grey Hack the snapshot reaches the program up
+	// to about 250 ms later, which this doesn't include.
+	age: number
+end type
+
+// Handles terminal requests such as Hello and Size, and allocates request and transaction ids.
+export class Requests
+	count = 0
+	extension = null as Extension
+
+	constructor(extension: Extension)
+		self.extension = extension
+	end function
+
+	next_id(): number
+		self.count += 1
+		return self.count
+	end function
+
+	// Sends `command` in a user_input request line. An extended terminal responds immediately without showing it;
+	// a vanilla terminal shows `text`, returns the player's input, and this returns null. If a just-written snapshot
+	// becomes the prompt input, reads it and resends; the terminal responds without running the request twice, but
+	// both of its responses can arrive, so a response to another request is skipped. `kind` is the expected
+	// response kind, such as "size", and `request` the id the command carries, 0 for none.
+	send(command: TermbaseValue, kind: string, text: string = "", any_key: number = 0, request: number = 0): Response|null
+		self.extension.flush
+		prompt = PROMPT_START + create_line(0, [command[0]], [command[1]]) + PROMPT_END + text
+		while true
+			input = native_user_input(prompt, 0, any_key)
+			if input.indexOf(PREFIX) != 0 then return null
+			response = decode_line(input)
+			if response == null or response.kind == "error" then return response
+			if response.kind == kind and (request == 0 or self.read_request(response) == request) then return response
+			if response.kind == "snapshot" then self.extension.snapshots.read(response)
+		end while
+	end function
+
+	// The request id in a response: a size's request id or a transaction's id; 0 for other responses.
+	read_request(response: Response): number
+		if response.kind == "size" then return response.request
+		if response.kind == "transaction" then return response.result.transaction
+		return 0
+	end function
+end class
+
+// Snapshots after greybel.init returns 1. From Hello onward, the terminal writes one to program input whenever keys,
+// layout, failures or transactions change; poll_input reads the newest. Per-terminal entry ids increase, so entries
+// past the last id read are new. A snapshot carries the sections that are on; the others are null.
+export class Snapshots
+	is_active = 0
+	// The newest snapshot.
+	snapshot = null as SnapshotResponse|null
+	// Input line of the newest snapshot; poll_input returns it until the next snapshot.
+	line = ""
+	// Grows with every snapshot read.
+	read_count = 0
+	read_time = 0
+	press_id = 0
+	failure_id = 0
+	transaction_id = 0
+	// Key presses not returned by poll_input or greybel.key_history yet.
+	presses = [] as list<KeyHistoryEntry>
+	// Presses that expired unread because the program did not read for over a second.
+	missed_press_count = 0
+	failure_count = 0
+	// The newest failed commands, at most FAILURE_LIMIT.
+	failures = [] as list<map<string, string>>
+	// Transaction results from snapshots, keyed by transaction id.
+	transaction_results = {} as map<number, map>
+	// 1 for each section that is on, by name; Hello turns every section on, and the program's choice is sent again.
+	sections = {"terminal": 1, "input": 1, "stats": 1} as map<string, number>
+	// The input and stats sections turned on again: the entries of the next snapshot that carries them count as read.
+	is_input_restart = 0
+	is_stats_restart = 0
+	extension = null as Extension
+
+	constructor(extension: Extension)
+		self.extension = extension
+	end function
+
+	// Starts from the first Hello response; its entries predate the program and are marked as read.
+	start(snapshot: SnapshotResponse): null
+		self.is_active = 1
+		self.snapshot = snapshot
+		self.read_time = time
+		self.skip_presses(snapshot)
+		self.skip_results(snapshot)
+		self.restore_sections
+	end function
+
+	skip_presses(snapshot: SnapshotResponse): null
+		if snapshot.input == null then return
+		for press in snapshot.input.key_history.presses
+			self.press_id = press.id
+		end for
+	end function
+
+	skip_results(snapshot: SnapshotResponse): null
+		if snapshot.stats == null then return
+		for failure in snapshot.stats.failures.failures
+			self.failure_id = failure.id
+		end for
+		for result in snapshot.stats.transactions.results
+			self.transaction_id = result.transaction
+		end for
+	end function
+
+	// Reads the newest snapshot of the program's input.
+	update(): null
+		if not self.is_active then return
+		poll_start = time
+		input = native_poll_input
+		if input == self.line or input.indexOf(PREFIX) != 0 then return
+		self.line = input
+		response = decode_line(input)
+		if response?.kind != "snapshot" then return
+		self.read(response)
+		// Include snapshot delivery in the release delay.
+		self.read_time = poll_start
+	end function
+
+	// Takes the presses, failures and transaction results past the ids read before.
+	read(snapshot: SnapshotResponse): null
+		self.snapshot = snapshot
+		self.read_time = time
+		self.read_count += 1
+		if snapshot.input != null then
+			if self.is_input_restart then self.skip_presses(snapshot)
+			self.is_input_restart = 0
+			for press in snapshot.input.key_history.presses
+				if press.id <= self.press_id then continue
+				if self.press_id > 0 and press.id > self.press_id + 1 then self.missed_press_count += press.id - self.press_id - 1
+				self.press_id = press.id
+				self.presses.push({"key": key_text(press.key), "age": snapshot.time - press.time})
+			end for
+		end if
+		if snapshot.stats == null then return
+		if self.is_stats_restart then self.skip_results(snapshot)
+		self.is_stats_restart = 0
+		for failure in snapshot.stats.failures.failures
+			if failure.id <= self.failure_id then continue
+			self.failure_count += failure.id - self.failure_id
+			self.failure_id = failure.id
+			self.failures.push(create_failure(failure.kind))
+		end for
+		while self.failures.len > FAILURE_LIMIT
+			self.failures.pull
+		end while
+		for result in snapshot.stats.transactions.results
+			if result.transaction <= self.transaction_id then continue
+			self.transaction_id = result.transaction
+			self.transaction_results[result.transaction] = result
+		end for
+	end function
+
+	// Turns the named sections on (`is_on` 1) or off and sends the sections that are on when they changed. An unknown
+	// name exits with an error.
+	set_sections(names: list<string>, is_on: number): null
+		for name in names
+			if not SECTIONS.hasIndex(name) then exit("Runtime error: unknown snapshot section " + name + "; the sections are terminal, input and stats")
+		end for
+		has_changes = 0
+		for name in names
+			if self.sections[name] == is_on then continue
+			has_changes = 1
+			self.sections[name] = is_on
+			if is_on and name == "input" then self.is_input_restart = 1
+			if is_on and name == "stats" then self.is_stats_restart = 1
+		end for
+		if has_changes then self.send_sections
+	end function
+
+	// Sends SetSnapshotSections with the sections that are on; without the extension, sends nothing.
+	send_sections(): null
+		if not self.extension.is_active then return
+		sections = []
+		for name in SECTION_NAMES
+			if self.sections[name] then sections.push(SECTIONS[name])
+		end for
+		self.extension.send(encode_set_snapshot_sections(sections))
+	end function
+
+	// After Hello, which turns every section on, sends the sections again when any is off.
+	restore_sections(): null
+		for name in SECTION_NAMES
+			if not self.sections[name] then return self.send_sections
+		end for
+	end function
+
+	// Exits with an error when section `name` is off.
+	require(name: string): null
+		if not self.sections[name] then exit("Runtime error: snapshot section " + name + " is disabled")
+	end function
+
+	poll_key(): string
+		self.require("input")
+		self.update
+		input = self.snapshot?.input
+		keys = []
+		for key_code in input?.repeat_keys ?? input?.active_keys ?? []
+			keys.push(key_text(key_code))
+		end for
+		if self.presses.len > 0 then
+			key = self.presses.pull.key
+			// A terminal without key releases sends a press for each repeat: one read covers the queued repeats.
+			if input?.repeat_keys != null and keys.indexOf(key) != null then
+				presses = [] as list<KeyHistoryEntry>
+				for press in self.presses
+					if press.key != key then presses.push(press)
+				end for
+				self.presses = presses
+			end if
+			return key
+		end if
+		return keys.len > 0 ? keys[-1] : ""
+	end function
+
+	// poll_input can deliver a snapshot after one of its inferred key release times.
+	read_active_keys(): list<string>
+		self.require("input")
+		self.update
+		elapsed = (time - self.read_time) * 1000
+		keys = []
+		for key in self.snapshot?.input?.active_keys ?? []
+			if self.is_released(key, elapsed) then continue
+			keys.push(key_text(key))
+		end for
+		return keys
+	end function
+
+	// `elapsed` is in milliseconds.
+	is_released(key: number, elapsed: number): number
+		for release in self.snapshot.input.releases ?? []
+			if release.key != key then continue
+			delay = release.time - self.snapshot.time
+			// Snapshot times wrap at 2^32 milliseconds.
+			if delay < 0 then delay += 4294967296
+			return delay <= elapsed
+		end for
+		return 0
+	end function
+
+	// Consumes unread presses, oldest first.
+	take_presses(): list<KeyHistoryEntry>
+		self.require("input")
+		self.update
+		presses = self.presses
+		self.presses = []
+		return presses
+	end function
+
+	// Runs user_input without a request. The terminal stops snapshots during the prompt; Hello restarts them afterwards.
+	user_input(message: string = "", is_password: number = 0, any_key: number = 0): string
+		input = native_user_input(message, is_password, any_key)
+		while input.indexOf(PREFIX) == 0
+			response = decode_line(input)
+			if response?.kind == "snapshot" then self.read(response)
+			input = native_user_input(message, is_password, any_key)
+		end while
+		self.line = ""
+		response = self.extension.send_hello("", 0)
+		if response?.kind == "snapshot" then self.read(response)
+		self.restore_sections
+		return input
+	end function
+end class
+
+// Program terminal extension: command handling plus object and image ids.
+export class Extension
+	// The terminal's extension version: null before init, 0 without the extension.
+	version = null as number|null
+	// Queued window and region change counts. After either changes, size requests wait for window animation.
+	window_change = 0
+	region_change = 0
+	// Cached "window" and "text" sizes with their change counts and snapshot read count. term.size uses a cached size
+	// until a newer snapshot arrives.
+	sizes = {} as map<string, map>
+	// Last command-line print time; Grey Hack may delay it by up to 0.2 s.
+	command_time = -1
+	events = null as EventEmitter
+	queue = null as CommandQueue
+	budget = null as UpdateBudget
+	requests = null as Requests
+	snapshots = null as Snapshots
+	has_scene = 0
+	object_count = 0
+	// Destroyed object ids, reused before new ids.
+	free_objects = [] as list<number>
+	image_count = 0
+	// Image sizes by id, such as "64 × 32".
+	image_sizes = {} as map<number, string>
+
+	constructor()
+		self.events = EventEmitter.create
+		self.queue = CommandQueue.create
+		self.budget = UpdateBudget.create(self.events)
+		self.requests = Requests.create(self)
+		self.snapshots = Snapshots.create(self)
+	end function
+
+	// The first call sends Hello as a user_input request; vanilla terminals show "Press any key to continue".
+	// Later calls return the cached result.
+	init(): number
+		if self.version == null then
+			response = self.send_hello("Press any key to continue", 1)
+			self.version = response?.kind == "snapshot" ? response.version : 0
+			if self.version > 0 then self.snapshots.start(response)
+		end if
+		return self.version > 0
+	end function
+
+	is_active(): number
+		return self.version != null and self.version > 0
+	end function
+
+	// Sends Hello, after which the terminal expects printed line 1 again.
+	send_hello(text: string, any_key: number): Response|null
+		response = self.requests.send(encode_hello(self.requests.next_id, VERSION), "snapshot", text, any_key)
+		self.queue.sequence = 1
+		return response
+	end function
+
+	flush(): null
+		if self.queue.length == 0 then return
+		for line in self.queue.take_lines
+			self.budget.print(line)
+		end for
+		self.command_time = time
+	end function
+
+	send(command: TermbaseValue): null
+		self.queue.add(command)
+		self.flush
+	end function
+
+	// Queues a window-size change; subsequent size requests wait for the window animation.
+	queue_layout(command: TermbaseValue): null
+		self.queue.add(command)
+		self.window_change += 1
+	end function
+
+	// Queues a potential region height change; the next text-size request waits for the window animation.
+	queue_region(command: TermbaseValue): null
+		self.queue.add(command)
+		self.region_change += 1
+	end function
+
+	print_text(text: any = "", replace_text: number = 0): null
+		self.flush
+		self.budget.print(str(text), replace_text)
+	end function
+
+	// clear_screen drops unsent Grey Hack output, so commands printed in the last 0.2 s are flushed before clearing.
+	clear_screen(): null
+		self.flush
+		if time - self.command_time < 0.2 then self.budget.wait(0.01)
+		native_clear_screen
+	end function
+
+	wait(seconds: number = 1): null
+		self.budget.wait(seconds)
+	end function
+
+	// Only one scene may exist; creating a second exits with an error.
+	create_scene(): null
+		if self.has_scene then exit("Runtime error: the terminal has a scene; destroy it before creating another")
+		self.has_scene = 1
+	end function
+
+	// Releasing a scene also releases its objects.
+	release_scene(): null
+		self.has_scene = 0
+		self.object_count = 0
+		self.free_objects = []
+	end function
+
+	create_object_id(): number
+		if self.free_objects.len > 0 then return self.free_objects.pop
+		self.object_count += 1
+		return self.object_count
+	end function
+
+	release_object_id(id: number): null
+		self.free_objects.push(id)
+	end function
+
+	// Returns the next unused image id.
+	create_image_id(size: string): number
+		self.image_count += 1
+		while self.image_sizes.hasIndex(self.image_count)
+			self.image_count += 1
+		end while
+		self.image_sizes[self.image_count] = size
+		return self.image_count
+	end function
+
+	// Takes the lowest `count` consecutive unused image ids and returns the first; `size` describes them.
+	allocate_image_ids(count: number, size: string): number
+		first = 1
+		i = 0
+		while i < count
+			if self.image_sizes.hasIndex(first + i) then
+				first += i + 1
+				i = 0
+			else
+				i += 1
+			end if
+		end while
+		id = first
+		while id < first + count
+			self.image_sizes[id] = size
+			id += 1
+		end while
+		return first
+	end function
+
+	release_image_id(id: number): null
+		self.image_sizes.remove(id)
+	end function
+
+	// Returns the contents of upload files, or the first missing path.
+	read_upload(files: list<string>): list<string>|string
+		computer = get_shell.host_computer
+		texts = []
+		for path in files
+			file = computer.File(path)
+			if file == null then return path
+			texts.push(file.get_content)
+		end for
+		return texts
+	end function
+
+	// Prints upload-file command lines in the open transaction, counts their commands toward it, and emits "upload"
+	// after each line. Before each, a line with ImageOffset moves the line's image ids, numbered from 0, to `first` up;
+	// the terminal applies it as it reads the lines, so it doesn't count.
+	print_upload(name: string, texts: list<string>, first: number): null
+		self.flush
+		parts = []
+		total = 0
+		for text in texts
+			lines = []
+			for line in text.split(NEW_LINE)
+				if line.indexOf(PREFIX) != 0 then continue
+				lines.push(line)
+				total += line.len
+			end for
+			parts.push(lines)
+		end for
+		offset = encode_image_offset(first)
+		progress = 0
+		for i in parts.indexes
+			for line in parts[i]
+				self.queue.transaction.count += line[PREFIX.len : line.indexOf("|")].split(",")[3].to_int
+				self.budget.print(self.queue.create_batch_line([offset[0]], [offset[1]]))
+				self.budget.print(self.queue.number_line(line))
+				progress += line.len
+				self.events.emit("upload", {"name": name, "part": i + 1, "part_count": parts.len, "progress": progress, "total": total})
+				self.flush
+			end for
+		end for
+	end function
+end class
+
+export extension = Extension.create

@@ -35,9 +35,15 @@ impl<'a> TextComponent<'a> {
 
     #[must_use]
     pub fn parse(&self, text: &str) -> Text {
+        self.inspect(text).text
+    }
+
+    #[must_use]
+    pub fn inspect(&self, text: &str) -> TextInspection {
         let characters = Preprocessor::run(text, self.assets);
         let mut state = TextState::new(*self);
         let mut runs = RunBuilder::default();
+        let mut issues = Vec::new();
         let mut index = 0;
 
         while index < characters.len() {
@@ -46,7 +52,19 @@ impl<'a> TextComponent<'a> {
             if character == '<'
                 && let Some(tag) = ScannedTag::scan(&characters, index + 1)
             {
-                match state.apply(&tag) {
+                let outcome = state.apply(&tag);
+
+                if let Some(size) = state.take_size_over_cap() {
+                    issues.push(TagIssue {
+                        tag: characters[index..=tag.end].iter().collect(),
+                        kind: TagIssueKind::SizeOverCap {
+                            size,
+                            cap: TextState::size_cap(),
+                        },
+                    });
+                }
+
+                match outcome {
                     Outcome::NoOutput => {
                         index = tag.end + 1;
                         continue;
@@ -74,7 +92,11 @@ impl<'a> TextComponent<'a> {
                         index = tag.end + 1;
                         continue;
                     }
-                    Outcome::Invalid => {}
+                    Outcome::Invalid => issues.push(TagIssue {
+                        tag: characters[index..=tag.end].iter().collect(),
+                        kind: TagIssueKind::Literal,
+                    }),
+                    Outcome::Literal => {}
                 }
             }
 
@@ -89,10 +111,31 @@ impl<'a> TextComponent<'a> {
             index += 1;
         }
 
-        Text {
-            runs: runs.finish(),
+        TextInspection {
+            text: Text {
+                runs: runs.finish(),
+            },
+            issues,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TextInspection {
+    pub text: Text,
+    pub issues: Vec<TagIssue>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TagIssue {
+    pub tag: String,
+    pub kind: TagIssueKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TagIssueKind {
+    Literal,
+    SizeOverCap { size: f32, cap: f32 },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -123,7 +166,32 @@ pub struct Text {
 
 impl Text {
     #[must_use]
-    pub fn plain(&self) -> String {
+    pub fn without_vertical_offsets(&self) -> Self {
+        let runs = self
+            .runs
+            .iter()
+            .cloned()
+            .map(|mut run| {
+                if let Run::Text { style, .. } | Run::Sprite { style, .. } = &mut run {
+                    style.vertical_offset = 0.0;
+                }
+
+                run
+            })
+            .collect();
+
+        Self { runs }
+    }
+
+    #[must_use]
+    pub fn has_vertical_offsets(&self) -> bool {
+        self.runs.iter().any(|run| {
+            matches!(run, Run::Text { style, .. } | Run::Sprite { style, .. } if style.vertical_offset != 0.0)
+        })
+    }
+
+    #[must_use]
+    pub fn to_plain_text(&self) -> String {
         self.runs
             .iter()
             .map(|run| match run {
@@ -192,20 +260,23 @@ impl CaseMapping {
         let category = get_general_category(character);
 
         match case {
-            Case::Upper if category == GeneralCategory::LowercaseLetter => {
-                (Self::single(character.to_uppercase(), character), false)
-            }
-            Case::Lower if category == GeneralCategory::UppercaseLetter => {
-                (Self::single(character.to_lowercase(), character), false)
-            }
-            Case::SmallCaps if category == GeneralCategory::LowercaseLetter => {
-                (Self::single(character.to_uppercase(), character), true)
-            }
+            Case::Upper if category == GeneralCategory::LowercaseLetter => (
+                Self::resolve_single_char(character.to_uppercase(), character),
+                false,
+            ),
+            Case::Lower if category == GeneralCategory::UppercaseLetter => (
+                Self::resolve_single_char(character.to_lowercase(), character),
+                false,
+            ),
+            Case::SmallCaps if category == GeneralCategory::LowercaseLetter => (
+                Self::resolve_single_char(character.to_uppercase(), character),
+                true,
+            ),
             _ => (character, false),
         }
     }
 
-    fn single(mut chars: impl Iterator<Item = char>, original: char) -> char {
+    fn resolve_single_char(mut chars: impl Iterator<Item = char>, original: char) -> char {
         match (chars.next(), chars.next()) {
             (Some(only), None) => only,
             _ => original,

@@ -1,13 +1,10 @@
+using System.Security.Cryptography;
+using System.Text;
 using GreyHackTestSupport.Game;
 using GreyHackTestSupport.Platform;
 
 namespace GreyHackTestSupport.Setup;
 
-/// <summary>
-/// Defines test-game plugins and their projects relative to <c>greybel/dotnet</c>. Each plugin is built with the
-/// BepInEx major's logging configuration, <c>Debug-BepInEx5</c> or <c>Debug-BepInEx6</c>, and installed as the
-/// clone's complete plugin set.
-/// </summary>
 internal static class PluginBuildTable
 {
     public static readonly PluginBuild TestSupport = new(
@@ -21,6 +18,34 @@ internal static class PluginBuildTable
         (PluginBuild.MessageHook, "greyhack-message-hook/src"),
         (TestSupport, "greyhack-test-support/plugin"),
     ];
+
+    private static readonly string BuildLockFolder = Path.Combine(
+        Repository.Target,
+        "tmp",
+        "greyhack-plugin-build"
+    );
+
+    private static readonly string[] SourceExtensions = [".cs", ".csproj", ".props", ".targets"];
+
+    /// <summary>Restart a game session when its .NET plugin sources change.</summary>
+    public static string ComputeSourceHash()
+    {
+        var files = Directory
+            .EnumerateFiles(Repository.Dotnet, "*", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(Repository.Dotnet, file).Replace('\\', '/'))
+            .Where(path =>
+                SourceExtensions.Contains(Path.GetExtension(path))
+                && !path.Split('/').Any(part => part is "bin" or "obj")
+            )
+            .Order(StringComparer.Ordinal);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (string path in files)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(path + "\n"));
+            hash.AppendData(File.ReadAllBytes(Path.Combine(Repository.Dotnet, path)));
+        }
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
 
     public static void Install(WorkFolder folder, GameLayout game, BepInExMajor major)
     {
@@ -37,9 +62,6 @@ internal static class PluginBuildTable
         }
     }
 
-    /// <summary>
-    /// Installs the message hook with greyhack-setup, and other plugins by copying the assembly and its symbols.
-    /// </summary>
     private static void Install(
         GameLayout game,
         PluginBuild plugin,
@@ -66,8 +88,12 @@ internal static class PluginBuildTable
         }
     }
 
+    /// <summary>
+    /// The game copies build the same projects, which share their intermediate folders, so one copy builds at a time.
+    /// </summary>
     private static void Build(string project, string configuration, string output)
     {
+        using WorkFolderLock buildLock = WorkFolderLock.Acquire(BuildLockFolder);
         ExternalProcess build = ExternalProcess.Run(
             "dotnet",
             "build",
@@ -80,9 +106,11 @@ internal static class PluginBuildTable
             output,
             project
         );
-        if (!build.Succeeded)
+        if (!build.IsSuccess)
         {
-            throw new TestSupportException($"dotnet build of {project} failed:\n{build.Output}");
+            throw new TestSupportException(
+                $"dotnet build of {project} failed:\n{build.Output}{build.Error}"
+            );
         }
     }
 }

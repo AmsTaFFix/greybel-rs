@@ -1,31 +1,31 @@
-//! Headless Grey Hack test utilities using the message-hook player and `greybel-runtime` to verify deployed builds
-//! and imports.
-
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::pin::{Pin, pin};
 use std::task::Poll;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_test_support::future::poll;
-use duplex_test_support::local::run_local;
-use greybel_documents_host_provider::protocol::Editor as DocumentsEditor;
-use greybel_io_web::protocol::Page;
+use duplex_channel::ChannelOptions;
+use duplex_client::Client;
+use duplex_provider::Provider;
+use greybel_documents_host_provider::protocol::provider::Editor as DocumentsEditor;
+use greybel_io_web::protocol::provider::Page;
 use greybel_runtime::Runtime;
-use greybel_test_support::file_editor::FileEditor;
-use greybel_test_support::game::{Game, RUN_TIME};
-use greybel_test_support::terminal::TerminalRecorder;
+use greybel_test_support::editor::files::FileEditor;
+use greybel_test_support::editor::terminal::TerminalRecorder;
+use greybel_test_support::future::poll;
+use greybel_test_support::game::headless::{Game, RUN_TIME};
+use greybel_test_support::local::run_local;
 
 use super::MAIN;
 use super::requests::EXTENSIONS;
 
-/// Client runtime protocol bindings used by editor-side game checks.
 mod runtime {
-    duplex_core::include_protocol!("$PROTOCOLS/runtime", major = 1, role = client);
+    pub use crate::bindings::runtime_client::*;
 }
 
-/// Starts headless Grey Hack and a player-capable plugin in `folder`, then invokes `test` with the game port.
-pub fn in_game<F: Future<Output = ()>>(folder: impl AsRef<Path>, test: impl FnOnce(u16) -> F) {
+pub fn run_game_test<F: Future<Output = ()>>(
+    folder: impl AsRef<Path>,
+    test: impl FnOnce(u16) -> F,
+) {
     run_local(async {
         let (game, client) = Game::start_with_player(folder).await;
 
@@ -34,16 +34,21 @@ pub fn in_game<F: Future<Output = ()>>(folder: impl AsRef<Path>, test: impl FnOn
     });
 }
 
-/// Runs `code` through `greybel-runtime` on the game at `port` and returns `(completed, printed_lines)`.
 pub async fn run_in_game(port: u16, code: &str) -> (bool, Vec<String>) {
-    let (editor_transport, runtime_transport, queue) = duplex_test_support::Memory::transports();
-    let mut serve: Pin<Box<dyn Future<Output = ()>>> =
-        Box::pin(Runtime::new(&runtime_transport).serve());
-    let editor: Channel<runtime::Editor, _> =
-        Channel::new(&editor_transport, ChannelOptions::default());
-    let page: Channel<Page, _> = Channel::new(&editor_transport, ChannelOptions::default());
-    let documents: Channel<DocumentsEditor, _> =
-        Channel::new(&editor_transport, ChannelOptions::default());
+    let (editor_transport, runtime_transport, queue) =
+        greybel_test_support::memory::Memory::create_transports();
+    let runtime = Runtime::new(&runtime_transport).expect("the runtime is set up");
+    let mut serve: Pin<Box<dyn Future<Output = ()>>> = Box::pin(runtime.serve());
+    let editor = Client::<runtime::Editor, _>::new(&editor_transport, ChannelOptions::default())
+        .connect()
+        .expect("the editor connects");
+    let page = Provider::<Page, _>::new(&editor_transport, ChannelOptions::default())
+        .listen()
+        .expect("the page listens");
+    let documents =
+        Provider::<DocumentsEditor, _>::new(&editor_transport, ChannelOptions::default())
+            .listen()
+            .expect("the documents' editor listens");
     let terminal = TerminalRecorder::serve(&page);
 
     FileEditor::serve(&documents, &[(MAIN, code)]);
@@ -62,6 +67,16 @@ pub async fn run_in_game(port: u16, code: &str) -> (bool, Vec<String>) {
             strict_mode: false,
             disabled_syntax: None,
             multiline_strings: None,
+            profile: None,
+            game_capture: None,
+            pausable: None,
+            gui_reads: None,
+            assets: None,
+            features: None,
+            pack: None,
+            streaming: None,
+            key_release_delay: None,
+            terminal_size: None,
         })
         .expect("the launch is sent");
     let mut launch = pin!(launch);
@@ -69,9 +84,9 @@ pub async fn run_in_game(port: u16, code: &str) -> (bool, Vec<String>) {
 
     while std::time::Instant::now() < deadline {
         if let Poll::Ready(exit) = poll(&mut launch) {
-            let printed = terminal.print_log.borrow().clone();
+            let print_log = terminal.print_log.borrow().clone();
 
-            return (exit == Ok(runtime::Exit::Completion), printed);
+            return (exit == Ok(runtime::Exit::Completion), print_log);
         }
 
         let _ = poll(&mut serve);

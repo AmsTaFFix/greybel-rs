@@ -25,7 +25,8 @@ impl ElementMetrics {
         let style = &element.style;
         let size = style.size;
         let base = element.style_font.unwrap_or(fonts.primary);
-        let (font_scale_multiplier, baseline_offset) = Self::script_offsets(fonts, element, base);
+        let (font_scale_multiplier, baseline_offset) =
+            Self::calculate_script_offsets(fonts, element, base);
 
         match element.kind {
             ElementKind::Sprite { .. } => {
@@ -82,7 +83,7 @@ impl ElementMetrics {
                     1.0
                 };
                 let size_scale = size * small_caps / face.point_size * face.scale;
-                let material = Self::material(fonts, base, font);
+                let material = Self::select_material(fonts, base, font);
 
                 Self {
                     character: element.unicode(),
@@ -107,7 +108,7 @@ impl ElementMetrics {
         }
     }
 
-    fn material(fonts: &FontSet, base: usize, font: usize) -> Option<SdfMaterial> {
+    fn select_material(fonts: &FontSet, base: usize, font: usize) -> Option<SdfMaterial> {
         let target = fonts.font(font).material;
 
         if font == fonts.primary || font == base {
@@ -120,7 +121,11 @@ impl ElementMetrics {
         }
     }
 
-    fn script_offsets(fonts: &FontSet, element: &SourceElement, base: usize) -> (f32, f32) {
+    fn calculate_script_offsets(
+        fonts: &FontSet,
+        element: &SourceElement,
+        base: usize,
+    ) -> (f32, f32) {
         let style = &element.style;
         let face = &fonts.font(base).face;
         let font_scale = style.size / face.point_size * face.scale;

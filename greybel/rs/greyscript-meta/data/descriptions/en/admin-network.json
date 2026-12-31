@@ -1,11 +1,11 @@
 {
   "$meta": {
-    "description": "An `adminNetwork` belongs to Greybel's interpreter, not to the game: `admin.network` returns one for a network's public address, in Greybel's simulated world only. Its methods change that network, including what the game only does from its websites, such as firing and hiring its NPCs. The `classID` used for this object is `\"adminNetwork\"`."
+    "description": "An `adminNetwork` belongs to Greybel's interpreter, not to the game: `admin.network` returns one for a network's public address, in Greybel's simulated world only. Its methods change that network, including what the game only does from its websites, such as firing and hiring its NPCs."
   },
   "computer": {
     "description": "Returns the `adminComputer` for the computer at `lanIp` in this network. The address isn't checked: the methods of an `adminComputer` whose computer doesn't exist fail as they would for any missing computer. A non-string `lanIp` raises `computer: Invalid arguments`. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "computer = network.computer(\"192.168.0.2\")",
       "print(computer.shell.host_computer.get_name)"
@@ -14,16 +14,16 @@
   "add_computer": {
     "description": "Adds a computer to this network and returns root access to it as a `computer`. Every key of `options` is optional: `name`, `lan_ip`, `root_password`, `users` (a map of user names to passwords), `services` (a list of service names such as `\"ssh\"`), `switch` (truthy to add a switch instead of a computer), and the mining hardware `cpuSpeed`, `cpuCores`, `ramModel` and `gpuHashrate`. An unknown service returns `\"Error: unknown service <name>\"`; other failures return an error `string`. Options that aren't a map, or keys of the wrong type, raise `add_computer: Invalid arguments`. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "computer = network.add_computer({\"name\": \"web\", \"lan_ip\": \"192.168.0.10\", \"root_password\": \"toor\", \"users\": {\"bob\": \"pass\"}, \"services\": [\"ssh\", \"ftp\"]})",
       "print(computer.get_name)"
     ]
   },
   "remove": {
-    "description": "Removes this network and its computers. The player's own network can't be removed. When the player rents the network, its price and address also leave the player's monthly rental charge, and the hired administrator's charge leaves the admin charge, as when the player deletes it on the network configuration. Returns `1` when it was removed, otherwise `0`. Returns `null` when called on anything but an `adminNetwork`.",
+    "description": "Removes this network and its computers. The player's own network can't be removed. When the player rents the network, its price and address are also removed from the player's monthly rental charge, and the hired administrator's charge is removed from the admin charge, as when the player deletes it on the network configuration. Returns `1` when it was removed, otherwise `0`. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "print(network.remove)"
     ]
@@ -31,7 +31,7 @@
   "set_net_speed": {
     "description": "Sets this network's connection speed to one of the internet provider's packs, `3`, `6`, `12`, `20` or `25`, as the player buys one on the provider's or the company's website. When the player rents the network, the player's monthly rental charge follows the pack's price, without charging the pack. Returns `1`, or `0` for any other speed. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "network.set_net_speed(25)",
       "print(get_router(\"82.110.42.17\").net_speed)"
@@ -40,7 +40,7 @@
   "fire_npc": {
     "description": "Fires the NPC `user` of this network, as the company's owner does on its employees website: they never log in again and their position opens. Returns `1`, or why they can't be fired as a `string`. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "print(network.fire_npc(\"smith\"))"
     ]
@@ -48,15 +48,15 @@
   "hire_npc": {
     "description": "Hires an NPC for `jobRole` onto a position a dead or fired NPC left, as the company's owner does on its hiring website. `jobRole` is the game's job name, such as `\"Technical_Support\"`. Returns `1`, or why nobody can be hired as a `string`: `\"There are no open positions in the company for <job>\"` when the network has no open position for that job. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "print(network.hire_npc(\"Technical_Support\"))"
     ]
   },
   "hire_admin": {
-    "description": "Hires an administrator for this network, a rented server's, as its owner does on the bank website: one of the people of a newly generated network, who intercepts every attack on the server while alive. The player pays the first month, $2500, from their bank account, without coupons, and the same amount is added to their monthly admin charge; an administrator who died or was fired is removed first, with their charge. Returns `1`, or why none can be hired as a `string`. Returns `null` when called on anything but an `adminNetwork`.",
+    "description": "Hires an administrator for this rented server network, as its owner does on the bank website. The administrator is a person from a newly generated network and intercepts every attack on the server while alive. The player pays the first month, $2500, from their bank account, without coupons, and the same amount is added to their monthly admin charge; an administrator who died or was fired is removed first, with their charge. Returns `1`, or why none can be hired as a `string`. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "print(network.hire_admin)"
     ]
@@ -64,7 +64,7 @@
   "fire_admin": {
     "description": "Fires the administrator this network hired with `hire_admin`, as its owner does on the bank website, taking $2500 off the player's monthly admin charge, which must exist. Returns `1`, or why none can be fired as a `string`. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "print(network.fire_admin)"
     ]
@@ -72,7 +72,7 @@
   "set_phone_alarm": {
     "description": "Changes the alarm on the smartphone belonging to the NPC account `user`, then applies the game's lateness schedule. `hour` must be from 0 through 23 and `minute` from 0 through 59. A nonzero `deleteAlarm` deletes the alarm. Returns the alarm configuration, including `lateStrikes` and `fired`, or the clock program's validation error. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "print(network.set_phone_alarm(\"smith\", 23, 30, 0))"
     ]
@@ -80,31 +80,31 @@
   "phone_alarm": {
     "description": "Returns the alarm configuration of the smartphone belonging to NPC account `user`. Reading it first completes a finished lateness, adds a strike, and fires the NPC on the third strike. An unmodified alarm displays the NPC's travel-to-work time. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "print(network.phone_alarm(\"smith\"))"
     ]
   },
   "report_library_update": {
-    "description": "Reports the newest library file named `library` as this network's update, as its administrator does when replying to the update-libraries mail. Each library file of that name in the network's computers and routers that is older than the newest is replaced by it, which the game does when it restores them, and computers made for the network after the report start with it. The administrator does not update when the guild that owns the company turned its Admin Restore off, and the reply is `\"Thanks for the warning, but I am not going to update them for now.\"`. Returns `1`, or `0` when the world has no library of that name. Returns `null` when called on anything but an `adminNetwork`.",
+    "description": "Reports the newest library file named `library` as this network's update, as its administrator does when replying to the update-libraries mail. Each library file of that name in the network's computers and routers that is older than the newest is replaced by it, which the game does when it restores them, and computers made for the network after the report start with it. Each computer applies a report once: a file replaced after it retains its library, also when another library is reported later. The administrator does not update when the guild that owns the company turned its Admin Restore off, and the reply is `\"Thanks for the warning, but I am not going to update them for now.\"`. Returns `1`, or `0` when the world has no library of that name. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "print(network.report_library_update(\"libssh.so\"))"
     ]
   },
   "set_company_shares": {
-    "description": "Sets the shares the bank account `bank_account` holds of this network's company, as buying them on the stock market does: the guild holding the account invests in the company with its first shares and stops with its last. No payment is made. The account owns the company while it holds more than half of its shares. Returns `1`. Arguments of the wrong type raise `set_company_shares: Invalid arguments`. Returns `null` when called on anything but an `adminNetwork`.",
+    "description": "Sets the shares the bank account `bank_account` owns in this network's company, as buying them on the stock market does: the guild that owns the account invests in the company with its first shares and stops with its last. No payment is made. The account controls the company when it owns more than half of the shares; fewer shares that end its control turn the guild's Admin Restore for the company back on. Returns `1`. Arguments of the wrong type raise `set_company_shares: Invalid arguments`. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "network.set_company_shares(user_bank_number, 100000)"
     ]
   },
   "hire_crown_shield": {
-    "description": "Hires CrownShield for the guild `guild` at this network, as the guild's owner does in the game's interface: every computer of the network restarts and the network is protected against overflow attacks, floods and its administrator's vehicle being located. The guild must hold the Crown. The price is not charged. Returns `1`, or why it can't be hired as a `string`. Returns `null` when called on anything but an `adminNetwork`.",
+    "description": "Hires CrownShield for the guild `guild` at this network, as the guild's owner does in the game's interface: every computer of the network restarts and the network is protected against overflow attacks, floods and its administrator's vehicle being located. The guild must own the Crown. The price is not charged. Returns `1`, or why it can't be hired as a `string`. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "print(network.hire_crown_shield(\"Owls\"))"
     ]
@@ -112,7 +112,7 @@
   "set_admin_restore": {
     "description": "Turns Admin Restore off (`enabled` is `0`) or on for this network's company as the guild `guild`, as its company management window does. The guild's bank account must be the company's majority owner, and a guild can have it off for as many companies as its Admin Restore perks and its level allow. While it is off, the company's administrator does not update libraries reported to it. Returns `1`, or why it can't be set as a `string`. Returns `null` when called on anything but an `adminNetwork`.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "network = admin.network(\"82.110.42.17\")",
       "print(network.set_admin_restore(\"Owls\", 0))"
     ]
@@ -120,7 +120,7 @@
   "unlock_debug_library": {
     "description": "Unlocks the saved zero-day zone into the library at `path` on `lanIp`, preserving its existing zones and weaknesses. Returns `1` when the library was updated and `0` when it cannot be found.",
     "example": [
-      "admin = get_greybel_util()",
+      "#import admin from \"greybel:admin\"",
       "print(admin.network(\"1.2.3.4\").unlock_debug_library(\"192.168.1.2\", \"/lib/aptclient.so\"))"
     ]
   }

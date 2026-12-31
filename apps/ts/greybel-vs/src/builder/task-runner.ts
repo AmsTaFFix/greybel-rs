@@ -2,46 +2,81 @@ import { EditorChannel as DocumentsChannel } from 'greybel-documents-host-provid
 import {
   type Build,
   type BuildResult,
+  type DeployProgress,
   EditorChannel,
   EditorRouter,
+  type HookVersionNotice,
   type Import,
   type Transform
 } from 'greybel-builder';
 
-import type { Launcher } from '../launcher';
-import { WorkspaceDocumentProvider } from '../workspace-document-provider';
+import { CancellationError } from 'vscode';
 
-class SilentEditor extends EditorRouter {}
+import { type JobControl, JobProgress } from '../jobs/job';
+import type { ProgramDispatcher } from '../daemon/dispatcher';
+import type { HookVersionWarning } from '../setup/hook-version-warning';
+import { WorkspaceDocumentProvider } from '../workspace/document-provider';
+
+class BuilderEditor extends EditorRouter {
+  readonly #warning: HookVersionWarning;
+  readonly #control: JobControl | undefined;
+
+  constructor(warning: HookVersionWarning, control: JobControl | undefined) {
+    super();
+    this.#warning = warning;
+    this.#control = control;
+  }
+
+  override handleHookVersionNotice(notice: HookVersionNotice): void {
+    this.#warning.show(notice);
+  }
+
+  override handleDeployProgress(progress: DeployProgress): void {
+    this.#control?.report(JobProgress.createFromDeploy(progress));
+  }
+}
 
 export class BuilderTaskRunner {
-  readonly #launcher: Launcher;
+  readonly #dispatcher: ProgramDispatcher;
+  readonly #warning: HookVersionWarning;
 
-  constructor(launcher: Launcher) {
-    this.#launcher = launcher;
+  constructor(dispatcher: ProgramDispatcher, warning: HookVersionWarning) {
+    this.#dispatcher = dispatcher;
+    this.#warning = warning;
   }
 
-  build(message: Build): Promise<BuildResult> {
-    return this.#run((builder) => builder.send(message));
+  /** Cancelling stops the builder, which makes the message hook dispose its build. */
+  build(message: Build, control?: JobControl): Promise<BuildResult> {
+    return this.#run((builder) => builder.send(message), control);
   }
 
-  import(message: Import): Promise<number> {
-    return this.#run((builder) => builder.send(message));
+  /** Cancelling stops the builder, which makes the message hook dispose its build. */
+  import(message: Import, control?: JobControl): Promise<number> {
+    return this.#run((builder) => builder.send(message), control);
   }
 
   transform(message: Transform): Promise<string> {
     return this.#run((builder) => builder.send(message));
   }
 
-  async #run<T>(task: (builder: EditorChannel) => Promise<T>): Promise<T> {
-    const peer = this.#launcher.launch();
-    const builder = new EditorChannel(peer.transport).use(new SilentEditor());
+  async #run<T>(runTask: (builder: EditorChannel) => Promise<T>, control?: JobControl): Promise<T> {
+    const task = await this.#dispatcher.startBuilder();
+    const { session } = task;
+    const builder = new EditorChannel(session.transport).use(new BuilderEditor(this.#warning, control));
+    const cancellation = control?.cancellation;
+    const stopListener = cancellation?.onCancellationRequested(() => session.close());
 
-    new DocumentsChannel(peer.transport).use(new WorkspaceDocumentProvider());
+    new DocumentsChannel(session.transport).use(new WorkspaceDocumentProvider());
     try {
-      return await task(builder);
+      return await task.awaitStartup(builder, runTask(builder));
+    } catch (error) {
+      if (cancellation?.isCancellationRequested) throw new CancellationError();
+
+      throw error;
     } finally {
+      stopListener?.dispose();
       builder.close();
-      peer.stop();
+      session.close();
     }
   }
 }

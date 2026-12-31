@@ -9,7 +9,7 @@ impl Server {
         &mut self,
         params: lsp::DocumentSymbolParams,
     ) -> Result<Option<lsp::DocumentSymbolResponse>> {
-        let Some(document) = AnalyzedDocument::of(self, &params.text_document.uri)? else {
+        let Some(document) = AnalyzedDocument::resolve(self, &params.text_document.uri)? else {
             return Ok(None);
         };
 

@@ -1,47 +1,34 @@
-//! File counts, sizes, and free disk space.
-
 use std::rc::Rc;
 
-use greyhack_behaviour::{path, stored_file_size_mb};
+use greyhack_behaviour::{calculate_stored_file_size_mb, path};
 use greyhack_world_modules::Dep;
 
 use crate::storage::{HardwareRepository, NodeRepository};
-use crate::systems::{FileLookup, FileSizeService as FileSizesService};
+use crate::systems::FileLookup;
 use crate::{ComputerId, Node, Result};
 
-impl FileSizesService {
-    /// Counts computer files and folders excluding root (`GetTotalFicheros`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn file_count(&self, computer: ComputerId) -> Result<usize> {
+impl FileSizeService {
+    /// Grey Hack `GetTotalFicheros`.
+    pub async fn count_files(&self, computer: ComputerId) -> Result<usize> {
         self.node_rows.count_below(computer, path::ROOT).await
     }
 
-    /// Counts files and folders below `folder`.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn descendant_count(&self, folder: &Node) -> Result<usize> {
+    pub async fn count_descendants(&self, folder: &Node) -> Result<usize> {
         self.node_rows
             .count_below(folder.computer, &folder.path)
             .await
     }
 
-    /// Computes `GetSizeBytes`: symlink target length, file size, or recursive folder size. With
-    /// `metadata`, each folder and text file adds 14,000 bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn size(&self, node: &Node, metadata: bool) -> Result<u64> {
+    /// With `metadata`, folders and text files add 14,000 bytes (`GetSizeBytes`).
+    pub async fn calculate_size(&self, node: &Node, metadata: bool) -> Result<u64> {
         if !node.is_folder() || node.is_symlink() {
             return Ok(node.own_size(metadata));
         }
 
-        let below = self.node_rows.tree_below(node.computer, &node.path).await?;
+        let below = self
+            .node_rows
+            .list_tree_below(node.computer, &node.path)
+            .await?;
 
         Ok(node.own_size(metadata)
             + below
@@ -50,19 +37,14 @@ impl FileSizesService {
                 .sum::<u64>())
     }
 
-    /// Returns free disk MB: computer capacity minus file sizes.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn available_storage_mb(&self, computer: ComputerId) -> Result<f64> {
-        let Some(root) = self.lookup.root(computer).await? else {
+    pub async fn calculate_available_storage_mb(&self, computer: ComputerId) -> Result<f64> {
+        let Some(root) = self.lookup.find_root(computer).await? else {
             return Ok(0.0);
         };
-        let usage_mb = stored_file_size_mb(self.size(&root, false).await?);
+        let usage_mb = calculate_stored_file_size_mb(self.calculate_size(&root, false).await?);
         let capacity_mb = self
             .hardware_rows
-            .hardware(computer)
+            .read_hardware(computer)
             .await?
             .disk_capacity_mb();
 
@@ -70,7 +52,6 @@ impl FileSizesService {
     }
 }
 
-/// File-system size and capacity rules.
 pub struct FileSizeService {
     pub(crate) node_rows: Rc<NodeRepository>,
     pub(crate) hardware_rows: Rc<HardwareRepository>,
@@ -86,7 +67,7 @@ impl FileSizeService {
         Self {
             node_rows,
             hardware_rows,
-            lookup: registry.get(),
+            lookup: registry.request(),
         }
     }
 }

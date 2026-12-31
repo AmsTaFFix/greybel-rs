@@ -39,6 +39,17 @@ impl NodeListStorage {
         self.ids.reserve(additional);
     }
 
+    /// Also discards parser scratch buffers.
+    pub fn shrink_to_fit(&mut self) {
+        self.ids.shrink_to_fit();
+        self.buffers = Vec::new();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn excess_capacity(&self) -> usize {
+        self.ids.capacity() - self.ids.len() + self.buffers.capacity()
+    }
+
     #[must_use]
     pub fn get(&self, list: NodeList) -> &[NodeId] {
         &self.ids[list.range()]
@@ -57,7 +68,7 @@ impl NodeListStorage {
         NodeList { start, len }
     }
 
-    pub fn buffer(&mut self) -> Vec<NodeId> {
+    pub fn take_buffer(&mut self) -> Vec<NodeId> {
         self.buffers.pop().unwrap_or_default()
     }
 

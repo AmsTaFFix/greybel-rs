@@ -1,12 +1,13 @@
 using System.Collections.Generic;
-using Duplex;
 using GreyHackMessageHook.Game;
-using GreyHackMessageHook.Protocol;
+using GreyHackMessageHook.Payloads;
+using GreyHackMessageHook.Protocol.Provider;
 using Miniscript;
 using Newtonsoft.Json;
+using Typeport.Duplex;
 using Util;
 using static GreyHackMessageHook.Greybel.RuntimeMetadata;
-using Roles = GreyHackMessageHook.Protocol.Roles;
+using Roles = GreyHackMessageHook.Protocol.Provider.Roles;
 
 namespace GreyHackMessageHook
 {
@@ -45,8 +46,10 @@ namespace GreyHackMessageHook
         {
             return new ContextRuntimeStateClientRpc(
                 id,
-                StringCompressor.Zip(OutputHelper.ToValMapsJson(states)),
-                StringCompressor.Zip(JsonConvert.SerializeObject(stackTrace))
+                StringCompressor.Zip(
+                    ContextPayloadTable.States.Write(VariableStateMapFactory.Create(states))
+                ),
+                StringCompressor.Zip(ContextPayloadTable.StackTrace.Write(stackTrace))
             );
         }
 
@@ -54,8 +57,8 @@ namespace GreyHackMessageHook
             string id,
             string filePath,
             int line,
-            List<Greybel.RuntimeMetadata.DebugFrame> frames,
-            List<DebugValueTree.Entry> globals,
+            List<DebugFrame> frames,
+            List<DebugEntry> globals,
             bool breakpoint
         )
         {
@@ -63,8 +66,8 @@ namespace GreyHackMessageHook
                 id,
                 filePath,
                 line,
-                StringCompressor.Zip(JsonConvert.SerializeObject(frames)),
-                StringCompressor.Zip(JsonConvert.SerializeObject(globals)),
+                StringCompressor.Zip(ContextPayloadTable.Frames.Write(frames)),
+                StringCompressor.Zip(ContextPayloadTable.Entries.Write(globals)),
                 breakpoint
             );
         }
@@ -78,57 +81,20 @@ namespace GreyHackMessageHook
             return new ContextOpenInternalFileRpc(id, filePath, StringCompressor.Zip(source));
         }
 
-        public static Message CreateBuildState(
-            string buildId,
-            BuildManager.BuildState state,
-            string errorMessage = "",
-            string output = ""
-        )
-        {
-            return new BuildStateClientRpc(
-                buildId,
-                (int)state,
-                errorMessage,
-                StringCompressor.Zip(output)
-            );
-        }
-
-        public static Message CreateBuildCompletion(
-            string buildId,
-            BuildManager.BuildState state,
-            string errorMessage = "",
-            string output = ""
-        )
-        {
-            return new BuildFinishedRpc(
-                buildId,
-                (int)state,
-                errorMessage,
-                StringCompressor.Zip(output)
-            );
-        }
-
-        public static Message CreateDisposedBuild(
-            string buildId,
-            bool disposeSuccess,
-            BuildManager.BuildState state,
-            string errorMessage = "",
-            string output = ""
-        )
-        {
-            return new DisposedBuildRpc(
-                buildId,
-                disposeSuccess,
-                (int)state,
-                errorMessage,
-                StringCompressor.Zip(output)
-            );
-        }
-
         public static Message CreateStatus()
         {
             return new StatusRpc(
                 true,
+                Proxy.GetPlayerClient() != null,
+                Networking.IsSinglePlayer(),
+                PluginInfo.PLUGIN_VERSION,
+                GameVersion.Current
+            );
+        }
+
+        public static SessionChangeRpc CreateSessionChange()
+        {
+            return new SessionChangeRpc(
                 Proxy.GetPlayerClient() != null,
                 Networking.IsSinglePlayer(),
                 PluginInfo.PLUGIN_VERSION,

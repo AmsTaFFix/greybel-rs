@@ -39,7 +39,7 @@ fn should_reject_a_database_with_a_record_of_no_kind() {
 
 #[test]
 fn should_read_an_update_as_the_service_record_kind() {
-    let record = Record::parse_for(
+    let record = Record::parse_service_record(
         ServiceId::Criminals,
         r#"{"kind":1,"person_id":"8","grades":[{"subject":2,"mark":4.5}]}"#,
     )

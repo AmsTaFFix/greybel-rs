@@ -1,8 +1,7 @@
 use greybel_source_map::Location;
 use greybel_transpiler::Output;
 
-/// The file and line the built line with `text` came from.
-pub fn origin<'o>(output: &'o Output, text: &str) -> Option<Location<'o>> {
+pub fn find_origin<'o>(output: &'o Output, text: &str) -> Option<Location<'o>> {
     let line = output
         .code
         .lines()

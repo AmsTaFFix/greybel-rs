@@ -1,43 +1,34 @@
-//! Shared fixtures and harnesses for greybel crates. Crate-specific helpers stay in `tests/support/`; these modules
-//! are cross-crate and gated by same-named features.
-
-pub mod protocols;
-
-/// Reexports duplex-crate helpers for driving futures and creating temporary folders.
-pub use duplex_test_support::{TempFolder, future};
-
-#[cfg(feature = "documents")]
-pub mod documents;
-
-#[cfg(feature = "interpreter")]
-pub mod interpreter;
-
+#[cfg(feature = "binary")]
+pub mod binary;
+#[cfg(feature = "programs")]
+pub mod daemon;
+pub mod definition;
+#[cfg(any(
+    feature = "documents",
+    feature = "file-editor",
+    feature = "io",
+    feature = "lsp",
+    feature = "terminal"
+))]
+pub mod editor;
+#[cfg(feature = "examples")]
+pub mod examples;
+pub mod future;
+#[cfg(any(feature = "game", feature = "message-hook"))]
+pub mod game;
 #[cfg(feature = "greyhack")]
 pub mod greyhack;
-
+#[cfg(feature = "interpreter")]
+pub mod interpreter;
+#[cfg(feature = "local")]
+pub mod local;
+#[cfg(feature = "memory")]
+pub mod memory;
+pub mod port;
+#[cfg(any(feature = "examples", feature = "game", feature = "message-hook"))]
+pub mod snapshot;
+mod temp_folder;
 #[cfg(feature = "world")]
 pub mod world;
 
-#[cfg(feature = "game")]
-pub mod game;
-
-#[cfg(feature = "file-editor")]
-pub mod file_editor;
-
-#[cfg(feature = "io")]
-pub mod io;
-
-#[cfg(feature = "lsp")]
-pub mod lsp;
-
-#[cfg(feature = "terminal")]
-pub mod terminal;
-
-#[cfg(feature = "meta")]
-pub mod meta;
-
-#[cfg(feature = "textmate")]
-pub mod textmate;
-
-#[cfg(feature = "node-depth")]
-pub mod node_depth;
+pub use temp_folder::TempFolder;

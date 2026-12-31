@@ -1,11 +1,11 @@
 import { useContext } from 'preact/hooks';
 
-import { Block, Link, Style, type Span, type TableCell } from '../protocol.generated.js';
+import { Block, Link, Style, type Span, type TableCell } from '../api-reference.client.generated.js';
 import { Example } from './example.js';
 import { LinkTo } from './link.js';
 import { ReferenceContext } from './reference-context.js';
 
-/** `blocks` as the page shows them; `headingIds` gives headings the ids links scroll to, with a link to copy. */
+/** `headingIds` gives headings the ids links scroll to. */
 export function Description({
   blocks,
   headingIds
@@ -77,10 +77,7 @@ function BlockView({ block, id }: { block: Block; id?: string }) {
   );
 }
 
-/**
- * The `#` after a heading (drawn by the style sheet, so it isn't part of the heading's text): it scrolls to the
- * heading, and copies the link to it where the page can link.
- */
+/** The `#` is drawn by the style sheet, not part of the heading's text. */
 function HeadingLink({ anchor }: { anchor: string }) {
   const { copyLink } = useContext(ReferenceContext);
   const link = new Link.Page({ anchor });

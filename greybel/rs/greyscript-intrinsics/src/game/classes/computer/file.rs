@@ -1,7 +1,7 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::path;
 
-use super::computer;
+use super::find_computer;
 use crate::error::IntrinsicError;
 use crate::game::client::object;
 use crate::game::client::object::FileObject;
@@ -9,11 +9,9 @@ use crate::game::client::server::{program, respond, server};
 use crate::game::game;
 use crate::protocol::ComputerFile;
 
-/// Implements `File(path)`, resolving relative paths from the current folder.
-/// Symlinks resolve to the link itself rather than its target.
 #[native(method, label = "File")]
 pub fn file(vm: &mut Vm, this: &Value, path: &Value) -> Result<NativeFuture, IntrinsicError> {
-    let Some(access) = computer(vm, this, "File") else {
+    let Some(access) = find_computer(vm, this, "File") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let path = match path.as_str() {
@@ -24,7 +22,7 @@ pub fn file(vm: &mut Vm, this: &Value, path: &Value) -> Result<NativeFuture, Int
     let message = ComputerFile {
         program: program(vm)?,
         computer: access.reference(),
-        path: path.into(),
+        path: path.clone().into(),
     };
 
     Ok(respond(
@@ -32,6 +30,8 @@ pub fn file(vm: &mut Vm, this: &Value, path: &Value) -> Result<NativeFuture, Int
         server(vm)?.send_computer_file(&message),
         move |vm, file| {
             let Some(file) = file else {
+                game(vm)?.add_absent_path(&path);
+
                 return Ok(Value::Null);
             };
             let file = FileObject {

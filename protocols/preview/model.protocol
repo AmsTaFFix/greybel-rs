@@ -1,0 +1,98 @@
+use core 2.0;
+
+/// VS Code's output preview: a webview page with a Grey Hack terminal that shows a run's output. The output itself
+/// uses the io protocol on the same transport.
+protocol Preview = "greybel-preview" {
+    /// The VS Code extension.
+    provider Editor {
+        /// The page's terminal measured its text area at a new size, in UI pixels.
+        message ResizeTerminal {
+            width: u32,
+            height: u32,
+        }
+        /// The user picked another run's output.
+        message SelectSource {
+            id: u32,
+        }
+        /// The user collapsed or expanded the terminal's region with its bar.
+        message CollapseRegion {
+            is_collapsed: bool,
+        }
+    }
+
+    /// The webview page.
+    client Page {
+        /// The runs whose output the preview can show, and the one it shows.
+        message ShowSources {
+            sources: list<Source>,
+            current_source?: u32,
+        }
+        /// Absent splits long lines as the game does.
+        message SetLineLimits {
+            limits?: LineLimits,
+        }
+        /// Collapses or expands the terminal's region, as the user last did in a preview.
+        message SetRegionCollapse {
+            is_collapsed: bool,
+        }
+        /// The size of the shown run's terminal, which the page centers; absent when it follows the page's terminal.
+        message SetTerminalSize {
+            size?: TerminalSize,
+        }
+        /// Draws the current screen and describes that drawing.
+        message ReadFrame {} -> FrameDescription limit 16MiB
+    }
+}
+
+/// UI pixels.
+struct TerminalSize {
+    width: u32,
+    height: u32,
+}
+
+/// A run whose output the preview can show.
+struct Source {
+    id: u32,
+    label: string,
+    /// The run hasn't ended.
+    is_active: bool,
+}
+
+struct LineLimits {
+    /// At least 1.
+    text_per_line: u32,
+    tags_per_line?: u32,
+}
+
+struct FrameDescription {
+    placements: list<ScenePlacement>,
+    region?: Region,
+    /// 0 when the page draws without WebGL.
+    mesh_count: u32,
+    /// The shown text, without the terminal extension's command lines.
+    text: string,
+}
+
+/// A shown scene, positioned in UI pixels from the region's top left. Each scene pixel covers `scale` × `scale` UI
+/// pixels. `version` changes when its pixels or placement change.
+struct ScenePlacement {
+    id: u32,
+    version: u64,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    scale: f32,
+    rgba: bytes,
+}
+
+/// The docked full-width region and reduced text rectangle in UI pixels on the page's terminal.
+struct Region {
+    /// The terminal's left edge.
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    text_y: f32,
+    text_height: f32,
+}

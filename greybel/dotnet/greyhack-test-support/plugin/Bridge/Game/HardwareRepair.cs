@@ -3,15 +3,11 @@ using System.Linq;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Game;
 
-/// <summary>Stabilizes game-generated or degraded hardware to prevent random failures during tests.</summary>
 internal static class HardwareRepair
 {
     /// <summary>
-    /// Stabilizes every computer in <paramref name="router"/>'s network before game download and process checks.
-    /// Saved health degrades across test runs; below 45, downloads and processes fail randomly. Insufficient power for
-    /// generated disks and CPUs causes the same failures. This covers <c>PlayerUtils.IsHardDiskStable</c>,
-    /// <c>PlayerUtils.IsHardwareStable</c>, and <c>Hardware.PowerSupply.GetAvailablePower</c>; failed operations block
-    /// scripts indefinitely in both message-hook contexts and the game terminal.
+    /// Below 45 health or with insufficient power, downloads and processes fail randomly and block scripts
+    /// indefinitely; saved health degrades across test runs.
     /// </summary>
     public static void RestoreNetwork(Router router)
     {
@@ -39,10 +35,8 @@ internal static class HardwareRepair
     }
 
     /// <summary>
-    /// Restores all <paramref name="computer"/> hardware to full health and sufficient power (see
-    /// <see cref="RestoreNetwork"/>), then saves it. Unsaved generated computers are recreated from their seed with
-    /// original hardware on every <c>ServerMap.GetRemoteComputer</c> lookup, so their complete state is persisted with
-    /// <c>Database.SyncFileSystemDB</c>.
+    /// Unsaved generated computers are recreated from their seed on every <c>ServerMap.GetRemoteComputer</c> lookup,
+    /// so their state must be persisted.
     /// </summary>
     public static void Stabilize(Computer computer)
     {

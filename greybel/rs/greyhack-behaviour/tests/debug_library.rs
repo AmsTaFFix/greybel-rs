@@ -1,23 +1,32 @@
 use greyhack_behaviour::{
-    auto_patch_time, error_lines_match, fixed_payload_user, format_date, is_patch_applied,
-    is_rumor_time, parse_date,
+    calculate_auto_patch_time, error_lines_match, fixed_payload_user, format_date,
+    has_active_patch, is_rumor_time, parse_date,
 };
 
 #[test]
 fn should_schedule_the_automatic_patch_from_the_first_of_the_month() {
     let now = parse_date("17/Mar/2001 - 13:45");
 
-    assert_eq!(format_date(auto_patch_time(now, 0)), "01/Jun/2001 - 00:00");
-    assert_eq!(format_date(auto_patch_time(now, 2)), "01/Oct/2001 - 00:00");
-    assert_eq!(format_date(auto_patch_time(now, 9)), "01/Oct/2001 - 00:00");
+    assert_eq!(
+        format_date(calculate_auto_patch_time(now, 0)),
+        "01/Jun/2001 - 00:00"
+    );
+    assert_eq!(
+        format_date(calculate_auto_patch_time(now, 2)),
+        "01/Oct/2001 - 00:00"
+    );
+    assert_eq!(
+        format_date(calculate_auto_patch_time(now, 9)),
+        "01/Oct/2001 - 00:00"
+    );
 }
 
 #[test]
 fn should_apply_a_patch_for_its_seed_or_inside_the_automatic_window() {
-    assert!(is_patch_applied(5, Some(5), None, 100));
-    assert!(!is_patch_applied(5, Some(4), None, 100));
-    assert!(is_patch_applied(5, Some(4), Some(101), 100));
-    assert!(!is_patch_applied(5, None, Some(100), 100));
+    assert!(has_active_patch(5, Some(5), None, 100));
+    assert!(!has_active_patch(5, Some(4), None, 100));
+    assert!(has_active_patch(5, Some(4), Some(101), 100));
+    assert!(!has_active_patch(5, None, Some(100), 100));
 }
 
 #[test]

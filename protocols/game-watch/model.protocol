@@ -1,0 +1,35 @@
+use core 2.0;
+
+/// A daemon service that shares the Grey Hack session on one message-hook port with every client.
+protocol GameWatch = "greyhack-game-watch" {
+    provider Watcher {
+        /// Responds with the current `GameState` and subscribes the channel to `GameStateChange`.
+        /// Each request retries an `Unreachable` hook connection.
+        message WatchGame {} -> GameState
+    }
+
+    client Editor {
+        message GameStateChange {
+            state: GameState,
+        }
+    }
+}
+
+union GameState {
+    /// The message hook responds.
+    Session(GameSession),
+    /// Nothing responds on the port, the hook refused the protocol version, or the game closed the connection.
+    Unreachable {
+        message: string,
+    },
+}
+
+struct GameSession {
+    hook_version: string,
+    /// The message-hook version this Greybel requires.
+    target_hook_version: string,
+    game_version: string,
+    /// A player is in a single-player or online session, not on the title screen.
+    has_player: bool,
+    is_single_player: bool,
+}

@@ -2,6 +2,7 @@
 source: greyscript-meta/tests/dump.rs
 expression: part
 ---
+classID: router
 definitionOrder:
   - device_ports
   - devices_lan_ip
@@ -228,7 +229,7 @@ definitions:
     id: net_speed
     json:
       arguments: []
-      description: "Returns the network connection-speed pack number: `3`, `6`, `12`, `20`, or `25` (`ISPPanel.PackID`). Returns `null` when the router cannot be resolved."
+      description: "Returns the network connection-speed pack number: `3`, `6`, `12`, `20`, or `25`. Returns `null` when the router cannot be resolved."
       example:
         - router = get_router
         - print(router.net_speed)
@@ -396,7 +397,7 @@ descriptionOrder:
   - net_speed
 descriptions:
   $meta:
-    description: "A `router` object can be obtained by either using [get_router](#GENERAL_GET_ROUTER) or [get_switch](#GENERAL_GET_SWITCH). The `classID` used for this object is `\"router\"`."
+    description: "A `router` object can be obtained by either using [get_router](#GENERAL_GET_ROUTER) or [get_switch](#GENERAL_GET_SWITCH)."
     example: ~
   bssid_name:
     description: "Returns a `string` with the BSSID value of the router."
@@ -459,7 +460,7 @@ descriptions:
       - localIp = router.local_ip
       - "print(\"Local IP: \" + localIp)"
   net_speed:
-    description: "Returns the network connection-speed pack number: `3`, `6`, `12`, `20`, or `25` (`ISPPanel.PackID`). Returns `null` when the router cannot be resolved."
+    description: "Returns the network connection-speed pack number: `3`, `6`, `12`, `20`, or `25`. Returns `null` when the router cannot be resolved."
     example:
       - router = get_router
       - print(router.net_speed)

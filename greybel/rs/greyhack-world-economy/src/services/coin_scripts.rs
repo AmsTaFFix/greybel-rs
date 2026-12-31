@@ -1,5 +1,3 @@
-//! What scripts do to coins through `CoinIntrinsics` and `BlockchainIntrinsics`: their checks and limits.
-
 use greyhack_behaviour::{
     CoinLimit, check_new_subwallet, check_wallet_password, hash_password, is_valid_ip,
 };
@@ -9,29 +7,28 @@ use crate::services::CoinService;
 use crate::services::failure::EconomyFailure;
 use crate::{Coin, SubWallet};
 
-/// Maximum sub-wallets one wallet has for a coin (`Wallet.AddSubWallet`,
-/// `BlockchainSystem.AddSubWallet`).
 const MAX_SUBWALLETS_PER_COIN: usize = 10;
 
-/// Whether a computer can reach the network (`Computer.IsNetworkActive`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Connectivity {
-    /// The computer no longer exists.
     Missing,
-    /// The computer cannot reach the network.
     Offline,
-    /// The computer can reach the network.
     Online,
 }
 
-/// Methods of [`World`] for economy coin scripts.
 impl CoinService {
     pub async fn connectivity(
         &self,
         computer: ComputerId,
         terminal_computers: &[ComputerId],
     ) -> Result<Connectivity> {
-        if self.networks.topology.computer(computer).await?.is_none() {
+        if self
+            .networks
+            .topology
+            .find_computer(computer)
+            .await?
+            .is_none()
+        {
             return Ok(Connectivity::Missing);
         }
 
@@ -54,14 +51,17 @@ impl CoinService {
         coin: CoinId,
         address: &str,
     ) -> Result<std::result::Result<bool, EconomyFailure>> {
-        // Resolve a network by public address, generating it if needed, or by domain.
         let has_network = if is_valid_ip(address) {
             self.network_generation
-                .router_or_generate(&self.world, address)
+                .find_or_generate_router(&self.world, address)
                 .await?
                 .is_some()
         } else {
-            self.networks.routers.lookup(address).await?.is_some()
+            self.networks
+                .routers
+                .resolve_domain(address)
+                .await?
+                .is_some()
         };
 
         if !has_network {
@@ -126,7 +126,7 @@ impl CoinService {
         }
 
         if self.wallets.subwallet(coin, user).await?.is_some() {
-            return Ok(Err(EconomyFailure::SubwalletExists));
+            return Ok(Err(EconomyFailure::DuplicateSubwallet));
         }
 
         if owner.pin != pin {
@@ -217,18 +217,13 @@ impl CoinService {
         Ok(Ok(()))
     }
 
-    pub async fn creator_coin_name(
+    pub async fn resolve_creator_coin_name(
         &self,
         session_user: &str,
         user: &str,
         password: &str,
     ) -> Result<std::result::Result<String, EconomyFailure>> {
-        let Some(coin) = self
-            .coins_of_creator(session_user)
-            .await?
-            .into_iter()
-            .next()
-        else {
+        let Some(coin) = self.creator_coins(session_user).await?.into_iter().next() else {
             return Ok(Err(EconomyFailure::NoCoin));
         };
 

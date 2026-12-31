@@ -1,5 +1,3 @@
-//! Library weaknesses, zones, and reverse shells.
-
 pub(crate) mod reverse_shell;
 pub(crate) mod weakness;
 

@@ -7,7 +7,7 @@ use skrifa::{FontRef, GlyphId, MetadataProvider};
 
 use crate::outline::{Outline, PointKind};
 
-/// Hints glyph outlines like FreeType `FT_LOAD_DEFAULT`; fonts without instructions remain unhinted for Unity compatibility.
+/// Fonts without instructions remain unhinted for Unity compatibility.
 pub struct HintedFont<'a> {
     glyphs: OutlineGlyphCollection<'a>,
     instance: HintingInstance,
@@ -25,7 +25,7 @@ struct OutlineRecorder {
 }
 
 impl OutlineRecorder {
-    fn point(&mut self, x: f32, y: f32, kind: PointKind) {
+    fn push_point(&mut self, x: f32, y: f32, kind: PointKind) {
         let to_26_6 = |value: f32| (f64::from(value) * 64.0).round() as i64;
 
         self.outline.push_point(to_26_6(x), to_26_6(y), kind);
@@ -35,22 +35,22 @@ impl OutlineRecorder {
 impl OutlinePen for OutlineRecorder {
     fn move_to(&mut self, x: f32, y: f32) {
         self.outline.close_contour();
-        self.point(x, y, PointKind::OnCurve);
+        self.push_point(x, y, PointKind::OnCurve);
     }
 
     fn line_to(&mut self, x: f32, y: f32) {
-        self.point(x, y, PointKind::OnCurve);
+        self.push_point(x, y, PointKind::OnCurve);
     }
 
     fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
-        self.point(cx0, cy0, PointKind::Quadratic);
-        self.point(x, y, PointKind::OnCurve);
+        self.push_point(cx0, cy0, PointKind::Quadratic);
+        self.push_point(x, y, PointKind::OnCurve);
     }
 
     fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
-        self.point(cx0, cy0, PointKind::Cubic);
-        self.point(cx1, cy1, PointKind::Cubic);
-        self.point(x, y, PointKind::OnCurve);
+        self.push_point(cx0, cy0, PointKind::Cubic);
+        self.push_point(cx1, cy1, PointKind::Cubic);
+        self.push_point(x, y, PointKind::OnCurve);
     }
 
     fn close(&mut self) {
@@ -100,7 +100,6 @@ impl<'a> HintedFont<'a> {
         })
     }
 
-    /// Top of the hinted outline in 26.6.
     #[must_use]
     pub fn top(&self, glyph: u16) -> Option<i64> {
         self.glyph(glyph)?

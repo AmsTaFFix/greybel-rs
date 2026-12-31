@@ -1,16 +1,11 @@
 using System.Collections.Generic;
 using System.Linq;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.State;
 
-/// <summary>Reads game economy state for banks, coins, wallets, and offers.</summary>
 internal static class EconomySnapshotReader
 {
-    /// <summary>
-    /// Gets the player's bank account and wallet plus every coin, its offers, and the wallets and bank accounts
-    /// associated with its subwallets.
-    /// </summary>
     public static EconomySnapshot Read(PlayerComputer player)
     {
         Dictionary<string, BankSnapshot> banks = new Dictionary<string, BankSnapshot>();
@@ -149,7 +144,6 @@ internal static class EconomySnapshotReader
     }
 }
 
-/// <summary>Economy data populated by <see cref="EconomySnapshotReader"/> in a <see cref="NetworkSnapshot"/>.</summary>
 internal sealed class EconomySnapshot(
     string playerBank,
     List<BankSnapshot> banks,

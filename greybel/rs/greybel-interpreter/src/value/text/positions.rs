@@ -1,8 +1,10 @@
 use std::ops::Range;
+use std::rc::Rc;
 
 use greybel_core::PositionEncoding;
 
 use super::Text;
+use super::unit_index::UnitIndex;
 use crate::value::Number;
 
 pub struct TextUnitView<'t> {
@@ -10,6 +12,7 @@ pub struct TextUnitView<'t> {
     ascii: bool,
     len: usize,
     encoding: PositionEncoding,
+    index: Option<Rc<UnitIndex>>,
 }
 
 impl<'t> TextUnitView<'t> {
@@ -26,6 +29,21 @@ impl<'t> TextUnitView<'t> {
             ascii,
             len,
             encoding,
+            index: None,
+        }
+    }
+
+    pub(crate) fn with_index(
+        text: &'t Text,
+        encoding: PositionEncoding,
+        index: Rc<UnitIndex>,
+    ) -> Self {
+        Self {
+            text,
+            ascii: false,
+            len: index.len(),
+            encoding,
+            index: Some(index),
         }
     }
 
@@ -43,23 +61,36 @@ impl<'t> TextUnitView<'t> {
     pub fn slice(&self, range: Range<usize>) -> Text {
         if self.ascii {
             if let [byte] = self.text.as_bytes()[range.clone()] {
-                return Text::of_char(char::from(byte));
+                return Text::from_char(char::from(byte));
             }
 
             return Text::with_ascii(&self.text[range], true);
         }
 
+        if let Some(text) = self.slice_by_index(&range) {
+            return Text::new(text);
+        }
+
         Text::new(self.slice_unicode(range))
     }
 
+    fn slice_by_index(&self, range: &Range<usize>) -> Option<&str> {
+        let index = self.index.as_ref()?;
+        let start = index.seek(self.text, self.encoding, range.start);
+        let end = index.seek(self.text, self.encoding, range.end);
+
+        (start.unit == range.start && end.unit == range.end)
+            .then(|| &self.text[start.byte..end.byte])
+    }
+
     #[must_use]
-    pub fn at(&self, index: usize) -> Text {
+    pub fn unit(&self, index: usize) -> Text {
         self.slice(index..index + 1)
     }
 
     #[must_use]
     pub fn repeat(&self, factor: Number) -> Option<Text> {
-        Some(self.repeat_to(factor.repeat_count(self.len)?))
+        Some(self.repeat_to(factor.to_repeat_count(self.len)?))
     }
 
     #[must_use]
@@ -77,15 +108,19 @@ impl<'t> TextUnitView<'t> {
 
     #[must_use]
     pub fn find(&self, text: &str, from: usize) -> Option<usize> {
-        let start = self.byte_offset(from);
+        let start = self.to_byte_offset(from);
         let hit = start + self.text[start..].find(text)?;
 
         Some(self.units_before(hit))
     }
 
-    fn byte_offset(&self, unit: usize) -> usize {
+    fn to_byte_offset(&self, unit: usize) -> usize {
         if self.ascii {
             return unit.min(self.text.len());
+        }
+
+        if let Some(index) = &self.index {
+            return index.seek(self.text, self.encoding, unit).byte;
         }
 
         let mut units = 0;
@@ -105,6 +140,10 @@ impl<'t> TextUnitView<'t> {
     pub fn units_before(&self, byte: usize) -> usize {
         if self.ascii {
             return byte;
+        }
+
+        if let Some(index) = &self.index {
+            return index.count_units_before(self.text, self.encoding, byte);
         }
 
         self.encoding.count(&self.text[..byte])

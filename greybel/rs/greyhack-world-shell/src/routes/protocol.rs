@@ -1,5 +1,3 @@
-//! Conversions of launch, import, and build failures.
-
 pub(crate) use greyhack_world_core::routes::conversions::{IntoProtocol, TryProtocolFrom};
 pub(crate) use greyhack_world_programs::protocol::*;
 
@@ -12,10 +10,11 @@ impl IntoProtocol for crate::LaunchFailure {
         match failure {
             crate::LaunchFailure::NoCommand(path) => LaunchFailure::CommandNotFound(path),
             crate::LaunchFailure::NotExecutable(name) => LaunchFailure::NotExecutable(name),
+            crate::LaunchFailure::NotScript(command) => LaunchFailure::NotScript(command),
             crate::LaunchFailure::NoPermission => LaunchFailure::NoPermission,
             crate::LaunchFailure::GuiUnavailable => LaunchFailure::GuiUnavailable,
             crate::LaunchFailure::InvalidParameter(token) => LaunchFailure::InvalidParameter(token),
-            crate::LaunchFailure::TooManyStackCalls => LaunchFailure::TooManyStackCalls,
+            crate::LaunchFailure::StackCallLimit => LaunchFailure::TooManyStackCalls,
             crate::LaunchFailure::Process(failure) => LaunchFailure::Process(
                 greyhack_world_core::routes::conversions::IntoProtocol::into_protocol(failure),
             ),
@@ -33,7 +32,7 @@ impl IntoProtocol for crate::ImportFailure {
             crate::ImportFailure::RelativePath(path) => ImportFailure::RelativePath(path),
             crate::ImportFailure::MissingFile(path) => ImportFailure::MissingFile(path),
             crate::ImportFailure::DuplicateImport(path) => ImportFailure::ImportedTwice(path),
-            crate::ImportFailure::TooLarge => ImportFailure::TooLarge,
+            crate::ImportFailure::OversizedSource => ImportFailure::TooLarge,
             crate::ImportFailure::BinaryFile(path) => ImportFailure::BinaryFile(path),
             crate::ImportFailure::NoImportPermission(path) => {
                 ImportFailure::NoImportPermission(path)
@@ -46,7 +45,6 @@ impl IntoProtocol for crate::ImportFailure {
 impl TryProtocolFrom<crate::BuildFailure> for ShellFailure {
     type Error = ScriptFailure;
 
-    /// Converts a build failure; an unclosed `import_code(` crashes the game instead.
     fn try_from(failure: crate::BuildFailure) -> Result<Self, ScriptFailure> {
         Ok(match failure {
             crate::BuildFailure::ComputerUnavailable => Self::ComputerUnavailable,

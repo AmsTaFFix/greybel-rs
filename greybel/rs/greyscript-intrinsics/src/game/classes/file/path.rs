@@ -1,11 +1,10 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::file;
+use super::find_file;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::FilePath;
 
-/// Returns the file path; `symlinkOrigPath` selects a symlink's target path.
 #[native(method)]
 pub fn path(
     vm: &mut Vm,
@@ -14,7 +13,7 @@ pub fn path(
     #[name = "symlinkOrigPath"]
     original: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let (Some(original), Some(file)) = (original.as_number(), file(vm, this, "path")) else {
+    let (Some(original), Some(file)) = (original.as_number(), find_file(vm, this, "path")) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = FilePath {

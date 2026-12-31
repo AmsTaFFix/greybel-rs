@@ -1,9 +1,6 @@
-//! Grey Hack failure text for CTF accounts and event ratings.
-
 use crate::protocol::CtfFailure;
 
-/// Formats `PlayerIntrinsics.reset_ctf_password` and CTF-event rating failures.
-pub(super) const fn ctf_text(failure: CtfFailure) -> &'static str {
+pub(super) const fn format_ctf_failure(failure: CtfFailure) -> &'static str {
     match failure {
         CtfFailure::NoAccount => "reset_ctf_password: you do not have a registered CTF account",
         CtfFailure::InvalidScore => "Invalid score",

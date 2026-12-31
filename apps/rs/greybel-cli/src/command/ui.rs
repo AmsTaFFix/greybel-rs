@@ -4,20 +4,16 @@ use clap::Args;
 
 use crate::report::Failure;
 
-/// Web editor URL used by default.
-const EDITOR_URL: &str = "https://editor.greyscript.org";
-
 #[derive(Debug, Args)]
 pub struct UiCommand {
     /// Address of the web editor to open.
-    #[arg(long, default_value = EDITOR_URL)]
+    #[arg(long, default_value = greybel_endpoints::EDITOR_SITE)]
     url: String,
 }
 
 impl UiCommand {
-    /// Open the web editor in the system browser.
     pub fn run(self) -> Result<(), Failure> {
-        match browser(&self.url).status() {
+        match Self::create_browser_command(&self.url).status() {
             Ok(status) if status.success() => Ok(()),
             _ => Err(Failure::new(
                 "Can't open a browser",
@@ -25,27 +21,54 @@ impl UiCommand {
             )),
         }
     }
-}
 
-/// Construct the platform-specific command that opens `url` in the system browser.
-fn browser(url: &str) -> Command {
-    if cfg!(target_os = "macos") {
-        let mut command = Command::new("open");
+    pub fn create_browser_command(url: &str) -> Command {
+        if cfg!(target_os = "macos") {
+            let mut command = Command::new("open");
 
-        command.arg(url);
+            command.arg(url);
 
-        command
-    } else if cfg!(windows) {
+            command
+        } else if cfg!(windows) {
+            Self::create_windows_browser_command(url)
+        } else {
+            let mut command = Command::new("xdg-open");
+
+            command.arg(url);
+
+            command
+        }
+    }
+
+    fn create_windows_browser_command(url: &str) -> Command {
         let mut command = Command::new("cmd");
 
-        command.args(["/C", "start", "", url]);
+        command.args(["/C", "start", ""]);
+        command.arg(format!("\"{url}\""));
 
         command
-    } else {
-        let mut command = Command::new("xdg-open");
+    }
+}
 
-        command.arg(url);
+#[cfg(test)]
+mod tests {
+    use super::UiCommand;
 
-        command
+    #[test]
+    fn should_quote_the_windows_browser_url() {
+        let url = "https://editor.greyscript.org/?theme=dark&file=main.src";
+        let command = UiCommand::create_windows_browser_command(url);
+        let arguments: Vec<_> = command.get_args().collect();
+
+        assert_eq!(command.get_program(), "cmd");
+        assert_eq!(
+            arguments,
+            [
+                "/C",
+                "start",
+                "",
+                "\"https://editor.greyscript.org/?theme=dark&file=main.src\""
+            ]
+        );
     }
 }

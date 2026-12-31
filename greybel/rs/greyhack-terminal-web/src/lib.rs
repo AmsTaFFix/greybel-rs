@@ -1,13 +1,21 @@
-//! Hosts Grey Hack's terminal in a browser worker, exposing the terminal view to the page and rendering program
-//! output relayed through the io protocol.
-
 pub mod protocol;
 mod service;
 mod terminal;
-mod view;
 #[cfg(target_arch = "wasm32")]
 mod worker;
+#[allow(
+    clippy::all,
+    clippy::pedantic,
+    clippy::nursery,
+    reason = "the modules of `typeport generate`, from typeport.toml"
+)]
+#[rustfmt::skip]
+mod bindings {
+    use greybel_io::schema as io;
+
+    pub mod io_provider;
+    pub mod terminal_provider;
+}
 
 pub use service::TerminalService;
 pub use terminal::Terminal;
-pub use view::TerminalView;

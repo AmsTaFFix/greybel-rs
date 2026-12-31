@@ -1,40 +1,42 @@
-use greyhack_behaviour::{LetterTableSet, network_domain, unique_name_to_ip};
+use greyhack_behaviour::{LetterTableSet, decode_unique_name, generate_network_domain};
 
-use crate::support::domains::seed;
+use crate::support::domains::create_world_seed;
 
 #[test]
 fn should_resolve_the_name_an_address_spells() {
-    let seed = seed(7);
-    let name = LetterTableSet::of(&seed).name_of(0x5A0B_0C0D);
-    let address = unique_name_to_ip(&seed, &format!("www.{name}.com"));
+    let seed = create_world_seed(7);
+    let name = LetterTableSet::from_seed(&seed).encode_name(0x5A0B_0C0D);
+    let address = decode_unique_name(&seed, &format!("www.{name}.com"));
 
     assert_eq!(address.as_deref(), Some("90.11.12.13"));
 }
 
 #[test]
 fn should_refuse_a_name_that_spells_another_address() {
-    let seed = seed(7);
-    // A leading letter whose index is 0 adds nothing to the address, so the address names something shorter.
-    let tables = LetterTableSet::of(&seed);
+    let seed = create_world_seed(7);
+    let tables = LetterTableSet::from_seed(&seed);
     let name = format!(
         "{}{}",
         tables.consonants[0] as char,
-        tables.name_of(0x5A0B_0C0D)
+        tables.encode_name(0x5A0B_0C0D)
     );
 
-    assert_eq!(unique_name_to_ip(&seed, &format!("www.{name}.com")), None);
+    assert_eq!(decode_unique_name(&seed, &format!("www.{name}.com")), None);
 }
 
 #[test]
 fn should_refuse_a_domain_whose_letters_do_not_alternate() {
-    let address = unique_name_to_ip(&seed(7), "www.nowhere.org");
+    let address = decode_unique_name(&create_world_seed(7), "www.nowhere.org");
 
     assert_eq!(address, None);
 }
 
 #[test]
 fn should_shuffle_the_letters_by_the_world_seed() {
-    let (one, other) = (LetterTableSet::of(&seed(1)), LetterTableSet::of(&seed(2)));
+    let (one, other) = (
+        LetterTableSet::from_seed(&create_world_seed(1)),
+        LetterTableSet::from_seed(&create_world_seed(2)),
+    );
 
     assert_ne!(
         (one.consonants, one.vowels),
@@ -42,19 +44,20 @@ fn should_shuffle_the_letters_by_the_world_seed() {
     );
 }
 
-/// A generated network's domain spells its address (`ServerMap.RouterNode`, `IpGenerator.GetDomainName`), so
-/// resolving it gives the address back; the top-level domain comes from the router node's seed.
 #[test]
 fn should_name_a_network_by_its_address() {
-    let seed = seed(7);
-    let domain = network_domain(&seed, "90.11.12.13");
+    let seed = create_world_seed(7);
+    let domain = generate_network_domain(&seed, "90.11.12.13");
     let (name, top_level) = domain.split_once('.').unwrap();
 
-    assert_eq!(name, LetterTableSet::of(&seed).name_of(0x5A0B_0C0D));
-    assert!(["com", "net", "org", "info"].contains(&top_level));
-    assert_eq!(network_domain(&seed, "90.11.12.13"), domain);
     assert_eq!(
-        unique_name_to_ip(&seed, &format!("www.{domain}")).as_deref(),
+        name,
+        LetterTableSet::from_seed(&seed).encode_name(0x5A0B_0C0D)
+    );
+    assert!(["com", "net", "org", "info"].contains(&top_level));
+    assert_eq!(generate_network_domain(&seed, "90.11.12.13"), domain);
+    assert_eq!(
+        decode_unique_name(&seed, &format!("www.{domain}")).as_deref(),
         Some("90.11.12.13")
     );
 }

@@ -1,6 +1,6 @@
 {
   "$meta": {
-    "description": "A `crypto` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB). The `classID` used for this object is `\"cryptoLib\"`."
+    "description": "A `crypto` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB)."
   },
   "aircrack": {
     "description": "Returns the password recovered from an aireplay capture, or `null` when recovery fails. An empty path returns `\"aircrack: Invalid arguments\"`.",
@@ -31,7 +31,7 @@
     ]
   },
   "aireplay": {
-    "description": "Injects wireless frames and writes `file.cap` when stopped. Invalid arguments and a disabled Wi-Fi card now return error strings instead of raising. Success returns `null`.",
+    "description": "Injects wireless frames and writes `file.cap` when stopped. Invalid arguments and a disabled Wi-Fi card return error strings instead of raising. Success returns `null`.",
     "example": [
       "crypto = include_lib(\"/lib/crypto.so\")",
       "networks = get_shell.host_computer.wifi_networks(\"wlan0\")",
@@ -53,7 +53,7 @@
     ]
   },
   "decipher": {
-    "description": "Returns a decrypted password via the provided password MD5 hash. Keep in mind that this method is not decrypting a password but rather checking for existing passwords within the game world with a matching MD5 hash. So in case a password does not exist in the game world, the decryption will fail. On failure, this method will return `null`. Using this method in an SSH encryption process will cause an error to be thrown, aborting further script execution.",
+    "description": "Searches the game world's known passwords for one whose MD5 hash matches and returns that password. Returns `null` when no match exists. Use during SSH encryption raises a runtime error.",
     "example": [
       "crypto = include_lib(\"/lib/crypto.so\")",
       "hostComputer = get_shell(\"root\", \"test\").host_computer",

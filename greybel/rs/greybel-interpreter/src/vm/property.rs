@@ -25,7 +25,7 @@ impl Vm {
         std::iter::successors(Some(map), |&map| self.isa_of(map)).take(MAX_ISA_DEPTH)
     }
 
-    pub fn map_lookup(
+    pub fn lookup_in_map(
         &self,
         map: Map,
         key: &Value,
@@ -51,11 +51,11 @@ impl Vm {
         key: &Value,
         name_depth: Option<usize>,
     ) -> Result<Option<(&Value, Map)>, IsaDepthLimit> {
-        let hash = self.heap.key_hash(key).get();
+        let hash = self.heap.key_hash(key).bits();
 
         self.lookup_in_chain(map, name_depth, |entries| {
             entries
-                .get(hash, |other| self.heap.equal(key, other))
+                .get(hash, |other| self.heap.is_equal(key, other))
                 .map(|(_, value)| value)
         })
     }
@@ -107,38 +107,45 @@ impl Vm {
         }
 
         match base {
-            Value::Null | Value::Number(_) | Value::Function(_) => I::unindexable(base),
+            Value::Null | Value::Number(_) | Value::Function(_) => I::resolve_unindexable(base),
             Value::List(id) => {
-                let index = Self::element_index::<I>(base, key)?;
+                let index = Self::resolve_element_index::<I>(base, key)?;
                 let items = id.items(&self.heap);
 
                 IndexResolver::new(items.len())
-                    .element(index)
+                    .resolve_element(index)
                     .map(|at| (items[at].clone(), None))
-                    .ok_or_else(|| I::out_of_range(self, base, key, index, items.len()))
+                    .ok_or_else(|| {
+                        I::create_out_of_range_error(self, base, key, index, items.len())
+                    })
             }
             Value::String(text) => {
-                let index = Self::element_index::<I>(base, key)?;
-                let units = text.units(self.heap.string_encoding());
+                let index = Self::resolve_element_index::<I>(base, key)?;
+                let units = self.heap.text_units(text);
 
                 IndexResolver::new(units.len())
-                    .element(index)
-                    .map(|at| (Value::String(units.at(at)), None))
-                    .ok_or_else(|| I::out_of_range(self, base, key, index, units.len()))
+                    .resolve_element(index)
+                    .map(|index| (Value::String(units.unit(index)), None))
+                    .ok_or_else(|| {
+                        I::create_out_of_range_error(self, base, key, index, units.len())
+                    })
             }
             Value::Map(id) => match self.lookup_value(*id, key, None)? {
                 Some((value, map)) => Ok((value.clone(), Some(map))),
-                None if key.is_null() => Err(I::missing_null_key(self)),
-                None => Err(self.missing_key(key)),
+                None if key.is_null() => Err(I::create_missing_null_key_error(self)),
+                None => Err(self.create_missing_key_error(key)),
             },
         }
     }
 
     #[inline(always)]
-    fn element_index<I: Implementation>(base: &Value, key: &Value) -> Result<i32, RuntimeError> {
+    fn resolve_element_index<I: Implementation>(
+        base: &Value,
+        key: &Value,
+    ) -> Result<i32, RuntimeError> {
         match key {
             Value::Number(_) => Ok(key.to_int()),
-            _ => I::element_index(key, matches!(base, Value::List(_))),
+            _ => I::resolve_non_numeric_index(key, matches!(base, Value::List(_))),
         }
     }
 
@@ -151,7 +158,7 @@ impl Vm {
             Value::Map(id) => match self.lookup_value(*id, key, Some(I::ISA_DEPTH)) {
                 Ok(Some((value, map))) => return Ok((value.clone(), Some(map))),
                 Ok(None) => ValueType::Map,
-                Err(limit) => return I::isa_loop(limit),
+                Err(limit) => return I::resolve_isa_loop(limit),
             },
             Value::List(_) => ValueType::List,
             Value::String(_) => ValueType::String,
@@ -165,7 +172,7 @@ impl Vm {
             .get(kind)
             .get(&self.heap, key)
             .map(|value| (value.clone(), None))
-            .ok_or_else(|| self.missing_key(key))
+            .ok_or_else(|| self.create_missing_key_error(key))
     }
 
     pub(super) fn map_intrinsic(&self, key: &Value) -> Result<(Value, Option<Map>), RuntimeError> {
@@ -173,10 +180,10 @@ impl Vm {
             return Ok((value.clone(), None));
         }
 
-        Err(self.missing_key(key))
+        Err(self.create_missing_key_error(key))
     }
 
-    pub(super) fn missing_key(&self, key: &Value) -> RuntimeError {
+    pub(super) fn create_missing_key_error(&self, key: &Value) -> RuntimeError {
         RuntimeError::from(RuntimeErrorKind::MissingKey(
             self.heap.display(key).to_string(),
         ))
@@ -192,7 +199,7 @@ impl Vm {
             Value::Map(id) => match self.lookup_by_name::<I>(*id, key) {
                 Ok(Some((value, map))) => return Ok((value.clone(), Some(map))),
                 Ok(None) => ValueType::Map,
-                Err(limit) => return I::isa_loop(limit),
+                Err(limit) => return I::resolve_isa_loop(limit),
             },
             Value::List(_) => ValueType::List,
             Value::String(_) => ValueType::String,
@@ -207,7 +214,7 @@ impl Vm {
 
         match self.scopes.types.get(kind).get_key(&self.heap, key) {
             Some(value) => Ok((value.clone(), None)),
-            None => Err(self.missing_key(&key.value)),
+            None => Err(self.create_missing_key_error(&key.value)),
         }
     }
 
@@ -234,7 +241,7 @@ impl Vm {
                 let index = key.to_int();
                 let mut items = id.items_mut(&mut self.heap);
 
-                if let Some(at) = IndexResolver::new(items.len()).element(index) {
+                if let Some(at) = IndexResolver::new(items.len()).resolve_element(index) {
                     items[at] = value;
 
                     return Ok(());
@@ -302,7 +309,7 @@ impl Vm {
         })
     }
 
-    pub(super) fn iterator(&self, value: &Value) -> Iteration {
+    pub(super) fn create_iteration(&self, value: &Value) -> Iteration {
         match value {
             Value::List(id) => Iteration::List(*id),
             Value::Map(id) => Iteration::Map(*id),

@@ -97,3 +97,29 @@ expression: cases
               type: list
               valueType: string
     string: "list<map<string,map<string,list<list<string>>>>>"
+- input:
+    - string
+    - number
+  output:
+    json:
+      - string
+      - number
+    string: string|number
+- input:
+    - string
+  output:
+    error: a union needs at least two types
+- input:
+    keyType: string
+    type: map
+    valueType:
+      - string
+      - number
+  output:
+    json:
+      keyType: string
+      type: map
+      valueType:
+        - string
+        - number
+    string: "map<string,string|number>"

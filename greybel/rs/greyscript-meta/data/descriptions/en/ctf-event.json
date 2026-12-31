@@ -1,6 +1,6 @@
 {
   "$meta": {
-    "description": "A `ctfEvent` object can be obtained by using [get_ctf](#GENERAL_GET_CTF). The `classID` used for this object is `\"ctfEvent\"`."
+    "description": "A `ctfEvent` object can be obtained by using [get_ctf](#GENERAL_GET_CTF)."
   },
   "get_description": {
     "description": "Returns `string` with the CTF event description."

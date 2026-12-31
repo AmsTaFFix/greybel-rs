@@ -32,7 +32,7 @@ impl Server {
         route!(lsp::DidChangeWatchedFilesNotification => did_change_watched_files),
     ];
 
-    pub(in crate::server) fn notification(&mut self, notification: &Notification) {
+    pub(in crate::server) fn dispatch_notification(&mut self, notification: &Notification) {
         if notification.is::<lsp::ExitNotification>() {
             self.exit();
 

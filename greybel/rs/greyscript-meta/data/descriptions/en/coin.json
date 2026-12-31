@@ -1,6 +1,6 @@
 {
   "$meta": {
-    "description": "A `coin` object can be obtained by using [get_coin](#BLOCKCHAIN_GET_COIN). The `classID` used for this object is `\"coin\"`."
+    "description": "A `coin` object can be obtained by using [get_coin](#BLOCKCHAIN_GET_COIN)."
   },
   "set_cycle_mining": {
     "description": "Defines the interval (in-game hours) in which each user receives a coin reward when mining. The interval cannot be lower than 1 and not higher than 2160. If the provided `rateHours` is not a `number`, this method will return `null`. On success, it will return a `number` with the value one. In case of failure, the method will return a `string` with details.",
@@ -52,7 +52,7 @@
     ]
   },
   "transaction": {
-    "description": "Facilitates a transaction of the currency between the indicated subwallets. In case of an error, a `string` with the details is returned. In case of success, a `number` with a value of one will be returned. If any of the provided parameters have a type that deviates from the defined signature, the method will return `null`. Coins committed to a pending sale cannot be transferred and return `\"Error: coins are committed to a pending sale. Cancel it before transferring.\"`.",
+    "description": "Transfers currency between the indicated subwallets. Returns `1` on success, an error `string` on failure, or `null` for invalid argument types. Coins committed to a pending sale cannot be transferred and return `\"Error: coins are committed to a pending sale. Cancel it before transferring.\"`.",
     "example": [
       "blockchain = include_lib(\"/lib/blockchain.so\")",
       "coin = blockchain.get_coin(\"test\", \"test\", \"test\")",

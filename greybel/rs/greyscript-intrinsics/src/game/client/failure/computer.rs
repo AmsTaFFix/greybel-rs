@@ -1,16 +1,15 @@
-//! Grey Hack failure text for computer users, processes, and network cards.
-
 use greyhack_world_assets::GameTextTable;
 
 use super::connection::UNPAID_REMOTE;
 use crate::protocol::{ComputerFailure, NetCardFailure, ProcessFailure, UserFailure};
 
-/// Failure text for an unavailable computer.
 pub(in crate::game) const COMPUTER_UNAVAILABLE: &str =
     "Unknown error: Unable to access to local computer";
 
-/// Formats `failure` for `intrinsic` using `ComputerIntrinsics` messages.
-pub(in crate::game) fn computer_text(intrinsic: &str, failure: &ComputerFailure) -> String {
+pub(in crate::game) fn format_computer_failure(
+    intrinsic: &str,
+    failure: &ComputerFailure,
+) -> String {
     match failure {
         ComputerFailure::RootOnly => "Denied. Only root user can execute this command.".to_owned(),
         ComputerFailure::NoRebootPermission => {
@@ -39,8 +38,8 @@ pub(in crate::game) fn computer_text(intrinsic: &str, failure: &ComputerFailure)
         ComputerFailure::UndeletableUser => {
             "sorry, at the moment that account can't be deleted.".to_owned()
         }
-        ComputerFailure::User(failure) => user_text(failure),
-        ComputerFailure::Process(failure) => process_text(*failure),
+        ComputerFailure::User(failure) => format_user_failure(failure),
+        ComputerFailure::Process(failure) => format_process_failure(*failure),
         ComputerFailure::GuestUser => {
             format!("{intrinsic}: permission denied. Guest users can not execute this method")
         }
@@ -69,12 +68,11 @@ pub(in crate::game) fn computer_text(intrinsic: &str, failure: &ComputerFailure)
         ComputerFailure::DifferentSubnets => {
             "Error: the IP address and the gateway must belong to the same subnet".to_owned()
         }
-        ComputerFailure::NetCard(failure) => net_card_text(failure),
+        ComputerFailure::NetCard(failure) => format_net_card_failure(failure),
     }
 }
 
-/// Formats `ComputerIntrinsics.create_user` failures.
-fn user_text(failure: &UserFailure) -> String {
+fn format_user_failure(failure: &UserFailure) -> String {
     match failure {
         UserFailure::RootExists => "Error: root user already exists.".to_owned(),
         UserFailure::ReservedGuest => "Error: can't create guest user. Reserved user.".to_owned(),
@@ -87,8 +85,7 @@ fn user_text(failure: &UserFailure) -> String {
     }
 }
 
-/// Formats `Computer.CheckMemoryAvailable` and terminal-limit failures.
-pub(in crate::game) fn process_text(failure: ProcessFailure) -> String {
+pub(in crate::game) fn format_process_failure(failure: ProcessFailure) -> String {
     match failure {
         ProcessFailure::ComputerUnavailable => COMPUTER_UNAVAILABLE.to_owned(),
         ProcessFailure::TooManyTerminals => {
@@ -105,8 +102,7 @@ pub(in crate::game) fn process_text(failure: ProcessFailure) -> String {
     }
 }
 
-/// Formats `NetworkLan.ConnectWifi` and `NetworkLan.ConnectEthernet` failures.
-fn net_card_text(failure: &NetCardFailure) -> String {
+fn format_net_card_failure(failure: &NetCardFailure) -> String {
     match failure {
         NetCardFailure::ComputerUnavailable => COMPUTER_UNAVAILABLE.to_owned(),
         NetCardFailure::UnknownRouter => "router not found".to_owned(),

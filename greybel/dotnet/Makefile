@@ -1,34 +1,22 @@
-# greybel's .NET projects, see README.md.
-#
-#   greyhack-message-hook        BepInEx 5/6 plugin (needs GREY_HACK_PATH), and its tests against the game's assemblies
-#   greyhack-message-hook-proxy  the plugin's proxy without the game
-#   greyhack-test-support        what tests need to drive the game: `game run` (headless) and `proxy`
-#   greyhack-util                the game's network contracts (../contracts) -> the duplex protocol of the
-#                                messages; its world data and terminal text assets -> the assets crates' bundles
-
 DOTNET ?= dotnet
 
-# The Cargo workspace greyhack-util writes the assets into.
 ASSETS_RUST := $(abspath ../../assets/rs)
-# Downloads greyhack-util keeps (class database, font files).
+# Downloaded class database and font files.
 UTIL_CACHE := $(abspath ../../target/greyhack-util)
 
 MESSAGE_HOOK = greyhack-message-hook/src
+BROWSER = greyhack-browser/src
 MESSAGE_HOOK_PROXY = greyhack-message-hook-proxy
 UTIL = $(DOTNET) run --project greyhack-util/src --
 
-# The extracted game contract (bundle) and the plugin's own (extension.json).
 CONTRACTS = ../contracts
-# The duplex protocol of the messages, whose tags say what converting to the game's messages needs (game network
-# fields, game message ids, pids). A game update that only adds messages is a new minor: set PROTOCOL_VERSION to it,
-# and greyhack-util keeps the order of the minor before.
-PROTOCOL_VERSION ?= 1.0
-PROTOCOL = $(abspath ../../protocols/greyhack)/$(PROTOCOL_VERSION).protocol
+# `typeport commit` records an update that only adds messages as a new minor, any other change as a new major.
+PROTOCOL_FOLDER = $(abspath ../../protocols/greyhack)
+PROTOCOL = $(PROTOCOL_FOLDER)/model.protocol
+TYPEPORT ?= typeport
 
 .PHONY: all
 all: message-hook
-
-# Message hook plugin.
 
 .PHONY: message-hook
 message-hook: message-hook-bepinex5 message-hook-bepinex6
@@ -41,21 +29,25 @@ message-hook-bepinex5:
 message-hook-bepinex6:
 	$(DOTNET) build $(MESSAGE_HOOK) --configuration Release-BepInEx6
 
+.PHONY: browser
+browser:
+	$(DOTNET) build $(BROWSER) --configuration Release-BepInEx5
+	$(DOTNET) build $(BROWSER) --configuration Release-BepInEx6
+
+.PHONY: browser-debug
+browser-debug:
+	$(DOTNET) build $(BROWSER) --configuration Debug-BepInEx5
+	$(DOTNET) build $(BROWSER) --configuration Debug-BepInEx6
+
 .PHONY: message-hook-debug
 message-hook-debug:
 	$(DOTNET) build $(MESSAGE_HOOK) --configuration Debug-BepInEx5
 	$(DOTNET) build $(MESSAGE_HOOK) --configuration Debug-BepInEx6
 
-# Network contracts: `extract` reads the installed game's Assembly-CSharp.dll,
-# `generate` writes the duplex protocol of the messages. Its C# classes
-# (greyhack-message-hook-proxy/src/Protocol/Protocol.g.cs) are written by
-# `UPDATE_CS=1 cargo test -p greyhack-message-hook-client --test main cs::` in
-# greybel/rs; the Rust client includes the protocol as it builds.
-
+# Protocol.g.cs is written by `typeport generate cs` from the repository root.
 .PHONY: contracts
 contracts: extract generate
 
-# The installed game's data folder (GREY_HACK_DATA, else under GREY_HACK_PATH).
 GAME_DATA = $${GREY_HACK_DATA:-$$(if [ -d "$${GREY_HACK_PATH}/Grey Hack.app" ]; then echo "$${GREY_HACK_PATH}/Grey Hack.app/Contents/Resources/Data"; else echo "$${GREY_HACK_PATH}/Grey Hack_Data"; fi)}
 
 .PHONY: extract
@@ -63,8 +55,6 @@ extract:
 	@managed="$${GREY_HACK_MANAGED_PATH:-$(GAME_DATA)/Managed}"; \
 	$(UTIL) extract "$$managed/Assembly-CSharp.dll" --output $(CONTRACTS)
 
-# Game assets: the world data and the terminal's text assets, into the assets
-# crates' bundles (after a game update).
 .PHONY: assets
 assets:
 	@$(UTIL) assets "$(GAME_DATA)" \
@@ -74,21 +64,17 @@ assets:
 
 .PHONY: generate
 generate:
-	@mkdir -p $(dir $(PROTOCOL))
+	@mkdir -p $(PROTOCOL_FOLDER)
 	$(UTIL) generate --contracts $(CONTRACTS) --output $(PROTOCOL)
+	$(TYPEPORT) commit $(PROTOCOL_FOLDER)
 
-# greyhack-util's tests, which also fail when a generated file or, with the game
-# installed, the game contract is out of date, and greyhack-test-support's. The
-# proxy is tested by greyhack-message-hook-client's tests with the feature `dotnet`.
+# The proxy is tested by greyhack-message-hook-client's tests with the feature `dotnet`.
 .PHONY: test
 test:
 	$(DOTNET) test --solution greyhack-util/GreyHackUtil.slnx
 	$(DOTNET) test --project greyhack-test-support/tests
 
-# The plugin against the installed game's assemblies (needs GREY_HACK_PATH): the
-# game's members it reaches by reflection, its Harmony patches, and every
-# message written and read as the game's own reader does. The game itself is
-# tested by greyhack-message-hook-client's tests with the feature `game`.
+# The game itself is tested by greyhack-message-hook-client's tests with the feature `game`.
 .PHONY: test-message-hook
 test-message-hook:
 	$(DOTNET) test --solution greyhack-message-hook/GreyHackMessageHook.slnx
@@ -97,6 +83,8 @@ test-message-hook:
 clean:
 	$(DOTNET) clean $(MESSAGE_HOOK) --configuration Release-BepInEx5
 	$(DOTNET) clean $(MESSAGE_HOOK) --configuration Release-BepInEx6
+	$(DOTNET) clean $(BROWSER) --configuration Release-BepInEx5
+	$(DOTNET) clean $(BROWSER) --configuration Release-BepInEx6
 	$(DOTNET) clean greyhack-util/GreyHackUtil.slnx
 	$(DOTNET) clean $(MESSAGE_HOOK_PROXY)/src
 	$(DOTNET) clean greyhack-test-support/GreyHackTestSupport.slnx
@@ -108,6 +96,8 @@ help:
 	@echo "  message-hook-bepinex5  - GreyHackMessageHook5.dll"
 	@echo "  message-hook-bepinex6  - GreyHackMessageHook.dll"
 	@echo "  message-hook-debug     - Debug builds for BepInEx 5 and 6"
+	@echo "  browser                - Release builds of the browser plugin for BepInEx 5 and 6"
+	@echo "  browser-debug          - Debug builds of the browser plugin"
 	@echo "  contracts              - extract + generate (after a game update)"
 	@echo "  extract                - Read $(CONTRACTS)/game.bundle from the game's Assembly-CSharp.dll"
 	@echo "  assets                 - Read the game's world data and terminal text assets into the assets crates' bundles"

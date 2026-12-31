@@ -1,8 +1,6 @@
-//! Buying an exploit into a computer's files (`BankHelperServer.BuyItemServerRpc`).
-
 use greyhack_behaviour::{
     BYTES_PER_MB, FileData, LibraryKind, MAX_FILES, MAX_FILES_PER_FOLDER, Permission,
-    PermissionSet, coupon_cost, exploit_file_name, is_valid_version, path,
+    PermissionSet, calculate_coupon_cost, format_exploit_file_name, is_valid_version, path,
 };
 use greyhack_world_core::{ComputerId, FileFailure, Node, Result, User};
 use greyhack_world_economy::{BankTransaction, PurchaseFailure};
@@ -10,22 +8,16 @@ use greyhack_world_economy::{BankTransaction, PurchaseFailure};
 use super::failure::ExploitShopFailure;
 use crate::{Exploit, Library, NodeDraft};
 
-/// Exploit of a library version to buy and where it goes.
 #[derive(Debug, Clone, Copy)]
 pub struct ExploitPurchase<'a> {
     pub library: LibraryKind,
     pub version: &'a str,
-    /// The exploit's name in the shop.
     pub exploit: &'a str,
-    /// Folder of the destination computer the file is created in.
     pub folder: &'a str,
-    /// Whether the file is a compiled program (`Downloads.compileScript`) rather than a source file named
-    /// `<exploit>.src`.
     pub compile: bool,
 }
 
-/// Methods of [`World`] for exploits shop purchase.
-impl Shop {
+impl ShopService {
     pub async fn buy_exploit(
         &self,
         target: ComputerId,
@@ -33,14 +25,19 @@ impl Shop {
         terminal_computers: &[ComputerId],
         purchase: &ExploitPurchase<'_>,
     ) -> Result<std::result::Result<String, ExploitShopFailure>> {
-        let file_name = exploit_file_name(purchase.exploit, purchase.compile);
+        let file_name = format_exploit_file_name(purchase.exploit, purchase.compile);
 
-        // `BankHelperServer.BuyItem`
         if !path::is_valid(purchase.folder) {
             return Ok(Err(ExploitShopFailure::InvalidPath));
         }
 
-        if self.networks.topology.computer(target).await?.is_none() {
+        if self
+            .networks
+            .topology
+            .find_computer(target)
+            .await?
+            .is_none()
+        {
             return Ok(Err(ExploitShopFailure::UnknownComputer));
         }
 
@@ -53,7 +50,7 @@ impl Shop {
             return Ok(Err(ExploitShopFailure::NoInternet));
         }
 
-        let account = self.computers.users.user(target, user).await?;
+        let account = self.computers.users.find_user(target, user).await?;
         let Some(folder) = self
             .last_folder(target, purchase.folder, account.as_ref())
             .await?
@@ -63,11 +60,11 @@ impl Shop {
             )));
         };
 
-        if let Some(real) = &folder
+        if let Some(existing_folder) = &folder
             && !self
                 .files
                 .permissions
-                .can_modify_contents(real, account.as_ref())
+                .can_modify_contents(existing_folder, account.as_ref())
                 .await?
         {
             return Ok(Err(ExploitShopFailure::NoCreatePermission {
@@ -76,7 +73,6 @@ impl Shop {
             }));
         }
 
-        // `BankHelperServer.DownloadExploit`
         let Some((library, exploit)) = self.find_exploit(purchase).await? else {
             return Ok(Err(ExploitShopFailure::UnknownExploit));
         };
@@ -89,12 +85,11 @@ impl Shop {
             return Ok(Err(failure));
         }
 
-        // `DownloadsHelperServer.DownloadFileEnd`, `PlayerUtils.CrearArchivo`: the player has paid when the file is
-        // made, so a failure retains the payment.
+        // The player has paid when the file is made, so a failure retains the payment.
         let data = if purchase.compile {
-            FileData::binary_from_source(&source)
+            FileData::from_binary_source(&source)
         } else {
-            FileData::text(&source)
+            FileData::from_text(&source)
         };
 
         let Some(folder) = folder else {
@@ -104,7 +99,7 @@ impl Shop {
         };
 
         if let Err(failure) = self
-            .create_bought_file(&folder, user, &file_name, data)
+            .create_purchased_file(&folder, user, &file_name, data)
             .await?
         {
             return Ok(Err(ExploitShopFailure::File(failure)));
@@ -141,7 +136,7 @@ impl Shop {
         let coupon_count = i64::from(self.exploits.coupons(self.world.player()).await?);
 
         if price > 0 && coupons && coupon_count > 0 {
-            let cost = coupon_cost(price);
+            let cost = calculate_coupon_cost(price);
 
             if coupon_count >= cost {
                 price = 0;
@@ -158,7 +153,7 @@ impl Shop {
             return Ok(Err(PurchaseFailure::InsufficientFunds));
         }
 
-        bank.record_transaction(BankTransaction::payment(
+        bank.record_transaction(BankTransaction::create_payment(
             price,
             reason,
             &self.world.date(),
@@ -171,7 +166,7 @@ impl Shop {
     }
 }
 
-impl Shop {
+impl ShopService {
     pub async fn find_exploit(
         &self,
         purchase: &ExploitPurchase<'_>,
@@ -200,7 +195,7 @@ impl Shop {
         folder_path: &str,
         account: Option<&User>,
     ) -> Result<Option<Option<Node>>> {
-        let Some(mut folder) = self.files.lookup.root(computer).await? else {
+        let Some(mut folder) = self.files.lookup.find_root(computer).await? else {
             return Ok(None);
         };
 
@@ -210,7 +205,7 @@ impl Shop {
 
         let mut exists = true;
 
-        for (_, full) in path::steps(folder_path) {
+        for (_, full) in path::collect_steps(folder_path) {
             if exists
                 && !self
                     .files
@@ -225,7 +220,12 @@ impl Shop {
                 continue;
             }
 
-            match self.files.lookup.folder(computer, &full, false).await? {
+            match self
+                .files
+                .lookup
+                .find_folder(computer, &full, false)
+                .await?
+            {
                 Some(subfolder) => folder = subfolder,
                 None => {
                     if !self
@@ -263,14 +263,14 @@ impl Shop {
         clippy::cast_precision_loss,
         reason = "DownloadsHelperServer.DownloadFileEnd compares byte sizes using floating-point megabytes"
     )]
-    pub async fn create_bought_file(
+    pub async fn create_purchased_file(
         &self,
         folder: &Node,
         user: &str,
         name: &str,
         data: FileData,
     ) -> Result<std::result::Result<(), FileFailure>> {
-        if self.files.sizes.file_count(folder.computer).await? > MAX_FILES {
+        if self.files.sizes.count_files(folder.computer).await? > MAX_FILES {
             return Ok(Err(FileFailure::TooManyFiles));
         }
 
@@ -278,20 +278,20 @@ impl Shop {
             > self
                 .files
                 .sizes
-                .available_storage_mb(folder.computer)
+                .calculate_available_storage_mb(folder.computer)
                 .await?
         {
             return Ok(Err(FileFailure::DiskFull));
         }
 
-        if self.files.lookup.children(folder).await?.len() > MAX_FILES_PER_FOLDER {
+        if self.files.lookup.list_children(folder).await?.len() > MAX_FILES_PER_FOLDER {
             return Ok(Err(FileFailure::FolderFull));
         }
 
         self.generator
             .add_full_node(
                 folder,
-                &NodeDraft::file(name, user, PermissionSet::default_for(false), data),
+                &NodeDraft::new_file(name, user, PermissionSet::from_folder_flag(false), data),
             )
             .await?;
 
@@ -299,8 +299,7 @@ impl Shop {
     }
 }
 
-/// A world service with only its declared dependencies.
-pub struct Shop {
+pub struct ShopService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) exploits: std::rc::Rc<crate::storage::ExploitRepository>,
     pub(crate) libraries: std::rc::Rc<crate::storage::LibraryRepository>,
@@ -308,10 +307,10 @@ pub struct Shop {
     pub(crate) files: greyhack_world_modules::Dep<greyhack_world_core::FileSystemService>,
     pub(crate) networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,
     pub(crate) bank: greyhack_world_modules::Dep<greyhack_world_economy::Bank>,
-    pub(crate) generator: greyhack_world_modules::Dep<crate::Generator>,
+    pub(crate) generator: greyhack_world_modules::Dep<crate::LibraryFileService>,
 }
 
-impl Shop {
+impl ShopService {
     pub(crate) fn new(
         registry: &std::rc::Rc<greyhack_world_modules::Registry>,
         exploits: std::rc::Rc<crate::storage::ExploitRepository>,
@@ -321,11 +320,11 @@ impl Shop {
             world: registry.world::<greyhack_world_core::WorldRef>().clone(),
             exploits,
             libraries,
-            computers: registry.get(),
-            files: registry.get(),
-            networks: registry.get(),
-            bank: registry.get(),
-            generator: registry.get(),
+            computers: registry.request(),
+            files: registry.request(),
+            networks: registry.request(),
+            bank: registry.request(),
+            generator: registry.request(),
         }
     }
 }

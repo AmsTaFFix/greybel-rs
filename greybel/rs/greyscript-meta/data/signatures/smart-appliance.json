@@ -1,6 +1,7 @@
 {
   "type": "smartAppliance",
   "extends": "map",
+  "classID": "SmartAppliance",
   "definitions": {
     "model": {
       "id": "model",

@@ -1,7 +1,7 @@
 #[path = "support/pattern.rs"]
 mod support;
 
-use support::{NONE, reason, source};
+use support::{NONE, expect_rejection_reason, to_source};
 
 use super::translate;
 use crate::RegexOptions;
@@ -14,9 +14,9 @@ fn should_translate_anchors_like_dotnet() {
         ("^a$", RegexOptions::MULTILINE),
         (r"a\Z", NONE),
     ];
-    let [anchored, multiline, end] = patterns.map(|(pattern, options)| source(pattern, options));
+    let [anchors, multiline, end] = patterns.map(|(pattern, options)| to_source(pattern, options));
 
-    assert_eq!(anchored, r"\Aa(?=\n?\z)");
+    assert_eq!(anchors, r"\Aa(?=\n?\z)");
     assert_eq!(multiline, "(?m:^)a(?m:$)");
     assert_eq!(end, r"a(?=\n?\z)");
 }
@@ -32,14 +32,14 @@ fn should_translate_the_options() {
     ];
     let [
         singleline,
-        explicit,
+        explicit_capture,
         whitespace,
         class_whitespace,
         ignore_case,
-    ] = patterns.map(|(pattern, options)| source(pattern, options));
+    ] = patterns.map(|(pattern, options)| to_source(pattern, options));
 
     assert_eq!(singleline, "a(?s:.)");
-    assert_eq!(explicit, "(?:a)");
+    assert_eq!(explicit_capture, "(?:a)");
     assert_eq!(whitespace, "ab");
     assert_eq!(class_whitespace, r"[a\ b]");
     assert_eq!(ignore_case, "(?i)ab");
@@ -48,11 +48,12 @@ fn should_translate_the_options() {
 #[test]
 fn should_translate_quantifiers_like_dotnet() {
     let patterns = ["x{,2}y{", "a{2}b{1,}c{0,1}?", "a(?#c)*"];
-    let [literal_braces, counted, after_comment] = patterns.map(|pattern| source(pattern, NONE));
+    let [literal_braces, counted_quantifiers, comment_quantifier] =
+        patterns.map(|pattern| to_source(pattern, NONE));
 
     assert_eq!(literal_braces, r"x\{,2\}y\{");
-    assert_eq!(counted, "a{2}b+c??");
-    assert_eq!(after_comment, "a*");
+    assert_eq!(counted_quantifiers, "a{2}b+c??");
+    assert_eq!(comment_quantifier, "a*");
 }
 
 #[test]
@@ -72,7 +73,7 @@ fn should_translate_character_classes_like_dotnet() {
         bracket,
         shorthands,
         word,
-    ] = patterns.map(|pattern| source(pattern, NONE));
+    ] = patterns.map(|pattern| to_source(pattern, NONE));
 
     assert_eq!(subtraction, "[[a-z]--[aeiou]]");
     assert_eq!(negated_subtraction, "[[^a-z]--[x]]");
@@ -89,7 +90,7 @@ fn should_translate_character_classes_like_dotnet() {
 fn should_translate_escapes_and_literals_like_dotnet() {
     let patterns = [r"\x41\u00e9\0\cA", r"\uD83D\uDE00", r"\10\101", "<a>"];
     let [escapes, surrogates, octal, angle_brackets] =
-        patterns.map(|pattern| source(pattern, NONE));
+        patterns.map(|pattern| to_source(pattern, NONE));
 
     assert_eq!(escapes, r"Aé\x{0}\x{1}");
     assert_eq!(surrogates, "😀");
@@ -100,9 +101,9 @@ fn should_translate_escapes_and_literals_like_dotnet() {
 #[test]
 fn should_scope_inline_options_like_dotnet() {
     let patterns = ["a(?i)b(?-i:c)", "(?i:a)b", "(a(?i)b|c)d"];
-    let [switched, group, alternation] = patterns.map(|pattern| source(pattern, NONE));
+    let [inline_switch, group, alternation] = patterns.map(|pattern| to_source(pattern, NONE));
 
-    assert_eq!(switched, "a(?i:b)(?:c)");
+    assert_eq!(inline_switch, "a(?i:b)(?:c)");
     assert_eq!(group, "(?:(?i:a))b");
     assert_eq!(alternation, "(a(?i:b)|(?i:c))d");
 }
@@ -110,9 +111,9 @@ fn should_scope_inline_options_like_dotnet() {
 #[test]
 fn should_renumber_named_backreferences() {
     let pattern = "(?<x>a)(b)\\k<x>\\1";
-    let translated = source(pattern, NONE);
+    let translated_source = to_source(pattern, NONE);
 
-    assert_eq!(translated, r"(a)(b)\k<1>\k<2>");
+    assert_eq!(translated_source, r"(a)(b)\k<1>\k<2>");
 }
 
 #[test]
@@ -125,16 +126,16 @@ fn should_translate_conditionals_like_dotnet() {
         "(?(a)(b(?i)c))",
     ];
     let [
-        on_group,
-        on_expression,
-        on_lookahead,
+        group_condition,
+        expression_condition,
+        lookahead_condition,
         inline_option,
         nested_option,
-    ] = patterns.map(|pattern| source(pattern, NONE));
+    ] = patterns.map(|pattern| to_source(pattern, NONE));
 
-    assert_eq!(on_group, "(?(1)a|b)(c)");
-    assert_eq!(on_expression, "(?((?=(?:a)))b|c)");
-    assert_eq!(on_lookahead, "(?((?=(?!a)))b)");
+    assert_eq!(group_condition, "(?(1)a|b)(c)");
+    assert_eq!(expression_condition, "(?((?=(?:a)))b|c)");
+    assert_eq!(lookahead_condition, "(?((?=(?!a)))b)");
     assert_eq!(inline_option, "(?(1)(?i:b)|)(a)");
     assert_eq!(nested_option, "(?((?=(?:a)))(b(?i:c)))");
 }
@@ -146,12 +147,12 @@ fn should_number_groups_like_dotnet() {
         .expect("translates")
         .groups;
 
-    assert_eq!(groups.index(1), Some(2));
-    assert_eq!(groups.index(2), Some(4));
-    assert_eq!(groups.number("x"), Some(3));
-    assert_eq!(groups.index(3), Some(1));
-    assert_eq!(groups.number("y"), Some(4));
-    assert_eq!(groups.last(), 4);
+    assert_eq!(groups.find_index(1), Some(2));
+    assert_eq!(groups.find_index(2), Some(4));
+    assert_eq!(groups.find_number("x"), Some(3));
+    assert_eq!(groups.find_index(3), Some(1));
+    assert_eq!(groups.find_number("y"), Some(4));
+    assert_eq!(groups.last_number(), 4);
 }
 
 #[test]
@@ -161,16 +162,16 @@ fn should_number_a_name_after_explicit_numbers() {
         .expect("translates")
         .groups;
 
-    assert_eq!(groups.number("x"), Some(3));
+    assert_eq!(groups.find_number("x"), Some(3));
 }
 
 #[test]
 fn should_reject_unbalanced_parens_like_dotnet() {
     let patterns = ["(", ")"];
-    let [unclosed, unopened] = patterns.map(reason);
+    let [unclosed_paren, unopened_paren] = patterns.map(expect_rejection_reason);
 
-    assert_eq!(unclosed, Reason::NotEnoughParens);
-    assert_eq!(unopened, Reason::TooManyParens);
+    assert_eq!(unclosed_paren, Reason::NotEnoughParens);
+    assert_eq!(unopened_paren, Reason::TooManyParens);
 }
 
 #[test]
@@ -179,20 +180,20 @@ fn should_reject_misplaced_quantifiers_like_dotnet() {
         "*a", "a|*", "a*(?i)*", "a**", "a*(?#c)+", "a{2}{3}", "a{3,2}",
     ];
     let [
-        leading,
-        after_bar,
-        after_option,
-        nested,
-        after_comment,
+        leading_quantifier,
+        alternation_quantifier,
+        option_quantifier,
+        nested_quantifier,
+        comment_quantifier,
         nested_braces,
         range,
-    ] = patterns.map(reason);
+    ] = patterns.map(expect_rejection_reason);
 
-    assert_eq!(leading, Reason::QuantifyAfterNothing);
-    assert_eq!(after_bar, Reason::QuantifyAfterNothing);
-    assert_eq!(after_option, Reason::QuantifyAfterNothing);
-    assert_eq!(nested, Reason::NestedQuantify('*'));
-    assert_eq!(after_comment, Reason::NestedQuantify('+'));
+    assert_eq!(leading_quantifier, Reason::QuantifyAfterNothing);
+    assert_eq!(alternation_quantifier, Reason::QuantifyAfterNothing);
+    assert_eq!(option_quantifier, Reason::QuantifyAfterNothing);
+    assert_eq!(nested_quantifier, Reason::NestedQuantify('*'));
+    assert_eq!(comment_quantifier, Reason::NestedQuantify('+'));
     assert_eq!(nested_braces, Reason::NestedQuantify('{'));
     assert_eq!(range, Reason::IllegalRange);
 }
@@ -201,16 +202,16 @@ fn should_reject_misplaced_quantifiers_like_dotnet() {
 fn should_reject_malformed_classes_like_dotnet() {
     let patterns = ["[a", "*[a", "[z-a]", r"[a-\d]", "[a-[b]c]"];
     let [
-        unterminated,
-        before_quantifier,
-        reversed,
+        unterminated_class,
+        leading_quantifier,
+        reversed_range,
         shorthand_range,
         subtraction,
-    ] = patterns.map(reason);
+    ] = patterns.map(expect_rejection_reason);
 
-    assert_eq!(unterminated, Reason::UnterminatedBracket);
-    assert_eq!(before_quantifier, Reason::UnterminatedBracket);
-    assert_eq!(reversed, Reason::ReversedCharRange);
+    assert_eq!(unterminated_class, Reason::UnterminatedBracket);
+    assert_eq!(leading_quantifier, Reason::UnterminatedBracket);
+    assert_eq!(reversed_range, Reason::ReversedCharRange);
     assert_eq!(shorthand_range, Reason::BadClassInCharRange('d'));
     assert_eq!(subtraction, Reason::SubtractionMustBeLast);
 }
@@ -221,22 +222,22 @@ fn should_reject_malformed_escapes_like_dotnet() {
         r"*\q", r"a\", r"\q", r"\x4", r"\c", r"\p{L", r"\pL", r"\pLu}", r"\uD83D",
     ];
     let [
-        before_quantifier,
-        trailing,
-        unknown,
+        leading_quantifier,
+        trailing_backslash,
+        unknown_escape,
         short_hex,
-        no_control,
+        missing_control,
         unclosed_category,
         bare_category,
         unopened_category,
         lone_surrogate,
-    ] = patterns.map(reason);
+    ] = patterns.map(expect_rejection_reason);
 
-    assert_eq!(before_quantifier, Reason::UnrecognizedEscape('q'));
-    assert_eq!(trailing, Reason::IllegalEndEscape);
-    assert_eq!(unknown, Reason::UnrecognizedEscape('q'));
+    assert_eq!(leading_quantifier, Reason::UnrecognizedEscape('q'));
+    assert_eq!(trailing_backslash, Reason::IllegalEndEscape);
+    assert_eq!(unknown_escape, Reason::UnrecognizedEscape('q'));
     assert_eq!(short_hex, Reason::TooFewHex);
-    assert_eq!(no_control, Reason::MissingControl);
+    assert_eq!(missing_control, Reason::MissingControl);
     assert_eq!(unclosed_category, Reason::IncompleteSlashP);
     assert_eq!(bare_category, Reason::IncompleteSlashP);
     assert_eq!(unopened_category, Reason::MalformedSlashP);
@@ -246,11 +247,11 @@ fn should_reject_malformed_escapes_like_dotnet() {
 #[test]
 fn should_reject_undefined_references_like_dotnet() {
     let patterns = [r"\2(a)", r"\k<x>", r"\k"];
-    let [number, name, bare] = patterns.map(reason);
+    let [number, name, bare_reference] = patterns.map(expect_rejection_reason);
 
     assert_eq!(number, Reason::UndefinedBackref(2));
     assert_eq!(name, Reason::UndefinedNameRef("x".into()));
-    assert_eq!(bare, Reason::MalformedNameRef);
+    assert_eq!(bare_reference, Reason::MalformedNameRef);
 }
 
 #[test]
@@ -264,18 +265,18 @@ fn should_reject_malformed_groups_like_dotnet() {
         "(?<a-",
     ];
     let [
-        zero,
+        zero_number,
         invalid_name,
         empty_name,
-        unknown,
+        unknown_group,
         unterminated_comment,
         unterminated_balance,
-    ] = patterns.map(reason);
+    ] = patterns.map(expect_rejection_reason);
 
-    assert_eq!(zero, Reason::CapnumNotZero);
+    assert_eq!(zero_number, Reason::CapnumNotZero);
     assert_eq!(invalid_name, Reason::InvalidGroupName);
     assert_eq!(empty_name, Reason::UnrecognizedGroup);
-    assert_eq!(unknown, Reason::UnrecognizedGroup);
+    assert_eq!(unknown_group, Reason::UnrecognizedGroup);
     assert_eq!(unterminated_comment, Reason::UnterminatedComment);
     assert_eq!(unterminated_balance, Reason::UnrecognizedGroup);
 }
@@ -293,17 +294,17 @@ fn should_reject_malformed_conditionals_like_dotnet() {
     ];
     let [
         alternates,
-        undefined,
-        malformed,
+        undefined_group,
+        malformed_reference,
         capture,
         comment,
         inline_option,
         option_group,
-    ] = patterns.map(reason);
+    ] = patterns.map(expect_rejection_reason);
 
     assert_eq!(alternates, Reason::TooManyAlternates);
-    assert_eq!(undefined, Reason::UndefinedReference(2));
-    assert_eq!(malformed, Reason::MalformedReference(2));
+    assert_eq!(undefined_group, Reason::UndefinedReference(2));
+    assert_eq!(malformed_reference, Reason::MalformedReference(2));
     assert_eq!(capture, Reason::AlternationCantCapture);
     assert_eq!(comment, Reason::AlternationCantHaveComment);
     assert_eq!(inline_option, Reason::UnrecognizedGroup);
@@ -313,20 +314,20 @@ fn should_reject_malformed_conditionals_like_dotnet() {
 #[test]
 fn should_reject_balancing_groups() {
     let patterns = ["(?<a-b>x)", "(?<b>x)(?<a-b>y)", "(?<-1>x)(y)"];
-    let [undefined, named, numbered] = patterns.map(reason);
+    let [undefined_name, named_balance, numbered_balance] = patterns.map(expect_rejection_reason);
 
-    assert_eq!(undefined, Reason::UndefinedNameRef("b".into()));
-    assert_eq!(named, Reason::BalancingGroup);
-    assert_eq!(numbered, Reason::BalancingGroup);
+    assert_eq!(undefined_name, Reason::UndefinedNameRef("b".into()));
+    assert_eq!(named_balance, Reason::BalancingGroup);
+    assert_eq!(numbered_balance, Reason::BalancingGroup);
 }
 
 #[test]
 fn should_reject_duplicate_groups() {
     let patterns = ["(?<x>a)(?<x>b)", "(?<1>a)(b)"];
-    let [named, numbered] = patterns.map(reason);
+    let [named_duplicate, numbered_duplicate] = patterns.map(expect_rejection_reason);
 
-    assert_eq!(named, Reason::DuplicateGroup("x".into()));
-    assert_eq!(numbered, Reason::DuplicateGroup("1".into()));
+    assert_eq!(named_duplicate, Reason::DuplicateGroup("x".into()));
+    assert_eq!(numbered_duplicate, Reason::DuplicateGroup("1".into()));
 }
 
 #[test]

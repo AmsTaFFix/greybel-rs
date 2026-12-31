@@ -11,7 +11,7 @@ use crate::names::NameTable;
 
 const SKIPPED_NAMES: &[&str] = &[LIST, MAP, STRING, NUMBER, FUNC_REF];
 const ADDRESS_OF: &str = "=@";
-const NEW_LINE: usize = 1;
+const NEW_LINE_LENGTH: usize = 1;
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct NativeAliasTable {
@@ -20,13 +20,13 @@ pub(super) struct NativeAliasTable {
 }
 
 impl NativeAliasTable {
-    pub(super) fn of(
+    pub(super) fn from_asts(
         asts: &[&Ast],
-        natives: &[String],
+        native_functions: &[String],
         excluded_names: &[String],
         variables: &mut NameTable,
     ) -> Self {
-        let natives: FxHashSet<&str> = natives
+        let native_names: FxHashSet<&str> = native_functions
             .iter()
             .map(String::as_str)
             .filter(|name| {
@@ -37,7 +37,7 @@ impl NativeAliasTable {
             .collect();
         let mut usage = NativeUsage {
             ast: asts.first().copied(),
-            natives: &natives,
+            native_names: &native_names,
             counts: FxHashMap::default(),
             exclusions: FxHashSet::default(),
             is_dynamic: false,
@@ -52,7 +52,7 @@ impl NativeAliasTable {
             return Self::default();
         }
 
-        let globals_length = variables.get(GLOBALS).unwrap_or(GLOBALS).chars().count();
+        let globals_length = variables.alias(GLOBALS).unwrap_or(GLOBALS).chars().count();
         let mut candidates: Vec<(&str, usize)> = usage
             .counts
             .into_iter()
@@ -68,10 +68,14 @@ impl NativeAliasTable {
         let mut table = Self::default();
 
         for (name, count) in candidates {
-            let alias_length = variables.next_length();
+            let alias_length = variables.next_alias_length();
             let name_length = name.chars().count();
-            let line_length =
-                globals_length + 1 + alias_length + ADDRESS_OF.len() + name_length + NEW_LINE;
+            let line_length = globals_length
+                + 1
+                + alias_length
+                + ADDRESS_OF.len()
+                + name_length
+                + NEW_LINE_LENGTH;
 
             if count * name_length.saturating_sub(alias_length) <= line_length {
                 continue;
@@ -102,19 +106,19 @@ impl NativeAliasTable {
 
 struct NativeUsage<'a> {
     ast: Option<&'a Ast>,
-    natives: &'a FxHashSet<&'a str>,
+    native_names: &'a FxHashSet<&'a str>,
     counts: FxHashMap<&'a str, usize>,
     exclusions: FxHashSet<&'a str>,
     is_dynamic: bool,
 }
 
 impl<'a> NativeUsage<'a> {
-    fn native(&self, name: &str) -> Option<&'a str> {
-        self.natives.get(name).copied()
+    fn native_name(&self, name: &str) -> Option<&'a str> {
+        self.native_names.get(name).copied()
     }
 
     fn add_identifier(&mut self, ast: &Ast, identifier: &Identifier) {
-        let Some(name) = self.native(ast.resolve(identifier.name)) else {
+        let Some(name) = self.native_name(ast.resolve(identifier.name)) else {
             return;
         };
 
@@ -130,7 +134,7 @@ impl<'a> NativeUsage<'a> {
     fn add_write(&mut self, ast: &Ast, target: NodeId) {
         let (base, key) = match ast.kind(target) {
             NodeKind::Identifier(identifier) => {
-                if let Some(name) = self.native(ast.resolve(identifier.name)) {
+                if let Some(name) = self.native_name(ast.resolve(identifier.name)) {
                     self.exclusions.insert(name);
                 }
 
@@ -140,7 +144,7 @@ impl<'a> NativeUsage<'a> {
                 member.base,
                 Self::identifier_name(ast, member.identifier).map(Cow::Borrowed),
             ),
-            NodeKind::Index(index) => (index.base, Self::string_literal(ast, index.index)),
+            NodeKind::Index(index) => (index.base, Self::read_string_literal(ast, index.index)),
             _ => return,
         };
 
@@ -150,7 +154,7 @@ impl<'a> NativeUsage<'a> {
 
         match key {
             Some(key) => {
-                if let Some(name) = self.native(&key) {
+                if let Some(name) = self.native_name(&key) {
                     self.exclusions.insert(name);
                 }
             }
@@ -165,7 +169,7 @@ impl<'a> NativeUsage<'a> {
         }
     }
 
-    fn string_literal(ast: &Ast, id: NodeId) -> Option<Cow<'_, str>> {
+    fn read_string_literal(ast: &Ast, id: NodeId) -> Option<Cow<'_, str>> {
         match ast.kind(id) {
             NodeKind::Literal(Literal {
                 value: LiteralValue::String(text),

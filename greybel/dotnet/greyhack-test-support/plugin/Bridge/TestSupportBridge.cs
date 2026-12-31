@@ -8,13 +8,10 @@ using GreyHackTestSupport.Plugin.Bridge.Game;
 using GreyHackTestSupport.Plugin.Bridge.Scripts;
 using GreyHackTestSupport.Plugin.Bridge.Setup;
 using GreyHackTestSupport.Plugin.Bridge.State;
+using GreyHackTestSupport.Plugin.Bridge.Windows;
 
 namespace GreyHackTestSupport.Plugin.Bridge;
 
-/// <summary>
-/// Exposes a test-only protocol on <c>port</c> for fixture setup, state queries, and script execution. Every request
-/// runs on the game main thread.
-/// </summary>
 internal sealed class TestSupportBridge : IDisposable
 {
     private readonly TestSupportProxy proxy = new TestSupportProxy();
@@ -22,6 +19,8 @@ internal sealed class TestSupportBridge : IDisposable
     private readonly NetworkJoin join;
     private readonly ScriptRunner scripts;
     private readonly ExploitShopFixture exploitShop;
+
+    public FrameDelay FrameDelay { get; } = new FrameDelay();
 
     public TestSupportBridge(int port)
     {
@@ -36,12 +35,14 @@ internal sealed class TestSupportBridge : IDisposable
         ClockFixture clock = new ClockFixture(npcs);
         TrafficFixture traffic = new TrafficFixture(player, clock);
         GuildFixture guilds = new GuildFixture(player);
+        ThemeFixture themes = new ThemeFixture();
+        WindowCover windowCover = new WindowCover(main);
         PlayerSetup setup = new PlayerSetup(
             main,
             player,
             restore,
             store,
-            [clock, accounts, npcs, traffic, bank, guilds]
+            [clock, accounts, npcs, traffic, bank, guilds, themes, FrameDelay, windowCover]
         );
         join = new NetworkJoin(main, player);
         scripts = new ScriptRunner(main, player);
@@ -52,7 +53,7 @@ internal sealed class TestSupportBridge : IDisposable
         exploitShop = new ExploitShopFixture(main, player);
         MissionFixture missions = new MissionFixture(clock);
 
-        Proxy.RegisterMessageListener(OnGameMessage);
+        Proxy.RegisterMessageListener(HandleGameMessage);
         proxy.Start(
             new IPEndPoint(IPAddress.Loopback, port),
             connection => new PluginRouter(
@@ -76,19 +77,23 @@ internal sealed class TestSupportBridge : IDisposable
                 bank,
                 missions,
                 guilds,
-                new ZeroDayFixture(player, clock, missions)
+                new ZeroDayFixture(player, clock, missions),
+                new PlayerTerminalManager(main),
+                new HookDesktopManager(main),
+                themes,
+                FrameDelay,
+                windowCover
             )
         );
     }
 
     public void Dispose()
     {
-        Proxy.UnregisterMessageListener(OnGameMessage);
+        Proxy.UnregisterMessageListener(HandleGameMessage);
         proxy.Dispose();
     }
 
-    /// <summary>Handles game messages from any thread, including script threads, on the main thread.</summary>
-    private void OnGameMessage(Duplex.Message message)
+    private void HandleGameMessage(Typeport.Duplex.Message message)
     {
         main.Post(() =>
         {

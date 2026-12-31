@@ -6,14 +6,12 @@ pub struct Line {
     pub to: (f64, f64),
 }
 
-/// Flattens curves using exact or FreeType-compatible subdivision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Subdivision {
     Precise,
     FreeTypeGray,
 }
 
-/// Outline as closed polylines in pixels, y up.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FlatPath {
     lines: Vec<Line>,
@@ -24,7 +22,7 @@ impl Subdivision {
     const GRAY_SUBPIXELS: f64 = 256.0;
     const TOLERANCE: f64 = 0.02;
 
-    fn quadratic_steps(self, from: (f64, f64), control: (f64, f64), to: (f64, f64)) -> u32 {
+    fn count_quadratic_steps(self, from: (f64, f64), control: (f64, f64), to: (f64, f64)) -> u32 {
         let second_difference = (
             from.0 - 2.0 * control.0 + to.0,
             from.1 - 2.0 * control.1 + to.1,
@@ -32,7 +30,7 @@ impl Subdivision {
 
         match self {
             Self::Precise => {
-                Self::precise_steps(second_difference.0.hypot(second_difference.1) / 4.0)
+                Self::count_precise_steps(second_difference.0.hypot(second_difference.1) / 4.0)
             }
             Self::FreeTypeGray => {
                 let mut deviation = (second_difference.0.abs().max(second_difference.1.abs())
@@ -49,18 +47,18 @@ impl Subdivision {
         }
     }
 
-    fn cubic_steps(points: [(f64, f64); 4]) -> u32 {
-        let second_difference = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| {
+    fn count_cubic_steps(points: [(f64, f64); 4]) -> u32 {
+        let calculate_second_difference = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| {
             (a.0 - 2.0 * b.0 + c.0).hypot(a.1 - 2.0 * b.1 + c.1)
         };
-        let deviation = second_difference(points[0], points[1], points[2])
-            .max(second_difference(points[1], points[2], points[3]))
+        let deviation = calculate_second_difference(points[0], points[1], points[2])
+            .max(calculate_second_difference(points[1], points[2], points[3]))
             * 0.75;
 
-        Self::precise_steps(deviation)
+        Self::count_precise_steps(deviation)
     }
 
-    fn precise_steps(deviation: f64) -> u32 {
+    fn count_precise_steps(deviation: f64) -> u32 {
         ((deviation / Self::TOLERANCE).sqrt().ceil() as u32).max(1)
     }
 }
@@ -74,7 +72,7 @@ impl FlatPath {
             match segment {
                 Segment::Line([from, to]) => lines.push(Line { from, to }),
                 Segment::Quadratic([from, control, to]) => {
-                    let steps = subdivision.quadratic_steps(from, control, to);
+                    let steps = subdivision.count_quadratic_steps(from, control, to);
 
                     Self::subdivide(&mut lines, from, steps, |t| {
                         let u = 1.0 - t;
@@ -86,7 +84,7 @@ impl FlatPath {
                     });
                 }
                 Segment::Cubic(points) => {
-                    let steps = Subdivision::cubic_steps(points);
+                    let steps = Subdivision::count_cubic_steps(points);
                     let [a, b, c, d] = points;
 
                     Self::subdivide(&mut lines, a, steps, |t| {

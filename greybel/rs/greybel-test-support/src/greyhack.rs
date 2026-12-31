@@ -1,33 +1,22 @@
-//! Executes programs through the Grey Hack host in test worlds.
-
 use std::rc::Rc;
 
-use duplex_core::{Channel, ChannelOptions};
-use duplex_test_support::local::run_local;
 use greybel_interpreter::{InterpreterError, InterpreterOptions, Stdout};
-use greyhack_world::{DatabaseOpen, World};
+use greyhack_world::{World, WorldDatabase};
 use greyhack_world_core::Database;
 use greyhack_world_operations::WorldServer;
-use greyscript_intrinsics::protocol::Program;
 use greyscript_intrinsics::{GreyHackError, GreyHackInterpreter, ServerConnection};
 
-use crate::interpreter::{constant_clock, inline};
-use crate::io::MarkedStdout;
+use crate::editor::io::MarkedStdout;
+use crate::interpreter::{create_constant_clock, create_inline_provider};
+use crate::local::run_local;
 
-/// Host-run output, runtime error, and final world state.
 pub struct HostRun {
-    /// Text captured by [`MarkedStdout`].
     pub output: String,
-    /// Final program terminal contents ([`MarkedStdout::terminal_text`]).
     pub terminal: String,
-    /// Runtime error message when execution fails.
     pub error: Option<String>,
-    /// In-memory snapshot of the post-execution world.
     pub world: World,
 }
 
-/// Runs `code` as `user` with optional admin rights, an in-memory world database, and marked output. Runtime
-/// errors are returned in `HostRun`; other failures panic.
 pub fn run_on_host(
     code: &str,
     world: World,
@@ -35,12 +24,9 @@ pub fn run_on_host(
     admin: bool,
     options: InterpreterOptions,
 ) -> HostRun {
-    run_on_host_within(code, world, user, admin, options, ())
+    run_on_host_with_capacity(code, world, user, admin, options, ())
 }
 
-/// Runs a host program with options built after the server database is loaded.
-///
-/// This is used by parity fixtures that must change live database state from an input callback.
 pub fn run_on_host_at_with_loaded_options(
     code: &str,
     world: World,
@@ -51,13 +37,13 @@ pub fn run_on_host_at_with_loaded_options(
 ) -> HostRun {
     run_local(async move {
         let stdout = Rc::new(MarkedStdout::default());
-        let server = WorldServer::new(world, constant_clock())
+        let server = WorldServer::new(world, create_constant_clock())
             .await
             .expect("the live world server starts");
-        let loaded = server.world_clone().await;
+        let loaded_world = server.world_clone().await;
         let options = InterpreterOptions {
             stdout: Rc::clone(&stdout) as Rc<dyn Stdout>,
-            ..make_options(loaded)
+            ..make_options(loaded_world)
         };
         let error = run_program(&server, code, user, admin, (Some(path), false), options).await;
         let world = server.world_clone().await;
@@ -71,8 +57,6 @@ pub fn run_on_host_at_with_loaded_options(
     })
 }
 
-/// Equivalent to [`run_on_host`], but identifies the program by `path` just as editor-run programs are identified
-/// by their binary.
 pub fn run_on_host_at(
     code: &str,
     world: World,
@@ -84,7 +68,6 @@ pub fn run_on_host_at(
     run_on_server(code, world, user, admin, Some(path), options)
 }
 
-/// Async equivalent of [`run_on_host_at`] for a current-thread runtime or [`tokio::task::LocalSet`].
 pub async fn run_on_host_at_async(
     code: &str,
     world: World,
@@ -96,9 +79,7 @@ pub async fn run_on_host_at_async(
     run_on_terminal_server_async(code, world, user, admin, (Some(path), false), options).await
 }
 
-/// Equivalent to [`run_on_host`]. Ignores the final parameter, formerly an entity-cache limit before that cache
-/// was removed.
-pub fn run_on_host_within(
+pub fn run_on_host_with_capacity(
     code: &str,
     world: World,
     user: &str,
@@ -109,8 +90,6 @@ pub fn run_on_host_within(
     run_on_server(code, world, user, admin, None, options)
 }
 
-/// Equivalent to [`run_on_host`], with the program typed into the safe-mode terminal the world runs
-/// (`GreyInterpreter.isSafeTerminal`).
 pub fn run_on_host_in_safe_terminal(
     code: &str,
     world: World,
@@ -121,7 +100,6 @@ pub fn run_on_host_in_safe_terminal(
     run_on_terminal_server(code, world, user, admin, (None, true), options)
 }
 
-/// Runs `code` as program `path` on a new `world` server; `None` selects the default program path.
 fn run_on_server(
     code: &str,
     world: World,
@@ -133,8 +111,6 @@ fn run_on_server(
     run_on_terminal_server(code, world, user, admin, (path, false), options)
 }
 
-/// Runs `code` on a new `world` server as program `path` (`None` selects the default program path) typed into the
-/// safe-mode terminal when the flag is set.
 fn run_on_terminal_server(
     code: &str,
     world: World,
@@ -153,7 +129,6 @@ fn run_on_terminal_server(
     ))
 }
 
-/// Runs a host program on the caller's current-thread runtime.
 async fn run_on_terminal_server_async(
     code: &str,
     world: World,
@@ -171,8 +146,10 @@ async fn run_on_terminal_server_async(
     {
         let server = WorldServer::with_database(
             world,
-            Database::in_memory().await.expect("an in-memory database"),
-            constant_clock(),
+            Database::open_in_memory()
+                .await
+                .expect("an in-memory database"),
+            create_constant_clock(),
         )
         .await
         .expect("the world is written to the database");
@@ -191,9 +168,7 @@ async fn run_on_terminal_server_async(
     }
 }
 
-/// Runs `code` on existing `server` with optional admin rights on the current `LocalSet`. Returns a runtime error
-/// or `None` on success; other failures panic.
-pub async fn run_in(
+pub async fn run_in_server(
     server: &WorldServer,
     code: &str,
     user: &str,
@@ -217,7 +192,7 @@ async fn run_program(
         path,
         safe_terminal,
         options,
-        inline(code),
+        create_inline_provider(code),
     )
     .await
     .expect("the program starts")
@@ -232,8 +207,7 @@ async fn run_program(
     }
 }
 
-/// Calls [`run_in`] with program identity `path`.
-pub async fn run_in_at(
+pub async fn run_in_server_at_path(
     server: &WorldServer,
     code: &str,
     user: &str,
@@ -244,9 +218,7 @@ pub async fn run_in_at(
     run_program(server, code, user, admin, (Some(path), false), options).await
 }
 
-/// Calls [`run_in_at`] with the program typed into the safe-mode terminal the world runs
-/// (`GreyInterpreter.isSafeTerminal`).
-pub async fn run_in_at_safe_terminal(
+pub async fn run_in_server_at_safe_terminal(
     server: &WorldServer,
     code: &str,
     user: &str,
@@ -257,11 +229,7 @@ pub async fn run_in_at_safe_terminal(
     run_program(server, code, user, admin, (Some(path), true), options).await
 }
 
-/// Creates a same-thread, in-memory connection from a program to `server`.
 #[must_use]
 pub fn connect(server: &WorldServer) -> ServerConnection {
-    ServerConnection::new(Channel::<Program, _>::new(
-        &server.connect_on_tokio(),
-        ChannelOptions::default(),
-    ))
+    ServerConnection::open(&server.connect_on_tokio()).expect("the program connects")
 }

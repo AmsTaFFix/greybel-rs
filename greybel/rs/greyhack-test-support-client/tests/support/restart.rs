@@ -1,64 +1,54 @@
-//! Scripts that run one after another in one world, with the player's computer restarted between them, in the game and
-//! in the mirrored world. A restart ends the script that asks for it, so what it did to the world is read by the next.
+//! A restart ends the running script, so subsequent scripts observe its world changes.
 
 use std::rc::Rc;
 
 use greybel_interpreter::{InterpreterOptions, RuntimeErrorKind, Stdout};
-use greybel_test_support::greyhack::{run_in_at, run_in_at_safe_terminal};
-use greybel_test_support::interpreter::constant_clock;
-use greybel_test_support::io::MarkedStdout;
+use greybel_test_support::editor::io::MarkedStdout;
+use greybel_test_support::greyhack::{run_in_server_at_path, run_in_server_at_safe_terminal};
+use greybel_test_support::interpreter::create_constant_clock;
 use greyhack_test_support_client::TestClient;
 use greyhack_test_support_client::protocol::test_support::NetworkSnapshot;
-use greyhack_world::DatabaseOpen;
+use greyhack_world::WorldDatabase;
 use greyhack_world_core::Database;
 use greyhack_world_operations::WorldServer;
 
-use super::intrinsics::{PROGRAM_NAME, snapshot_world};
-use super::parity::{Outcome, game_error, without_ack_counts};
+use super::intrinsics::{PROGRAM_NAME, build_world_from_snapshot};
+use super::parity::{Outcome, extract_game_error, normalize_output};
 
-/// What happens next: a script runs, or the player's computer restarts as `ComputerIntrinsics.reboot` does from a
-/// terminal connected to it (the game's client starting it again).
 #[derive(Clone, Copy)]
 pub enum Phase<'a> {
-    /// A script typed into the terminal of the player's computer: the safe-mode terminal while it runs one.
     Script(&'a str),
-    /// A script typed into the safe-mode terminal (`true`, which needs one to run), or into a terminal that isn't
-    /// protected (`false`), whichever the computer runs (`GreyInterpreter.isSafeTerminal`).
     TerminalScript(&'a str, bool),
-    Restart {
-        safe_mode: bool,
-    },
+    Restart { safe_mode: bool },
 }
 
-/// Runs `phases` in order in the game and in one copy of `snapshot`, asserts that every script's outcome is the same
-/// and returns the game's outcomes, one for each script.
 pub async fn compare_with_restarts(
     client: &TestClient,
     user: &str,
     snapshot: &NetworkSnapshot,
     phases: &[Phase<'_>],
 ) -> Vec<Outcome> {
-    let expected = std::thread::scope(|scope| {
+    let expected_runs = std::thread::scope(|scope| {
         scope
             .spawn(|| run_in_snapshot(user, snapshot, phases))
             .join()
             .expect("the intrinsics run")
     });
-    let expected: Vec<Outcome> = phases
+    let expected_outcomes: Vec<Outcome> = phases
         .iter()
         .filter_map(|phase| match phase {
             Phase::Script(script) | Phase::TerminalScript(script, _) => Some(*script),
             Phase::Restart { .. } => None,
         })
-        .zip(expected)
+        .zip(expected_runs)
         .map(|(script, (output, error))| Outcome {
             script: script.to_owned(),
-            failed: error.is_some(),
-            output: error.is_none().then(|| without_ack_counts(&output)),
+            is_failure: error.is_some(),
+            output: error.is_none().then(|| normalize_output(&output)),
             error: error.filter(|error| *error != RuntimeErrorKind::GameCrash.to_string()),
         })
         .collect();
-    let mut actual = Vec::new();
+    let mut actual_outcomes = Vec::new();
 
     for phase in phases {
         match phase {
@@ -84,11 +74,14 @@ pub async fn compare_with_restarts(
                 .unwrap_or_else(|error| panic!("{script}: {error}"));
                 let output = result.output.clone();
 
-                actual.push(Outcome {
+                actual_outcomes.push(Outcome {
                     script: (*script).to_owned(),
-                    failed: result.failed,
-                    error: result.failed.then(|| game_error(&output)).flatten(),
-                    output: (!result.failed).then(|| without_ack_counts(&output)),
+                    is_failure: result.is_failed,
+                    error: result
+                        .is_failed
+                        .then(|| extract_game_error(&output))
+                        .flatten(),
+                    output: (!result.is_failed).then(|| normalize_output(&output)),
                 });
             }
             Phase::Restart { safe_mode } => {
@@ -100,24 +93,25 @@ pub async fn compare_with_restarts(
         }
     }
 
-    assert_eq!(actual, expected);
+    assert_eq!(actual_outcomes, expected_outcomes);
 
-    actual
+    actual_outcomes
 }
 
-/// The terminal text and runtime error of each script of `phases`, run in one copy of `snapshot`.
 fn run_in_snapshot(
     user: &str,
     snapshot: &NetworkSnapshot,
     phases: &[Phase<'_>],
 ) -> Vec<(String, Option<String>)> {
-    let world = snapshot_world(user, snapshot);
+    let world = build_world_from_snapshot(user, snapshot);
 
-    duplex_test_support::local::run_local(async move {
+    greybel_test_support::local::run_local(async move {
         let server = WorldServer::with_database(
             world,
-            Database::in_memory().await.expect("an in-memory database"),
-            constant_clock(),
+            Database::open_in_memory()
+                .await
+                .expect("an in-memory database"),
+            create_constant_clock(),
         )
         .await
         .expect("the world is written to the database");
@@ -130,7 +124,7 @@ fn run_in_snapshot(
                     let stdout = Rc::new(MarkedStdout::default());
                     let options = InterpreterOptions {
                         stdout: Rc::clone(&stdout) as Rc<dyn Stdout>,
-                        ..InterpreterOptions::new(Rc::new(scheduler::TokioScheduler::new()))
+                        ..InterpreterOptions::new(Rc::new(duplex_scheduler::TokioScheduler::new()))
                     };
                     let safe_terminal = match phase {
                         Phase::TerminalScript(_, safe_terminal) => *safe_terminal,
@@ -142,15 +136,16 @@ fn run_in_snapshot(
                                 .core
                                 .computers
                                 .processes
-                                .in_safe_mode(world.handle.player())
+                                .is_in_safe_mode(world.handle.player())
                                 .await
                                 .expect("the processes are read")
                         }
                     };
                     let error = if safe_terminal {
-                        run_in_at_safe_terminal(&server, script, user, true, &path, options).await
+                        run_in_server_at_safe_terminal(&server, script, user, true, &path, options)
+                            .await
                     } else {
-                        run_in_at(&server, script, user, true, &path, options).await
+                        run_in_server_at_path(&server, script, user, true, &path, options).await
                     };
 
                     outcomes.push((stdout.terminal_text(), error));

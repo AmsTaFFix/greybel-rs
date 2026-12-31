@@ -6,7 +6,7 @@ use super::{LexResult, Lexer, TokenStream};
 pub struct TokenIter<'l, 'src> {
     lexer: &'l Lexer<'src>,
     stream: TokenStream,
-    finished: bool,
+    is_exhausted: bool,
 }
 
 impl<'l, 'src> TokenIter<'l, 'src> {
@@ -14,7 +14,7 @@ impl<'l, 'src> TokenIter<'l, 'src> {
         Self {
             lexer,
             stream,
-            finished: false,
+            is_exhausted: false,
         }
     }
 
@@ -28,19 +28,19 @@ impl<'src> Iterator for TokenIter<'_, 'src> {
     type Item = LexResult;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.finished {
+        if self.is_exhausted {
             return None;
         }
 
         match self.lexer.next_token(&mut self.stream) {
             Ok(token) if token.is_eof() => {
-                self.finished = true;
+                self.is_exhausted = true;
 
                 None
             }
             Ok(token) => Some(Ok(token)),
             Err(error) => {
-                self.finished = true;
+                self.is_exhausted = true;
 
                 Some(Err(error))
             }

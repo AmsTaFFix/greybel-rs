@@ -22,13 +22,12 @@ namespace GreyHackMessageHook.Greybel
         public PlayerServer Player;
 
         /// <summary>
-        /// Set when the launcher receives <c>IdProcess.ScriptEnd</c> and stops reading program messages. Because the
-        /// launcher forwards prints as it reads them, the final print has already reached the client.
+        /// When set, the launcher has stopped reading and the final print has already reached the client.
         /// </summary>
         public readonly ManualResetEventSlim MessagesEnd = new ManualResetEventSlim();
 
         public AppController(
-            ContextManager.ContextProcess process,
+            ContextRegistry.ContextProcess process,
             PlayerServer player,
             FilePath filePath,
             string source,

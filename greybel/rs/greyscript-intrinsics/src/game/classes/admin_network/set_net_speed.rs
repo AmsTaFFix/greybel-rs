@@ -1,13 +1,11 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::NET_SPEEDS;
 
-use super::public_ip;
+use super::find_public_ip;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminSetNetSpeed;
 
-/// Sets this network's ISP speed pack (`NetworkLan.netSpeed`) as purchased through the ISP or company website.
-/// Accepts 3, 6, 12, 20, or 25 and returns true; other speeds return false.
 #[native(method)]
 #[expect(
     clippy::float_cmp,
@@ -20,7 +18,7 @@ pub fn set_net_speed(
 ) -> Result<NativeFuture, IntrinsicError> {
     const NAME: &str = "set_net_speed";
 
-    let Some(public_ip) = public_ip(vm, this, NAME) else {
+    let Some(public_ip) = find_public_ip(vm, this, NAME) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let Some(speed) = speed.as_number() else {

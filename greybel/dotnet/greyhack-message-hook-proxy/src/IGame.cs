@@ -1,5 +1,5 @@
 #nullable enable
-using Duplex;
+using Typeport.Duplex;
 
 namespace GreyHackMessageHook;
 

@@ -10,13 +10,13 @@ pub fn round_to_even(value: f64) -> f64 {
         return value;
     }
 
-    let mut floor = (value + 0.5).floor();
+    let mut rounded_value = (value + 0.5).floor();
 
-    if value == floor - 0.5 && floor % 2.0 != 0.0 {
-        floor -= 1.0;
+    if value == rounded_value - 0.5 && rounded_value % 2.0 != 0.0 {
+        rounded_value -= 1.0;
     }
 
-    floor.copysign(value)
+    rounded_value.copysign(value)
 }
 
 #[must_use]
@@ -40,7 +40,7 @@ pub fn hash_code(value: f64) -> i32 {
     }
 
     #[allow(clippy::cast_possible_truncation)]
-    let (low, high) = (bits as i32, (bits >> 32) as i32);
+    let (low_bits, high_bits) = (bits as i32, (bits >> 32) as i32);
 
-    low ^ high
+    low_bits ^ high_bits
 }

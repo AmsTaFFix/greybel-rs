@@ -21,6 +21,22 @@ pub enum TranspileError {
     },
     #[error("Circular dependency from {} to {}.", from.label(), to.label())]
     CircularDependency { from: Uri, to: Uri },
+    #[error(
+        "{}: `{module}` exists only in Greybel's simulator; a build for Grey Hack or a run in the game can't import it.",
+        importer.label()
+    )]
+    SimulatorModule { importer: Uri, module: Uri },
+    #[error(
+        "{file}:{line}:{column}: `export` only works in a module loaded with `#import`; here it runs in the main \
+         program, which has no `module`."
+    )]
+    ExportOutsideModule {
+        file: String,
+        line: u32,
+        column: u32,
+    },
+    #[error("{message}")]
+    OnceLoad { message: String },
 }
 
 pub type Result<T, E = TranspileError> = std::result::Result<T, E>;

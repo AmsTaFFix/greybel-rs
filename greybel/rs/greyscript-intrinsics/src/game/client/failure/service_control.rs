@@ -1,9 +1,6 @@
-//! Grey Hack failure text for starting, stopping, and installing services.
-
 use crate::protocol::ServiceControlFailure;
 
-/// Formats `ServiceIntrinsics` failures.
-pub(super) fn service_control_text(
+pub(super) fn format_service_control_failure(
     intrinsic: &str,
     failure: ServiceControlFailure,
 ) -> &'static str {

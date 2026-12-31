@@ -1,6 +1,3 @@
-//! Regex support for string intrinsics, including Grey Hack's match timeout.
-//! Hosts can override the engine through [`HostRegexEngine`].
-
 use std::rc::Rc;
 #[cfg(feature = "dotnet-regex")]
 use std::time::Duration;
@@ -12,28 +9,23 @@ pub use mono_regex::{
     DefaultRegexEngine, Match, NativeRegexEngine, RegexEngine, RegexError, RegexOptions,
 };
 
-/// Grey Hack's `matchTimeout` value (`BasicIntrinsics`).
 #[cfg(feature = "dotnet-regex")]
 const MATCH_TIMEOUT: Duration = Duration::from_millis(500);
-/// Backtracking-step limit used in place of [`MATCH_TIMEOUT`] by `fancy-regex`.
 #[cfg(not(feature = "dotnet-regex"))]
 const BACKTRACK_LIMIT: usize = 1_000_000;
 
-/// Regex engine enforcing Grey Hack's match timeout.
 #[cfg(feature = "dotnet-regex")]
 #[must_use]
-pub fn grey_hack_engine() -> DefaultRegexEngine {
+pub fn create_grey_hack_engine() -> DefaultRegexEngine {
     DotnetRegexEngine::new(Some(MATCH_TIMEOUT))
 }
 
-/// Regex engine enforcing Grey Hack's match timeout.
 #[cfg(not(feature = "dotnet-regex"))]
 #[must_use]
-pub fn grey_hack_engine() -> DefaultRegexEngine {
+pub fn create_grey_hack_engine() -> DefaultRegexEngine {
     NativeRegexEngine::new(BACKTRACK_LIMIT)
 }
 
-/// Parses `regexOptions`: `none` or one .NET option letter (Grey Hack's `ToRegexOptions`).
 #[must_use]
 pub fn parse_options(option: &str) -> Option<RegexOptions> {
     Some(match option {
@@ -47,8 +39,6 @@ pub fn parse_options(option: &str) -> Option<RegexOptions> {
     })
 }
 
-/// Host-selected regex engine for a VM.
-/// Install with `interpreter.with_host_data(HostRegexEngine::new(engine))`.
 #[derive(Clone)]
 pub struct HostRegexEngine(Rc<dyn RegexEngine>);
 
@@ -60,7 +50,7 @@ impl HostRegexEngine {
 
 impl Default for HostRegexEngine {
     fn default() -> Self {
-        Self::new(grey_hack_engine())
+        Self::new(create_grey_hack_engine())
     }
 }
 

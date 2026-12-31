@@ -20,6 +20,7 @@ text-mesh-setup.workspace = true
 
 [dev-dependencies]
 asset-bundle = { workspace = true, features = ["fingerprint"] }
+serde_json.workspace = true
 
 [[test]]
 name = "main"

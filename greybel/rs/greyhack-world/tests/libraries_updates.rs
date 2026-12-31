@@ -4,24 +4,22 @@ use greyhack_world_creation::{ComputerOptions, NetworkOptions};
 use greyhack_world_libraries::LibraryReportFailure;
 
 use crate::support::library_updates::{
-    FTP_PATH, SSH, SSH_PATH, library_at, network_of, ssh_port_version, version_of, world,
+    FTP_PATH, SSH, SSH_PATH, create_library, create_network_with_versions, create_world,
+    ssh_port_version, version_of,
 };
-use crate::support::{computers, router, save_copy};
+use crate::support::{read_computers, read_router, save_copy};
 
-/// A report gives the library files of the network that are older than the newest library of the kind that
-/// library, and no other file (`FileSystem.ApplyReportedLibUpdates`).
 #[tokio::test]
 async fn should_update_the_older_library_files_of_the_network_to_the_reported_library() {
-    // Arrange
-    let mut world = world().await;
-    let (public_ip, found) = network_of(&mut world, &["1.0.0", "1.5.0", "2.0.0"]).await;
-    let (other_ip, other) = network_of(&mut world, &["1.0.0"]).await;
-    let ftp_before = version_of(&world, found[0], FTP_PATH).await;
+    let mut world = create_world().await;
+    let (public_ip, network_computers) =
+        create_network_with_versions(&mut world, &["1.0.0", "1.5.0", "2.0.0"]).await;
+    let (other_ip, other_computers) = create_network_with_versions(&mut world, &["1.0.0"]).await;
+    let ftp_before = version_of(&world, network_computers[0], FTP_PATH).await;
 
     assert_ne!(public_ip, other_ip);
 
-    // Act
-    let reported = world
+    let report_result = world
         .modules
         .libraries
         .updates
@@ -29,22 +27,79 @@ async fn should_update_the_older_library_files_of_the_network_to_the_reported_li
         .await
         .unwrap();
 
-    // Assert
-    assert_eq!(reported, Some(Ok(())));
-    assert_eq!(version_of(&world, found[0], SSH_PATH).await, "2.0.0");
-    assert_eq!(version_of(&world, found[1], SSH_PATH).await, "2.0.0");
-    assert_eq!(version_of(&world, found[2], SSH_PATH).await, "2.0.0");
-    assert_eq!(version_of(&world, found[0], FTP_PATH).await, ftp_before);
-    assert_eq!(version_of(&world, other[0], SSH_PATH).await, "1.0.0");
+    assert_eq!(report_result, Some(Ok(())));
+    assert_eq!(
+        version_of(&world, network_computers[0], SSH_PATH).await,
+        "2.0.0"
+    );
+    assert_eq!(
+        version_of(&world, network_computers[1], SSH_PATH).await,
+        "2.0.0"
+    );
+    assert_eq!(
+        version_of(&world, network_computers[2], SSH_PATH).await,
+        "2.0.0"
+    );
+    assert_eq!(
+        version_of(&world, network_computers[0], FTP_PATH).await,
+        ftp_before
+    );
+    assert_eq!(
+        version_of(&world, other_computers[0], SSH_PATH).await,
+        "1.0.0"
+    );
 }
 
-/// The file's library is the reported one, with its weaknesses, not only its version number.
+#[tokio::test]
+async fn should_not_apply_a_report_again_when_another_library_is_reported() {
+    let mut world = create_world().await;
+    let (public_ip, network_computers) =
+        create_network_with_versions(&mut world, &["1.0.0", "2.0.0"]).await;
+
+    world
+        .modules
+        .libraries
+        .updates
+        .report_library_update(&public_ip, SSH)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        version_of(&world, network_computers[0], SSH_PATH).await,
+        "2.0.0"
+    );
+    assert!(
+        world
+            .modules
+            .core
+            .computers
+            .hardware
+            .set_library_version(network_computers[0], SSH_PATH, "1.0.0")
+            .await
+            .unwrap()
+    );
+
+    let report_result = world
+        .modules
+        .libraries
+        .updates
+        .report_library_update(&public_ip, "libftp.so")
+        .await
+        .unwrap();
+
+    assert_eq!(report_result, Some(Ok(())));
+    assert_eq!(
+        version_of(&world, network_computers[0], SSH_PATH).await,
+        "1.0.0"
+    );
+}
+
 #[tokio::test]
 async fn should_give_the_files_the_reported_library_with_its_weaknesses() {
-    // Arrange
-    let mut world = world().await;
-    let (public_ip, found) = network_of(&mut world, &["1.0.0", "2.0.0"]).await;
-    let newest = world
+    let mut world = create_world().await;
+    let (public_ip, network_computers) =
+        create_network_with_versions(&mut world, &["1.0.0", "2.0.0"]).await;
+    let newest_library = world
         .modules
         .libraries
         .generator
@@ -53,7 +108,6 @@ async fn should_give_the_files_the_reported_library_with_its_weaknesses() {
         .unwrap()
         .unwrap();
 
-    // Act
     world
         .modules
         .libraries
@@ -62,43 +116,40 @@ async fn should_give_the_files_the_reported_library_with_its_weaknesses() {
         .await
         .unwrap();
 
-    // Assert
-    let updated = world
+    let updated_library = world
         .modules
         .libraries
         .generator
-        .full_file_library(found[0], SSH_PATH, false)
+        .full_file_library(network_computers[0], SSH_PATH, false)
         .await
         .unwrap()
         .unwrap();
 
-    assert_eq!(updated, newest);
-    assert!(!updated.zones.is_empty());
+    assert_eq!(updated_library, newest_library);
+    assert!(!updated_library.zones.is_empty());
 }
 
-/// There is no report without a network, or for a name that is not one of the world's libraries; nothing changes.
 #[tokio::test]
 async fn should_report_nothing_for_a_missing_network_or_an_unknown_library() {
-    // Arrange
-    let mut world = world().await;
-    let (public_ip, found) = network_of(&mut world, &["1.0.0", "2.0.0"]).await;
+    let mut world = create_world().await;
+    let (public_ip, network_computers) =
+        create_network_with_versions(&mut world, &["1.0.0", "2.0.0"]).await;
 
-    // Act
-    let missing = world
+    let missing_network_report = world
         .modules
         .libraries
         .updates
         .report_library_update("1.2.3.4", SSH)
         .await
         .unwrap();
-    let unknown = world
+    let unknown_library_report = world
         .modules
         .libraries
         .updates
         .report_library_update(&public_ip, "libnothing.so")
         .await
         .unwrap();
-    let without_suffix = world
+    let report_without_suffix = world
         .modules
         .libraries
         .updates
@@ -106,46 +157,47 @@ async fn should_report_nothing_for_a_missing_network_or_an_unknown_library() {
         .await
         .unwrap();
 
-    // Assert
-    assert_eq!(missing, None);
-    assert_eq!(unknown, Some(Err(LibraryReportFailure::UnknownLibrary)));
+    assert_eq!(missing_network_report, None);
     assert_eq!(
-        without_suffix,
+        unknown_library_report,
         Some(Err(LibraryReportFailure::UnknownLibrary))
     );
-    assert_eq!(version_of(&world, found[0], SSH_PATH).await, "1.0.0");
+    assert_eq!(
+        report_without_suffix,
+        Some(Err(LibraryReportFailure::UnknownLibrary))
+    );
+    assert_eq!(
+        version_of(&world, network_computers[0], SSH_PATH).await,
+        "1.0.0"
+    );
 }
 
-/// A report does not change the player's computer, which the game never restores through the update
-/// (`Database.RestoreComputer`).
 #[tokio::test]
 async fn should_not_update_the_player_computer() {
-    // Arrange
-    let world = world().await;
+    let world = create_world().await;
     let player = world.handle.player();
     let player_ip = {
-        let own = computers(&world)
+        let player_computer = read_computers(&world)
             .await
             .into_iter()
             .find(|computer| computer.id == player)
             .expect("the player computer");
 
-        router(&world, own.router.expect("the player's router"))
+        read_router(&world, player_computer.router.expect("the player's router"))
             .await
             .public_ip
     };
-    let before = version_of(&world, player, SSH_PATH).await;
+    let version_before = version_of(&world, player, SSH_PATH).await;
 
     world
         .modules
         .libraries
         .updates
-        .register_library(&library_at(LibraryKind::Ssh, "7.0.0"))
+        .register_library(&create_library(LibraryKind::Ssh, "7.0.0"))
         .await
         .unwrap();
 
-    // Act
-    let reported = world
+    let report_result = world
         .modules
         .libraries
         .updates
@@ -153,35 +205,31 @@ async fn should_not_update_the_player_computer() {
         .await
         .unwrap();
 
-    // Assert
-    assert_eq!(reported, Some(Ok(())));
-    assert_eq!(version_of(&world, player, SSH_PATH).await, before);
+    assert_eq!(report_result, Some(Ok(())));
+    assert_eq!(version_of(&world, player, SSH_PATH).await, version_before);
 }
 
-/// A computer made for the network after the report starts with the reported library, its port with that version
-/// (`ServerMap.HelperLibVersions.SetLastLibVersion`); one of another network does not.
 #[tokio::test]
 async fn should_start_the_computers_made_after_a_report_with_the_reported_library() {
-    // Arrange
-    let mut world = world().await;
-    let (public_ip, _) = network_of(&mut world, &["1.0.0", "2.0.0"]).await;
+    let mut world = create_world().await;
+    let (public_ip, _) = create_network_with_versions(&mut world, &["1.0.0", "2.0.0"]).await;
     let router_id = world
         .modules
         .core
         .networks
         .routers
-        .router_at(&public_ip)
+        .find_router_at(&public_ip)
         .await
         .unwrap()
         .unwrap()
         .id;
-    let (other_ip, _) = network_of(&mut world, &[]).await;
+    let (other_ip, _) = create_network_with_versions(&mut world, &[]).await;
     let other_router = world
         .modules
         .core
         .networks
         .routers
-        .router_at(&other_ip)
+        .find_router_at(&other_ip)
         .await
         .unwrap()
         .unwrap()
@@ -199,8 +247,7 @@ async fn should_start_the_computers_made_after_a_report_with_the_reported_librar
         .await
         .unwrap();
 
-    // Act
-    let made = world
+    let created_computer = world
         .modules
         .creation
         .network_generation
@@ -208,7 +255,7 @@ async fn should_start_the_computers_made_after_a_report_with_the_reported_librar
         .await
         .unwrap()
         .unwrap();
-    let elsewhere = world
+    let elsewhere_computer = world
         .modules
         .creation
         .network_generation
@@ -217,24 +264,27 @@ async fn should_start_the_computers_made_after_a_report_with_the_reported_librar
         .unwrap()
         .unwrap();
 
-    // Assert
-    assert_eq!(version_of(&world, made, SSH_PATH).await, "2.0.0");
-    assert_eq!(ssh_port_version(&world, made).await, "2.0.0");
-    assert_ne!(version_of(&world, elsewhere, SSH_PATH).await, "2.0.0");
+    assert_eq!(
+        version_of(&world, created_computer, SSH_PATH).await,
+        "2.0.0"
+    );
+    assert_eq!(ssh_port_version(&world, created_computer).await, "2.0.0");
+    assert_ne!(
+        version_of(&world, elsewhere_computer, SSH_PATH).await,
+        "2.0.0"
+    );
 }
 
-/// What a network reported is kept when the world is saved and loaded.
 #[tokio::test]
 async fn should_keep_the_reported_libraries_when_the_world_is_loaded() {
-    // Arrange
-    let mut world = world().await;
-    let (public_ip, _) = network_of(&mut world, &["1.0.0", "2.0.0"]).await;
+    let mut world = create_world().await;
+    let (public_ip, _) = create_network_with_versions(&mut world, &["1.0.0", "2.0.0"]).await;
     let router_id = world
         .modules
         .core
         .networks
         .routers
-        .router_at(&public_ip)
+        .find_router_at(&public_ip)
         .await
         .unwrap()
         .unwrap()
@@ -249,10 +299,9 @@ async fn should_keep_the_reported_libraries_when_the_world_is_loaded() {
         .unwrap();
 
     let database = save_copy(&mut world).await;
-    let loaded = World::load(&database).await.unwrap();
+    let loaded_world = World::load(&database).await.unwrap();
 
-    // Act
-    let made = loaded
+    let created_computer = loaded_world
         .modules
         .creation
         .network_generation
@@ -267,16 +316,15 @@ async fn should_keep_the_reported_libraries_when_the_world_is_loaded() {
         .unwrap()
         .unwrap();
 
-    // Assert
-    assert_eq!(version_of(&loaded, made, SSH_PATH).await, "2.0.0");
+    assert_eq!(
+        version_of(&loaded_world, created_computer, SSH_PATH).await,
+        "2.0.0"
+    );
 }
 
-/// The administrator regenerating a computer gives it the library its network reported, not the one it was generated
-/// with (`RedGlobal.AdminRevertComputer`, `LanPcInfo.UpdateLibVersion`).
 #[tokio::test]
 async fn should_regenerate_a_computer_with_the_reported_library_when_an_admin_restores_it() {
-    // Arrange
-    let world = world().await;
+    let world = create_world().await;
     let mut target = None;
 
     for _ in 0..40 {
@@ -290,9 +338,9 @@ async fn should_regenerate_a_computer_with_the_reported_library_when_an_admin_re
             })
             .await
             .unwrap();
-        let public_ip = router(&world, router_id).await.public_ip;
+        let public_ip = read_router(&world, router_id).await.public_ip;
 
-        for candidate in computers(&world).await {
+        for candidate in read_computers(&world).await {
             if candidate.router == Some(router_id)
                 && !world
                     .modules
@@ -307,7 +355,7 @@ async fn should_regenerate_a_computer_with_the_reported_library_when_an_admin_re
                     .core
                     .files
                     .lookup
-                    .folder(candidate.id, "/lib", false)
+                    .find_folder(candidate.id, "/lib", false)
                     .await
                     .unwrap()
                     .is_some()
@@ -327,7 +375,7 @@ async fn should_regenerate_a_computer_with_the_reported_library_when_an_admin_re
         .core
         .files
         .lookup
-        .folder(computer, "/lib", false)
+        .find_folder(computer, "/lib", false)
         .await
         .unwrap()
         .unwrap();
@@ -336,7 +384,7 @@ async fn should_regenerate_a_computer_with_the_reported_library_when_an_admin_re
         .core
         .files
         .lookup
-        .files(&folder)
+        .list_files(&folder)
         .await
         .unwrap()
         .into_iter()
@@ -345,7 +393,7 @@ async fn should_regenerate_a_computer_with_the_reported_library_when_an_admin_re
                 .data()
                 .is_some_and(|data| data.kind == FileKind::Library);
 
-            LibraryKind::of_file(file.name())
+            LibraryKind::from_file_name(file.name())
                 .filter(|_| is_library)
                 .map(|kind| (file.name().to_owned(), kind))
         })
@@ -355,7 +403,7 @@ async fn should_regenerate_a_computer_with_the_reported_library_when_an_admin_re
         .modules
         .libraries
         .updates
-        .register_library(&library_at(kind, "9.0.0"))
+        .register_library(&create_library(kind, "9.0.0"))
         .await
         .unwrap();
     world
@@ -380,21 +428,20 @@ async fn should_regenerate_a_computer_with_the_reported_library_when_an_admin_re
         .await
         .unwrap();
 
-    // Act
     for _ in 0..400 {
         let now = world.handle.time_seconds();
-        let Some(next) = world.modules.routines.next_due_at().await.unwrap() else {
+        let Some(next_due_time) = world.modules.routines.next_due_time().await.unwrap() else {
             break;
         };
 
-        world.tick(next.saturating_sub(now)).await.unwrap();
+        world.tick(next_due_time.saturating_sub(now)).await.unwrap();
 
         if world
             .modules
             .core
             .files
             .lookup
-            .folder(computer, "/lib", false)
+            .find_folder(computer, "/lib", false)
             .await
             .unwrap()
             .is_some()
@@ -403,6 +450,5 @@ async fn should_regenerate_a_computer_with_the_reported_library_when_an_admin_re
         }
     }
 
-    // Assert
     assert_eq!(version_of(&world, computer, &path).await, "9.0.0");
 }

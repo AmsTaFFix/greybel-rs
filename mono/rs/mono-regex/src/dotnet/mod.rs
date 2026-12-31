@@ -16,11 +16,11 @@ pub struct DotnetRegexEngine {
 impl DotnetRegexEngine {
     #[must_use]
     pub fn new(match_timeout: Option<Duration>) -> Self {
-        let milliseconds =
+        let to_milliseconds =
             |timeout: Duration| i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
 
         Self {
-            match_timeout: match_timeout.map(milliseconds),
+            match_timeout: match_timeout.map(to_milliseconds),
         }
     }
 
@@ -29,7 +29,7 @@ impl DotnetRegexEngine {
     }
 }
 
-fn utf16(text: &str) -> Result<Utf16, RegexError> {
+fn to_utf16(text: &str) -> Result<Utf16, RegexError> {
     Utf16::new(text).ok_or_else(|| RegexError::Failure("String too long.".into()))
 }
 
@@ -41,14 +41,17 @@ fn to_result(output: Output) -> Result<Output, RegexError> {
     }
 }
 
-fn pieces(text: &[u16], lengths: impl IntoIterator<Item = i32>) -> impl Iterator<Item = String> {
+fn split_pieces(
+    text: &[u16],
+    lengths: impl IntoIterator<Item = i32>,
+) -> impl Iterator<Item = String> {
     let mut remainder = text;
 
     lengths.into_iter().map(move |length| {
         let length = usize::try_from(length).unwrap_or(0).min(remainder.len());
-        let (piece, after) = remainder.split_at(length);
+        let (piece, tail) = remainder.split_at(length);
 
-        remainder = after;
+        remainder = tail;
 
         String::from_utf16_lossy(piece)
     })
@@ -62,8 +65,8 @@ impl RegexEngine for DotnetRegexEngine {
         options: RegexOptions,
     ) -> Result<bool, RegexError> {
         let output = ffi::is_match(
-            &utf16(input)?,
-            &utf16(pattern)?,
+            &to_utf16(input)?,
+            &to_utf16(pattern)?,
             options.bits(),
             self.timeout(),
         );
@@ -78,8 +81,8 @@ impl RegexEngine for DotnetRegexEngine {
         options: RegexOptions,
     ) -> Result<Vec<Match>, RegexError> {
         let output = to_result(ffi::matches(
-            &utf16(input)?,
-            &utf16(pattern)?,
+            &to_utf16(input)?,
+            &to_utf16(pattern)?,
             options.bits(),
             self.timeout(),
         ))?;
@@ -93,7 +96,7 @@ impl RegexEngine for DotnetRegexEngine {
 
         Ok(indices
             .into_iter()
-            .zip(pieces(&output.text, lengths))
+            .zip(split_pieces(&output.text, lengths))
             .map(|(index, value)| Match {
                 index: usize::try_from(index).unwrap_or(0),
                 value,
@@ -108,13 +111,13 @@ impl RegexEngine for DotnetRegexEngine {
         options: RegexOptions,
     ) -> Result<Vec<String>, RegexError> {
         let output = to_result(ffi::split(
-            &utf16(input)?,
-            &utf16(pattern)?,
+            &to_utf16(input)?,
+            &to_utf16(pattern)?,
             options.bits(),
             self.timeout(),
         ))?;
 
-        Ok(pieces(&output.text, output.numbers.iter().copied()).collect())
+        Ok(split_pieces(&output.text, output.numbers.iter().copied()).collect())
     }
 
     fn replace(
@@ -125,9 +128,9 @@ impl RegexEngine for DotnetRegexEngine {
         options: RegexOptions,
     ) -> Result<String, RegexError> {
         let output = to_result(ffi::replace(
-            &utf16(input)?,
-            &utf16(pattern)?,
-            &utf16(replacement)?,
+            &to_utf16(input)?,
+            &to_utf16(pattern)?,
+            &to_utf16(replacement)?,
             options.bits(),
             self.timeout(),
         ))?;

@@ -1,10 +1,7 @@
-//! The page's guide in `greybel/ts/greybel-api-reference-web/guide`: what `guide.json` lists.
-
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-/// What `guide.json` lists: its introduction's Markdown, and each chapter's anchor and Markdown.
 pub struct Guide {
     pub introduction: Option<String>,
     pub chapters: Vec<(String, String)>,
@@ -12,7 +9,7 @@ pub struct Guide {
 
 impl Guide {
     pub fn read() -> Self {
-        let file = folder().join("guide.json");
+        let file = resolve_folder().join("guide.json");
         let text = std::fs::read_to_string(&file)
             .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
         let guide: Value = serde_json::from_str(&text).expect("guide.json is JSON");
@@ -28,13 +25,34 @@ impl Guide {
                 .map(|file| {
                     let file = file.as_str().expect("a chapter is a file name");
 
-                    (anchor(file), read(file))
+                    (format_anchor(file), read(file))
                 })
                 .collect(),
         }
     }
 
-    /// The introduction's Markdown, then each chapter's.
+    /// Chapter and `##` heading anchors in page form (`guide-values-lists`).
+    pub fn anchors(&self) -> Vec<String> {
+        let mut anchors = Vec::new();
+
+        for (anchor, markdown) in &self.chapters {
+            let mut is_code = false;
+
+            anchors.push(anchor.clone());
+            for line in markdown.lines() {
+                if line.starts_with("```") {
+                    is_code = !is_code;
+                } else if let Some(heading) = line.strip_prefix("## ")
+                    && !is_code
+                {
+                    anchors.push(format!("{anchor}-{}", format_slug(heading)));
+                }
+            }
+        }
+
+        anchors
+    }
+
     pub fn markdown(&self) -> impl Iterator<Item = &String> {
         self.introduction
             .iter()
@@ -42,19 +60,27 @@ impl Guide {
     }
 }
 
-fn folder() -> PathBuf {
+fn resolve_folder() -> PathBuf {
     Path::new(env!("GREYBEL_TS")).join("greybel-api-reference-web/guide")
 }
 
 fn read(file: &str) -> String {
-    let path = folder().join(file);
+    let path = resolve_folder().join(file);
 
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-/// The anchor of a chapter: `guide-` and its file's name.
-fn anchor(file: &str) -> String {
+fn format_anchor(file: &str) -> String {
     let name = Path::new(file).file_stem().expect("a file name");
 
     format!("guide-{}", name.to_string_lossy())
+}
+
+fn format_slug(heading: &str) -> String {
+    heading
+        .to_lowercase()
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
 }

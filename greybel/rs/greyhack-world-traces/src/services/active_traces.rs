@@ -1,11 +1,6 @@
-//! Active traces: administrators tracing the player while they act on a company's computers, and
-//! the strikes that follow (`ActiveTraceSystem`, `PlayerHelperServer.ActiveGameOver`).
-//!
-//! Grey Hack runs traces in real time; the world runs them in world time, one real second being
-//! [`greyhack_behaviour::TIME_SCALE`] world seconds.
-
 use greyhack_behaviour::{
-    LogAction, NetworkKind, active_trace_end, add_strike, should_start_tracking, token_trace,
+    LogAction, NetworkKind, add_strike, calculate_active_trace_end, derive_token_trace,
+    is_trace_trigger,
 };
 use greyhack_world_core::{ComputerId, Result, TraceKind};
 use greyhack_world_npcs::Npc;
@@ -13,10 +8,9 @@ use greyhack_world_npcs::Npc;
 use crate::StrikeEvent;
 use crate::model::ActiveTrace;
 
-/// Active administrator traces and their player strikes.
 impl TraceService {
     pub async fn player_token_trace(&self) -> Result<String> {
-        Ok(token_trace(
+        Ok(derive_token_trace(
             self.world.seed(),
             self.traces.token_generation().await?,
         ))
@@ -34,8 +28,8 @@ impl TraceService {
         self.traces.strikes().await
     }
 
-    pub async fn is_trace_protected(&self, remote: ComputerId) -> Result<bool> {
-        let Some(row) = self.computers.computer(remote).await? else {
+    pub async fn has_trace_protection(&self, remote: ComputerId) -> Result<bool> {
+        let Some(row) = self.computers.find_computer(remote).await? else {
             return Ok(false);
         };
         let Some((owner, _)) = self.guilds.company_majority_owner(row.network).await? else {
@@ -47,19 +41,22 @@ impl TraceService {
         }
 
         let account = match self.npcs.person_on(self.world.player()).await? {
-            Some(person) => self.bank.bank_number_of(person).await?.unwrap_or_default(),
+            Some(person) => self.bank.bank_number(person).await?.unwrap_or_default(),
             None => String::new(),
         };
 
         Ok(owner == account)
     }
 
-    pub async fn trace_admin(&self, remote: ComputerId) -> Result<Option<(Npc, u32, NetworkKind)>> {
-        let Some(row) = self.computers.computer(remote).await? else {
+    pub async fn resolve_trace_admin(
+        &self,
+        remote: ComputerId,
+    ) -> Result<Option<(Npc, u32, NetworkKind)>> {
+        let Some(row) = self.computers.find_computer(remote).await? else {
             return Ok(None);
         };
 
-        if row.network_kind.is_player_made() {
+        if row.network_kind.is_player_network() {
             return Ok(None);
         }
 
@@ -84,7 +81,7 @@ impl TraceService {
         action: LogAction,
         terminal: u64,
     ) -> Result<bool> {
-        let Some((admin, _, _)) = self.trace_admin(remote).await? else {
+        let Some((admin, _, _)) = self.resolve_trace_admin(remote).await? else {
             return Ok(false);
         };
 
@@ -97,11 +94,11 @@ impl TraceService {
     }
 
     pub async fn trace_connection(&self, remote: ComputerId) -> Result<bool> {
-        let Some(row) = self.computers.computer(remote).await? else {
+        let Some(row) = self.computers.find_computer(remote).await? else {
             return Ok(false);
         };
 
-        if row.network_kind.is_player_made() {
+        if row.network_kind.is_player_network() {
             return Ok(false);
         }
 
@@ -115,16 +112,16 @@ impl TraceService {
         action: LogAction,
         terminal: u64,
     ) -> Result<bool> {
-        if self.is_trace_protected(remote).await? {
+        if self.has_trace_protection(remote).await? {
             return Ok(false);
         }
 
-        let Some((admin, exp_pcs, kind)) = self.trace_admin(remote).await? else {
+        let Some((admin, admin_experience, kind)) = self.resolve_trace_admin(remote).await? else {
             return Ok(false);
         };
 
         if admin.is_dead_or_fired(self.world.time_seconds())
-            || !should_start_tracking(kind, exp_pcs, action)
+            || !is_trace_trigger(kind, admin_experience, action)
         {
             return Ok(false);
         }
@@ -135,14 +132,16 @@ impl TraceService {
             return Ok(false);
         }
 
-        let ends_at = active_trace_end(self.world.time_seconds(), bounces, exp_pcs);
+        let end_time =
+            calculate_active_trace_end(self.world.time_seconds(), bounces, admin_experience);
         let trace = self
             .traces
-            .insert_active_trace(remote, admin.person, terminal, ends_at.unwrap_or(u64::MAX))
+            .insert_active_trace(remote, admin.person, terminal, end_time.unwrap_or(u64::MAX))
             .await?;
 
-        if let Some(ends_at) = ends_at {
-            crate::ActiveTrace::schedule_with(&self.world, &self.scheduler, ends_at, trace).await?;
+        if let Some(end_time) = end_time {
+            crate::ActiveTraceRoutine::schedule_with(&self.world, &self.scheduler, end_time, trace)
+                .await?;
         }
 
         Ok(true)
@@ -179,7 +178,7 @@ impl TraceService {
         self.traces.remove_active_trace(trace.id).await?;
         self.stop_passive_traces().await?;
 
-        self.game_over(trace.computer, TraceKind::Active).await
+        self.apply_strike(trace.computer, TraceKind::Active).await
     }
 
     pub async fn set_strikes(&self, strikes: u8) -> Result<()> {
@@ -187,10 +186,10 @@ impl TraceService {
     }
 
     pub async fn strike_player(&self, remote: ComputerId, trace: TraceKind) -> Result<()> {
-        self.game_over(remote, trace).await
+        self.apply_strike(remote, trace).await
     }
 
-    pub async fn game_over(&self, remote: ComputerId, trace: TraceKind) -> Result<()> {
+    pub async fn apply_strike(&self, remote: ComputerId, trace: TraceKind) -> Result<()> {
         let strikes = add_strike(self.traces.strikes().await?);
 
         self.traces.set_strikes(strikes.count).await?;
@@ -204,7 +203,6 @@ impl TraceService {
     }
 }
 
-/// A world service with only its declared dependencies.
 pub struct TraceService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) traces: std::rc::Rc<crate::storage::TraceRepository>,
@@ -225,12 +223,12 @@ impl TraceService {
         Self {
             world: registry.world::<greyhack_world_core::WorldRef>().clone(),
             traces,
-            computers: registry.get(),
-            files: registry.get(),
-            networks: registry.get(),
-            guilds: registry.get(),
-            npcs: registry.get(),
-            bank: registry.get(),
+            computers: registry.request(),
+            files: registry.request(),
+            networks: registry.request(),
+            guilds: registry.request(),
+            npcs: registry.request(),
+            bank: registry.request(),
             scheduler: registry.scheduler(),
         }
     }

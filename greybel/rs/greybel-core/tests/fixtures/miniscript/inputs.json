@@ -1122,6 +1122,26 @@
   {
     "kind": "parser",
     "unsafe": false,
+    "content": "x = 1\nm = { // open\n\t\"a\": 1, // entry\n\t// between\n\t\"b\": [ // nested open\n\t\t2,\n\t\t// nested closing\n\t],\n\t// closing\n} // close",
+    "tabWidth": 1,
+    "strictMode": false,
+    "preserve": true,
+    "env": null,
+    "filename": null
+  },
+  {
+    "kind": "parser",
+    "unsafe": false,
+    "content": "x = 1\nprint(x, // argument\n\t// own line\n\tx) // call",
+    "tabWidth": 1,
+    "strictMode": false,
+    "preserve": true,
+    "env": null,
+    "filename": null
+  },
+  {
+    "kind": "parser",
+    "unsafe": false,
     "content": "// comment one\nx = 1\n// comment two\ny = 2",
     "tabWidth": 1,
     "strictMode": false,

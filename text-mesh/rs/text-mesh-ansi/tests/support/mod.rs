@@ -12,30 +12,30 @@ pub static ASSETS: TextAssetTable = TextAssetTable {
     ..TextAssetTable::EMPTY
 };
 
-pub fn component() -> TextComponent<'static> {
+pub fn create_component() -> TextComponent<'static> {
     TextComponent::new(Color::WHITE, 20.0, &ASSETS)
 }
 
-pub fn renderer() -> AnsiRenderer<'static> {
-    AnsiRenderer::new(component(), Color::BLACK)
+pub fn create_renderer() -> AnsiRenderer<'static> {
+    AnsiRenderer::new(create_component(), Color::BLACK)
 }
 
 pub fn render(text: &str) -> String {
-    renderer().render(&component().parse(text))
+    create_renderer().render(&create_component().parse(text))
 }
 
 pub fn render_painted(text: &str) -> String {
-    renderer()
+    create_renderer()
         .with_painted_background()
-        .render(&component().parse(text))
+        .render(&create_component().parse(text))
 }
 
-pub fn render_laid_out(text: &str, columns: usize) -> String {
+pub fn render_with_layout(text: &str, columns: usize) -> String {
     let setup = text_mesh_test_support::setup();
     let component = TextComponent::new(Color::WHITE, setup.settings.font_size, &setup.assets);
 
     AnsiRenderer::new(component, Color::BLACK)
         .with_cells(setup.cells())
-        .laid_out(setup.text_layout(), columns)
+        .with_layout(setup.text_layout(), columns)
         .render(&component.parse(text))
 }

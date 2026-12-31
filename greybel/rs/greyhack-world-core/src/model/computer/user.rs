@@ -1,20 +1,19 @@
 use greyhack_behaviour::{
-    FileData, GUEST_USER, PASSWD_NAME, PermissionSet, ROOT_USER, hash_password, passwd_content,
+    FileData, GUEST_USER, PASSWD_NAME, PermissionSet, ROOT_USER, format_passwd_content,
+    hash_password,
 };
 
 use crate::model::{FileSystemDraft, NodeDraft, NodeId, PersonId};
 
-/// Computer account (`Computer.User`). Each user has a same-named group. Plaintext passwords are
-/// stored once by hash in `passwords` and loaded with the user.
+/// Each user has a same-named group (`Computer.User`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct User {
     pub name: String,
-    /// Password MD5 stored in `/etc/passwd`.
+    /// MD5, as stored in `/etc/passwd`.
     pub password_hash: String,
     pub password: String,
     pub groups: Vec<String>,
     pub deletable: bool,
-    /// Person owning the account.
     pub person: Option<PersonId>,
 }
 
@@ -31,10 +30,9 @@ impl User {
         }
     }
 
-    /// Returns the implicit `guest` account available on every computer but omitted from its user
-    /// list.
+    /// Present on every computer but omitted from its user list.
     #[must_use]
-    pub fn guest() -> Self {
+    pub fn new_guest() -> Self {
         Self {
             password_hash: String::new(),
             ..Self::new(GUEST_USER, "")
@@ -57,47 +55,58 @@ impl User {
         self.password_hash = hash_password(password);
     }
 
-    /// Returns the `/etc/passwd` lines of `users`, one `name:md5` line per user.
+    /// One `name:md5` line per user.
     #[must_use]
-    pub fn passwd_text(users: &[User]) -> String {
-        passwd_content(
+    pub fn format_passwd(users: &[User]) -> String {
+        format_passwd_content(
             users
                 .iter()
                 .map(|user| (user.name.as_str(), user.password_hash.as_str())),
         )
     }
 
-    /// Returns whether an existing `/etc/passwd` is updated in place rather than replaced
-    /// (`Computer.GeneratePasswdFile`).
+    /// Grey Hack `FileSystem.CrearPasswords` terminates every line; `Computer.GeneratePasswdFile` trims the final
+    /// line break after account changes.
     #[must_use]
-    pub fn passwd_is_reusable(data: Option<&FileData>, recreate: bool) -> bool {
+    pub fn format_initial_passwd(users: &[User]) -> String {
+        let mut content = Self::format_passwd(users);
+
+        if !users.is_empty() {
+            content.push('\n');
+        }
+
+        content
+    }
+
+    #[must_use]
+    pub fn is_passwd_reusable(data: Option<&FileData>, recreate: bool) -> bool {
         !recreate && !data.is_some_and(FileData::is_binary)
     }
 
-    /// Returns the `/etc` folder created when a computer lacks one.
     #[must_use]
-    pub fn etc_folder<L>() -> NodeDraft<L> {
-        NodeDraft::folder("etc", ROOT_USER, PermissionSet::default_for(true))
+    pub fn new_etc_folder<L>() -> NodeDraft<L> {
+        NodeDraft::new_folder("etc", ROOT_USER, PermissionSet::from_folder_flag(true))
     }
 
-    /// Returns the empty `/etc/passwd` file created when a computer lacks one.
     #[must_use]
-    pub fn passwd_file_draft<L>() -> NodeDraft<L> {
-        NodeDraft::file(
+    pub fn new_passwd_file<L>() -> NodeDraft<L> {
+        NodeDraft::new_file(
             PASSWD_NAME,
             ROOT_USER,
-            PermissionSet::default_for(false),
-            FileData::text(""),
+            PermissionSet::from_folder_flag(false),
+            FileData::from_text(""),
         )
     }
 
-    /// Returns the home folders of `owner` with `folder_permissions` on shared group folders.
     #[must_use]
-    pub fn home_folders<L>(owner: &str, folder_permissions: PermissionSet) -> Vec<NodeDraft<L>> {
-        greyhack_behaviour::home_folders(folder_permissions)
+    pub fn create_home_folders<L>(
+        owner: &str,
+        folder_permissions: PermissionSet,
+    ) -> Vec<NodeDraft<L>> {
+        greyhack_behaviour::create_home_folders(folder_permissions)
             .into_iter()
             .map(|(name, permissions)| {
-                let mut folder = NodeDraft::folder(name, owner, permissions);
+                let mut folder = NodeDraft::new_folder(name, owner, permissions);
 
                 folder.timestamp = greyhack_behaviour::parse_date(greyhack_behaviour::START_DATE);
 
@@ -106,14 +115,13 @@ impl User {
             .collect()
     }
 
-    /// Adds the home folders of `owner` under `folder`.
     pub fn add_home_folders<L>(
         fs: &mut FileSystemDraft<L>,
         folder: NodeId,
         owner: &str,
         folder_permissions: PermissionSet,
     ) {
-        for node in Self::home_folders(owner, folder_permissions) {
+        for node in Self::create_home_folders(owner, folder_permissions) {
             fs.add(folder, node);
         }
     }

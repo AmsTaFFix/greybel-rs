@@ -2,7 +2,6 @@ use std::cell::RefCell;
 
 use greybel_interpreter::{PrintOptions, Stdout};
 
-/// Output texts printed by a `PrintLine` renderer test.
 #[derive(Default)]
 pub(super) struct Lines(pub(super) RefCell<Vec<String>>);
 

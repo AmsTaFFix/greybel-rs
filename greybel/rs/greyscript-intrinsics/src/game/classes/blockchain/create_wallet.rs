@@ -1,11 +1,10 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::{blockchain, wallet_value};
+use super::{create_wallet_value, find_blockchain};
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::BlockchainCreateWallet;
 
-/// Creates a wallet for `user`/`password`; requires the player to have a bank account.
 #[native(method)]
 pub fn create_wallet(
     vm: &mut Vm,
@@ -13,7 +12,7 @@ pub fn create_wallet(
     user: &Value,
     password: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let Some(blockchain) = blockchain(vm, this) else {
+    let Some(blockchain) = find_blockchain(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = BlockchainCreateWallet {
@@ -26,6 +25,6 @@ pub fn create_wallet(
     Ok(respond(
         vm,
         server(vm)?.send_blockchain_create_wallet(&message),
-        |vm, login| wallet_value(vm, "create_wallet", login),
+        |vm, login| create_wallet_value(vm, "create_wallet", login),
     ))
 }

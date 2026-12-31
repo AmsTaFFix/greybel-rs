@@ -32,7 +32,7 @@ print 1 / 3                       // 0.333333
 print 1e-7                        // 1.000000E-07
 ```
 
-[rnd](#GENERAL_RND) returns a number from `0` up to but excluding `1`. Called with a seed, it starts a repeatable sequence, which suits tests and generated content. `floor(rnd * (max - min + 1)) + min` gives a whole number from `min` to `max`.
+[rnd](#GENERAL_RND) returns a number from `0` up to but excluding `1`. Called with a seed, it starts a repeatable sequence, which suits tests and generated content. `floor(rnd * (max - min + 1)) + min` gives an integer from `min` to `max`.
 
 ```
 print rnd(42) == rnd(42) // 1
@@ -42,7 +42,7 @@ print roll >= 1 and roll <= 6 // 1
 
 ## Strings
 
-A string is an immutable sequence of text positions. String literals and escaping are described in [Syntax](#guide-syntax). Indexing starts at zero, and a negative index counts backward from the end.
+A string is an immutable sequence of text positions. String literals and escaping are described in [Syntax](#guide-syntax). Indexing starts at zero, and a negative index counts backward from the end. A fractional index is truncated toward zero before that, for strings and lists alike: `"abcdef"[1.7]` is `"b"`, `"abcdef"[-0.5]` is `"a"` and `"abcdef"[-1.5]` is `"f"`.
 
 ```
 text = "GreyScript"
@@ -170,7 +170,7 @@ print numbers       // [2, 3]
 
 Use `push` with `pop` for stack behavior and `push` with `pull` for queue behavior. The `join` delimiter defaults to one space, so `numbers.join` is equivalent to `numbers.join(" ")`.
 
-`values` on a list returns the same list, not a copy; use a full slice for a copy. `sort` changes the list itself. Its key sorts a list of maps by the value under that key, or a list of lists by the element at that index; sort a copy to keep the original order.
+`values` on a list returns the same list, not a copy; use a full slice for a copy. `sort` changes the list itself. Its key sorts a list of maps by the value under that key, or a list of lists by the element at that index; sort a copy to preserve the original order.
 
 ```
 items = [1, 2]
@@ -188,7 +188,7 @@ print pairs // [[2, "a"], [10, "b"]]
 
 ## Maps
 
-A map associates unique string or number keys with values. Values can have any type. Reassigning an existing key replaces its value. Do not rely on a particular iteration order for a map with multiple entries.
+A map associates unique keys with values. Keys and values can have any type. Reassigning an existing key replaces its value. Do not rely on a particular iteration order for a map with multiple entries.
 
 ```
 player = {"name": "Ada", "level": 3}
@@ -256,6 +256,8 @@ print name[:-6]  // Grey
 print name[-6:]  // Script
 ```
 
+A fractional index or slice bound is cut toward zero before use, as Grey Hack converts it to an integer: `items[1.9]` is `items[1]`, `items[-1.5]` is `items[-1]`, and `items[-0.5]` is `items[0]`, the first element rather than the last. Assignment by index does the same, so `items[1.5] = 99` sets `items[1]`. Maps don't convert keys: `{1: "a"}.hasIndex(1.5)` is `0`.
+
 [slice](#GENERAL_SLICE) provides the same operation in function form. Slicing a list creates a new list but does not recursively copy its elements. A slice cannot be assigned to: `items[1:3] = [8, 9]` is a syntax error. Change a list element by element, or with `insert` and `remove`.
 
 ## null
@@ -276,10 +278,10 @@ Test for `null` explicitly when `0` or an empty collection is a valid result.
 A function is a first-class value of type `function`. Evaluating a function reference normally invokes it; prefix the reference with `@` to store, pass, return, or inspect the function itself.
 
 ```
-answer = function()
+response = function()
     return 42
 end function
-callback = @answer
+callback = @response
 print typeof(@callback) // function
 print callback()        // 42
 ```

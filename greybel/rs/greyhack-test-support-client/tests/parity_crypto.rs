@@ -1,21 +1,20 @@
-//! crypto: Wi-Fi captures and cracking, and SMTP user lists.
-
-use greybel_test_support::game::Game;
+use greybel_test_support::game::headless::Game;
 use greyhack_test_support_client::protocol::test_support::LanNodeKind;
 
 use crate::support::game::{
-    dual_service_network, join_fixture, join_network, public_smtp_network, setup_player,
-    ssh_network_of_kind, test_client,
+    connect_test_client, create_dual_service_network, create_public_smtp_network,
+    create_ssh_network_with_kind, join_fixture, join_network, setup_player,
 };
-use crate::support::metaxploit::player;
-use crate::support::parity::{compare_in, compare_labeled, compare_labeled_with_networks};
-use crate::support::remote::{fixture_account, script_string};
+use crate::support::metaxploit::find_player;
+use crate::support::parity::{
+    compare_in_snapshot, compare_with_label, compare_with_label_and_networks,
+};
+use crate::support::remote::{build_fixture_account, format_script_string};
 
-/// Crypto file operations, password deciphering, Wi-Fi capture/cracking and SMTP enumeration on mirrored networks.
 #[tokio::test]
 async fn should_match_intrinsics_for_crypto_wifi_and_smtp() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
     let snapshot = client.network_state().await.unwrap();
     let (bssid, essid, wifi_password) = snapshot
@@ -30,7 +29,7 @@ async fn should_match_intrinsics_for_crypto_wifi_and_smtp() {
             _ => None,
         })
         .unwrap();
-    let password = player(&snapshot)
+    let password = find_player(&snapshot)
         .users
         .iter()
         .find(|user| user.name == "root")
@@ -55,16 +54,16 @@ async fn should_match_intrinsics_for_crypto_wifi_and_smtp() {
         ),
     ];
 
-    compare_in(&client, &user, &snapshot, &scripts).await;
+    compare_in_snapshot(&client, &user, &snapshot, &scripts).await;
 
-    let network = public_smtp_network(&client).await;
-    let local = fixture_account(&network, "smtp", "smtp", false);
-    let public = fixture_account(&network, "smtp", "smtp", true);
-    let local_ip = local.address;
-    let port = local.port;
+    let network = create_public_smtp_network(&client).await;
+    let local_account = build_fixture_account(&network, "smtp", "smtp", false);
+    let public_account = build_fixture_account(&network, "smtp", "smtp", true);
+    let local_ip = local_account.address;
+    let port = local_account.port;
 
     let snapshot = join_fixture(&client, &network).await;
-    let public_port = public.port;
+    let public_port = public_account.port;
     let public_ip = &snapshot.public_ip;
     let scripts = vec![
         format!(
@@ -78,15 +77,14 @@ async fn should_match_intrinsics_for_crypto_wifi_and_smtp() {
         ),
     ];
 
-    compare_in(&client, &user, &snapshot, &scripts).await;
+    compare_in_snapshot(&client, &user, &snapshot, &scripts).await;
     client.shutdown();
 }
 
-/// Encryption validation, permissions, malformed captures, missing routers, and null helper cases.
 #[tokio::test]
 async fn should_match_intrinsics_for_crypto_file_validation() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
 
     client.configure_computer("", "crypto_files").await.unwrap();
@@ -100,15 +98,14 @@ async fn should_match_intrinsics_for_crypto_file_validation() {
         "get_shell.host_computer.File(\"/lib/init.so\").delete; crypto = include_lib(\"/lib/crypto.so\"); print crypto.encrypt(home_dir + \"/plain.txt\", \"abc\"); print crypto.decrypt(home_dir + \"/plain.txt\", \"abc\"); print crypto.is_encrypted(home_dir + \"/plain.txt\")".to_owned(),
     ];
 
-    compare_labeled(&client, &user, &snapshot, "crypto-files", &scripts).await;
+    compare_with_label(&client, &user, &snapshot, "crypto-files", &scripts).await;
     client.shutdown();
 }
 
-/// Monitor-mode support, disabled cards, wrong devices, and the aireplay ordering before monitor mode.
 #[tokio::test]
 async fn should_match_intrinsics_for_crypto_hardware_faults() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
 
     for fixture in ["no_monitor", "stop", "ethernet", "unsupported", "disabled"] {
         let user = setup_player(&client).await;
@@ -156,7 +153,7 @@ async fn should_match_intrinsics_for_crypto_hardware_faults() {
             _ => unreachable!(),
         };
 
-        compare_labeled(
+        compare_with_label(
             &client,
             &user,
             &snapshot,
@@ -169,35 +166,34 @@ async fn should_match_intrinsics_for_crypto_hardware_faults() {
     client.shutdown();
 }
 
-/// Pending SSH encryption rejects decipher before it reads the hash.
 #[tokio::test]
 async fn should_match_intrinsics_for_decipher_during_ssh_encryption() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = dual_service_network(&client).await;
-    let account = fixture_account(&network, "dual", "ssh", true);
+    let network = create_dual_service_network(&client).await;
+    let account = build_fixture_account(&network, "dual", "ssh", true);
     let address = network.public_ip.clone();
     let port = account.port;
     let password = account.root_password;
     let snapshot = join_fixture(&client, &network).await;
-    let connect =
+    let connect_script =
         format!("get_shell.connect_service(\"{address}\", {port}, \"root\", \"{password}\")");
-    let encode = script_string(
+    let encode_script = format_script_string(
         "Encode = function(password)\n  print include_lib(\"/lib/crypto.so\").decipher(md5(\"x\"))\n  return \"enc_\" + password\nend function",
     );
-    let config = script_string(
+    let config = format_script_string(
         "{\"encryption_enabled\":true,\"path_enc\":\"/server/conf/encode.src\",\"path_dec\":\"/server/conf/decode.bin\"}",
     );
     let script = format!(
-        "remote = {connect}; pc = remote.host_computer; pc.touch(\"/server/conf\", \"encode.src\"); pc.File(\"/server/conf/encode.src\").set_content({encode}); pc.File(\"/server/conf/sshd.conf\").set_content({config}); print {connect}"
+        "remote = {connect_script}; pc = remote.host_computer; pc.touch(\"/server/conf\", \"encode.src\"); pc.File(\"/server/conf/encode.src\").set_content({encode_script}); pc.File(\"/server/conf/sshd.conf\").set_content({config}); print {connect_script}"
     );
 
-    compare_labeled(&client, &user, &snapshot, "decipher-ssh", &[script]).await;
+    compare_with_label(&client, &user, &snapshot, "decipher-ssh", &[script]).await;
 
     let user = setup_player(&client).await;
-    let home = client.network_state().await.unwrap();
-    let target = ssh_network_of_kind(&client, "RentServer").await;
+    let home_snapshot = client.network_state().await.unwrap();
+    let target = create_ssh_network_with_kind(&client, "RentServer").await;
     let target_snapshot = join_fixture(&client, &target).await;
     let (bssid, essid) = target_snapshot
         .nodes
@@ -217,17 +213,17 @@ async fn should_match_intrinsics_for_decipher_during_ssh_encryption() {
 
     let target_snapshot = client.network_state().await.unwrap();
 
-    join_network(&client, &home.public_ip).await;
+    join_network(&client, &home_snapshot.public_ip).await;
 
-    let base = client.network_state().await.unwrap();
+    let base_snapshot = client.network_state().await.unwrap();
     let script = format!(
         "crypto = include_lib(\"/lib/crypto.so\"); print crypto.aireplay(\"{bssid}\", \"{essid}\", 1)"
     );
 
-    compare_labeled_with_networks(
+    compare_with_label_and_networks(
         &client,
         &user,
-        &base,
+        &base_snapshot,
         &[target_snapshot],
         "crypto-hardware:distant",
         &script,
@@ -236,11 +232,10 @@ async fn should_match_intrinsics_for_decipher_during_ssh_encryption() {
     client.shutdown();
 }
 
-/// Every `PlayerUtils.GetSmtpServer` error, using public or LAN addresses as its validation order requires.
 #[tokio::test]
 async fn should_match_intrinsics_for_smtp_helper_errors() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
 
     for fixture in [
         "unknown_public",
@@ -251,36 +246,36 @@ async fn should_match_intrinsics_for_smtp_helper_errors() {
         "service_not_found",
     ] {
         let user = setup_player(&client).await;
-        let network = public_smtp_network(&client).await;
-        let public = fixture_account(&network, "smtp", "smtp", true);
-        let local = fixture_account(&network, "smtp", "smtp", false);
+        let network = create_public_smtp_network(&client).await;
+        let public_account = build_fixture_account(&network, "smtp", "smtp", true);
+        let local_account = build_fixture_account(&network, "smtp", "smtp", false);
 
         join_fixture(&client, &network).await;
 
         let (address, port) = match fixture {
-            "unknown_public" => ("240.0.0.1".to_owned(), public.port),
-            "missing_public_port" => (public.address.clone(), 1),
-            "missing_lan_host" => ("192.168.0.99".to_owned(), local.port),
+            "unknown_public" => ("240.0.0.1".to_owned(), public_account.port),
+            "missing_public_port" => (public_account.address.clone(), 1),
+            "missing_lan_host" => ("192.168.0.99".to_owned(), local_account.port),
             "host_down" => {
                 client.configure_computer("", "rebooting").await.unwrap();
 
-                (local.address.clone(), local.port)
+                (local_account.address.clone(), local_account.port)
             }
             "invalid_target" => {
                 client
-                    .configure_computer(&local.address, "invalid_smtp_target")
+                    .configure_computer(&local_account.address, "invalid_smtp_target")
                     .await
                     .unwrap();
 
-                (public.address.clone(), public.port)
+                (public_account.address.clone(), public_account.port)
             }
             "service_not_found" => {
                 client
-                    .configure_computer(&local.address, "missing_smtp_service")
+                    .configure_computer(&local_account.address, "missing_smtp_service")
                     .await
                     .unwrap();
 
-                (local.address.clone(), local.port)
+                (local_account.address.clone(), local_account.port)
             }
             _ => unreachable!(),
         };
@@ -289,7 +284,7 @@ async fn should_match_intrinsics_for_smtp_helper_errors() {
             "crypto = include_lib(\"/lib/crypto.so\"); print crypto.smtp_user_list(\"{address}\", {port})"
         );
 
-        compare_labeled(
+        compare_with_label(
             &client,
             &user,
             &snapshot,

@@ -16,15 +16,15 @@ describe('KeyMap', () => {
     [{ key: 'AltGraph', code: 'AltRight' }, new Key.Alt({ value: Side.Right })]
   ])('should read %o as its key', (event, key) => {
     const input = event;
-    const mapped = KeyMap.of(input);
+    const mappedKey = KeyMap.findKey(input);
 
-    expect(mapped).toStrictEqual(key);
+    expect(mappedKey).toStrictEqual(key);
   });
 
   it.each(['Dead', 'Meta', 'CapsLock', 'Unidentified'])('should skip %s', (key) => {
     const input = { key, code: '' };
-    const mapped = KeyMap.of(input);
+    const mappedKey = KeyMap.findKey(input);
 
-    expect(mapped).toBeUndefined();
+    expect(mappedKey).toBeUndefined();
   });
 });

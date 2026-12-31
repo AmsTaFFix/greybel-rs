@@ -1,0 +1,10 @@
+window = create_window("Form", 300, 200)
+window.add_input("name", "bob")
+window.add_button("ok", "OK")
+window.show
+while true
+	event = window.wait_event
+	if event == null then break
+	print(event.type + " " + event.values.name)
+	if event.type == "close" then break
+end while

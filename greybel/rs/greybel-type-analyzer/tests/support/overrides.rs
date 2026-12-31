@@ -1,0 +1,258 @@
+use greybel_core::Position;
+use greybel_documents_memory_provider::MemoryProvider;
+use greybel_type_analyzer::{Analyzer, CallHierarchyItem, Dialect, MemberLink};
+
+use super::call_hierarchy::summary;
+use super::import_references::{ImportProject, places};
+use super::type_scope::load_files;
+use super::uri;
+use super::workspace::load;
+
+pub const ANIMALS: &str = "class Animal
+\tconstructor(name)
+\t\tself.name = name
+\tend function
+
+\t|sound()
+\t\treturn \"...\"
+\tend function
+
+\tannounce()
+\t\treturn self.name + \" says \" + self.so|und
+\tend function
+end class
+
+class Dog extends Animal
+\t|sound()
+\t\treturn \"woof\"
+\tend function
+end class
+
+print Dog.create(\"Rex\").announce
+print Animal.create(\"Thing\").announce";
+
+pub const MAP_ANIMALS: &str = "Animal = {}
+Animal.|sound = function
+  return \"...\"
+end function
+Animal.announce = function
+  return self.sound
+end function
+Dog = new Animal
+Dog.|sound = function
+  return \"woof\"
+end function
+print Dog.announce";
+
+pub const SUPER_CALL: &str = "class Animal
+  |sound()
+    return \"...\"
+  end function
+end class
+class Dog extends Animal
+  |sound()
+    return super.sound + \" woof\"
+  end function
+end class
+print Dog.create.sound";
+
+pub const CHAIN: &str = "class Base
+  label()
+    return \"base\"
+  end function
+  show()
+    return self.label
+  end function
+end class
+class Middle extends Base
+  |label()
+    return \"middle\"
+  end function
+end class
+class Leaf extends Middle
+  label()
+    return \"leaf\"
+  end function
+end class
+class Gap extends Base
+end class
+class Deep extends Gap
+  |label()
+    return \"deep\"
+  end function
+end class
+print Leaf.create.show
+print Deep.create.show";
+
+pub const SIBLINGS: &str = "class Animal
+  sound()
+    return \"...\"
+  end function
+  announce()
+    return self.so|und
+  end function
+end class
+class Dog extends Animal
+  |sound()
+    return \"woof\"
+  end function
+end class
+class Cat extends Animal
+  sound()
+    return \"meow\"
+  end function
+end class
+print Dog.create.announce
+print Dog.create.so|und";
+
+pub const SEPARATE_CLASSES: &str = "class Animal
+  name = \"\"
+end class
+class Dog extends Animal
+  |sound()
+    return \"woof\"
+  end function
+end class
+class Cat extends Animal
+  sound()
+    return \"meow\"
+  end function
+end class
+class Bell
+  sound()
+    return \"ding\"
+  end function
+end class
+print Dog.create.sound
+print Cat.create.sound
+print Bell.create.sound";
+
+pub type CallSummary = Vec<(String, Vec<(u32, u32)>)>;
+
+pub type LinkSummary = Vec<(String, (u32, u32), Option<(String, (u32, u32))>)>;
+
+pub struct OverrideProject(ImportProject);
+
+impl OverrideProject {
+    pub fn load(source: &str) -> Self {
+        let (workspace, positions) = load_files(&[("/main.src", source)]);
+
+        Self(ImportProject {
+            workspace,
+            positions,
+        })
+    }
+
+    pub fn load_at(source: &str, positions: &[(u32, u32)]) -> Self {
+        let provider: MemoryProvider = [("/main.src", source)].into_iter().collect();
+        let workspace = load(Dialect::Greybel, &provider, &["/main.src"]);
+
+        Self(ImportProject {
+            workspace,
+            positions: positions
+                .iter()
+                .map(|&(line, character)| ("/main.src".to_owned(), Position::new(line, character)))
+                .collect(),
+        })
+    }
+
+    pub fn possible_references(&self, index: usize) -> Vec<(u32, u32)> {
+        let (path, position) = self.0.at(index);
+
+        Self::extract_positions(places(
+            self.analyzer().possible_references(&uri(path), position),
+        ))
+    }
+
+    pub fn references(&self, index: usize) -> Vec<(u32, u32)> {
+        Self::extract_positions(self.0.references(index))
+    }
+
+    pub fn rename(&self, index: usize, name: &str) -> Vec<(u32, u32)> {
+        self.0
+            .rename(index, name)
+            .into_iter()
+            .map(|(_, line, character, text)| {
+                assert_eq!(text, name);
+
+                (line, character)
+            })
+            .collect()
+    }
+
+    pub fn definition(&self, index: usize) -> Vec<(u32, u32)> {
+        let (path, position) = self.0.at(index);
+
+        Self::extract_positions(places(
+            Analyzer::new(&self.0.workspace).definition(&uri(path), position),
+        ))
+    }
+
+    pub fn group_members(&self, index: usize) -> LinkSummary {
+        let (path, position) = self.0.at(index);
+
+        Analyzer::new(&self.0.workspace)
+            .group_members(&uri(path), position)
+            .into_iter()
+            .map(|definition| {
+                let start = definition.location.range.start;
+                let link = match definition.link {
+                    MemberLink::Override => None,
+                    MemberLink::Use { text, location } => Some((
+                        text,
+                        (location.range.start.line, location.range.start.character),
+                    )),
+                };
+
+                (definition.name, (start.line, start.character), link)
+            })
+            .collect()
+    }
+
+    pub fn builtin_uses(&self, index: usize) -> Vec<(String, (u32, u32), Vec<String>)> {
+        let (path, position) = self.0.at(index);
+
+        self.analyzer()
+            .builtin_uses(&uri(path), position)
+            .into_iter()
+            .map(|builtin| {
+                let start = builtin.location.range.start;
+
+                (
+                    builtin.text,
+                    (start.line, start.character),
+                    builtin.type_names,
+                )
+            })
+            .collect()
+    }
+
+    pub fn prepare_call_hierarchy(&self, index: usize) -> Vec<CallHierarchyItem> {
+        let (path, position) = self.0.at(index);
+
+        Analyzer::new(&self.0.workspace).prepare_call_hierarchy(&uri(path), position)
+    }
+
+    pub fn incoming_calls(&self, item: &CallHierarchyItem) -> CallSummary {
+        summary(self.analyzer().incoming_calls(&item.uri, Self::start(item)))
+    }
+
+    pub fn outgoing_calls(&self, position: Position) -> CallSummary {
+        summary(self.analyzer().outgoing_calls(&uri("/main.src"), position))
+    }
+
+    fn analyzer(&self) -> Analyzer<'_> {
+        Analyzer::new(&self.0.workspace)
+    }
+
+    fn start(item: &CallHierarchyItem) -> Position {
+        item.selection_range.start
+    }
+
+    fn extract_positions(places: Vec<(String, u32, u32)>) -> Vec<(u32, u32)> {
+        places
+            .into_iter()
+            .map(|(_, line, character)| (line, character))
+            .collect()
+    }
+}

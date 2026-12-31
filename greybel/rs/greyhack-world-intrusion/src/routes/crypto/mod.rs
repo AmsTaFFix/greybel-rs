@@ -1,5 +1,3 @@
-//! File encryption and Wi-Fi capture operations (`CryptoIntrinsics`).
-
 use greyhack_world_router::RouteTable;
 
 use crate::objects::ObjectTableExt as _;
@@ -28,7 +26,7 @@ pub(crate) fn register<
                 .module::<greyhack_world_core::CoreModule>()
                 .computers
                 .users
-                .password_of_hash(&message.hash)
+                .find_password_of_hash(&message.hash)
                 .await?)
         },
     );

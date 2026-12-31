@@ -36,7 +36,7 @@ internal sealed class WindowPidReader(GameAssembly game)
                 return ReturnsPid(getter);
             case ILVariableResolveResult { Variable.Kind: VariableKind.Parameter }
                 when SenderReader.GetParameter(value, scope) is string parameter:
-                return IsPidPassed(parameter, scope);
+                return IsPidParameter(parameter, scope);
             case ILVariableResolveResult { Variable.Kind: not VariableKind.Parameter }
                 when value is IdentifierExpression { Identifier: var local }:
                 return IsPidLocal(local, scope);
@@ -98,7 +98,11 @@ internal sealed class WindowPidReader(GameAssembly game)
         {
             return true;
         }
-        if (!GameAssembly.IsGameDeclared(method) || method.Parameters.Count > 0 || !method.HasBody)
+        if (
+            !GameAssembly.IsDeclaredInGame(method)
+            || method.Parameters.Count > 0
+            || !method.HasBody
+        )
         {
             return false;
         }
@@ -162,11 +166,11 @@ internal sealed class WindowPidReader(GameAssembly game)
         );
     }
 
-    private bool IsPidPassed(string parameter, AstNode scope)
+    private bool IsPidParameter(string parameter, AstNode scope)
     {
         if (
             scope.GetSymbol() is not IMethod method
-            || !GameAssembly.IsGameDeclared(method)
+            || !GameAssembly.IsDeclaredInGame(method)
             || method.IsVirtual
             || method.IsOverride
             || method.IsAbstract
@@ -181,9 +185,9 @@ internal sealed class WindowPidReader(GameAssembly game)
             return false;
         }
         var key = ((ISymbol)definition, index);
-        if (parameters.TryGetValue(key, out bool known))
+        if (parameters.TryGetValue(key, out bool cachedResult))
         {
-            return known;
+            return cachedResult;
         }
         parameters[key] = false;
         var values = new List<(Expression Value, AstNode Scope)>();
@@ -330,9 +334,9 @@ internal sealed class WindowPidReader(GameAssembly game)
 
     private bool Memoize(ISymbol member, Func<bool> read)
     {
-        if (members.TryGetValue(member, out bool known))
+        if (members.TryGetValue(member, out bool cachedResult))
         {
-            return known;
+            return cachedResult;
         }
         members[member] = false;
         return members[member] = read();

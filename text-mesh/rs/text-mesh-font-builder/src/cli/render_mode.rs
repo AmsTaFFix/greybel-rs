@@ -2,7 +2,6 @@ use text_mesh_font::RenderMode;
 
 use super::error::CliError;
 
-/// Render mode, by its TMP kebab-case name or Unity's `GlyphRenderMode` number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RenderModeName;
 
@@ -20,8 +19,6 @@ impl RenderModeName {
         ("sdfaa-hinted", RenderMode::HintedSdfaa),
     ];
 
-    /// # Errors
-    /// Returns an error if the text does not identify a render mode.
     pub fn parse(text: &str) -> Result<RenderMode, CliError> {
         let name = text.trim().to_ascii_lowercase().replace('_', "-");
 
@@ -39,7 +36,7 @@ impl RenderModeName {
     }
 
     #[must_use]
-    pub fn of(mode: RenderMode) -> &'static str {
+    pub fn find_name(mode: RenderMode) -> &'static str {
         Self::NAMES
             .iter()
             .find(|(_, candidate)| *candidate == mode)

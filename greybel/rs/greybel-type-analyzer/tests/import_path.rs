@@ -1,5 +1,3 @@
-//! Tests the hover and go to definition on the path of an import directive.
-
 use greybel_core::Position;
 use greybel_type_analyzer::Dialect;
 
@@ -92,7 +90,7 @@ fn should_go_to_the_file_an_import_path_names() {
     let types = ("/app/types.src", "// @type Point\n");
     let entry = "#include \"lib/math.src\"\n#include type \"types.src\"\n#import Util from \"util.src\"\nimport_code(\"lib/math.src\")";
     let files = [MATH, util, types];
-    let at = |line, character| {
+    let find_definitions = |line, character| {
         definition_at(
             Dialect::GreyScript,
             entry,
@@ -102,19 +100,19 @@ fn should_go_to_the_file_an_import_path_names() {
     };
 
     assert_eq!(
-        at(1, 14),
+        find_definitions(1, 14),
         [("/app/lib/math.src".to_owned(), Position::new(1, 1))]
     );
     assert_eq!(
-        at(2, 18),
+        find_definitions(2, 18),
         [("/app/types.src".to_owned(), Position::new(1, 1))]
     );
     assert_eq!(
-        at(3, 22),
+        find_definitions(3, 22),
         [("/app/util.src".to_owned(), Position::new(1, 1))]
     );
     assert_eq!(
-        at(4, 16),
+        find_definitions(4, 16),
         [("/app/lib/math.src".to_owned(), Position::new(1, 1))]
     );
 }

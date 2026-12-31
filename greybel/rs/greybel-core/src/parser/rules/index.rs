@@ -66,7 +66,8 @@ impl std::fmt::Debug for RuleIndex {
 
 impl RuleIndex {
     pub(crate) fn new(rules: &RuleTable, precedence: PrecedenceTable) -> Self {
-        let rank = |level: Option<Precedence>| level.map_or(0, |level| rank_in(&precedence, level));
+        let rank =
+            |level: Option<Precedence>| level.map_or(0, |level| precedence.resolve_rank(level));
 
         Self {
             statements: RuleMap::new(
@@ -95,12 +96,6 @@ impl RuleIndex {
     }
 }
 
-fn rank_in(table: &PrecedenceTable, level: Precedence) -> u8 {
-    table
-        .rank(level)
-        .unwrap_or_else(|| panic!("precedence level `{level}` is not in the dialect's table"))
-}
-
 impl Parser<'_> {
     pub(crate) fn statement_rule(&self, keyword: Keyword) -> Option<&'static dyn KeywordStatement> {
         self.grammar
@@ -112,7 +107,7 @@ impl Parser<'_> {
     }
 
     pub(crate) fn prefix_rule(&self, min: u8) -> Option<&'static dyn PrefixRule> {
-        let trigger = Trigger::of(self.token())?;
+        let trigger = Trigger::from_token(self.token())?;
 
         self.grammar
             .rules
@@ -124,7 +119,7 @@ impl Parser<'_> {
     }
 
     pub(crate) fn infix_rule(&self) -> Option<(&'static dyn InfixRule, u8)> {
-        let trigger = Trigger::of(self.token())?;
+        let trigger = Trigger::from_token(self.token())?;
         let entry = self.grammar.rules.infix.get(trigger).first()?;
 
         Some((entry.rule, entry.rank))
@@ -132,6 +127,6 @@ impl Parser<'_> {
 
     #[must_use]
     pub fn rank(&self, level: Precedence) -> u8 {
-        rank_in(&self.grammar.rules.precedence, level)
+        self.grammar.rules.precedence.resolve_rank(level)
     }
 }

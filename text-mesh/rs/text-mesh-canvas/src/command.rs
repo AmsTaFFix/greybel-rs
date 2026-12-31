@@ -22,7 +22,7 @@ impl Transform {
     };
 
     #[must_use]
-    pub fn then(self, after: Self) -> Self {
+    pub fn compose(self, after: Self) -> Self {
         Self {
             a: after.a * self.a + after.c * self.b,
             b: after.b * self.a + after.d * self.b,
@@ -34,7 +34,7 @@ impl Transform {
     }
 
     #[must_use]
-    pub const fn translation(x: f32, y: f32) -> Self {
+    pub const fn from_translation(x: f32, y: f32) -> Self {
         Self {
             e: x,
             f: y,
@@ -43,7 +43,7 @@ impl Transform {
     }
 
     #[must_use]
-    pub fn shear(shear: f32, baseline: f32) -> Self {
+    pub fn from_shear(shear: f32, baseline: f32) -> Self {
         Self {
             c: -shear,
             e: shear * baseline,
@@ -52,22 +52,22 @@ impl Transform {
     }
 
     #[must_use]
-    pub fn about(center_x: f32, center_y: f32, degrees: f32, scale: f32) -> Self {
+    pub fn from_rotation(center_x: f32, center_y: f32, degrees: f32, scale: f32) -> Self {
         let (sin, cos) = (-degrees).to_radians().sin_cos();
 
-        Self::translation(-center_x, -center_y)
-            .then(Self {
+        Self::from_translation(-center_x, -center_y)
+            .compose(Self {
                 a: scale,
                 ..Self::IDENTITY
             })
-            .then(Self {
+            .compose(Self {
                 a: cos,
                 b: sin,
                 c: -sin,
                 d: cos,
                 ..Self::IDENTITY
             })
-            .then(Self::translation(center_x, center_y))
+            .compose(Self::from_translation(center_x, center_y))
     }
 
     #[must_use]

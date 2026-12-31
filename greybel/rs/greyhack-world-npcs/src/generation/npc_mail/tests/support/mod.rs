@@ -1,9 +1,13 @@
 use greyhack_behaviour::{CompanyAlign, JobRole, NetworkAdmin, WorkPerformance};
 use mono_random::Random;
 
-use super::super::{Administrator, Colleague, Delivery, Owner, contents};
+use super::super::{Administrator, Colleague, Delivery, Owner, generate_mail_contents};
 
-pub(super) fn colleague(surname: &str, role: JobRole, performance: WorkPerformance) -> Colleague {
+pub(super) fn create_colleague(
+    surname: &str,
+    role: JobRole,
+    performance: WorkPerformance,
+) -> Colleague {
     Colleague {
         surname: surname.to_owned(),
         first_name: format!("First{surname}"),
@@ -13,16 +17,16 @@ pub(super) fn colleague(surname: &str, role: JobRole, performance: WorkPerforman
     }
 }
 
-pub(super) fn network() -> Vec<Colleague> {
+pub(super) fn create_network() -> Vec<Colleague> {
     vec![
-        colleague("owner", JobRole::Sales, WorkPerformance::Normal),
-        colleague("bad", JobRole::Sales, WorkPerformance::VeryPoor),
-        colleague("good", JobRole::Sales, WorkPerformance::Excellent),
-        colleague("boss", JobRole::Admin, WorkPerformance::VeryPoor),
+        create_colleague("owner", JobRole::Sales, WorkPerformance::Normal),
+        create_colleague("bad", JobRole::Sales, WorkPerformance::VeryPoor),
+        create_colleague("good", JobRole::Sales, WorkPerformance::Excellent),
+        create_colleague("boss", JobRole::Admin, WorkPerformance::VeryPoor),
     ]
 }
 
-pub(super) fn owner(network: &[Colleague]) -> Owner {
+pub(super) fn create_owner(network: &[Colleague]) -> Owner {
     Owner {
         colleague: network[0].clone(),
         break_start: 11 * 3_600 + 45 * 60,
@@ -31,14 +35,14 @@ pub(super) fn owner(network: &[Colleague]) -> Owner {
     }
 }
 
-pub(super) fn boss(stats: NetworkAdmin) -> Administrator {
+pub(super) fn create_administrator(stats: NetworkAdmin) -> Administrator {
     Administrator {
         surname: "boss".to_owned(),
         stats,
     }
 }
 
-pub(super) fn weak_admin() -> NetworkAdmin {
+pub(super) fn create_weak_admin() -> NetworkAdmin {
     NetworkAdmin {
         intelligence: 2,
         pc_experience: 2,
@@ -47,25 +51,32 @@ pub(super) fn weak_admin() -> NetworkAdmin {
     }
 }
 
-pub(super) fn text(key: &str) -> String {
+pub(super) fn resolve_text(key: &str) -> String {
     format!("<{key}>")
 }
 
-pub(super) fn run(
+pub(super) fn generate_deliveries(
     seed: i32,
     owner: &Owner,
     network: &[Colleague],
     admin: Option<&Administrator>,
 ) -> Vec<Delivery> {
-    contents(&mut Random::new(seed), owner, network, admin, None, &text)
+    generate_mail_contents(
+        &mut Random::new(seed),
+        owner,
+        network,
+        admin,
+        None,
+        &resolve_text,
+    )
 }
 
-pub(super) fn all(
+pub(super) fn generate_delivery_batches(
     owner: &Owner,
     network: &[Colleague],
     admin: Option<&Administrator>,
 ) -> Vec<Vec<Delivery>> {
     (0..400)
-        .map(|seed| run(seed, owner, network, admin))
+        .map(|seed| generate_deliveries(seed, owner, network, admin))
         .collect()
 }

@@ -1,0 +1,8 @@
+---
+source: greybel-interpreter/tests/greybel.rs
+expression: snapshot
+input_file: greybel-interpreter/tests/fixtures/greybel/scripts/export-in-module.src
+---
+[
+  "42"
+]

@@ -1,0 +1,610 @@
+[
+  {
+    "text": "connect to 1.2.3.4 now",
+    "modes": [
+      "ip"
+    ],
+    "censored": "connect to 1<mark=#534D4aFf>.2.3.</mark>4 now"
+  },
+  {
+    "text": "1.2.3.4 and 11.2.3.45",
+    "modes": [
+      "ip"
+    ],
+    "censored": "1<mark=#534D4aFf>.2.3.</mark>4 and 11<mark=#534D4aFf>.2.3.</mark>45"
+  },
+  {
+    "text": "router 192.168.0.1 and 10.0.0.5 and 172.16.4.4 and 172.32.4.4",
+    "modes": [
+      "ip"
+    ],
+    "censored": "router 192.168.0.1 and 10.0.0.5 and 172.16.4.4 and 1<mark=#534D4aFf>72.32.4.</mark>4"
+  },
+  {
+    "text": "999.1.1.1 is no address but 12.34.56.78 is",
+    "modes": [
+      "ip"
+    ],
+    "censored": "9<mark=#534D4aFf>99.1.1.</mark>1 is no address but 1<mark=#534D4aFf>2.34.56.7</mark>8 is"
+  },
+  {
+    "text": "01.2.3.4 has a leading zero",
+    "modes": [
+      "ip"
+    ],
+    "censored": "0<mark=#534D4aFf>1.2.3.</mark>4 has a leading zero"
+  },
+  {
+    "text": "0.0.0.0",
+    "modes": [
+      "ip"
+    ],
+    "censored": "0<mark=#534D4aFf>.0.0.</mark>0"
+  },
+  {
+    "text": "1.2.3.4.5.6.7.8",
+    "modes": [
+      "ip"
+    ],
+    "censored": "1<mark=#534D4aFf>.2.3.</mark>4.5<mark=#534D4aFf>.6.7.</mark>8"
+  },
+  {
+    "text": "two 8.8.8.8, 8.8.8.8 and 8.8.4.4",
+    "modes": [
+      "ip"
+    ],
+    "censored": "two 8<mark=#534D4aFf>.8.8.</mark>8, 8<mark=#534D4aFf>.8.8.</mark>8 and 8<mark=#534D4aFf>.8.4.</mark>4"
+  },
+  {
+    "text": "Arabic-Indic ١٢.٣.٤.٥٦",
+    "modes": [
+      "ip"
+    ],
+    "censored": "Arabic-Indic ١<mark=#534D4aFf>٢.٣.٤.٥</mark>٦"
+  },
+  {
+    "text": "visit www.example.com or ww.site.net, www.Shop.info and www.x.org",
+    "modes": [
+      "ip"
+    ],
+    "censored": "visit www.example.com or ww.site.net, www.Shop.info and www.x.org"
+  },
+  {
+    "text": "mail john.doe@mail.com, a@b.net and Bob42@Inbox.info",
+    "modes": [
+      "ip"
+    ],
+    "censored": "mail john.doe@mail.com, a@b.net and Bob42@Inbox.info"
+  },
+  {
+    "text": "bank abcd123-Bank.com or 1234567-mybank.org and xabcdefgh1-bank.com",
+    "modes": [
+      "ip"
+    ],
+    "censored": "bank abcd123-Bank.com or 1234567-mybank.org and xabcdefgh1-bank.com"
+  },
+  {
+    "text": " acct9999-safe.net",
+    "modes": [
+      "ip"
+    ],
+    "censored": " acct9999-safe.net"
+  },
+  {
+    "text": "plain text without addresses",
+    "modes": [
+      "ip"
+    ],
+    "censored": "plain text without addresses"
+  },
+  {
+    "text": "<b>1.2.3.4</b> in tags",
+    "modes": [
+      "ip"
+    ],
+    "censored": "<b>1<mark=#534D4aFf>.2.3.</mark>4</b> in tags"
+  },
+  {
+    "text": "mixed 200.100.50.25 www.corp.net admin@corp.net acct1234-corp.net",
+    "modes": [
+      "ip"
+    ],
+    "censored": "mixed 2<mark=#534D4aFf>00.100.50.2</mark>5 www.corp.net admin@corp.net acct1234-corp.net"
+  },
+  {
+    "text": "connect to 1.2.3.4 now",
+    "modes": [
+      "url"
+    ],
+    "censored": "connect to 1.2.3.4 now"
+  },
+  {
+    "text": "1.2.3.4 and 11.2.3.45",
+    "modes": [
+      "url"
+    ],
+    "censored": "1.2.3.4 and 11.2.3.45"
+  },
+  {
+    "text": "router 192.168.0.1 and 10.0.0.5 and 172.16.4.4 and 172.32.4.4",
+    "modes": [
+      "url"
+    ],
+    "censored": "router 192.168.0.1 and 10.0.0.5 and 172.16.4.4 and 172.32.4.4"
+  },
+  {
+    "text": "999.1.1.1 is no address but 12.34.56.78 is",
+    "modes": [
+      "url"
+    ],
+    "censored": "999.1.1.1 is no address but 12.34.56.78 is"
+  },
+  {
+    "text": "01.2.3.4 has a leading zero",
+    "modes": [
+      "url"
+    ],
+    "censored": "01.2.3.4 has a leading zero"
+  },
+  {
+    "text": "0.0.0.0",
+    "modes": [
+      "url"
+    ],
+    "censored": "0.0.0.0"
+  },
+  {
+    "text": "1.2.3.4.5.6.7.8",
+    "modes": [
+      "url"
+    ],
+    "censored": "1.2.3.4.5.6.7.8"
+  },
+  {
+    "text": "two 8.8.8.8, 8.8.8.8 and 8.8.4.4",
+    "modes": [
+      "url"
+    ],
+    "censored": "two 8.8.8.8, 8.8.8.8 and 8.8.4.4"
+  },
+  {
+    "text": "Arabic-Indic ١٢.٣.٤.٥٦",
+    "modes": [
+      "url"
+    ],
+    "censored": "Arabic-Indic ١٢.٣.٤.٥٦"
+  },
+  {
+    "text": "visit www.example.com or ww.site.net, www.Shop.info and www.x.org",
+    "modes": [
+      "url"
+    ],
+    "censored": "visit www.<mark=#431D4aFf>example</mark>.com or ww.<mark=#431D4aFf>site</mark>.net, www.<mark=#431D4aFf>Shop</mark>.info and www.<mark=#431D4aFf>x</mark>.org"
+  },
+  {
+    "text": "mail john.doe@mail.com, a@b.net and Bob42@Inbox.info",
+    "modes": [
+      "url"
+    ],
+    "censored": "mail john.doe@mail.com, a@b.net and Bob42@Inbox.info"
+  },
+  {
+    "text": "bank abcd123-Bank.com or 1234567-mybank.org and xabcdefgh1-bank.com",
+    "modes": [
+      "url"
+    ],
+    "censored": "bank abcd123-Bank.com or 1234567-mybank.org and xabcdefgh1-bank.com"
+  },
+  {
+    "text": " acct9999-safe.net",
+    "modes": [
+      "url"
+    ],
+    "censored": " acct9999-safe.net"
+  },
+  {
+    "text": "plain text without addresses",
+    "modes": [
+      "url"
+    ],
+    "censored": "plain text without addresses"
+  },
+  {
+    "text": "<b>1.2.3.4</b> in tags",
+    "modes": [
+      "url"
+    ],
+    "censored": "<b>1.2.3.4</b> in tags"
+  },
+  {
+    "text": "mixed 200.100.50.25 www.corp.net admin@corp.net acct1234-corp.net",
+    "modes": [
+      "url"
+    ],
+    "censored": "mixed 200.100.50.25 www.<mark=#431D4aFf>corp</mark>.net admin@corp.net acct1234-corp.net"
+  },
+  {
+    "text": "connect to 1.2.3.4 now",
+    "modes": [
+      "email"
+    ],
+    "censored": "connect to 1.2.3.4 now"
+  },
+  {
+    "text": "1.2.3.4 and 11.2.3.45",
+    "modes": [
+      "email"
+    ],
+    "censored": "1.2.3.4 and 11.2.3.45"
+  },
+  {
+    "text": "router 192.168.0.1 and 10.0.0.5 and 172.16.4.4 and 172.32.4.4",
+    "modes": [
+      "email"
+    ],
+    "censored": "router 192.168.0.1 and 10.0.0.5 and 172.16.4.4 and 172.32.4.4"
+  },
+  {
+    "text": "999.1.1.1 is no address but 12.34.56.78 is",
+    "modes": [
+      "email"
+    ],
+    "censored": "999.1.1.1 is no address but 12.34.56.78 is"
+  },
+  {
+    "text": "01.2.3.4 has a leading zero",
+    "modes": [
+      "email"
+    ],
+    "censored": "01.2.3.4 has a leading zero"
+  },
+  {
+    "text": "0.0.0.0",
+    "modes": [
+      "email"
+    ],
+    "censored": "0.0.0.0"
+  },
+  {
+    "text": "1.2.3.4.5.6.7.8",
+    "modes": [
+      "email"
+    ],
+    "censored": "1.2.3.4.5.6.7.8"
+  },
+  {
+    "text": "two 8.8.8.8, 8.8.8.8 and 8.8.4.4",
+    "modes": [
+      "email"
+    ],
+    "censored": "two 8.8.8.8, 8.8.8.8 and 8.8.4.4"
+  },
+  {
+    "text": "Arabic-Indic ١٢.٣.٤.٥٦",
+    "modes": [
+      "email"
+    ],
+    "censored": "Arabic-Indic ١٢.٣.٤.٥٦"
+  },
+  {
+    "text": "visit www.example.com or ww.site.net, www.Shop.info and www.x.org",
+    "modes": [
+      "email"
+    ],
+    "censored": "visit www.example.com or ww.site.net, www.Shop.info and www.x.org"
+  },
+  {
+    "text": "mail john.doe@mail.com, a@b.net and Bob42@Inbox.info",
+    "modes": [
+      "email"
+    ],
+    "censored": "mail john.d<mark=#2310AaFf>oe</mark>@<mark=#2310AaFf>mail</mark>.com, a<mark=#2310AaFf></mark>@<mark=#2310AaFf>b</mark>.net and B<mark=#2310AaFf>ob42</mark>@<mark=#2310AaFf>Inbox</mark>.info"
+  },
+  {
+    "text": "bank abcd123-Bank.com or 1234567-mybank.org and xabcdefgh1-bank.com",
+    "modes": [
+      "email"
+    ],
+    "censored": "bank abcd123-Bank.com or 1234567-mybank.org and xabcdefgh1-bank.com"
+  },
+  {
+    "text": " acct9999-safe.net",
+    "modes": [
+      "email"
+    ],
+    "censored": " acct9999-safe.net"
+  },
+  {
+    "text": "plain text without addresses",
+    "modes": [
+      "email"
+    ],
+    "censored": "plain text without addresses"
+  },
+  {
+    "text": "<b>1.2.3.4</b> in tags",
+    "modes": [
+      "email"
+    ],
+    "censored": "<b>1.2.3.4</b> in tags"
+  },
+  {
+    "text": "mixed 200.100.50.25 www.corp.net admin@corp.net acct1234-corp.net",
+    "modes": [
+      "email"
+    ],
+    "censored": "mixed 200.100.50.25 www.corp.net a<mark=#2310AaFf>dmin</mark>@<mark=#2310AaFf>corp</mark>.net acct1234-corp.net"
+  },
+  {
+    "text": "connect to 1.2.3.4 now",
+    "modes": [
+      "bank"
+    ],
+    "censored": "connect to 1.2.3.4 now"
+  },
+  {
+    "text": "1.2.3.4 and 11.2.3.45",
+    "modes": [
+      "bank"
+    ],
+    "censored": "1.2.3.4 and 11.2.3.45"
+  },
+  {
+    "text": "router 192.168.0.1 and 10.0.0.5 and 172.16.4.4 and 172.32.4.4",
+    "modes": [
+      "bank"
+    ],
+    "censored": "router 192.168.0.1 and 10.0.0.5 and 172.16.4.4 and 172.32.4.4"
+  },
+  {
+    "text": "999.1.1.1 is no address but 12.34.56.78 is",
+    "modes": [
+      "bank"
+    ],
+    "censored": "999.1.1.1 is no address but 12.34.56.78 is"
+  },
+  {
+    "text": "01.2.3.4 has a leading zero",
+    "modes": [
+      "bank"
+    ],
+    "censored": "01.2.3.4 has a leading zero"
+  },
+  {
+    "text": "0.0.0.0",
+    "modes": [
+      "bank"
+    ],
+    "censored": "0.0.0.0"
+  },
+  {
+    "text": "1.2.3.4.5.6.7.8",
+    "modes": [
+      "bank"
+    ],
+    "censored": "1.2.3.4.5.6.7.8"
+  },
+  {
+    "text": "two 8.8.8.8, 8.8.8.8 and 8.8.4.4",
+    "modes": [
+      "bank"
+    ],
+    "censored": "two 8.8.8.8, 8.8.8.8 and 8.8.4.4"
+  },
+  {
+    "text": "Arabic-Indic ١٢.٣.٤.٥٦",
+    "modes": [
+      "bank"
+    ],
+    "censored": "Arabic-Indic ١٢.٣.٤.٥٦"
+  },
+  {
+    "text": "visit www.example.com or ww.site.net, www.Shop.info and www.x.org",
+    "modes": [
+      "bank"
+    ],
+    "censored": "visit www.example.com or ww.site.net, www.Shop.info and www.x.org"
+  },
+  {
+    "text": "mail john.doe@mail.com, a@b.net and Bob42@Inbox.info",
+    "modes": [
+      "bank"
+    ],
+    "censored": "mail john.doe@mail.com, a@b.net and Bob42@Inbox.info"
+  },
+  {
+    "text": "bank abcd123-Bank.com or 1234567-mybank.org and xabcdefgh1-bank.com",
+    "modes": [
+      "bank"
+    ],
+    "censored": "bank abcd123-<mark=#33683AFf>Bank</mark>.com or 1234567-<mark=#33683AFf>mybank</mark>.org and xabcdefgh1-bank.com"
+  },
+  {
+    "text": " acct9999-safe.net",
+    "modes": [
+      "bank"
+    ],
+    "censored": " acct9999-<mark=#33683AFf>safe</mark>.net"
+  },
+  {
+    "text": "plain text without addresses",
+    "modes": [
+      "bank"
+    ],
+    "censored": "plain text without addresses"
+  },
+  {
+    "text": "<b>1.2.3.4</b> in tags",
+    "modes": [
+      "bank"
+    ],
+    "censored": "<b>1.2.3.4</b> in tags"
+  },
+  {
+    "text": "mixed 200.100.50.25 www.corp.net admin@corp.net acct1234-corp.net",
+    "modes": [
+      "bank"
+    ],
+    "censored": "mixed 200.100.50.25 www.corp.net admin@corp.net acct1234-<mark=#33683AFf>corp</mark>.net"
+  },
+  {
+    "text": "connect to 1.2.3.4 now",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "connect to 1<mark=#534D4aFf>.2.3.</mark>4 now"
+  },
+  {
+    "text": "1.2.3.4 and 11.2.3.45",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "1<mark=#534D4aFf>.2.3.</mark>4 and 11<mark=#534D4aFf>.2.3.</mark>45"
+  },
+  {
+    "text": "router 192.168.0.1 and 10.0.0.5 and 172.16.4.4 and 172.32.4.4",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "router 192.168.0.1 and 10.0.0.5 and 172.16.4.4 and 1<mark=#534D4aFf>72.32.4.</mark>4"
+  },
+  {
+    "text": "999.1.1.1 is no address but 12.34.56.78 is",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "9<mark=#534D4aFf>99.1.1.</mark>1 is no address but 1<mark=#534D4aFf>2.34.56.7</mark>8 is"
+  },
+  {
+    "text": "01.2.3.4 has a leading zero",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "0<mark=#534D4aFf>1.2.3.</mark>4 has a leading zero"
+  },
+  {
+    "text": "0.0.0.0",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "0<mark=#534D4aFf>.0.0.</mark>0"
+  },
+  {
+    "text": "1.2.3.4.5.6.7.8",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "1<mark=#534D4aFf>.2.3.</mark>4.5<mark=#534D4aFf>.6.7.</mark>8"
+  },
+  {
+    "text": "two 8.8.8.8, 8.8.8.8 and 8.8.4.4",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "two 8<mark=#534D4aFf>.8.8.</mark>8, 8<mark=#534D4aFf>.8.8.</mark>8 and 8<mark=#534D4aFf>.8.4.</mark>4"
+  },
+  {
+    "text": "Arabic-Indic ١٢.٣.٤.٥٦",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "Arabic-Indic ١<mark=#534D4aFf>٢.٣.٤.٥</mark>٦"
+  },
+  {
+    "text": "visit www.example.com or ww.site.net, www.Shop.info and www.x.org",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "visit www.<mark=#431D4aFf>example</mark>.com or ww.<mark=#431D4aFf>site</mark>.net, www.<mark=#431D4aFf>Shop</mark>.info and www.<mark=#431D4aFf>x</mark>.org"
+  },
+  {
+    "text": "mail john.doe@mail.com, a@b.net and Bob42@Inbox.info",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "mail john.d<mark=#2310AaFf>oe</mark>@<mark=#2310AaFf>mail</mark>.com, a<mark=#2310AaFf></mark>@<mark=#2310AaFf>b</mark>.net and B<mark=#2310AaFf>ob42</mark>@<mark=#2310AaFf>Inbox</mark>.info"
+  },
+  {
+    "text": "bank abcd123-Bank.com or 1234567-mybank.org and xabcdefgh1-bank.com",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "bank abcd123-<mark=#33683AFf>Bank</mark>.com or 1234567-<mark=#33683AFf>mybank</mark>.org and xabcdefgh1-bank.com"
+  },
+  {
+    "text": " acct9999-safe.net",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": " acct9999-<mark=#33683AFf>safe</mark>.net"
+  },
+  {
+    "text": "plain text without addresses",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "plain text without addresses"
+  },
+  {
+    "text": "<b>1.2.3.4</b> in tags",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "<b>1<mark=#534D4aFf>.2.3.</mark>4</b> in tags"
+  },
+  {
+    "text": "mixed 200.100.50.25 www.corp.net admin@corp.net acct1234-corp.net",
+    "modes": [
+      "ip",
+      "url",
+      "email",
+      "bank"
+    ],
+    "censored": "mixed 2<mark=#534D4aFf>00.100.50.2</mark>5 www.<mark=#431D4aFf>corp</mark>.net a<mark=#2310AaFf>dmin</mark>@<mark=#2310AaFf>corp</mark>.net acct1234-<mark=#33683AFf>corp</mark>.net"
+  }
+]

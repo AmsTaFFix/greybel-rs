@@ -15,7 +15,10 @@ impl Context<'_> {
             .into_iter()
             .rev()
             .find_map(|node| Some((node, self.analysis.node_type(self.document, node)?)))?;
-        let notation = self.analysis.notation_in(self.analysis.types());
+        let notation = self
+            .analysis
+            .notation_in(self.analysis.types())
+            .qualify_for_document(self.document);
         let mut text = match self.ast.name(node) {
             Some(name) => format!("{name}: {}", notation.display(ty)),
             None => notation.display(ty).to_string(),

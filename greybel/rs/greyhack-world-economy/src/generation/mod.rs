@@ -1,5 +1,3 @@
-//! Seeded generation of the default blockchain economy.
-
 mod blockchain;
 
-pub use blockchain::{CoinDraft, default_coins};
+pub use blockchain::{CoinDraft, generate_default_coins};

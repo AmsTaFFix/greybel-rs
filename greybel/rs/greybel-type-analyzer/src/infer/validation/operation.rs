@@ -16,7 +16,7 @@ pub(crate) enum Operand {
 }
 
 impl Operand {
-    pub(crate) fn of(ty: &Type) -> Option<Self> {
+    pub(crate) fn from_type(ty: &Type) -> Option<Self> {
         Some(match ty {
             Type::Number | Type::Literal(LiteralType::Number(_)) => Self::Number,
             Type::String | Type::Literal(LiteralType::String(_)) => Self::String,
@@ -53,7 +53,7 @@ struct Failure {
 }
 
 impl Evaluation {
-    pub(crate) fn of_binary(operator: BinaryOp, left: Operand, right: Operand) -> Self {
+    pub(crate) fn from_binary_operation(operator: BinaryOp, left: Operand, right: Operand) -> Self {
         let arithmetic = if left == Operand::Number && right.is_number_or_null() {
             Self::Value
         } else {
@@ -99,7 +99,7 @@ impl Inference<'_> {
         (right_node, right): (NodeId, TypeId),
     ) {
         let Some(operation_failure) = self.operation_failure(left, right, |left, right| {
-            Evaluation::of_binary(operator, left, right)
+            Evaluation::from_binary_operation(operator, left, right)
         }) else {
             return;
         };
@@ -163,19 +163,19 @@ impl Inference<'_> {
         right: TypeId,
         evaluation: impl Fn(Operand, Operand) -> Evaluation,
     ) -> Option<Failure> {
-        if self.context.current.is_some() {
+        if self.position.context.current.is_some() {
             return None;
         }
 
-        let is_known = |ty: TypeId| {
+        let is_classifiable = |ty: TypeId| {
             self.types.variants(ty).next().is_some()
                 && self
                     .types
                     .variants(ty)
-                    .all(|variant| Operand::of(self.types.get(variant)).is_some())
+                    .all(|variant| Operand::from_type(self.types.get(variant)).is_some())
         };
 
-        if !is_known(left) || !is_known(right) {
+        if !is_classifiable(left) || !is_classifiable(right) {
             return None;
         }
 
@@ -185,10 +185,10 @@ impl Inference<'_> {
         };
 
         for left in self.types.variants(left) {
-            let left = Operand::of(self.types.get(left))?;
+            let left = Operand::from_type(self.types.get(left))?;
 
             for right in self.types.variants(right) {
-                match evaluation(left, Operand::of(self.types.get(right))?) {
+                match evaluation(left, Operand::from_type(self.types.get(right))?) {
                     Evaluation::Value => return None,
                     Evaluation::Null => operation_failure.null = true,
                     Evaluation::TypeMismatch => operation_failure.type_mismatch = true,
@@ -206,16 +206,16 @@ impl Inference<'_> {
         operands: &[(NodeId, TypeId)],
         operation_failure: Failure,
     ) {
-        let site = self.site(node);
-        let follows_report = operands.iter().any(|&(operand, _)| {
-            let site = self.site(self.without_parentheses(operand));
+        let site = self.position.site(node);
+        let has_prior_report = operands.iter().any(|&(operand, _)| {
+            let site = self.position.site(self.without_parentheses(operand));
 
-            self.pass.invalid_operations.contains(&site)
+            self.pass.visits.invalid_operations.contains(&site)
         });
 
-        self.pass.invalid_operations.insert(site);
+        self.pass.visits.invalid_operations.insert(site);
 
-        if follows_report {
+        if has_prior_report {
             return;
         }
 

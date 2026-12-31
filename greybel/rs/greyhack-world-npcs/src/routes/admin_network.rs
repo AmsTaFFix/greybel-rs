@@ -1,5 +1,3 @@
-//! NPC hiring, firing, rented administrators, and alarms of the `adminNetwork` object.
-
 use greyhack_behaviour::JobRole;
 use greyhack_world_programs::protocol::{
     AdminFireNpc, AdminFireRentalAdmin, AdminHireNpc, AdminHireRentalAdmin, AdminPhoneAlarm,
@@ -20,7 +18,7 @@ pub(crate) fn register<
         async move |ctx: &greyhack_world_router::RouteContext<'_, W>,
                     _call,
                     message: AdminFireNpc<'static>| {
-            Ok(job_outcome(
+            Ok(into_job_outcome(
                 ctx.modules
                     .module::<crate::NpcModule>()
                     .jobs
@@ -41,7 +39,7 @@ pub(crate) fn register<
                 return Ok(Outcome::Failure(Failure::Job(JobFailure::InvalidJob)));
             };
 
-            Ok(job_outcome(
+            Ok(into_job_outcome(
                 ctx.modules
                     .module::<crate::NpcModule>()
                     .jobs
@@ -55,7 +53,7 @@ pub(crate) fn register<
         async move |ctx: &greyhack_world_router::RouteContext<'_, W>,
                     _call,
                     message: AdminHireRentalAdmin<'static>| {
-            Ok(job_outcome(
+            Ok(into_job_outcome(
                 ctx.modules
                     .module::<crate::NpcModule>()
                     .jobs
@@ -69,7 +67,7 @@ pub(crate) fn register<
         async move |ctx: &greyhack_world_router::RouteContext<'_, W>,
                     _call,
                     message: AdminFireRentalAdmin<'static>| {
-            Ok(job_outcome(
+            Ok(into_job_outcome(
                 ctx.modules
                     .module::<crate::NpcModule>()
                     .jobs
@@ -97,7 +95,7 @@ pub(crate) fn register<
                 .await?
             {
                 None => Ok(None),
-                Some(Ok(alarm)) => Ok(Some(alarm_config(alarm))),
+                Some(Ok(alarm)) => Ok(Some(into_alarm_config(alarm))),
                 Some(Err(failure)) => Err(OperationError::Script(ScriptFailure::Refused(
                     Failure::Alarm(failure.into_protocol()),
                 ))),
@@ -114,24 +112,23 @@ pub(crate) fn register<
                 .schedules
                 .phone_alarm(&message.public_ip, &message.user)
                 .await?
-                .map(alarm_config))
+                .map(into_alarm_config))
         },
     );
 }
 
-fn alarm_config(alarm: PhoneAlarm) -> PhoneAlarmConfig {
+fn into_alarm_config(alarm: PhoneAlarm) -> PhoneAlarmConfig {
     PhoneAlarmConfig {
         hour: alarm.config.hour,
         minute: alarm.config.minute,
         modified: alarm.config.is_modified,
         deleted: alarm.config.is_deleted,
         late_strikes: alarm.late_strikes,
-        fired: alarm.fired,
+        fired: alarm.is_fired,
     }
 }
 
-/// Converts a job result to null for a missing network, true on success, or the job failure.
-fn job_outcome<T, F>(
+fn into_job_outcome<T, F>(
     result: Option<Result<T, F>>,
     failure: impl FnOnce(F) -> JobFailure,
 ) -> Outcome {

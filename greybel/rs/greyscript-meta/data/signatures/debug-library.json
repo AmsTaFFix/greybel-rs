@@ -1,6 +1,7 @@
 {
   "type": "debugLibrary",
   "extends": "map",
+  "classID": "debugLibrary",
   "definitions": {
     "scan": {
       "id": "scan_debuglib",

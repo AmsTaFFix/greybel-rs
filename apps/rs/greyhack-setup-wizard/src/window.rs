@@ -1,16 +1,16 @@
-//! The window: the game's status, a choice for BepInEx, the hook and the port, and a review of the changes before
-//! anything is downloaded or changed.
-
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui::{self, Color32, RichText};
+use greybel_doctor::{Check, CheckState, Doctor, DoctorOptions, Fix, TaskPolicy};
 use greyhack_setup::bepinex::{BepInExMajor, BepInExRelease};
 use greyhack_setup::game::{GameLayout, GameLocator};
 use greyhack_setup::hook::{HookRelease, MessageHook};
 use greyhack_setup::{
-    BepInExSource, Downloader, GameStatus, HookSource, Platform, Readiness, Setup, SetupResult,
+    BepInExSource, Downloader, Feature, GameStatus, HookSource, Platform, Readiness, Setup,
+    SetupResult,
 };
 
 pub struct SetupWindow {
@@ -22,9 +22,15 @@ pub struct SetupWindow {
     hook: HookChoice,
     port: String,
     remove_steam_api: bool,
+    is_terminal_extension_enabled: bool,
     is_review_open: bool,
     setup_events: Option<Receiver<SetupEvent>>,
     log: Vec<LogLine>,
+    doctor: Option<Arc<Doctor>>,
+    greybel_checks: Option<Vec<Check>>,
+    greybel_check_events: Option<Receiver<Vec<Check>>>,
+    /// Whether each fix is selected.
+    greybel_fixes: Vec<(Fix, bool)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +49,6 @@ enum HookChoice {
     Remove,
 }
 
-/// One step of the review, run in this order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum SetupChange {
     InstallBepInEx(BepInExMajor),
@@ -53,7 +58,9 @@ enum SetupChange {
     InstallHookFile(Option<BepInExMajor>, PathBuf),
     RemoveHook,
     SetPort(u16),
+    SetFeatures(Vec<Feature>),
     RemoveSteamApi,
+    ApplyFix(Fix),
 }
 
 enum SetupEvent {
@@ -99,9 +106,10 @@ impl SetupWindow {
         }
     }
 
-    /// The window for the game found in `GREY_HACK_PATH` or the Steam libraries.
     fn new() -> Self {
-        let mut window = Self::with_platform(Platform::current().unwrap_or(Platform::Linux));
+        let platform = Platform::detect().unwrap_or(Platform::Linux);
+        let mut window = Self::with_platform(platform)
+            .with_doctor(Doctor::new(DoctorOptions::new(None, platform)));
 
         window.locate();
 
@@ -117,6 +125,14 @@ impl SetupWindow {
         window
     }
 
+    #[must_use]
+    pub fn with_doctor(mut self, doctor: Doctor) -> Self {
+        self.doctor = Some(Arc::new(doctor));
+        self.check_greybel();
+
+        self
+    }
+
     fn with_platform(platform: Platform) -> Self {
         Self {
             platform,
@@ -127,13 +143,45 @@ impl SetupWindow {
             hook: HookChoice::Retain,
             port: MessageHook::DEFAULT_PORT.to_string(),
             remove_steam_api: false,
+            is_terminal_extension_enabled: true,
             is_review_open: false,
             setup_events: None,
             log: Vec::new(),
+            doctor: None,
+            greybel_checks: None,
+            greybel_check_events: None,
+            greybel_fixes: Vec::new(),
         }
     }
 
-    /// Finds the game in `GREY_HACK_PATH` or the Steam libraries.
+    fn check_greybel(&mut self) {
+        let Some(doctor) = self.doctor.clone() else {
+            return;
+        };
+        let (sender, receiver) = channel();
+
+        self.greybel_check_events = Some(receiver);
+        std::thread::spawn(move || {
+            let _ = sender.send(doctor.check_greybel());
+        });
+    }
+
+    fn receive_greybel_checks(&mut self) {
+        let Some(events) = &self.greybel_check_events else {
+            return;
+        };
+
+        if let Ok(checks) = events.try_recv() {
+            self.greybel_fixes = checks
+                .iter()
+                .filter_map(|check| check.fix.clone())
+                .map(|fix| (fix, true))
+                .collect();
+            self.greybel_checks = Some(checks);
+            self.greybel_check_events = None;
+        }
+    }
+
     fn locate(&mut self) {
         match GameLocator::new(self.platform).locate() {
             Ok(Some(game)) => self.select_game(game),
@@ -160,7 +208,6 @@ impl SetupWindow {
         }
     }
 
-    /// Shows `game`'s status, with the choices that complete its setup selected.
     fn select_game(&mut self, game: GameLayout) {
         let status = GameStatus::read(&game, self.platform);
 
@@ -176,6 +223,7 @@ impl SetupWindow {
         };
         self.port = status.port.unwrap_or(MessageHook::DEFAULT_PORT).to_string();
         self.remove_steam_api = status.duplicate_steam_api.is_some();
+        self.is_terminal_extension_enabled = status.features.contains(&Feature::TerminalExtension);
         self.locate_failure = None;
         self.status = Some(status);
         self.game = Some(game);
@@ -187,7 +235,6 @@ impl SetupWindow {
         }
     }
 
-    /// The BepInEx major the hook is for: the one being installed, else the installed one.
     fn hook_major(&self) -> Option<BepInExMajor> {
         match &self.bepinex {
             BepInExChoice::Install(major) => Some(*major),
@@ -211,12 +258,20 @@ impl SetupWindow {
         }
     }
 
-    /// The changes the choices make, or why they can't be applied.
     fn changes(&self) -> Result<Vec<SetupChange>, String> {
+        let mut changes: Vec<SetupChange> = self
+            .greybel_fixes
+            .iter()
+            .filter(|(_, is_selected)| *is_selected)
+            .map(|(fix, _)| SetupChange::ApplyFix(fix.clone()))
+            .collect();
         let Some(status) = &self.status else {
-            return Err("Choose the game's folder first.".to_owned());
+            return if changes.is_empty() {
+                Err("Choose the game's folder first.".to_owned())
+            } else {
+                Ok(changes)
+            };
         };
-        let mut changes = Vec::new();
 
         match &self.bepinex {
             BepInExChoice::Retain => {}
@@ -242,13 +297,13 @@ impl SetupWindow {
                 if let Some(major) = major
                     && file
                         .file_stem()
-                        .is_none_or(|stem| stem != MessageHook::assembly_name(major))
+                        .is_none_or(|stem| stem != MessageHook::resolve_assembly_name(major))
                 {
                     return Err(format!(
                         "{} is the wrong file. BepInEx {} needs {}.dll.",
                         file.display(),
                         major.number(),
-                        MessageHook::assembly_name(major)
+                        MessageHook::resolve_assembly_name(major)
                     ));
                 }
 
@@ -268,6 +323,23 @@ impl SetupWindow {
             changes.push(SetupChange::SetPort(port));
         }
 
+        if status.features.contains(&Feature::TerminalExtension)
+            != self.is_terminal_extension_enabled
+        {
+            let features = status
+                .features
+                .iter()
+                .copied()
+                .filter(|&feature| feature != Feature::TerminalExtension)
+                .chain(
+                    self.is_terminal_extension_enabled
+                        .then_some(Feature::TerminalExtension),
+                )
+                .collect();
+
+            changes.push(SetupChange::SetFeatures(features));
+        }
+
         if self.remove_steam_api && status.duplicate_steam_api.is_some() {
             changes.push(SetupChange::RemoveSteamApi);
         }
@@ -275,31 +347,36 @@ impl SetupWindow {
         Ok(changes)
     }
 
-    /// Runs `changes` on a background thread and reports progress to the log.
     fn apply(&mut self, changes: Vec<SetupChange>) {
-        let Some(game) = self.game.clone() else {
-            return;
-        };
         let (sender, receiver) = channel();
         let platform = self.platform;
+        let game = self.game.clone();
+        let doctor = self.doctor.clone();
 
         self.log.clear();
         self.setup_events = Some(receiver);
         std::thread::spawn(move || {
-            let downloader = Downloader::new(Downloader::default_cache_folder(platform));
-            let setup = Setup::new(game, platform, &downloader);
+            let downloader = Downloader::new(Downloader::resolve_default_cache_folder(platform));
+            let setup = game.map(|game| Setup::new(game, platform, &downloader));
+            let target = ChangeTarget {
+                setup: setup.as_ref(),
+                downloader: &downloader,
+                doctor: doctor.as_deref(),
+            };
             let result = changes
                 .iter()
-                .try_for_each(|change| change.run(&setup, &downloader, &sender));
+                .try_for_each(|change| change.run(&target, &sender));
             let event = match result {
                 Ok(()) => SetupEvent::Completion,
-                Err(error) => SetupEvent::Failure(error.to_string()),
+                Err(error) => SetupEvent::Failure(error),
             };
             let _ = sender.send(event);
         });
     }
 
     fn receive(&mut self) {
+        self.receive_greybel_checks();
+
         let Some(setup_events) = &self.setup_events else {
             return;
         };
@@ -317,6 +394,7 @@ impl SetupWindow {
                     });
                     self.setup_events = None;
                     self.refresh();
+                    self.check_greybel();
 
                     return;
                 }
@@ -331,13 +409,14 @@ impl SetupWindow {
                         self.select_game(game);
                     }
 
+                    self.check_greybel();
+
                     return;
                 }
             }
         }
     }
 
-    /// The window's spacing: more room around buttons and between rows than egui's defaults.
     pub fn apply_style(ctx: &egui::Context) {
         ctx.all_styles_mut(|style| {
             style.spacing.item_spacing = egui::vec2(8.0, 6.0);
@@ -346,8 +425,7 @@ impl SetupWindow {
         });
     }
 
-    /// A titled section with a frame; `add_controls` adds controls right-aligned beside the title.
-    fn card(
+    fn show_card(
         ui: &mut egui::Ui,
         title: &str,
         add_controls: impl FnOnce(&mut egui::Ui),
@@ -373,8 +451,7 @@ impl SetupWindow {
         ui.add_space(8.0);
     }
 
-    /// A radio button in a column of [`Self::OPTION_WIDTH`], so the controls `add_controls` adds line up.
-    fn option(
+    fn show_option(
         ui: &mut egui::Ui,
         is_selected: bool,
         text: impl Into<egui::WidgetText>,
@@ -397,16 +474,14 @@ impl SetupWindow {
         .inner
     }
 
-    /// A note under an option, indented to its text.
-    fn note(ui: &mut egui::Ui, text: impl Into<String>) {
+    fn show_note(ui: &mut egui::Ui, text: impl Into<String>) {
         ui.horizontal(|ui| {
             ui.add_space(ui.spacing().icon_width + ui.spacing().icon_spacing);
             ui.add(egui::Label::new(RichText::new(text).size(12.5).weak()).wrap());
         });
     }
 
-    /// A path in one line, shortened with `…` where it doesn't fit; the complete path shows on hover.
-    fn path_label(ui: &mut egui::Ui, path: &std::path::Path) {
+    fn show_path_label(ui: &mut egui::Ui, path: &std::path::Path) {
         let text = path.display().to_string();
 
         ui.add(egui::Label::new(RichText::new(&text).monospace().size(12.0)).truncate())
@@ -428,7 +503,7 @@ impl SetupWindow {
     fn show_status(&mut self, ui: &mut egui::Ui) {
         let mut action = None;
 
-        Self::card(
+        Self::show_card(
             ui,
             "Game",
             |ui| {
@@ -436,7 +511,7 @@ impl SetupWindow {
                     action = Some(false);
                 }
 
-                if ui.button("Choose folder…").clicked() {
+                if ui.button("Choose folder...").clicked() {
                     action = Some(true);
                 }
             },
@@ -451,7 +526,7 @@ impl SetupWindow {
                         ui.label(RichText::new("Folder").weak());
 
                         match &self.game {
-                            Some(game) => Self::path_label(ui, game.folder()),
+                            Some(game) => Self::show_path_label(ui, game.folder()),
                             None => {
                                 ui.label("Not found");
                             }
@@ -554,19 +629,19 @@ impl SetupWindow {
         let Some(status) = self.status.clone() else {
             return;
         };
-        let stable = BepInExRelease::of(BepInExMajor::Stable, self.platform);
-        let beta = BepInExRelease::of(BepInExMajor::Beta, self.platform);
+        let stable = BepInExRelease::select(BepInExMajor::Stable, self.platform);
+        let beta = BepInExRelease::select(BepInExMajor::Beta, self.platform);
 
-        Self::card(
+        Self::show_card(
             ui,
             "BepInEx",
             |_| {},
             |ui| {
                 if status.bepinex.is_some()
-                    && Self::option(
+                    && Self::show_option(
                         ui,
                         self.bepinex == BepInExChoice::Retain,
-                        "Keep the installed BepInEx",
+                        "Retain the installed BepInEx",
                         |_| {},
                     )
                     .clicked()
@@ -583,7 +658,7 @@ impl SetupWindow {
                 ] {
                     let choice = BepInExChoice::Install(release.major);
 
-                    if Self::option(ui, self.bepinex == choice, text, |_| {}).clicked() {
+                    if Self::show_option(ui, self.bepinex == choice, text, |_| {}).clicked() {
                         self.bepinex = choice;
                     }
                 }
@@ -591,7 +666,7 @@ impl SetupWindow {
                 if self.bepinex == BepInExChoice::Install(BepInExMajor::Beta)
                     && self.platform == Platform::MacOS
                 {
-                    Self::note(
+                    Self::show_note(
                         ui,
                         "On Apple Silicon Macs, Grey Hack then runs under Rosetta: BepInEx 6 for macOS supports Intel only.",
                     );
@@ -602,12 +677,12 @@ impl SetupWindow {
                     _ => None,
                 };
                 let mut file_choice = None;
-                let response = Self::option(
+                let response = Self::show_option(
                     ui,
                     matches!(self.bepinex, BepInExChoice::Zip(_)),
                     "Install from a zip file",
                     |ui| {
-                        if ui.button("Choose file…").clicked() {
+                        if ui.button("Choose file...").clicked() {
                             file_choice = rfd::FileDialog::new()
                                 .set_title("Choose a BepInEx zip file")
                                 .add_filter("Zip files", &["zip"])
@@ -615,7 +690,7 @@ impl SetupWindow {
                         }
 
                         if let Some(zip) = &zip {
-                            Self::path_label(ui, zip);
+                            Self::show_path_label(ui, zip);
                         }
                     },
                 );
@@ -627,7 +702,7 @@ impl SetupWindow {
                 }
 
                 if status.bepinex.is_some()
-                    && Self::option(
+                    && Self::show_option(
                         ui,
                         self.bepinex == BepInExChoice::Remove,
                         "Remove BepInEx",
@@ -639,7 +714,7 @@ impl SetupWindow {
                 }
 
                 if self.bepinex == BepInExChoice::Remove || status.bepinex.is_some() {
-                    Self::note(
+                    Self::show_note(
                         ui,
                         "Installing or removing BepInEx doesn't change its plugins and settings.",
                     );
@@ -647,16 +722,16 @@ impl SetupWindow {
             },
         );
 
-        Self::card(
+        Self::show_card(
             ui,
             "Message hook",
             |_| {},
             |ui| {
                 if status.hook.is_some()
-                    && Self::option(
+                    && Self::show_option(
                         ui,
                         self.hook == HookChoice::Retain,
-                        "Keep the installed message hook",
+                        "Retain the installed message hook",
                         |_| {},
                     )
                     .clicked()
@@ -664,7 +739,7 @@ impl SetupWindow {
                     self.hook = HookChoice::Retain;
                 }
 
-                if Self::option(
+                if Self::show_option(
                     ui,
                     self.hook == HookChoice::Release,
                     format!("Download {}", MessageHook::release_tag()),
@@ -680,12 +755,12 @@ impl SetupWindow {
                     _ => None,
                 };
                 let mut file_choice = None;
-                let response = Self::option(
+                let response = Self::show_option(
                     ui,
                     matches!(self.hook, HookChoice::File(_)),
                     "Install from a file",
                     |ui| {
-                        if ui.button("Choose file…").clicked() {
+                        if ui.button("Choose file...").clicked() {
                             file_choice = rfd::FileDialog::new()
                                 .set_title("Choose the message hook's file")
                                 .add_filter("Plugin files", &["dll"])
@@ -693,7 +768,7 @@ impl SetupWindow {
                         }
 
                         if let Some(file) = &file {
-                            Self::path_label(ui, file);
+                            Self::show_path_label(ui, file);
                         }
                     },
                 );
@@ -705,7 +780,7 @@ impl SetupWindow {
                 }
 
                 if status.hook.is_some()
-                    && Self::option(
+                    && Self::show_option(
                         ui,
                         self.hook == HookChoice::Remove,
                         "Remove the message hook",
@@ -734,11 +809,23 @@ impl SetupWindow {
                         format!("Port {port} is already used on this computer."),
                     );
                 }
+
+                ui.horizontal(|ui| {
+                    ui.label("Features");
+                    ui.checkbox(
+                        &mut self.is_terminal_extension_enabled,
+                        "Terminal extension",
+                    );
+                });
+                Self::show_note(
+                    ui,
+                    "Lets programs built with Greybel use greybel:terminal in the game: images, scenes and the keyboard.",
+                );
             },
         );
 
         if let Some(path) = &status.duplicate_steam_api {
-            Self::card(
+            Self::show_card(
                 ui,
                 "Steam library",
                 |_| {},
@@ -747,11 +834,10 @@ impl SetupWindow {
                         &mut self.remove_steam_api,
                         "Remove the duplicate libsteam_api.dylib",
                     );
-                    Self::note(
+                    Self::show_note(
                         ui,
                         format!(
-                            "{} crashes Grey Hack under BepInEx, because Steam's library is then found twice.",
-                            path.display()
+                            "{path} crashes Grey Hack under BepInEx, because Steam's library is then found twice."
                         ),
                     );
                 },
@@ -759,7 +845,79 @@ impl SetupWindow {
         }
     }
 
-    /// The bar at the bottom: the progress of the changes, what stops them, and **Apply…**.
+    fn show_greybel(&mut self, ui: &mut egui::Ui) {
+        if self.doctor.is_none() {
+            return;
+        }
+
+        let mut is_check_requested = false;
+
+        Self::show_card(
+            ui,
+            "Greybel",
+            |ui| {
+                if ui
+                    .add_enabled(
+                        self.greybel_check_events.is_none(),
+                        egui::Button::new("Check again"),
+                    )
+                    .clicked()
+                {
+                    is_check_requested = true;
+                }
+            },
+            |ui| {
+                let Some(checks) = &self.greybel_checks else {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Checking Greybel's toolchain and daemon...");
+                    });
+
+                    return;
+                };
+
+                for check in checks {
+                    let color = match check.state {
+                        CheckState::Ok => Self::SUCCESS,
+                        CheckState::Warning | CheckState::Unknown => Self::WARNING,
+                        CheckState::Problem => Self::FAILURE,
+                    };
+
+                    ui.horizontal_top(|ui| {
+                        let (dot, _) =
+                            ui.allocate_exact_size(egui::vec2(10.0, 14.0), egui::Sense::hover());
+
+                        ui.painter().circle_filled(dot.center(), 4.0, color);
+                        ui.add(
+                            egui::Label::new(format!("{}: {}", check.title, check.detail)).wrap(),
+                        );
+                    });
+
+                    if let Some(fix) = &check.fix
+                        && let Some((_, is_selected)) = self
+                            .greybel_fixes
+                            .iter_mut()
+                            .find(|(candidate, _)| candidate == fix)
+                    {
+                        ui.horizontal(|ui| {
+                            ui.add_space(18.0);
+                            ui.checkbox(is_selected, fix.describe());
+                        });
+                    }
+
+                    if let Some(manual) = &check.manual {
+                        Self::show_note(ui, manual);
+                    }
+                }
+            },
+        );
+
+        if is_check_requested {
+            self.greybel_checks = None;
+            self.check_greybel();
+        }
+    }
+
     fn show_actions(&mut self, ui: &mut egui::Ui) {
         let changes = self.changes();
 
@@ -791,7 +949,7 @@ impl SetupWindow {
 
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let apply = egui::Button::new(RichText::new("Apply…").strong())
+                let apply = egui::Button::new(RichText::new("Apply...").strong())
                     .min_size(egui::vec2(96.0, 28.0));
 
                 if ui.add_enabled(can_apply, apply).clicked() {
@@ -801,7 +959,7 @@ impl SetupWindow {
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     if self.setup_events.is_some() {
                         ui.spinner();
-                        ui.label("Applying the changes…");
+                        ui.label("Applying the changes...");
                     } else {
                         match &changes {
                             Err(problem) => {
@@ -885,7 +1043,7 @@ impl eframe::App for SetupWindow {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.receive();
 
-        if self.setup_events.is_some() {
+        if self.setup_events.is_some() || self.greybel_check_events.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
     }
@@ -909,7 +1067,10 @@ impl eframe::App for SetupWindow {
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     self.show_status(ui);
-                    ui.add_enabled_ui(self.setup_events.is_none(), |ui| self.show_choices(ui));
+                    ui.add_enabled_ui(self.setup_events.is_none(), |ui| {
+                        self.show_choices(ui);
+                        self.show_greybel(ui);
+                    });
                 });
             });
 
@@ -925,7 +1086,7 @@ impl SetupChange {
     fn description(&self, platform: Platform) -> String {
         match self {
             Self::InstallBepInEx(major) => {
-                let release = BepInExRelease::of(*major, platform);
+                let release = BepInExRelease::select(*major, platform);
 
                 format!(
                     "Download BepInEx {} from {} and install it",
@@ -944,28 +1105,59 @@ impl SetupChange {
             }
             Self::RemoveHook => "Remove the message hook".to_owned(),
             Self::SetPort(port) => format!("Set the port to {port}"),
+            Self::SetFeatures(features) if features.is_empty() => {
+                "Disable the message hook's features".to_owned()
+            }
+            Self::SetFeatures(features) => format!(
+                "Set the message hook's features to {}",
+                Feature::describe(features)
+            ),
             Self::RemoveSteamApi => "Remove the duplicate libsteam_api.dylib".to_owned(),
+            Self::ApplyFix(fix) => fix.describe(),
         }
     }
 
     fn run(
         &self,
-        setup: &Setup<'_>,
-        downloader: &Downloader,
+        target: &ChangeTarget<'_, '_>,
         sender: &Sender<SetupEvent>,
-    ) -> SetupResult<()> {
+    ) -> Result<(), String> {
         let mut progress = |text: String| {
             let _ = sender.send(SetupEvent::Progress(text));
         };
 
+        if let Self::ApplyFix(fix) = self {
+            let doctor = target
+                .doctor
+                .ok_or_else(|| "Greybel's checks aren't available.".to_owned())?;
+
+            return doctor
+                .apply(fix, TaskPolicy::Retain, &mut progress)
+                .map_err(|error| error.to_string());
+        }
+
+        let setup = target
+            .setup
+            .ok_or_else(|| "Choose the game's folder first.".to_owned())?;
+
+        self.change_game(setup, target.downloader, &mut progress)
+            .map_err(|error| error.to_string())
+    }
+
+    fn change_game(
+        &self,
+        setup: &Setup<'_>,
+        downloader: &Downloader,
+        progress: &mut dyn FnMut(String),
+    ) -> SetupResult<()> {
         match self {
             Self::InstallBepInEx(major) => {
-                setup.install_bepinex(&BepInExSource::Download(*major), &mut progress)?;
+                setup.install_bepinex(&BepInExSource::Download(*major), progress)?;
             }
             Self::InstallBepInExZip(zip) => {
-                setup.install_bepinex(&BepInExSource::Archive(zip.clone()), &mut progress)?;
+                setup.install_bepinex(&BepInExSource::Archive(zip.clone()), progress)?;
             }
-            Self::RemoveBepInEx => setup.remove_bepinex(&mut progress)?,
+            Self::RemoveBepInEx => setup.remove_bepinex(progress)?,
             Self::InstallHookRelease(major) => {
                 let release = HookRelease::find(
                     downloader,
@@ -973,16 +1165,24 @@ impl SetupChange {
                     Some(&MessageHook::release_tag()),
                 )?;
 
-                setup.install_hook(*major, &HookSource::Release(release), &mut progress)?;
+                setup.install_hook(*major, &HookSource::Release(release), progress)?;
             }
             Self::InstallHookFile(major, file) => {
-                setup.install_hook(*major, &HookSource::Assembly(file.clone()), &mut progress)?;
+                setup.install_hook(*major, &HookSource::Assembly(file.clone()), progress)?;
             }
-            Self::RemoveHook => setup.remove_hook(&mut progress)?,
-            Self::SetPort(port) => setup.configure_port(u32::from(*port), &mut progress)?,
-            Self::RemoveSteamApi => setup.remove_duplicate_steam_api(&mut progress)?,
+            Self::RemoveHook => setup.remove_hook(progress)?,
+            Self::SetPort(port) => setup.configure_port(u32::from(*port), progress)?,
+            Self::SetFeatures(features) => setup.configure_features(features, progress)?,
+            Self::RemoveSteamApi => setup.remove_duplicate_steam_api(progress)?,
+            Self::ApplyFix(_) => {}
         }
 
         Ok(())
     }
+}
+
+struct ChangeTarget<'a, 'b> {
+    setup: Option<&'a Setup<'b>>,
+    downloader: &'a Downloader,
+    doctor: Option<&'a Doctor>,
 }

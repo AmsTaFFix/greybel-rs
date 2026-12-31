@@ -1,8 +1,8 @@
-use greyhack_behaviour::{LogAction, TIME_SCALE, active_trace_seconds};
+use greyhack_behaviour::{LogAction, TIME_SCALE, calculate_active_trace_seconds};
 use greyhack_world_core::TraceKind;
 use greyhack_world_guilds::GuildDraft;
 
-use crate::support::traces_active::{BANK_SHARES, LEVEL_FIVE, bank};
+use crate::support::traces_active::{BANK_SHARES, LEVEL_FIVE, create_bank_world};
 
 #[tokio::test]
 #[expect(
@@ -11,26 +11,24 @@ use crate::support::traces_active::{BANK_SHARES, LEVEL_FIVE, bank};
     reason = "ActiveTraceSystem.StartActiveTrace converts positive trace seconds to integral time"
 )]
 async fn should_start_a_trace_that_lasts_per_bounce_and_experience() {
-    // Arrange
-    let (world, _, _, exp, computer) = bank().await;
+    let (world, _, _, exp, computer) = create_bank_world().await;
     let now = world.handle.time_seconds();
 
-    // Act
-    let started = world
+    let first_trace_flag = world
         .modules
         .traces
         .traces
         .trace_action(computer, 2, LogAction::Remove, 7)
         .await
         .unwrap();
-    let again = world
+    let repeat_trace_flag = world
         .modules
         .traces
         .traces
         .trace_action(computer, 2, LogAction::Remove, 7)
         .await
         .unwrap();
-    let other = world
+    let other_trace_flag = world
         .modules
         .traces
         .traces
@@ -38,24 +36,22 @@ async fn should_start_a_trace_that_lasts_per_bounce_and_experience() {
         .await
         .unwrap();
 
-    // Assert
     let traces = world.modules.traces.traces.active_traces().await.unwrap();
 
-    assert!(started);
-    assert!(!again);
-    assert!(other);
+    assert!(first_trace_flag);
+    assert!(!repeat_trace_flag);
+    assert!(other_trace_flag);
     assert_eq!(traces.len(), 2);
     assert_eq!(
-        traces[0].ends_at,
-        now + active_trace_seconds(2, exp).ceil() as u64 * TIME_SCALE
+        traces[0].end_time,
+        now + calculate_active_trace_seconds(2, exp).ceil() as u64 * TIME_SCALE
     );
 }
 
 #[tokio::test]
 async fn should_not_trace_a_dead_or_fired_administrator_or_an_action_that_does_not_trigger() {
-    // Arrange
-    let (world, network, address, _, computer) = bank().await;
-    let none = world
+    let (world, network, address, _, computer) = create_bank_world().await;
+    let no_trace_flag = world
         .modules
         .traces
         .traces
@@ -80,7 +76,6 @@ async fn should_not_trace_a_dead_or_fired_administrator_or_an_action_that_does_n
         .unwrap()
         .user;
 
-    // Act
     world
         .modules
         .npcs
@@ -91,7 +86,7 @@ async fn should_not_trace_a_dead_or_fired_administrator_or_an_action_that_does_n
         .unwrap()
         .unwrap();
 
-    let fired = world
+    let trace_after_fire = world
         .modules
         .traces
         .traces
@@ -99,9 +94,8 @@ async fn should_not_trace_a_dead_or_fired_administrator_or_an_action_that_does_n
         .await
         .unwrap();
 
-    // Assert
-    assert!(!none);
-    assert!(!fired);
+    assert!(!no_trace_flag);
+    assert!(!trace_after_fire);
     assert!(
         world
             .modules
@@ -116,8 +110,7 @@ async fn should_not_trace_a_dead_or_fired_administrator_or_an_action_that_does_n
 
 #[tokio::test]
 async fn should_not_trace_the_member_of_a_guild_that_owns_the_company() {
-    // Arrange
-    let (world, _, address, _, computer) = bank().await;
+    let (world, _, address, _, computer) = create_bank_world().await;
 
     world
         .modules
@@ -129,14 +122,14 @@ async fn should_not_trace_the_member_of_a_guild_that_owns_the_company() {
             total_exp: LEVEL_FIVE,
             investment_perks: 1,
             admin_restore_perks: 0,
-            player_member: true,
-            player_owner: false,
+            is_player_member: true,
+            is_player_owner: false,
         })
         .await
         .unwrap()
         .unwrap();
 
-    let before = world
+    let trace_before_shares = world
         .modules
         .traces
         .traces
@@ -152,7 +145,7 @@ async fn should_not_trace_the_member_of_a_guild_that_owns_the_company() {
         .await
         .unwrap();
 
-    let half = world
+    let trace_at_half_shares = world
         .modules
         .traces
         .traces
@@ -168,15 +161,14 @@ async fn should_not_trace_the_member_of_a_guild_that_owns_the_company() {
         .await
         .unwrap();
 
-    // Act
-    let owned = world
+    let trace_at_full_shares = world
         .modules
         .traces
         .traces
         .trace_action(computer, 1, LogAction::Remove, 3)
         .await
         .unwrap();
-    let passive = world
+    let passive_trace_flag = world
         .modules
         .traces
         .traces
@@ -184,11 +176,10 @@ async fn should_not_trace_the_member_of_a_guild_that_owns_the_company() {
         .await
         .unwrap();
 
-    // Assert
-    assert!(before);
-    assert!(half);
-    assert!(!owned);
-    assert!(!passive);
+    assert!(trace_before_shares);
+    assert!(trace_at_half_shares);
+    assert!(!trace_at_full_shares);
+    assert!(!passive_trace_flag);
     assert_eq!(
         world
             .modules
@@ -209,8 +200,7 @@ async fn should_not_trace_the_member_of_a_guild_that_owns_the_company() {
     reason = "ActiveTraceSystem.StartActiveTrace converts positive trace seconds to integral time"
 )]
 async fn should_give_a_strike_when_an_active_trace_runs_out() {
-    // Arrange
-    let (world, _, _, exp, computer) = bank().await;
+    let (world, _, _, exp, computer) = create_bank_world().await;
 
     world
         .modules
@@ -221,16 +211,14 @@ async fn should_give_a_strike_when_an_active_trace_runs_out() {
         .unwrap();
     world.dispatch_events();
 
-    // Act
     world
-        .tick(active_trace_seconds(1, exp).ceil() as u64 * TIME_SCALE)
+        .tick(calculate_active_trace_seconds(1, exp).ceil() as u64 * TIME_SCALE)
         .await
         .unwrap();
 
-    // Assert
     let strikes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
 
-    world.assembly.events.on({
+    world.assembly.events.subscribe({
         let strikes = strikes.clone();
 
         move |event: &greyhack_world_traces::StrikeEvent| strikes.borrow_mut().push(*event)
@@ -255,48 +243,45 @@ async fn should_give_a_strike_when_an_active_trace_runs_out() {
     );
 }
 
-/// Only a deletion on the computer of the last shell of the program's terminal traces
-/// (`HelperScript.AddActiveTraceFromAction`): the player's computer when the tree holds no terminal.
 #[tokio::test]
 async fn should_trace_a_deletion_only_on_the_computer_of_the_last_shell() {
     use greyhack_behaviour::{FileData, PermissionSet, ROOT_USER};
     use greyhack_world_core::{DeletionOrigin, NodeDraft};
 
-    // Arrange
-    let (world, _, _, _, company) = bank().await;
+    let (world, _, _, _, company) = create_bank_world().await;
     let player = world.handle.player();
     let root = world
         .modules
         .core
         .files
         .lookup
-        .root(company)
+        .find_root(company)
         .await
         .unwrap()
         .unwrap();
-    let draft = |name: &str| {
-        NodeDraft::file(
+    let create_file_draft = |name: &str| {
+        NodeDraft::new_file(
             name,
             ROOT_USER,
             PermissionSet::parse("-rwxrwxrwx").unwrap(),
-            FileData::text("x"),
+            FileData::from_text("x"),
         )
     };
-    let elsewhere = world
+    let elsewhere_node = world
         .modules
         .libraries
         .generator
-        .add_full_node(&root, &draft("elsewhere"))
+        .add_full_node(&root, &create_file_draft("elsewhere"))
         .await
         .unwrap();
-    let held = world
+    let held_node = world
         .modules
         .libraries
         .generator
-        .add_full_node(&root, &draft("held"))
+        .add_full_node(&root, &create_file_draft("held"))
         .await
         .unwrap();
-    let origin = |last_shell| DeletionOrigin {
+    let create_deletion_origin = |last_shell| DeletionOrigin {
         prev_ip: "1.1.1.1",
         path: "/file",
         bounces: 1,
@@ -304,19 +289,18 @@ async fn should_trace_a_deletion_only_on_the_computer_of_the_last_shell() {
         last_shell,
     };
 
-    // Act
     world
         .modules
         .core
         .files
         .scripts
-        .delete_entry(&elsewhere, ROOT_USER, &origin(player))
+        .delete_entry(&elsewhere_node, ROOT_USER, &create_deletion_origin(player))
         .await
         .unwrap()
         .unwrap();
     world.assembly.events.dispatch_async().await.unwrap();
 
-    let after_other = world
+    let trace_count_after_other_delete = world
         .modules
         .traces
         .traces
@@ -330,14 +314,13 @@ async fn should_trace_a_deletion_only_on_the_computer_of_the_last_shell() {
         .core
         .files
         .scripts
-        .delete_entry(&held, ROOT_USER, &origin(company))
+        .delete_entry(&held_node, ROOT_USER, &create_deletion_origin(company))
         .await
         .unwrap()
         .unwrap();
     world.assembly.events.dispatch_async().await.unwrap();
 
-    // Assert
-    assert_eq!(after_other, 0);
+    assert_eq!(trace_count_after_other_delete, 0);
     assert_eq!(
         world
             .modules

@@ -54,7 +54,7 @@ struct LocalTable<'g> {
 }
 
 impl<'g> Compiler<'g> {
-    pub(crate) fn slot_layout(
+    pub(crate) fn build_slot_layout(
         &mut self,
         function: NodeId,
         params: &[Param],
@@ -67,7 +67,7 @@ impl<'g> Compiler<'g> {
             names,
             uses_self,
             uses_super,
-        } = self.locals(function)?;
+        } = self.collect_locals(function)?;
 
         if names.iter().any(|name| MAP_ONLY.contains(&name.as_ref())) {
             return None;
@@ -83,15 +83,15 @@ impl<'g> Compiler<'g> {
         }
 
         if uses_self {
-            layout.add(self.shared_str(SELF));
+            layout.add(self.insert_str(SELF));
         }
 
         if uses_super {
-            layout.add(self.shared_str(SUPER));
+            layout.add(self.insert_str(SUPER));
         }
 
         for name in names {
-            let name = self.shared_str(&name);
+            let name = self.insert_str(&name);
 
             layout.add(name);
         }
@@ -99,7 +99,7 @@ impl<'g> Compiler<'g> {
         Some(layout)
     }
 
-    fn locals(&self, function: NodeId) -> Option<LocalTable<'g>> {
+    fn collect_locals(&self, function: NodeId) -> Option<LocalTable<'g>> {
         let ast = self.ast();
         let NodeKind::Function(node) = ast.kind(function) else {
             return None;
@@ -173,7 +173,7 @@ impl<'g> Compiler<'g> {
                 NodeKind::For(node) => {
                     if let Some(name) = name(node.variable) {
                         locals.names.push(Cow::Borrowed(name));
-                        locals.names.push(Cow::Owned(Self::loop_index(name)));
+                        locals.names.push(Cow::Owned(Self::format_loop_index(name)));
                     }
                 }
                 _ => {}

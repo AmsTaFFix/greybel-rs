@@ -1,0 +1,50 @@
+// The save file `doom.save` in the player's home folder: the options of
+// the last game and the best time to the exit on each skill, one
+// `name=value` per line.
+
+const FILE_NAME = "doom.save"
+
+type Settings extends map
+	// 0 (easiest) to 3
+	skill: number
+	// the fastest turn, in degrees a second
+	turn_speed: number
+	renderer: "scene"|"text"
+	// the best time in seconds on each skill, by skill
+	best_times: map<number, number>
+end type
+
+export load = function(): Settings
+	settings = {"skill": 2, "turn_speed": 180, "renderer": "scene", "best_times": {}}
+	file = get_shell.host_computer.File(home_dir + "/" + FILE_NAME)
+	if file == null or file.is_folder then return settings
+	for line in file.get_content.split(char(10))
+		[name, value] = (line + "=").split("=")[:2]
+		if name == "skill" or name == "turn_speed" then settings[name] = value.val
+		if name == "renderer" and (value == "scene" or value == "text") then settings.renderer = value
+		if name.indexOf("best.") == 0 then settings.best_times[name[5:].val] = value.val
+	end for
+	return settings
+end function
+
+// Writes the settings; returns null, or why the file can't be written.
+export store = function(settings: Settings): string|null
+	computer = get_shell.host_computer
+	if computer.File(home_dir + "/" + FILE_NAME) == null then
+		create_result = computer.touch(home_dir, FILE_NAME)
+		if create_result != 1 then return create_result
+	end if
+	lines = ["skill=" + settings.skill, "turn_speed=" + settings.turn_speed, "renderer=" + settings.renderer]
+	for skill in settings.best_times.indexes.sort
+		lines.push("best." + skill + "=" + settings.best_times[skill])
+	end for
+	write_result = computer.File(home_dir + "/" + FILE_NAME).set_content(lines.join(char(10)))
+	if write_result != 1 then return "Can't write " + home_dir + "/" + FILE_NAME + ": " + write_result
+	return null
+end function
+
+// A time in seconds as minutes and seconds, such as 2:05.
+export format_time = function(seconds: number): string
+	total_seconds = floor(seconds)
+	return floor(total_seconds / 60) + ":" + ("0" + total_seconds % 60)[-2:]
+end function

@@ -1,11 +1,7 @@
-//! Computers, routers, and their firewalls.
-
 use greyhack_world_storage::TableSet;
 
-pub(super) const GROUP: TableSet = TableSet::new(
-    "-- every device and computer of a network, as the game's LAN tree (`NetworkLan`): the main router has no parent, LAN
--- routers, switches, hubs and computers hang under a device in the order they were added. A computer's gateway is
--- its own (a hub's computers use the router that adopted them), and its router the one it is connected through.
+pub(super) const TABLES: TableSet = TableSet::new(
+    "-- the game's LAN tree (`NetworkLan`); the main router has no parent
 CREATE TABLE IF NOT EXISTS computers (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     kind        INTEGER NOT NULL,
@@ -19,11 +15,11 @@ CREATE TABLE IF NOT EXISTS computers (
     local_ip    TEXT NOT NULL,
     next_pid    INTEGER NOT NULL,
     reboot_end  INTEGER NOT NULL DEFAULT 0,
-    -- whether it can't be reached whatever the time (`LanPcInfo.isHidden`)
+    -- permanently unreachable (`LanPcInfo.isHidden`)
     hidden      INTEGER NOT NULL DEFAULT 0,
-    -- the NPC whose smartphone it is (`LanPcInfo.npcOwner`), which can't be reached while the NPC isn't at work
+    -- NPC smartphone owner; unreachable while the NPC isn't at work (`LanPcInfo.npcOwner`)
     npc_owner   INTEGER REFERENCES persons(id) ON DELETE SET NULL,
-    -- the kind of network it was made for (`Computer.tipoRed`), which stays when it joins another network
+    -- original network kind, retained across networks (`Computer.tipoRed`)
     network_kind INTEGER NOT NULL,
     -- player home network used for Ethernet (`PlayerConfigOS.rentalHomeIP`)
     rental_home_ip TEXT NOT NULL DEFAULT '',
@@ -33,7 +29,7 @@ CREATE INDEX IF NOT EXISTS computers_network ON computers (network_id, local_ip)
 CREATE INDEX IF NOT EXISTS computers_local_ip ON computers (local_ip);
 CREATE INDEX IF NOT EXISTS computers_router ON computers (router_id);
 
--- what only a router or switch has, keyed by its computer; a LAN router without Wi-Fi has no ESSID and BSSID
+-- a LAN router without Wi-Fi has no ESSID or BSSID
 CREATE TABLE IF NOT EXISTS routers (
     computer_id        INTEGER PRIMARY KEY REFERENCES computers(id) ON DELETE CASCADE,
     essid              TEXT,
@@ -55,9 +51,5 @@ CREATE INDEX IF NOT EXISTS router_firewall_rules_router ON router_firewall_rules
 
 
 ",
-    &[
-    "computers",
-    "routers",
-    "router_firewall_rules",
-    ],
+    &["computers", "routers", "router_firewall_rules"],
 );

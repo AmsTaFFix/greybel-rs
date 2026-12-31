@@ -12,9 +12,70 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::encoding::PercentEncoding;
 use crate::error::{Result, UriError};
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// Compares file paths with the drive letter in lowercase, since `C:` and `c:` name the same drive.
+#[derive(Debug, Clone, Default)]
 pub struct Uri {
     components: Arc<UriComponentContainer>,
+}
+
+impl Uri {
+    /// The path as equality compares it: a file path's drive letter in lowercase. The text has the path's length, so
+    /// an offset in it is an offset in [`Uri::path`].
+    #[must_use]
+    pub fn comparable_path(&self) -> std::borrow::Cow<'_, str> {
+        let components = &*self.components;
+
+        match components.path.as_bytes() {
+            [b'/', letter, b':', ..]
+                if components.scheme == Self::FILE && letter.is_ascii_uppercase() =>
+            {
+                std::borrow::Cow::Owned(format!(
+                    "/{}{}",
+                    letter.to_ascii_lowercase() as char,
+                    &components.path[2..]
+                ))
+            }
+            _ => std::borrow::Cow::Borrowed(components.path.as_str()),
+        }
+    }
+
+    fn identity(&self) -> (&str, &str, std::borrow::Cow<'_, str>, &str, &str) {
+        let components = &*self.components;
+
+        (
+            &components.scheme,
+            &components.authority,
+            self.comparable_path(),
+            &components.query,
+            &components.fragment,
+        )
+    }
+}
+
+impl PartialEq for Uri {
+    fn eq(&self, other: &Self) -> bool {
+        self.identity() == other.identity()
+    }
+}
+
+impl Eq for Uri {}
+
+impl std::hash::Hash for Uri {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.identity().hash(state);
+    }
+}
+
+impl PartialOrd for Uri {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Uri {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.identity().cmp(&other.identity())
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -49,11 +110,7 @@ impl Uri {
 
     #[must_use]
     pub fn file(path: &str) -> Self {
-        let mut path = if cfg!(windows) {
-            path.replace('\\', "/")
-        } else {
-            path.to_owned()
-        };
+        let mut path = Self::to_file_path(path);
         let mut authority = String::new();
 
         if let Some(remainder) = path.strip_prefix("//") {
@@ -96,6 +153,15 @@ impl Uri {
     pub fn label(&self) -> String {
         match self.components.scheme.as_str() {
             Self::FILE if self.components.authority.is_empty() => self.fs_path(),
+            Self::MEMORY if self.components.authority.is_empty() => self.components.path.clone(),
+            _ => self.to_string(),
+        }
+    }
+
+    #[must_use]
+    pub fn slash_label(&self) -> String {
+        match self.components.scheme.as_str() {
+            Self::FILE if self.components.authority.is_empty() => self.slash_fs_path(),
             Self::MEMORY if self.components.authority.is_empty() => self.components.path.clone(),
             _ => self.to_string(),
         }
@@ -201,7 +267,31 @@ impl Uri {
 
     #[must_use]
     pub fn fs_path(&self) -> String {
-        self.file_system_path()
+        let path = self.slash_fs_path();
+
+        if cfg!(windows) {
+            path.replace('/', "\\")
+        } else {
+            path
+        }
+    }
+
+    /// Windows paths with `/` separators, and extended-length paths (`\\?\C:\...`, `\\?\UNC\...`) in their plain form.
+    fn to_file_path(path: &str) -> String {
+        if !cfg!(windows) {
+            return path.to_owned();
+        }
+
+        let path = path.replace('\\', "/");
+
+        if let Some(share) = path.strip_prefix("//?/UNC/") {
+            return format!("//{share}");
+        }
+
+        match path.strip_prefix("//?/") {
+            Some(drive_path) if Self::is_drive_path(drive_path) => drive_path.to_owned(),
+            _ => path,
+        }
     }
 
     #[must_use]

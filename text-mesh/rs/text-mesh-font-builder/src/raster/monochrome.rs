@@ -1,6 +1,5 @@
 use super::path::{FlatPath, Line};
 
-/// Monochrome bitmap that sets pixels whose centers lie inside the outline by non-zero winding, stored as per-column row runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonochromeRaster {
     width: usize,
@@ -10,7 +9,6 @@ pub struct MonochromeRaster {
 }
 
 impl MonochromeRaster {
-    /// Rasterizes `path` to a `width` by `height` bitmap with its left and top edges at `left` and `top` in y-up pixels.
     #[must_use]
     pub fn new(path: &FlatPath, left: f64, top: f64, width: usize, height: usize) -> Self {
         let mut lines: Vec<Line> = path
@@ -48,7 +46,7 @@ impl MonochromeRaster {
             }
 
             crossings.sort_by(|a, b| b.0.total_cmp(&a.0));
-            set_runs.push(Self::column_runs(&crossings, top, height));
+            set_runs.push(Self::calculate_column_runs(&crossings, top, height));
         }
 
         let clear_runs = set_runs
@@ -64,7 +62,7 @@ impl MonochromeRaster {
         }
     }
 
-    fn column_runs(crossings: &[(f64, i32)], top: f64, height: usize) -> Vec<(i64, i64)> {
+    fn calculate_column_runs(crossings: &[(f64, i32)], top: f64, height: usize) -> Vec<(i64, i64)> {
         let mut runs: Vec<(i64, i64)> = Vec::new();
         let mut winding_number = 0;
 
@@ -129,7 +127,6 @@ impl MonochromeRaster {
             .is_some_and(|runs| runs.iter().any(|&(start, end)| start <= row && row < end))
     }
 
-    /// Returns the smallest `|2 y + 1 - doubled_center|` across selected rows in `column` and the requested range: twice the nearest pixel-center distance.
     #[must_use]
     pub fn nearest_row(
         &self,

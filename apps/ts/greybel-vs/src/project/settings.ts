@@ -1,227 +1,57 @@
-import vscode, { ConfigurationTarget, ExtensionContext, Uri, WorkspaceFolder } from 'vscode';
+import { type Manifest, ManifestError, ManifestText, ProjectError, VsCodeSettingTable } from 'greybel-project';
+import { isEqual, isPlainObject } from 'lodash-es';
+import { JsonDecodeError, JsonReader } from '@typeport/typecast-json';
+import type { JsonObject, JsonValue } from 'type-fest';
+import vscode, { ConfigurationTarget, Uri, WorkspaceFolder } from 'vscode';
 
-import { SECTION } from '../settings';
+import { Feature } from '../feature';
+import { SECTION } from '../settings/configuration';
+import { BindingTable, type SettingBinding } from '../settings/binding';
+import { AtomicFile } from '../workspace/atomic-file';
+import { ReadRetry } from '../workspace/read-retry';
+import { DistinctFailureReporter } from './failure-reporter';
 
-/** Project settings filename in a workspace folder. */
 export const FILE_NAME = 'greybel.json';
 
-/** List serialization for a `greybel.json` setting: comma-joined, space-joined, or first item. */
-type Format = 'commaList' | 'spaceList' | 'first';
+export class ExtensionManifest {
+  readonly #bindings = new BindingTable(new VsCodeSettingTable());
 
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-type JsonObject = { [key: string]: Json };
-
-class JsonPath {
-  readonly #parts: readonly string[];
-
-  constructor(parts: readonly string[]) {
-    this.#parts = parts;
-  }
-
-  read(object: JsonObject): Json | undefined {
-    let current: Json | undefined = object;
-
-    for (const name of this.#parts) current = isObject(current) ? current[name] : undefined;
-
-    return current;
-  }
-
-  write(object: JsonObject, value: Json): void {
-    let current = object;
-
-    for (const name of this.#parts.slice(0, -1)) {
-      const next = current[name];
-
-      current = isObject(next) ? next : (current[name] = {});
-    }
-
-    current[this.#parts[this.#parts.length - 1]!] = value;
-  }
-
-  /** Deletes the value and any objects left empty, returning whether a value existed. */
-  delete(object: JsonObject): boolean {
-    return this.#deleteParts(object, this.#parts);
-  }
-
-  #deleteParts(object: JsonObject, parts: readonly string[]): boolean {
-    const [name, ...tail] = parts;
-    const next = object[name!];
-
-    if (tail.length === 0) return delete object[name!];
-    if (!isObject(next) || !this.#deleteParts(next, tail)) return false;
-    if (Object.keys(next).length === 0) delete object[name!];
-
-    return true;
-  }
-}
-
-/** A `greybel.json` path and its synchronized extension setting. */
-class SettingBinding {
-  /** Setting key under the `greybel` configuration section. */
-  readonly key: string;
-  readonly #path: JsonPath;
-  readonly #format?: Format;
-
-  constructor(path: readonly string[], setting: string, format: Json | undefined) {
-    this.key = setting.slice(`${SECTION}.`.length);
-    this.#path = new JsonPath(path);
-    this.#format = typeof format === 'string' ? (format as Format) : undefined;
-  }
-
-  read(manifest: JsonObject): Json | undefined {
-    return this.#path.read(manifest);
-  }
-
-  write(manifest: JsonObject, value: Json): void {
-    this.#path.write(manifest, value);
-  }
-
-  delete(manifest: JsonObject): boolean {
-    return this.#path.delete(manifest);
-  }
-
-  /** Converts a `greybel.json` value to its extension-setting representation. */
-  toSetting(value: Json): Json {
-    const items = Array.isArray(value) ? value.map(String) : [];
-
-    switch (this.#format) {
-      case 'commaList':
-        return items.join(',');
-      case 'spaceList':
-        return items.join(' ');
-      case 'first':
-        return items[0] ?? null;
-      default:
-        return value;
-    }
-  }
-
-  /** Converts a setting value to its `greybel.json` representation; variable values become text. */
-  toManifestValue(value: Json): Json {
-    const text = typeof value === 'string' ? value : '';
-
-    switch (this.#format) {
-      case 'commaList':
-        return text
-          .split(',')
-          .map((item) => item.trim())
-          .filter((item) => item !== '');
-      case 'spaceList':
-        return text.split(' ').filter((item) => item !== '');
-      case 'first':
-        return text === '' ? [] : [text];
-      default:
-        return isObject(value)
-          ? Object.fromEntries(
-              Object.entries(value).map(([name, item]) => [
-                name,
-                typeof item === 'string' ? item : JSON.stringify(item)
-              ])
-            )
-          : value;
-    }
-  }
-}
-
-/** Bindings collected from `x-vscode-setting` in `schemas/greybel.schema.json`. */
-class BindingTable {
-  readonly #root: JsonObject;
-  readonly #bindings: readonly SettingBinding[];
-
-  constructor(root: JsonObject) {
-    this.#root = root;
-    this.#bindings = this.#collect(root, []);
-  }
-
-  get values(): readonly SettingBinding[] {
+  get bindings(): BindingTable {
     return this.#bindings;
   }
 
-  /** Collects bindings for `schema`'s properties under `path`, resolving `$ref` names through the root definitions. */
-  #collect(schema: JsonObject, path: readonly string[]): SettingBinding[] {
-    const properties = schema['properties'];
+  read(uri: Uri | undefined): Manifest {
+    const manifest = this.#bindings.readJson(vscode.workspace.getConfiguration(SECTION, uri));
 
-    if (!isObject(properties)) return [];
-
-    return Object.entries(properties).flatMap(([name, property]): SettingBinding[] => {
-      if (!isObject(property)) return [];
-
-      const definition = this.#resolveDefinition(property);
-      const setting = property['x-vscode-setting'];
-      const at = [...path, name];
-
-      if (typeof setting === 'string') {
-        return [new SettingBinding(at, setting, property['x-vscode-format'])];
-      }
-
-      if (isObject(setting)) {
-        return Object.entries(setting).map(([part, key]) => {
-          const format = (definition['properties'] as JsonObject | undefined)?.[part];
-
-          return new SettingBinding(
-            [...at, part],
-            key as string,
-            isObject(format) ? format['x-vscode-format'] : undefined
-          );
-        });
-      }
-
-      return this.#collect(definition, at);
-    });
-  }
-
-  #resolveDefinition(property: JsonObject): JsonObject {
-    const reference = property['$ref'];
-    const definitions = this.#root['$defs'];
-
-    if (typeof reference !== 'string' || !isObject(definitions)) return property;
-
-    const definition = definitions[reference.replace('#/$defs/', '')];
-
-    return isObject(definition) ? definition : property;
+    return new ManifestText(JSON.stringify(manifest)).read();
   }
 }
 
-/**
- * Synchronizes project settings between workspace folders and their `greybel.json`. Workspace/folder setting
- * changes update `greybel.json`; file edits update folder settings. `greybel.json` takes precedence at startup.
- */
-export class ProjectSettings {
+/** `greybel.json` takes precedence over folder settings at startup. */
+export class SettingsSync extends Feature {
   readonly #bindings: BindingTable;
-  /** Queued synchronization operations, serialized to prevent stale reads from overwriting newer writes. */
-  #syncs: Promise<void> = Promise.resolve();
-  /** Last synchronized `greybel.json` values keyed by workspace-folder URI. */
-  readonly #lastSync = new Map<string, JsonObject>();
+  /** Prevents stale reads from overwriting newer writes. */
+  #syncQueue: Promise<void> = Promise.resolve();
+  readonly #lastManifests = new Map<string, JsonObject>();
+  readonly #lastOutputTexts = new Map<string, string>();
+  readonly #fileSettingValues = new Map<string, JsonValue>();
 
-  constructor(bindings: BindingTable) {
-    this.#bindings = bindings;
+  readonly #manifest = new ExtensionManifest();
+  readonly #file = new AtomicFile(vscode.workspace.fs);
+  readonly #failureReporter = new DistinctFailureReporter('Settings sync skipped');
+  readonly #readRetry: ReadRetry;
+
+  constructor(readRetry: ReadRetry = new ReadRetry()) {
+    super();
+    this.#bindings = this.#manifest.bindings;
+    this.#readRetry = readRetry;
   }
 
-  static async load(context: ExtensionContext): Promise<ProjectSettings> {
-    const schemaUri = Uri.joinPath(context.extensionUri, 'schemas', 'greybel.schema.json');
-    const schema = JSON.parse(new TextDecoder().decode(await vscode.workspace.fs.readFile(schemaUri))) as JsonObject;
-
-    return new ProjectSettings(new BindingTable(schema));
+  createManifest(uri: Uri | undefined): Manifest {
+    return this.#manifest.read(uri);
   }
 
-  /** Extension settings for `uri` converted to `greybel.json` values for a document without that file. */
-  createManifest(uri: Uri | undefined): JsonObject {
-    const configuration = vscode.workspace.getConfiguration(SECTION, uri);
-    const manifest: JsonObject = {};
-
-    for (const binding of this.#bindings.values) {
-      const value = configuration.get<Json>(binding.key);
-
-      // A null setting is unset; greybel.json omits it.
-      if (value === undefined || value === null) continue;
-      binding.write(manifest, binding.toManifestValue(value));
-    }
-
-    return manifest;
-  }
-
-  /** Starts continuous synchronization for every workspace folder's settings and `greybel.json`. */
-  start(context: ExtensionContext): void {
+  watch(): void {
     const watcher = vscode.workspace.createFileSystemWatcher(`**/${FILE_NAME}`);
     const onFile = (uri: Uri) => {
       const folder = vscode.workspace.getWorkspaceFolder(uri);
@@ -230,7 +60,7 @@ export class ProjectSettings {
       this.#sync(() => this.#toSettings(folder));
     };
 
-    context.subscriptions.push(
+    this.register(
       watcher,
       watcher.onDidCreate(onFile),
       watcher.onDidChange(onFile),
@@ -253,132 +83,190 @@ export class ProjectSettings {
     for (const folder of vscode.workspace.workspaceFolders ?? []) this.#sync(() => this.#toSettings(folder));
   }
 
-  /** Queues `sync` to run after all earlier synchronization operations complete. */
   #sync(sync: () => Promise<void>): void {
-    this.#syncs = this.#syncs.then(sync).catch((error: unknown) => {
+    this.#syncQueue = this.#syncQueue.then(sync).catch((error: unknown) => {
       vscode.window.showWarningMessage(`Could not sync settings with ${FILE_NAME}: ${String(error)}`);
     });
   }
 
-  /**
-   * Applies `folder`'s `greybel.json` values to differing folder settings and removes values deleted since
-   * the last sync. A deleted file clears all synchronized values.
-   */
   async #toSettings(folder: WorkspaceFolder): Promise<void> {
-    const read = await this.#readManifest(folder);
+    const readResult = await this.#readManifest(folder);
 
-    if (read === INVALID) return;
+    if (readResult === INVALID) return;
 
-    const manifest = read ?? {};
-    const lastSync = this.#lastSync.get(folder.uri.toString()) ?? {};
+    const folderKey = folder.uri.toString();
+    const { text } = readResult;
+
+    // A file event of this sync's own write can arrive after the settings changed again, and would revert them.
+    if (text !== undefined && text === this.#lastOutputTexts.get(folderKey)) return;
+    this.#lastOutputTexts.delete(folderKey);
+
+    const manifest = readResult.manifest ?? {};
+    const previousManifest = this.#lastManifests.get(folder.uri.toString()) ?? {};
     const configuration = vscode.workspace.getConfiguration(SECTION, folder.uri);
 
     for (const binding of this.#bindings.values) {
       const value = binding.read(manifest);
-      const setting = value === undefined ? undefined : binding.toSetting(value);
+      const setting = value === undefined ? undefined : binding.convertToSetting(value);
       const current = this.#getFolderValue(configuration, binding.key);
 
-      if (value === undefined && (binding.read(lastSync) === undefined || current === undefined)) continue;
+      if (value === undefined && (binding.read(previousManifest) === undefined || current === undefined)) continue;
+      this.#fileSettingValues.set(this.#getSettingKey(folder, binding), setting ?? null);
       if (value !== undefined && this.#equals(current, setting)) continue;
       await configuration.update(binding.key, setting, ConfigurationTarget.WorkspaceFolder);
     }
 
-    this.#lastSync.set(folder.uri.toString(), manifest);
+    this.#lastManifests.set(folder.uri.toString(), manifest);
   }
 
-  /**
-   * Writes `changes` for `folder` to `greybel.json` using workspace/folder values, removing unset values.
-   * Creates the file only for a defined value and skips invalid JSON.
-   */
-  async #toFile(folder: WorkspaceFolder, changes: readonly SettingBinding[]): Promise<void> {
+  async #toFile(folder: WorkspaceFolder, settingChanges: readonly SettingBinding[]): Promise<void> {
+    // Late change events from this sync's own updates would revert a newer file.
+    const changes = settingChanges.filter((binding) => !this.#matchesFileSetting(folder, binding));
+
+    if (changes.length === 0) return;
+
+    for (let attempt = 1; ; attempt++) {
+      const readResult = await this.#readManifest(folder);
+
+      if (readResult === INVALID) return;
+
+      const { text } = readResult;
+      const manifest = readResult.manifest ?? {};
+
+      if (!this.#mergeSettings(folder, changes, manifest)) {
+        this.#recordFileSettingValues(folder, changes);
+
+        return;
+      }
+
+      // Another program can write the file while this merges into it: merge into its newest text instead.
+      if (attempt < WRITE_ATTEMPTS && (await this.#readText(folder)) !== text) continue;
+
+      const newText = `${JSON.stringify(manifest, null, 2)}\n`;
+
+      this.#lastManifests.set(folder.uri.toString(), manifest);
+      this.#lastOutputTexts.set(folder.uri.toString(), newText);
+      await this.#file.write(this.#getFile(folder), new TextEncoder().encode(newText));
+      this.#recordFileSettingValues(folder, changes);
+
+      return;
+    }
+  }
+
+  #mergeSettings(folder: WorkspaceFolder, changes: readonly SettingBinding[], manifest: JsonObject): boolean {
     const configuration = vscode.workspace.getConfiguration(SECTION, folder.uri);
-    const read = await this.#readManifest(folder);
-
-    if (read === INVALID) return;
-
-    const manifest = read ?? {};
-    let dirty = false;
+    let isChanged = false;
 
     for (const binding of changes) {
       const setting = this.#getFolderValue(configuration, binding.key);
       const current = binding.read(manifest);
 
       if (setting === undefined || setting === null) {
-        dirty = (current !== undefined && binding.delete(manifest)) || dirty;
+        isChanged = (current !== undefined && binding.delete(manifest)) || isChanged;
         continue;
       }
 
-      const value = binding.toManifestValue(setting);
+      // A setting can show less than the file contains, such as only the first of the entries: compare it with the
+      // file as the setting shows it, so writing it back doesn't drop the other entries.
+      if (current !== undefined && this.#equals(binding.convertToSetting(current), setting)) continue;
+
+      const value = binding.convertToManifestValue(setting);
 
       if (this.#equals(current, value)) continue;
       binding.write(manifest, value);
-      dirty = true;
+      isChanged = true;
     }
 
-    if (!dirty) return;
+    return isChanged;
+  }
 
-    const text = `${JSON.stringify(manifest, null, 2)}\n`;
+  #matchesFileSetting(folder: WorkspaceFolder, binding: SettingBinding): boolean {
+    const value = this.#fileSettingValues.get(this.#getSettingKey(folder, binding));
+    const configuration = vscode.workspace.getConfiguration(SECTION, folder.uri);
 
-    this.#lastSync.set(folder.uri.toString(), manifest);
-    await vscode.workspace.fs.writeFile(this.#getFile(folder), new TextEncoder().encode(text));
+    return value !== undefined && this.#equals(this.#getFolderValue(configuration, binding.key), value);
+  }
+
+  #recordFileSettingValues(folder: WorkspaceFolder, bindings: readonly SettingBinding[]): void {
+    const configuration = vscode.workspace.getConfiguration(SECTION, folder.uri);
+
+    for (const binding of bindings) {
+      this.#fileSettingValues.set(
+        this.#getSettingKey(folder, binding),
+        this.#getFolderValue(configuration, binding.key) ?? null
+      );
+    }
+  }
+
+  #getSettingKey(folder: WorkspaceFolder, binding: SettingBinding): string {
+    return `${folder.uri.toString()} ${binding.key}`;
   }
 
   #getFile(folder: WorkspaceFolder): Uri {
     return Uri.joinPath(folder.uri, FILE_NAME);
   }
 
-  /** Reads `folder`'s `greybel.json`; returns `undefined` if absent or `INVALID` if it is not a JSON object. */
-  async #readManifest(folder: WorkspaceFolder): Promise<JsonObject | typeof INVALID | undefined> {
-    let text: string;
-
+  async #readText(folder: WorkspaceFolder): Promise<string | undefined> {
     try {
-      text = new TextDecoder().decode(await vscode.workspace.fs.readFile(this.#getFile(folder)));
-    } catch {
-      return undefined;
+      return new TextDecoder().decode(await vscode.workspace.fs.readFile(this.#getFile(folder)));
+    } catch (error) {
+      if (error instanceof vscode.FileSystemError && error.code === 'FileNotFound') return undefined;
+
+      throw error;
     }
-
-    let manifest: Json;
-
-    try {
-      manifest = JSON.parse(text) as Json;
-    } catch {
-      manifest = null;
-    }
-
-    if (isObject(manifest)) return manifest;
-    vscode.window.showWarningMessage(`${FILE_NAME} of ${folder.name} isn't a JSON object: its settings aren't synced.`);
-
-    return INVALID;
   }
 
-  /** Returns the workspace or folder value of `key`, excluding user and default values. */
-  #getFolderValue(configuration: vscode.WorkspaceConfiguration, key: string): Json | undefined {
-    const inspection = configuration.inspect<Json>(key);
+  async #readManifest(folder: WorkspaceFolder): Promise<ManifestRead | typeof INVALID> {
+    const file = this.#getFile(folder).toString();
+    let readResult: ManifestRead;
+
+    try {
+      readResult = await this.#readRetry.run(async () => {
+        const text = await this.#readText(folder);
+
+        return { text, manifest: text === undefined ? undefined : SettingsSync.#readObject(text) };
+      });
+    } catch (error) {
+      if (!(error instanceof JsonDecodeError)) throw error;
+
+      const { line, column } = error.location;
+
+      this.#failureReporter.show(new ProjectError(file, new ManifestError(error.message, line, column)));
+
+      return INVALID;
+    }
+
+    this.#failureReporter.clear(file);
+
+    return readResult;
+  }
+
+  static #readObject(text: string): JsonObject {
+    const reader = JsonReader.parse(text);
+    // `isNull` throws the syntax error at its position.
+    const value: unknown = reader.isNull() ? null : JSON.parse(text);
+
+    if (isPlainObject(value)) return value as JsonObject;
+
+    throw reader.fail("the file isn't a JSON object");
+  }
+
+  #getFolderValue(configuration: vscode.WorkspaceConfiguration, key: string): JsonValue | undefined {
+    const inspection = configuration.inspect<JsonValue>(key);
 
     return inspection?.workspaceFolderValue ?? inspection?.workspaceValue;
   }
 
-  /** Returns whether `a` and `b` contain equivalent JSON regardless of key order. */
-  #equals(a: Json | undefined, b: Json | undefined): boolean {
-    return this.#toStableJson(a) === this.#toStableJson(b);
-  }
-
-  #toStableJson(value: Json | undefined): string {
-    if (Array.isArray(value)) return `[${value.map((item) => this.#toStableJson(item)).join(',')}]`;
-    if (isObject(value)) {
-      return `{${Object.keys(value)
-        .sort()
-        .map((key) => `${JSON.stringify(key)}:${this.#toStableJson(value[key])}`)
-        .join(',')}}`;
-    }
-
-    return JSON.stringify(value ?? null);
+  #equals(a: JsonValue | undefined, b: JsonValue | undefined): boolean {
+    return isEqual(a ?? null, b ?? null);
   }
 }
 
-/** Marker returned for a `greybel.json` that is not a JSON object. */
+interface ManifestRead {
+  readonly text: string | undefined;
+  readonly manifest: JsonObject | undefined;
+}
+
 const INVALID = Symbol('invalid');
 
-function isObject(value: Json | undefined): value is JsonObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+const WRITE_ATTEMPTS = 3;

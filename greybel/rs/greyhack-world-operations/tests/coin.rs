@@ -1,21 +1,19 @@
-//! Tests that coin operations answer what `CoinIntrinsics.CheckStatus` and `set_address` answer before they start.
-
-use duplex_core::Error;
-use duplex_test_support::local::run_local;
+use duplex_transport::Error;
+use greybel_test_support::local::run_local;
 
 use crate::support::program::{
     CoinGetReward, CoinSetAddress, EconomyFailure, Failure, ScriptFailure,
 };
-use crate::support::server::ether;
-use crate::support::{connect, server_with_ether};
+use crate::support::server::create_ether;
+use crate::support::{connect, create_server_with_ether};
 
 #[test]
 fn should_refuse_a_coin_operation_once_its_computer_is_offline() {
     run_local(async {
-        let server = server_with_ether();
+        let server = create_server_with_ether();
         let runtime = connect(&server);
         let session = runtime.start("/bin/coin").await;
-        let coin = ether(&runtime, &session).await;
+        let coin = create_ether(&runtime, &session).await;
 
         server
             .change_world(async |world| {
@@ -26,7 +24,7 @@ fn should_refuse_a_coin_operation_once_its_computer_is_offline() {
                     .core
                     .networks
                     .net_cards
-                    .net_cards(player)
+                    .list_net_cards(player)
                     .await
                     .unwrap()
                     .into_iter()
@@ -66,14 +64,14 @@ fn should_refuse_a_coin_operation_once_its_computer_is_offline() {
 #[test]
 fn should_set_a_coin_address_only_where_a_network_is() {
     run_local(async {
-        let server = server_with_ether();
+        let server = create_server_with_ether();
         let runtime = connect(&server);
         let session = runtime.start("/bin/coin").await;
-        let coin = ether(&runtime, &session).await;
-        let mut answers = Vec::new();
+        let coin = create_ether(&runtime, &session).await;
+        let mut responses = Vec::new();
 
         for address in ["1.2.3.4", "100.64.0.1", "nowhere.test"] {
-            let answer = runtime
+            let response = runtime
                 .channel
                 .send(&CoinSetAddress {
                     program: session.program,
@@ -83,11 +81,11 @@ fn should_set_a_coin_address_only_where_a_network_is() {
                 .expect("the change is sent")
                 .await;
 
-            answers.push(answer);
+            responses.push(response);
         }
 
         assert_eq!(
-            answers,
+            responses,
             [
                 Ok(Some(true)),
                 Err(Error::Failure(ScriptFailure::Refused(Failure::Economy(

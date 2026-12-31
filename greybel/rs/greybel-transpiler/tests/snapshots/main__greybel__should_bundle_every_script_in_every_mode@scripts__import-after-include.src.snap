@@ -22,7 +22,7 @@ end if
 return @__REQUIRE_EVAL(@MODULES[ns],ns).exports
 end function
 MODULES["B"]=function(r)
-module={}
+module={"exports":{}}
 print("shared")
 module.exports=1
 
@@ -30,7 +30,7 @@ module.exports=2
 return module
 end function
 MODULES["C"]=function(r)
-module={}
+module={"exports":{}}
 print("shared")
 module.exports=1
 return module
@@ -58,14 +58,14 @@ end if
 return @F(@C[ns],ns).exports
 end function
 C["B"]=function(r)
-H={}
+H={"exports":{}}
 print("shared")
 H.exports=1
 H.exports=2
 return H
 end function
 C["C"]=function(r)
-H={}
+H={"exports":{}}
 print("shared")
 H.exports=1
 return H
@@ -92,7 +92,7 @@ __REQUIRE = function(ns)
 	return @__REQUIRE_EVAL(@MODULES[ns], ns).exports
 end function
 MODULES["B"] = function(r)
-	module = {}
+	module = { "exports": {} }
 	print "shared"
 module.exports = 1
 
@@ -100,7 +100,7 @@ module.exports = 2
 	return module
 end function
 MODULES["C"] = function(r)
-	module = {}
+	module = { "exports": {} }
 	print "shared"
 module.exports = 1
 	return module
@@ -127,13 +127,13 @@ __REQUIRE = function(ns)
           return @__REQUIRE_EVAL(@MODULES[ns], ns).exports
 end function
 MODULES["B"] = function(r)
-          module = {}
+          module = { "exports": {} }
           #include "shared-module.src";
 module.exports = 2
           return module
 end function
 MODULES["C"] = function(r)
-          module = {}
+          module = { "exports": {} }
           print("shared")
 module.exports = 1
           return module

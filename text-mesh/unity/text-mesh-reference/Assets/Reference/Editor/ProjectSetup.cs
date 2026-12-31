@@ -11,7 +11,7 @@ namespace TextMeshReference.Editor
 
         public static void Run()
         {
-            Generate(Setup.FromCommandLine());
+            Generate(Setup.LoadFromCommandLine());
         }
 
         public static void Generate(Setup setup)

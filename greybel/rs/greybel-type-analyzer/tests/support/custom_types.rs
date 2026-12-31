@@ -1,13 +1,10 @@
-//! Custom-type fixtures with documented functions and properties.
-
 use greybel_core::Position;
 use greybel_type_analyzer::{Database, Dialect, Workspace};
 
-use super::{marked, with_document};
+use super::{parse_markers, with_document};
 
-/// Virtual type with a property and documented function, with markers inside a member access and a call.
-pub fn greeter() -> (Workspace<Database>, Vec<Position>) {
-    let (source, positions) = marked(
+pub fn with_greeter() -> (Workspace<Database>, Vec<Position>) {
+    let (source, positions) = parse_markers(
         r#"// @vtype Greeter
         // @function greet
         //   @param {string} name - who to greet
@@ -24,9 +21,8 @@ pub fn greeter() -> (Workspace<Database>, Vec<Position>) {
     (with_document(Dialect::MiniScript, &source), positions)
 }
 
-/// Instance of a custom type inheriting another, marked after a member-access dot.
-pub fn instance_of_custom_type() -> (Workspace<Database>, Vec<Position>) {
-    let (source, at) = marked(
+pub fn with_custom_type_instance() -> (Workspace<Database>, Vec<Position>) {
+    let (source, at) = parse_markers(
         "// @type Bar
         // @property {string} virtualMoo
         Bar = {}

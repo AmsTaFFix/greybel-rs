@@ -5,9 +5,6 @@ use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminAcceptMission;
 
-/// Accepts a procedural mission of the hack shop or police network at `shop_ip` like its website does and mails the
-/// contract to the player; not available in Grey Hack. Returns the public address of the first network of the
-/// mission, or Grey Hack's failure reason.
 #[native(method)]
 pub fn accept_mission(
     vm: &mut Vm,
@@ -31,6 +28,6 @@ pub fn accept_mission(
     Ok(respond(
         vm,
         server(vm)?.send_admin_accept_mission(&message),
-        |_, acceptance| acceptance.response(NAME),
+        |_, acceptance| acceptance.into_value(NAME),
     ))
 }

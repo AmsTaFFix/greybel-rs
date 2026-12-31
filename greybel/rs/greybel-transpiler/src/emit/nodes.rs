@@ -37,12 +37,12 @@ impl<'a> EmitState<'a> {
             return None;
         };
         let dev_mode = self.options().dev_mode;
-        let spans_lines = self.end_line(value) > self.end_line(container);
+        let is_multiline = self.end_line(value) > self.end_line(container);
 
         match function.arrow {
             Some(ArrowBody::Expression) if dev_mode => None,
             Some(_) if !dev_mode => Some(value),
-            _ => spans_lines.then_some(value),
+            _ => is_multiline.then_some(value),
         }
     }
 
@@ -56,7 +56,7 @@ impl<'a> EmitState<'a> {
         .then_some(assignment)
     }
 
-    pub(crate) fn emitted_parameters(&self, parameters: &[NodeId]) -> Vec<NodeId> {
+    pub(crate) fn collect_emitted_parameters(&self, parameters: &[NodeId]) -> Vec<NodeId> {
         parameters
             .iter()
             .map(|&parameter| {

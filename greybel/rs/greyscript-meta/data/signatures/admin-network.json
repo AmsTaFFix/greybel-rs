@@ -1,6 +1,7 @@
 {
   "type": "adminNetwork",
   "extends": "map",
+  "classID": "adminNetwork",
   "definitions": {
     "computer": {
       "id": "computer",

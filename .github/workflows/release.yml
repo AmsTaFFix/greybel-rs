@@ -1,8 +1,3 @@
-# Releases the apps a prepared release names (`cargo reman release prepare`, committed and pushed to main): reman
-# tags them and creates draft releases, the jobs below build and attach their files, greybel-vs goes to the
-# marketplaces, and the drafts are published once everything succeeded. Creating the tags and drafts, publishing the
-# drafts, and publishing to the marketplaces wait for approval (environments `github-release` and `marketplaces`).
-# A failed run can be re-run: publish lists the apps tagged at the commit again.
 name: Release
 
 on:
@@ -17,6 +12,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -26,10 +22,12 @@ env:
   SPACES_ENDPOINT: https://fra1.digitaloceanspaces.com
 
 jobs:
+  # Prepare and publish share one github-release approval; later jobs check out the release commit in `outputs.sha`.
   publish:
     runs-on: ubuntu-24.04
     environment: github-release
     outputs:
+      sha: ${{ steps.prepare.outputs.sha }}
       publications: ${{ steps.publish.outputs.publications }}
       vs: ${{ steps.publish.outputs.vs }}
       vs-version: ${{ steps.publish.outputs.vs-version }}
@@ -41,49 +39,100 @@ jobs:
       wizard-version: ${{ steps.publish.outputs.wizard-version }}
       hook: ${{ steps.publish.outputs.hook }}
       hook-version: ${{ steps.publish.outputs.hook-version }}
+      browser: ${{ steps.publish.outputs.browser }}
+      browser-version: ${{ steps.publish.outputs.browser-version }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup
+      # The push of GITHUB_TOKEN starts no workflow: neither another release run nor CI.
+      - name: Prepare the release
+        id: prepare
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Dispatch the release on main."
+            exit 1
+          fi
+          git fetch --quiet origin main
+          tip=$(git rev-parse FETCH_HEAD)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            # A re-run publishes the release commit an earlier attempt pushed.
+            release=$(git rev-list --first-parent --reverse "$GITHUB_SHA..$tip" | head -n 1)
+            if [ "$(git log -1 --format='%an|%s' "$release")" = 'github-actions[bot]|release' ] \
+              && [ "$(git rev-parse "$release^")" = "$GITHUB_SHA" ]; then
+              git checkout --quiet -B main "$release"
+              echo "sha=$release" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::main moved from $GITHUB_SHA to $tip after the dispatch. Dispatch the release again."
+            exit 1
+          fi
+          reman release prepare
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "::notice::Nothing to release."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit --quiet -m release
+          if ! git push origin HEAD:refs/heads/main; then
+            echo "::error::main rejected the release commit. If main moved after $GITHUB_SHA, dispatch the release again."
+            exit 1
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Tags and draft releases
+        if: steps.prepare.outputs.sha != ''
         id: publish
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          # Outside the working tree: publish refuses to tag with uncommitted or untracked files.
-          cargo reman release publish --draft > "$RUNNER_TEMP/publications.json"
+          # Outside the working tree: publish refuses to tag with untracked files.
+          reman release publish --draft > "$RUNNER_TEMP/publications.json"
           jq . "$RUNNER_TEMP/publications.json"
           echo "publications=$(jq -c . "$RUNNER_TEMP/publications.json")" >> "$GITHUB_OUTPUT"
           for pair in vs=ts/greybel-vs cli=rs/greybel-cli lsp=rs/greybel-lsp-stdio \
-            wizard=rs/greyhack-setup-wizard hook=dotnet/GreyHackMessageHook; do
+            wizard=rs/greyhack-setup-wizard hook=dotnet/GreyHackMessageHook browser=dotnet/GreyHackBrowser; do
             key=${pair%%=*}
             id=${pair#*=}
             echo "$key=$(jq -r --arg id "$id" '.[] | select(.id == $id) | .tag' "$RUNNER_TEMP/publications.json")" >> "$GITHUB_OUTPUT"
             echo "$key-version=$(jq -r --arg id "$id" '.[] | select(.id == $id) | .version' "$RUNNER_TEMP/publications.json")" >> "$GITHUB_OUTPUT"
           done
 
-  # greybel-cli, greybel-lsp, greyhack-setup-wizard and the programs greybel-vs runs, for every native VS Code
-  # platform.
-  native:
+  # The artifacts are platform-independent; greybel-cli also embeds window-page.
+  wasm:
     needs: publish
     if: >-
-      needs.publish.outputs.vs != '' || needs.publish.outputs.cli != '' || needs.publish.outputs.lsp != ''
-      || needs.publish.outputs.wizard != ''
+      needs.publish.outputs.cli != '' || needs.publish.outputs.lsp != '' || needs.publish.outputs.wizard != ''
+      || needs.publish.outputs.vs != ''
+    uses: ./.github/workflows/wasm.yml
+    with:
+      ref: ${{ needs.publish.outputs.sha }}
+
+  native:
+    # greybel-cli's release build embeds window-page's files.
+    needs: [publish, wasm]
+    if: >-
+      needs.publish.outputs.cli != '' || needs.publish.outputs.lsp != '' || needs.publish.outputs.wizard != ''
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Linux through cargo-zigbuild: glibc 2.28, VS Code's minimum, or musl for Alpine. No 32-bit linux-armhf:
-          # turso 0.8.3's turso_sync_engine doesn't compile there: it passes i64 offsets where 32-bit Linux's off_t is i32.
-          - { platform: linux-x64, target: x86_64-unknown-linux-gnu, zig: x86_64-unknown-linux-gnu.2.28, runner: ubuntu-24.04 }
+          # VS Code requires glibc 2.28; 32-bit linux-armhf is excluded because turso_sync_engine passes i64 offsets to i32 off_t.
+          # `runs` marks the targets the runner can start, whose programs' names are checked.
+          - { platform: linux-x64, target: x86_64-unknown-linux-gnu, zig: x86_64-unknown-linux-gnu.2.28, runner: ubuntu-24.04, runs: true }
           - { platform: linux-arm64, target: aarch64-unknown-linux-gnu, zig: aarch64-unknown-linux-gnu.2.28, runner: ubuntu-24.04 }
-          - { platform: alpine-x64, target: x86_64-unknown-linux-musl, zig: x86_64-unknown-linux-musl, runner: ubuntu-24.04 }
+          - { platform: alpine-x64, target: x86_64-unknown-linux-musl, zig: x86_64-unknown-linux-musl, runner: ubuntu-24.04, runs: true }
           - { platform: alpine-arm64, target: aarch64-unknown-linux-musl, zig: aarch64-unknown-linux-musl, runner: ubuntu-24.04 }
-          - { platform: win32-x64, target: x86_64-pc-windows-msvc, runner: windows-2025, exe: .exe }
+          - { platform: win32-x64, target: x86_64-pc-windows-msvc, runner: windows-2025, exe: .exe, runs: true }
           - { platform: win32-arm64, target: aarch64-pc-windows-msvc, runner: windows-2025, exe: .exe }
           - { platform: darwin-x64, target: x86_64-apple-darwin, runner: macos-15 }
-          - { platform: darwin-arm64, target: aarch64-apple-darwin, runner: macos-15 }
+          - { platform: darwin-arm64, target: aarch64-apple-darwin, runner: macos-15, runs: true }
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -91,6 +140,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.publish.outputs.sha }}
           fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
@@ -103,8 +153,16 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-zigbuild
+      - name: Download window-page
+        timeout-minutes: 17
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/download-artifacts.sh "greybel/ts/greyhack-script-window-page/dist" 'window-page'
       - name: Build
         working-directory: apps/rs
+        env:
+          # Names the programs' toolchain by greybel-cli's version instead of dev/<branch>.
+          GREYBEL_RELEASE_BUILD: '1'
         run: |
           build() {
             if [ -n "${{ matrix.zig }}" ]; then
@@ -115,34 +173,47 @@ jobs:
           }
           release="../../target/${{ matrix.target }}/release"
           mkdir -p ../../out/bin ../../out/setup
-          build -p greybel-cli -p greybel-lsp-stdio -p greybel-runtime-stdio -p greyhack-world-server -p greybel-builder-stdio
-          for program in greybel greybel-lsp greybel-runtime greyhack-world-server greybel-builder; do
+          # Build greybel alone so other programs' protocol features do not unify into it.
+          build -p greybel-cli
+          build -p greybel-daemon -p greybel-runtime-stdio -p greybel-builder-stdio -p greybel-doctor-stdio \
+            -p greyhack-world-server -p greyhack-game-watch-stdio -p greybel-lsp-stdio
+          for program in greybel greybel-daemon greybel-runtime greybel-builder greybel-doctor greyhack-world-server \
+            greyhack-game-watch greybel-lsp; do
             cp "$release/${program}${{ matrix.exe }}" ../../out/bin/
           done
-          # greyhack-setup without its window for the VS Code extension; built alone, since --no-default-features
-          # applies to every package named.
-          build -p greyhack-setup-wizard --no-default-features
-          cp "$release/greyhack-setup${{ matrix.exe }}" ../../out/bin/
-          # Window build for the greyhack-setup-wizard release; musl builds omit the window, since static binaries
-          # can't load its system libraries.
-          if [ -n "${{ needs.publish.outputs.wizard }}" ] && [ "${{ !endsWith(matrix.target, '-musl') }}" = true ]; then
-            build -p greyhack-setup-wizard
+          if [ -n "${{ needs.publish.outputs.wizard }}" ]; then
+            # Static musl binaries cannot load the window's system libraries.
+            if [ "${{ !endsWith(matrix.target, '-musl') }}" = true ]; then
+              build -p greyhack-setup-wizard
+            else
+              build -p greyhack-setup-wizard --no-default-features
+            fi
+            cp "$release/greyhack-setup${{ matrix.exe }}" ../../out/setup/
           fi
-          cp "$release/greyhack-setup${{ matrix.exe }}" ../../out/setup/
-      - if: needs.publish.outputs.vs != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: native-${{ matrix.platform }}
-          path: out/bin
-          retention-days: 7
+      - name: Check the toolchain name of the programs
+        if: matrix.runs && needs.publish.outputs.cli != ''
+        run: |
+          for program in greybel greybel-daemon greybel-runtime greybel-builder greybel-doctor greyhack-world-server \
+            greyhack-game-watch greybel-lsp; do
+            target_output="$program ${{ needs.publish.outputs.cli-version }}"
+            program_output=$("out/bin/${program}${{ matrix.exe }}" --version | tr -d '\r')
+            if [ "$program_output" != "$target_output" ]; then
+              echo "::error::$program --version printed '$program_output' instead of '$target_output'"
+              exit 1
+            fi
+          done
       - name: Attach greybel and greybel-lsp
         run: |
           pack() {
-            local tag=$1 version=$2 program=$3
+            local tag=$1 version=$2 name=$3
+            shift 3
             [ -n "$tag" ] || return 0
-            local name="$program-$version-${{ matrix.target }}"
+            name="$name-$version-${{ matrix.target }}"
             mkdir -p "out/pack/$name"
-            cp "out/bin/${program}${{ matrix.exe }}" LICENSE "out/pack/$name/"
+            cp LICENSE "out/pack/$name/"
+            for program in "$@"; do
+              cp "out/bin/${program}${{ matrix.exe }}" "out/pack/$name/"
+            done
             if [ -n "${{ matrix.exe }}" ]; then
               (cd out/pack && 7z a -tzip -bso0 "../$name.zip" "$name")
               gh release upload "$tag" "out/$name.zip" --clobber
@@ -151,8 +222,15 @@ jobs:
               gh release upload "$tag" "out/$name.tar.gz" --clobber
             fi
           }
-          pack "${{ needs.publish.outputs.cli }}" "${{ needs.publish.outputs.cli-version }}" greybel
-          pack "${{ needs.publish.outputs.lsp }}" "${{ needs.publish.outputs.lsp-version }}" greybel-lsp
+          pack "${{ needs.publish.outputs.cli }}" "${{ needs.publish.outputs.cli-version }}" greybel \
+            greybel greybel-daemon greybel-runtime greybel-builder greybel-doctor greyhack-world-server greyhack-game-watch \
+            greybel-lsp
+          if [ -n "${{ needs.publish.outputs.cli }}" ]; then
+            daemon="out/greybel-daemon-${{ needs.publish.outputs.cli-version }}-${{ matrix.target }}${{ matrix.exe }}"
+            cp "out/bin/greybel-daemon${{ matrix.exe }}" "$daemon"
+            gh release upload "${{ needs.publish.outputs.cli }}" "$daemon" --clobber
+          fi
+          pack "${{ needs.publish.outputs.lsp }}" "${{ needs.publish.outputs.lsp-version }}" greybel-lsp greybel-lsp
       - name: Attach greyhack-setup-wizard
         if: needs.publish.outputs.wizard != ''
         run: |
@@ -162,74 +240,50 @@ jobs:
           echo "attached $archive"
 
   vscode:
-    needs: [publish, native]
+    needs: [publish, wasm]
     if: needs.publish.outputs.vs != ''
     runs-on: ubuntu-24.04
+    env:
+      # The extension requests greybel-cli's version instead of dev/<branch>.
+      GREYBEL_RELEASE_BUILD: '1'
+      WASM_PREBUILT: ${{ github.workspace }}/target/wasm/bindgen
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.publish.outputs.sha }}
           fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
-          wasm: 'true'
           node: 'true'
+      - name: Download wasm-*
+        timeout-minutes: 17
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/download-artifacts.sh "${{ env.WASM_PREBUILT }}" 'wasm-*'
       - name: Build every workspace's packages
-        run: cargo reman run build --language typescript
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: native-*
-          path: out/native
-      - name: Package the web extension and one per native platform
+        run: reman run build --language typescript
+      - name: Package the extension
         working-directory: apps/ts/greybel-vs
         run: |
-          platforms=()
-          for folder in ../../../out/native/native-*; do
-            platform=${folder##*/native-}
-            mv "$folder" "../../../out/native/$platform"
-            platforms+=("$platform")
-          done
-          node scripts/package.cjs web "${platforms[@]}" --binaries ../../../out/native
+          node scripts/package.cjs
           ls -l ./*.vsix
       - name: Attach the extension files
         working-directory: apps/ts/greybel-vs
         run: gh release upload "${{ needs.publish.outputs.vs }}" ./*.vsix --clobber
-      - uses: actions/upload-artifact@v4
-        with:
-          name: vsix
-          path: apps/ts/greybel-vs/*.vsix
-          retention-days: 7
 
-  # The VSIX files vscode packaged, to the Visual Studio Marketplace and Open VSX, once approved.
+  # After finish, which publishes the release and uploads the greybel release the extension downloads from Spaces.
+  # `!cancelled()`: without a status function, GitHub skips the job when a job before `finish` was skipped, such as the
+  # browser plugin's jobs while it isn't released.
   marketplaces:
-    needs: [publish, vscode]
-    if: needs.publish.outputs.vs != ''
-    runs-on: ubuntu-24.04
-    environment: marketplaces
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      # vsce and ovsx at greybel-vs's locked versions.
-      - uses: ./.github/actions/setup
-        with:
-          node: 'true'
-      - uses: actions/download-artifact@v4
-        with:
-          name: vsix
-          path: out/vsix
-      - name: Publish to the Visual Studio Marketplace
-        working-directory: apps/ts/greybel-vs
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: pnpm exec vsce publish --skip-duplicate --packagePath ../../../out/vsix/*.vsix
-      - name: Publish to Open VSX
-        working-directory: apps/ts/greybel-vs
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: |
-          for file in ../../../out/vsix/*.vsix; do
-            pnpm exec ovsx publish "$file" --skip-duplicate
-          done
+    needs: [publish, vscode, finish]
+    if: >-
+      !cancelled() && needs.publish.outputs.vs != '' && needs.vscode.result == 'success'
+      && needs.finish.result == 'success'
+    uses: ./.github/workflows/marketplaces.yml
+    with:
+      tag: ${{ needs.publish.outputs.vs }}
+      ref: ${{ needs.publish.outputs.sha }}
+    secrets: inherit
 
   hook:
     needs: publish
@@ -237,21 +291,18 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.publish.outputs.sha }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      # Grey Hack's assembly the plugin compiles against, encrypted with the secret GREY_HACK_ASSEMBLY_KEY, on Spaces
-      # (never in the repository): .github/scripts/upload-message-hook-assembly.sh uploads it.
-      - name: Grey Hack's Assembly-CSharp.dll
+      # Grey Hack's assemblies are stored encrypted on Spaces, never in the repository.
+      - name: Grey Hack's assemblies
         env:
           GREY_HACK_ASSEMBLY_KEY: ${{ secrets.GREY_HACK_ASSEMBLY_KEY }}
         run: |
           echo "GREY_HACK_MANAGED_PATH=$RUNNER_TEMP/managed" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/managed"
-          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/message-hook-assembly.enc" \
-            https://greybel-assets.fra1.digitaloceanspaces.com/ci/message-hook-assembly.enc
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:GREY_HACK_ASSEMBLY_KEY \
-            -in "$RUNNER_TEMP/message-hook-assembly.enc" -out "$RUNNER_TEMP/managed/Assembly-CSharp.dll"
+          bash .github/scripts/download-game-assemblies.sh "$RUNNER_TEMP/managed"
       - name: Build for BepInEx 5 and 6
         working-directory: greybel/dotnet/greyhack-message-hook
         run: |
@@ -264,17 +315,141 @@ jobs:
           Release-BepInEx5/BepInEx5/netstandard2.1/GreyHackMessageHook5.dll
           Release-BepInEx6/BepInEx6/netstandard2.1/GreyHackMessageHook.dll
 
-  # Generate SHA256SUMS for every release. After approval, publish the drafts, mark the latest app release,
-  # and upload greybel releases to Spaces for `greybel update`.
+  # The macOS libraries are universal.
+  browser-native:
+    needs: publish
+    if: needs.publish.outputs.browser != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows-x64, runner: windows-2025 }
+          - { platform: linux-x64, runner: ubuntu-24.04 }
+          - { platform: macos, runner: macos-15 }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.publish.outputs.sha }}
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          reman: 'false'
+          rust-targets: ${{ matrix.platform == 'macos' && 'x86_64-apple-darwin' || '' }}
+          cache-key: browser-${{ matrix.platform }}
+      - if: matrix.platform == 'linux-x64'
+        uses: mlugg/setup-zig@v2
+      - if: matrix.platform == 'linux-x64'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - name: 7-Zip for Ultralight's archives
+        run: |
+          case "${{ matrix.platform }}" in
+            linux-x64) sudo apt-get install -y -qq 7zip ;;
+            macos) brew install sevenzip ;;
+          esac
+      - name: Bridge, renderer and Ultralight
+        working-directory: greybel/rs
+        run: |
+          native="$GITHUB_WORKSPACE/out/native"
+          sdk="$RUNNER_TEMP/ultralight"
+          mkdir -p "$native"
+          download() { bash "$GITHUB_WORKSPACE/.github/scripts/download-ultralight.sh" "$1" "$sdk/$1"; }
+          case "${{ matrix.platform }}" in
+            windows-x64)
+              cargo build --release --locked -p greyhack-browser-bridge
+              cp ../../target/release/greyhack_browser_bridge.dll ../../target/release/greyhack-browser-renderer.exe "$native/"
+              download windows-x64
+              cp "$sdk/windows-x64/bin/"*.dll "$native/"
+              first=windows-x64
+              ;;
+            linux-x64)
+              # Grey Hack's Linux build runs on glibc 2.28 and later.
+              cargo zigbuild --release --locked -p greyhack-browser-bridge --target x86_64-unknown-linux-gnu.2.28
+              cp ../../target/x86_64-unknown-linux-gnu/release/libgreyhack_browser_bridge.so \
+                ../../target/x86_64-unknown-linux-gnu/release/greyhack-browser-renderer "$native/"
+              download linux-x64
+              cp "$sdk/linux-x64/bin/"*.so "$native/"
+              first=linux-x64
+              ;;
+            macos)
+              cargo build --release --locked -p greyhack-browser-bridge --target aarch64-apple-darwin
+              cargo build --release --locked -p greyhack-browser-bridge --target x86_64-apple-darwin
+              lipo -create -output "$native/libgreyhack_browser_bridge.dylib" \
+                ../../target/aarch64-apple-darwin/release/libgreyhack_browser_bridge.dylib \
+                ../../target/x86_64-apple-darwin/release/libgreyhack_browser_bridge.dylib
+              lipo -create -output "$native/greyhack-browser-renderer" \
+                ../../target/aarch64-apple-darwin/release/greyhack-browser-renderer \
+                ../../target/x86_64-apple-darwin/release/greyhack-browser-renderer
+              download macos-arm64
+              download macos-x64
+              for library in "$sdk/macos-arm64/bin/"*.dylib; do
+                name=$(basename "$library")
+                lipo -create -output "$native/$name" "$library" "$sdk/macos-x64/bin/$name"
+              done
+              first=macos-arm64
+              ;;
+          esac
+          cp -R "$sdk/$first/resources" "$native/resources"
+          cp -R "$sdk/$first/license" "$native/ultralight-licenses"
+          ls -lR "$native"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-native-${{ matrix.platform }}
+          path: out/native
+          retention-days: 7
+
+  browser:
+    needs: [publish, browser-native]
+    if: needs.publish.outputs.browser != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.publish.outputs.sha }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      # Grey Hack's assemblies are stored encrypted on Spaces, never in the repository.
+      - name: Grey Hack's assemblies
+        env:
+          GREY_HACK_ASSEMBLY_KEY: ${{ secrets.GREY_HACK_ASSEMBLY_KEY }}
+        run: |
+          echo "GREY_HACK_MANAGED_PATH=$RUNNER_TEMP/managed" >> "$GITHUB_ENV"
+          bash .github/scripts/download-game-assemblies.sh "$RUNNER_TEMP/managed"
+      - name: Build for BepInEx 5 and 6
+        working-directory: greybel/dotnet/greyhack-browser
+        run: |
+          dotnet build src -c Release-BepInEx5
+          dotnet build src -c Release-BepInEx6
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: browser-native-*
+          path: out/native
+      - name: Attach
+        run: |
+          for native in out/native/browser-native-*; do
+            platform=${native##*/browser-native-}
+            bash .github/scripts/package-browser-plugin.sh "${{ needs.publish.outputs.browser-version }}" \
+              "$platform" "$native" out/browser
+          done
+          gh release upload "${{ needs.publish.outputs.browser }}" out/browser/*.zip --clobber
+
   finish:
-    needs: [publish, native, vscode, hook]
+    needs: [publish, native, vscode, hook, browser-native, browser]
     if: >-
       !cancelled() && needs.publish.result == 'success' && !contains(needs.*.result, 'failure')
-      && needs.publish.outputs.publications != '[]'
+      && needs.publish.outputs.publications != '' && needs.publish.outputs.publications != '[]'
     runs-on: ubuntu-24.04
     environment: github-release
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.publish.outputs.sha }}
       - name: Checksums and publication
         env:
           PUBLICATIONS: ${{ needs.publish.outputs.publications }}
@@ -282,6 +457,9 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET }}
           AWS_DEFAULT_REGION: us-east-1
         run: |
+          # `gh release edit --latest=false` still marked greybel/v1.0.1 as the latest release, so releases are published
+          # through the API, and the previous latest release is marked again when no release of this run is the latest app.
+          latest_before=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
           jq -c '.[]' <<< "$PUBLICATIONS" | while read -r app; do
             tag=$(jq -r .tag <<< "$app")
             latest=$(jq -r .latest <<< "$app")
@@ -292,9 +470,16 @@ jobs:
               (cd "$folder" && sha256sum -- * > SHA256SUMS)
               gh release upload "$tag" "$folder/SHA256SUMS" --repo "$GITHUB_REPOSITORY" --clobber
             fi
-            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$latest"
+            # A draft isn't found by its tag, only in the list.
+            id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$tag\") | .id")
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -f make_latest="$latest" > /dev/null
             echo "published $tag (latest: $latest)"
             if [ "$(jq -r .id <<< "$app")" = rs/greybel-cli ]; then
               bash .github/scripts/upload-cli-release.sh "$(jq -r .version <<< "$app")" "$tag" "$folder"
             fi
           done
+          if [ -n "$latest_before" ] && ! jq -e 'any(.[]; .latest)' <<< "$PUBLICATIONS" > /dev/null; then
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$latest_before" --jq .id)
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -f make_latest=true > /dev/null
+            echo "$latest_before is the latest release again"
+          fi

@@ -13,14 +13,14 @@ fn should_validate_addresses_like_grey_hack() {
         "1.2.3.04",
         "1.2.3.+4",
     ];
-    let [valid, zeros, short, too_large, leading_zero, signed] = addresses.map(is_valid_ip);
+    let [valid, zeros, short, too_large, leading_zero, has_sign] = addresses.map(is_valid_ip);
 
     assert!(valid);
     assert!(!zeros);
     assert!(!short);
     assert!(!too_large);
     assert!(!leading_zero);
-    assert!(!signed);
+    assert!(!has_sign);
 }
 
 #[test]
@@ -53,8 +53,6 @@ fn should_recognize_lan_addresses_like_grey_hack() {
     assert!(!invalid);
 }
 
-/// Generated public addresses avoid `IPGroupManager`'s ranges, which add `192.168.0.0/16` to the game's
-/// reserved-address data.
 #[test]
 fn should_reserve_the_address_group_ranges() {
     assert!(is_group_reserved_ip("192.168.4.4"));
@@ -87,14 +85,14 @@ fn should_reserve_the_address_group_ranges() {
 
 #[test]
 fn should_accept_a_public_address_only_when_valid_unreserved_and_not_lan() {
-    let reserved = greyhack_world_assets::reserved_address_ranges()[0]
+    let reserved_address = greyhack_world_assets::reserved_address_ranges()[0]
         .0
         .clone();
 
     assert!(is_public_ip("8.8.8.8"));
     assert!(!is_public_ip("192.168.0.1"));
     assert!(!is_public_ip("1.2.3"));
-    assert!(!is_public_ip(&reserved));
+    assert!(!is_public_ip(&reserved_address));
     assert!(is_valid_unreserved_ip("192.168.0.1"));
-    assert!(!is_valid_unreserved_ip(&reserved));
+    assert!(!is_valid_unreserved_ip(&reserved_address));
 }

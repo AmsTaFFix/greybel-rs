@@ -1,5 +1,3 @@
-//! Package repository rows owned by the services domain.
-
 use greyhack_behaviour::{FIRST_VERSION, LibraryKind};
 use greyhack_world_core::{Database, Result};
 use greyhack_world_storage::sql::{
@@ -22,7 +20,6 @@ impl FromRow for Package {
     }
 }
 
-/// Queries of the package-repository tables. Library entities are resolved by the libraries service.
 pub(crate) struct AptRepository {
     db: Database,
 }

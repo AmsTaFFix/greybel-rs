@@ -1,5 +1,4 @@
 #version 300 es
-// TMP_SDF.shader's VertShader (TextMeshPro/Distance Field, no keywords).
 precision highp float;
 
 uniform mat4 u_projection;

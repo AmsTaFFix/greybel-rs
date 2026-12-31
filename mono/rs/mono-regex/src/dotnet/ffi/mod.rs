@@ -1,4 +1,3 @@
-//! C ABI for the Native AOT library (`mono/dotnet/mono-regex/src/Exports.cs`).
 #![allow(unsafe_code)]
 
 mod output;

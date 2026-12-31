@@ -1,0 +1,45 @@
+[package]
+name = "greyhack-game-watch"
+description = "Watches the Grey Hack session on one message-hook port for every client of the game-watch protocol, as a service of the Greybel daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+autotests = false
+
+[lib]
+doctest = false
+
+[dependencies]
+clap.workspace = true
+duplex-core.workspace = true
+duplex-provider.workspace = true
+duplex-transport.workspace = true
+duplex-channel.workspace = true
+duplex-client-driver-stream = { workspace = true, features = ["stdio"] }
+duplex-provider-driver-stream = { workspace = true, features = ["stdio"] }
+greybel-daemon-client.workspace = true
+greyhack-message-hook-client.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "net", "sync", "time"] }
+typecast-binary.workspace = true
+typecast-core.workspace = true
+typedef-core.workspace = true
+
+[dev-dependencies]
+duplex-client.workspace = true
+greybel-test-support = { workspace = true, features = ["message-hook"] }
+greyhack-message-hook-client = { workspace = true, features = ["provider"] }
+greyhack-test-support-client.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
+
+[features]
+game = ["greybel-test-support/game"]
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

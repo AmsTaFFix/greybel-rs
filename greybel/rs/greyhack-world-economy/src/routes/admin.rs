@@ -1,5 +1,3 @@
-//! Economy operations of the global `get_greybel_util()` program.
-
 use greyhack_world_programs::protocol::{
     AdminDeposit, AdminGrantCoins, AdminRemoveNetwork, AdminSetNetSpeed,
 };
@@ -63,7 +61,6 @@ pub(crate) fn register<
     );
 }
 
-/// Sets the `coin` balance for `wallet_user` and reports whether the wallet exists.
 async fn grant_coins(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     wallet_user: &str,

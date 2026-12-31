@@ -2,8 +2,7 @@ use greyhack_world_assets::NameList;
 
 use crate::Rng;
 
-enum_def! {
-    /// A person's gender (`Persona.Genero`).
+define_enum! {
     pub enum Gender {
         Female = 0,
         Male = 1,
@@ -11,23 +10,19 @@ enum_def! {
 }
 
 impl Gender {
-    /// Draws a gender with an even chance of each.
     pub fn pick(rng: &mut Rng) -> Self {
-        if rng.range(0, 1) == 0 {
+        if rng.draw_in_range(0, 1) == 0 {
             Self::Female
         } else {
             Self::Male
         }
     }
 
-    /// Selects a first name from the gender list, excluding the trailing empty entry.
-    pub fn first_name(self, rng: &mut Rng) -> String {
-        self.first_name_with_index(|length| rng.index(length))
+    pub fn draw_first_name(self, rng: &mut Rng) -> String {
+        self.select_first_name(|length| rng.draw_index(length))
     }
 
-    /// Selects a first name (`WordGenerator.GetNombre`) at the index `index` draws below the
-    /// number of names.
-    pub fn first_name_with_index(self, index: impl FnOnce(usize) -> usize) -> String {
+    pub fn select_first_name(self, index: impl FnOnce(usize) -> usize) -> String {
         let list = match self {
             Self::Female => NameList::FemaleNames,
             Self::Male => NameList::MaleNames,

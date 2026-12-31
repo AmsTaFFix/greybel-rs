@@ -1,4 +1,4 @@
-//! Core-owned `get_greybel_util()` operations for computers, credentials, and networks.
+//! Operations of Greybel's admin object, which `greybel:admin` exports (native `__get_internal_greybel`).
 
 use greyhack_world_programs::protocol::{
     AdminAddNetCard, AdminDisableNetwork, AdminLogin, AdminNetworks, AdminRegisterPassword,
@@ -30,7 +30,7 @@ pub(crate) fn register<
                 .module::<crate::CoreModule>()
                 .networks
                 .routers
-                .computer_at(&message.public_ip, &message.lan_ip)
+                .find_computer_at(&message.public_ip, &message.lan_ip)
                 .await?
             else {
                 return Ok(false);
@@ -63,7 +63,7 @@ pub(crate) fn register<
                 .module::<crate::CoreModule>()
                 .networks
                 .routers
-                .public_addresses()
+                .list_public_addresses()
                 .await?)
         },
     );
@@ -80,14 +80,13 @@ pub(crate) fn register<
     );
 }
 
-/// Opens a session for `user` on the addressed computer unless it is missing or already open.
 async fn login(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     public_ip: &str,
     lan_ip: &str,
     user: &str,
 ) -> super::Result<bool> {
-    let Some(id) = computer_at(world, public_ip, lan_ip).await? else {
+    let Some(id) = find_computer_at(world, public_ip, lan_ip).await? else {
         return Ok(false);
     };
 
@@ -99,7 +98,7 @@ async fn login(
         .await?)
 }
 
-pub(crate) async fn computer_at(
+pub(crate) async fn find_computer_at(
     world: &impl greyhack_world_router::WorldContext<Computer = crate::ComputerId>,
     public_ip: &str,
     lan_ip: &str,
@@ -108,6 +107,6 @@ pub(crate) async fn computer_at(
         .module::<crate::CoreModule>()
         .networks
         .routers
-        .computer_at(public_ip, lan_ip)
+        .find_computer_at(public_ip, lan_ip)
         .await?)
 }

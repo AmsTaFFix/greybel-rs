@@ -1,10 +1,7 @@
-//! Networks and their public addressing.
-
 use greyhack_world_storage::TableSet;
 
-pub(super) const GROUP: TableSet = TableSet::new(
-    "-- a network: what everything on it shares, the address it is reached at from outside and its owner
-CREATE TABLE IF NOT EXISTS networks (
+pub(super) const TABLES: TableSet = TableSet::new(
+    "CREATE TABLE IF NOT EXISTS networks (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     kind          INTEGER NOT NULL,
     public_ip     TEXT NOT NULL UNIQUE,
@@ -14,16 +11,15 @@ CREATE TABLE IF NOT EXISTS networks (
     contact_phone TEXT,
     map_x         REAL NOT NULL,
     map_y         REAL NOT NULL,
-    -- whether its LAN was generated as the game generates one, which its administrator restores it to
+    -- the administrator restores the LAN to this generated plan
     has_plan      INTEGER NOT NULL DEFAULT 0,
-    -- disabled for not having been paid for (`NetworkLan.disabledNetwork`)
+    -- disabled for nonpayment (`NetworkLan.disabledNetwork`)
     disabled      INTEGER NOT NULL DEFAULT 0,
-    -- the router's home-network marker (`RouterConfigOS.isHomeNetwork`)
+    -- `RouterConfigOS.isHomeNetwork`
     home          INTEGER NOT NULL DEFAULT 0,
-    -- its connection speed, one of the ISP's packs (`NetworkLan.netSpeed`)
+    -- index of an ISP speed pack (`NetworkLan.netSpeed`)
     net_speed     INTEGER NOT NULL DEFAULT 6,
-    -- the address its NPCs' starter mission mail names, set when a mission was placed in it
-    -- (`NetworkLan.missionCreated`; `Persona.GenerateMailStarterMission`)
+    -- address named in NPC starter mission mail (`NetworkLan.missionCreated`; `Persona.GenerateMailStarterMission`)
     mission_contact TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS networks_domain ON networks (domain) WHERE domain <> '';

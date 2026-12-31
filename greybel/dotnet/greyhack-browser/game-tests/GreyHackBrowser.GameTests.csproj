@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Patches the installed game's assemblies; they are loaded, not run. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <!-- The game's assemblies and the plugin's packages disagree on framework versions. -->
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.2" />
+    <PackageReference Include="HarmonyX" Version="2.16.1" />
+    <PackageReference Include="BepInEx.BaseLib" Version="5.4.20" />
+  </ItemGroup>
+
+  <!-- Not a project reference: the plugin's packages depend on its configuration, which restore doesn't see. -->
+  <PropertyGroup>
+    <PluginProject>$(GreybelDotnet)greyhack-browser/src</PluginProject>
+  </PropertyGroup>
+  <Target Name="BuildPlugin" BeforeTargets="ResolveAssemblyReferences">
+    <Exec Command="dotnet build &quot;$(PluginProject)&quot; --configuration Debug-BepInEx5 --nologo -v q" />
+  </Target>
+  <ItemGroup>
+    <Reference Include="GreyHackBrowser5">
+      <HintPath>$(PluginProject)/bin/Debug-BepInEx5/BepInEx5/netstandard2.1/GreyHackBrowser5.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(GreyHackManagedPath)/Assembly-CSharp.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(GreyHackManagedPath)/UnityEngine.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(GreyHackManagedPath)/UnityEngine.CoreModule.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

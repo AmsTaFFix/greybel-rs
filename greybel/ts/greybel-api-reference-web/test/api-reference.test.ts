@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import { NPM_CDN } from 'greybel-endpoints';
 import { describe, expect, it } from 'vitest';
 
 import { MERMAID_URL } from '../src/components/diagram.js';
@@ -11,7 +12,7 @@ describe('the API reference', () => {
     const reference = await ReferencePage.open();
     const page = reference.page;
 
-    const sections = await page.locator('section.section h2').count();
+    const sections = await page.locator('#panel-api section.section h2').count();
     const entries = await page.locator('#panel-api nav.contents > ul > li').count();
 
     expect(sections).toBeGreaterThan(25);
@@ -58,15 +59,13 @@ describe('the API reference', () => {
   it('should hide a type whose members all have an excluded tag', async () => {
     const reference = await ReferencePage.open();
     const page = reference.page;
-    const admin = reference.getSection('admin');
-    const contentsEntry = page.locator('#panel-api nav.contents > ul > li', { hasText: /^adminComputer/ });
+    const general = reference.getSection('general');
 
-    expect(await admin.isVisible()).toBe(true);
-    await page.locator('.tag-filter button', { hasText: /^greybel$/ }).click();
+    expect(await general.isVisible()).toBe(true);
+    expect(await page.locator('.tag-filter button', { hasText: /^greybel$/ }).count()).toBe(0);
+    await page.locator('.tag-filter button', { hasText: /^function$/ }).click();
 
-    await expect.poll(() => admin.isVisible()).toBe(false);
-    expect(await reference.getSection('adminNetwork').isVisible()).toBe(false);
-    expect(await contentsEntry.isVisible()).toBe(false);
+    await expect.poll(() => general.isVisible()).toBe(false);
     expect(await reference.getSection('shell').isVisible()).toBe(true);
   });
 
@@ -117,7 +116,7 @@ describe('the API reference', () => {
   it("should colour examples like Grey Hack's code editor", async () => {
     const reference = await ReferencePage.open();
     const example = reference.getMember('shell', 'host_computer').locator('pre.example');
-    const colorOf = (selector: string) =>
+    const getColor = (selector: string) =>
       example
         .locator(selector)
         .first()
@@ -129,11 +128,11 @@ describe('the API reference', () => {
       'print',
       'public_ip'
     ]);
-    expect(await colorOf('.token.library')).toBe('rgb(66, 200, 239)');
-    expect(await colorOf('.token.library a')).toBe('rgb(66, 200, 239)');
-    expect(await colorOf('.token.name')).toBe('rgb(255, 255, 255)');
-    expect(await colorOf('.token.string')).toBe('rgb(218, 219, 105)');
-    expect(await colorOf('.token.paren-1')).toBe('rgb(115, 164, 231)');
+    expect(await getColor('.token.library')).toBe('rgb(66, 200, 239)');
+    expect(await getColor('.token.library a')).toBe('rgb(66, 200, 239)');
+    expect(await getColor('.token.name')).toBe('rgb(255, 255, 255)');
+    expect(await getColor('.token.string')).toBe('rgb(218, 219, 105)');
+    expect(await getColor('.token.paren-1')).toBe('rgb(115, 164, 231)');
     expect(await example.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(4, 7, 25)');
   });
 
@@ -178,31 +177,31 @@ describe('the API reference', () => {
     const viewport = page.locator('#panel-guide .diagram');
     const svg = viewport.locator('svg');
     const zoom = page.locator('#panel-guide .diagram-tools .zoom');
-    const width = () => svg.evaluate((element) => element.getBoundingClientRect().width);
-    const percent = async () => Number((await zoom.textContent())!.replace('%', ''));
+    const getWidth = () => svg.evaluate((element) => element.getBoundingClientRect().width);
+    const getZoomPercent = async () => Number((await zoom.textContent())!.replace('%', ''));
 
-    await svg.waitFor();
     await viewport.scrollIntoViewIfNeeded();
+    await svg.waitFor();
 
-    const fitted = await percent();
+    const fittedPercent = await getZoomPercent();
 
-    expect(fitted).toBeLessThan(100);
-    expect(Math.abs((await width()) - (await viewport.evaluate((element) => element.clientWidth)))).toBeLessThan(2);
+    expect(fittedPercent).toBeLessThan(100);
+    expect(Math.abs((await getWidth()) - (await viewport.evaluate((element) => element.clientWidth)))).toBeLessThan(2);
 
     await page.locator('#panel-guide .diagram-tools button[aria-label="Zoom in"]').click();
-    expect(await percent()).toBe(Math.round(fitted * 1.25));
+    expect(await getZoomPercent()).toBe(Math.round(fittedPercent * 1.25));
 
     await page.locator('#panel-guide .diagram-tools button', { hasText: /^100%$/ }).click();
     expect(await zoom.textContent()).toBe('100%');
 
-    const natural = await width();
+    const naturalWidth = await getWidth();
     const box = (await viewport.boundingBox())!;
 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.keyboard.down('Control');
     await page.mouse.wheel(0, 300);
     await page.keyboard.up('Control');
-    await expect.poll(width).toBeLessThan(natural);
+    await expect.poll(getWidth).toBeLessThan(naturalWidth);
 
     await page.locator('#panel-guide .diagram-tools button', { hasText: /^100%$/ }).click();
     await viewport.evaluate((element) => element.scrollTo(0, 0));
@@ -220,17 +219,25 @@ describe('the API reference', () => {
       version: string;
     };
 
-    expect(MERMAID_URL).toBe(`https://cdn.jsdelivr.net/npm/mermaid@${version}/dist/mermaid.esm.min.mjs`);
+    expect(MERMAID_URL).toBe(`${NPM_CDN}/npm/mermaid@${version}/dist/mermaid.esm.min.mjs`);
   });
 
-  it('should draw the flow of overflow from its Mermaid block', async () => {
+  it('should draw the flow of overflow from its Mermaid block once it scrolls into view', async () => {
     const reference = await ReferencePage.open();
     const page = reference.page;
+    const mermaidRequests: string[] = [];
 
+    page.on('request', (request) => {
+      if (!request.url().includes('/npm/mermaid@')) return;
+      mermaidRequests.push(request.url());
+    });
     await reference.openGuide();
+    await page.waitForTimeout(500);
+    expect(mermaidRequests).toEqual([]);
 
     const diagram = page.locator('#panel-guide .diagram svg');
 
+    await page.locator('#panel-guide .diagram').scrollIntoViewIfNeeded();
     await diagram.waitFor();
     expect(await diagram.locator('.node').count()).toBeGreaterThan(50);
     expect(await diagram.textContent()).toContain('Exploit failed. Vulnerability not found.');
@@ -245,7 +252,7 @@ describe('the API reference', () => {
 
     const chapters = page.locator('#panel-guide nav.contents > ul > li');
 
-    await expect.poll(() => chapters.count()).toBe(15);
+    await expect.poll(() => chapters.count()).toBe(18);
     expect(await chapters.first().locator('a.entry').textContent()).toBe('Syntax');
     expect(await chapters.nth(1).locator('ul a').allTextContents()).toEqual([
       'Numbers',
@@ -257,10 +264,20 @@ describe('the API reference', () => {
       'Functions'
     ]);
 
-    expect(await chapters.nth(10).locator('a.entry').textContent()).toBe('Syntax features');
-    expect(await chapters.nth(10).locator('ul a').allTextContents()).toContain('Classes');
-    expect(await chapters.nth(11).locator('a.entry').textContent()).toBe('Documentation comments');
-    expect(await chapters.nth(13).locator('a.entry').textContent()).toBe('Exploits');
+    expect(await chapters.nth(10).locator('a.entry').textContent()).toBe('Terminal extension');
+    expect(await chapters.nth(11).locator('a.entry').textContent()).toBe('Greybel libraries');
+    expect(await chapters.nth(12).locator('a.entry').textContent()).toBe('Syntax features');
+    expect(await chapters.nth(12).locator('ul a').allTextContents()).toContain('Classes');
+    expect(await chapters.nth(13).locator('a.entry').textContent()).toBe('Documentation comments');
+    expect(await chapters.nth(15).locator('a.entry').textContent()).toBe('Script windows');
+    expect(await chapters.nth(15).locator('ul a').allTextContents()).toEqual([
+      'Windows and widgets',
+      'Events',
+      'Rules',
+      'In Greybel',
+      'Examples'
+    ]);
+    expect(await chapters.nth(16).locator('a.entry').textContent()).toBe('Exploits');
 
     const lists = page.locator('#guide-values-lists');
 
@@ -330,6 +347,20 @@ describe('the API reference', () => {
     expect((await classes.boundingBox())!.y).toBeLessThan(200);
   });
 
+  it('should scroll to the part of another chapter a chapter links to', async () => {
+    const reference = await ReferencePage.open();
+    const limits = reference.page.locator('#guide-greybel-libraries-limits');
+
+    await reference.openGuide();
+    await reference
+      .getChapter('Terminal extension')
+      .locator('.description a', { hasText: /^Limits$/ })
+      .click();
+
+    await expect.poll(async () => (await limits.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
+    expect((await limits.boundingBox())!.y).toBeLessThan(200);
+  });
+
   it('should open the tab a link leads to', async () => {
     const reference = await ReferencePage.open();
     const page = reference.page;
@@ -347,7 +378,6 @@ describe('the API reference', () => {
     expect(await page.locator('.tab[aria-selected="true"]').textContent()).toBe('API reference');
     expect((await range.boundingBox())!.y).toBeLessThan(200);
 
-    // No description of the API links to the guide yet: the guide's sidebar, hidden with its tab, has such links.
     await page.locator('#panel-guide nav.contents a.entry', { hasText: /^Values$/ }).evaluate((link) => {
       (link as HTMLAnchorElement).click();
     });
@@ -356,7 +386,7 @@ describe('the API reference', () => {
     expect(await page.locator('.tab[aria-selected="true"]').textContent()).toBe('Guide');
   });
 
-  it('should keep where each tab was scrolled to', async () => {
+  it('should retain where each tab was scrolled to', async () => {
     const reference = await ReferencePage.open();
     const page = reference.page;
 
@@ -435,5 +465,80 @@ describe('the API reference', () => {
     expect(await search.inputValue()).toBe('');
     expect(await clear.count()).toBe(0);
     await expect.poll(() => reference.getSection('general').isVisible()).toBe(true);
+  });
+  it('should show each Greybel library module with its functions and types in its own tab', async () => {
+    const reference = await ReferencePage.open();
+    const page = reference.page;
+    const scene = reference.getSection('greybel:scene');
+
+    expect(await scene.isVisible()).toBe(false);
+    expect(await page.locator('#panel-api section.section', { hasText: /^admin/ }).count()).toBe(0);
+
+    await reference.openLibraries();
+
+    expect(await page.locator('.tab[aria-selected="true"]').textContent()).toBe('Greybel libraries');
+    expect(await scene.isVisible()).toBe(true);
+    expect(await scene.locator('.example').first().textContent()).toContain('#import scene from "greybel:scene"');
+    expect(await reference.getMember('Image', 'columns').locator('h3').textContent()).toBe(
+      'columns(source: Image, columns: list<ImageColumn>): null'
+    );
+    expect(await reference.getSection('ImageColumn').locator('h2').textContent()).toBe(
+      'ImageColumn = [number, number, number, number, number, number, number]'
+    );
+    expect(await reference.getMember('TerminalSize', 'width').locator('.description').textContent()).toBe('Pixels.');
+    expect(await reference.getSection('greybel:admin').locator('.exports').textContent()).toBe('Exports admin or null');
+    expect(await reference.getSection('admin').isVisible()).toBe(true);
+    expect(await page.locator('#panel-libraries section.section h2', { hasText: /codec/ }).count()).toBe(0);
+    expect(await page.locator('#panel-libraries nav.contents > ul > li > a.entry').allTextContents()).toEqual([
+      'greybel:admin',
+      'greybel:scene',
+      'greybel:terminal',
+      'greybel:util'
+    ]);
+  });
+
+  it('should link the types and members that a library description names', async () => {
+    const reference = await ReferencePage.open();
+    const imageColumn = reference.getSection('ImageColumn');
+    const columns = reference.getMember('Image', 'columns');
+
+    await reference.openLibraries();
+
+    expect(await columns.locator('.description a').allTextContents()).toEqual(['ImageColumn']);
+
+    await columns.locator('.description a', { hasText: /^ImageColumn$/ }).click();
+
+    await expect.poll(async () => (await imageColumn.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
+    expect((await imageColumn.boundingBox())!.y).toBeLessThan(200);
+  });
+
+  it('should search the API and the libraries with one search', async () => {
+    const reference = await ReferencePage.open();
+    const page = reference.page;
+
+    await page.locator('input[aria-label="Search the API"]').fill('scene.Image.blit');
+    await reference.openLibraries();
+
+    expect(await page.locator('input[aria-label="Search the libraries"]').inputValue()).toBe('scene.Image.blit');
+    await expect.poll(() => page.locator('#panel-libraries article.member:visible').count()).toBe(1);
+    expect(await reference.getMember('Image', 'blit').isVisible()).toBe(true);
+    expect(await reference.getSection('greybel:terminal').isVisible()).toBe(false);
+  });
+
+  it('should open the libraries tab for a guide link to a library function', async () => {
+    const reference = await ReferencePage.open();
+    const page = reference.page;
+    const columns = reference.getMember('Image', 'columns');
+
+    await reference.openGuide();
+    await reference
+      .getChapter('Greybel libraries')
+      .locator('.description a', { hasText: /^columns$/ })
+      .first()
+      .click();
+
+    await expect.poll(() => columns.isVisible()).toBe(true);
+    expect(await page.locator('.tab[aria-selected="true"]').textContent()).toBe('Greybel libraries');
+    expect((await columns.boundingBox())!.y).toBeLessThan(200);
   });
 });

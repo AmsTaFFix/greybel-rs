@@ -1,17 +1,11 @@
-//! Data types of computers and networks with entity-local methods, and the IDs every domain uses.
-//! Cross-entity behavior lives in [`crate::systems`].
-
-/// Numeric entity ID representation for protocols and external callers.
 macro_rules! id_numbers {
     ($($id:ident),*) => {$(
         impl $id {
-            /// Converts `number` to a typed entity ID.
             #[must_use]
             pub const fn new(number: u32) -> Self {
                 Self(number)
             }
 
-            /// Converts a typed ID to its numeric representation.
             #[must_use]
             pub const fn number(self) -> u32 {
                 self.0
@@ -44,7 +38,6 @@ pub use network::{Network, NetworkId};
 pub use person::{Person, PersonId};
 pub use trace_kind::TraceKind;
 
-/// Coin ID, which the mining work of the world refers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CoinId(pub u32);
 

@@ -1,6 +1,6 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::coin_id;
+use super::find_coin_id;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::CoinSetAddress;
@@ -14,7 +14,7 @@ pub fn set_address(
     let Some(address) = address.as_str() else {
         return Ok(NativeOutput::ready(Value::Null));
     };
-    let Some(id) = coin_id(vm, this) else {
+    let Some(id) = find_coin_id(vm, this) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = CoinSetAddress {

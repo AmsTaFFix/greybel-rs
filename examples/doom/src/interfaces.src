@@ -1,0 +1,65 @@
+// What actors, weapons and pickups see of the game and of the player. They
+// can't import game.src or player.src, which import them, so they use these
+// types, which the classes Game and Player implement.
+
+#include type "map.src"
+
+type World extends map
+	map: GameMap
+	player: PlayerState
+	skill: number
+	turn_speed: number
+	leveltime: number
+	last_id: number
+	// 1 in a tic when the player fired, which wakes monsters within earshot
+	noise: number
+	kills: number
+	is_finished: number
+	movers: list<map>
+	switches: list<map>
+	line_changes: map<number, Line>
+	light_changes: map<number, Sector>
+	add(actor: map)
+	relink(actor: map)
+	spawn_thing(type: number, x: number, y: number, angle: number, is_deaf?: number): map|null
+	blocking_actor(actor: map, x: number, y: number): map|null
+	sector_moved(sector: Sector): number
+	line_attack(shooter: map, angle: number, range: number, damage: number)
+	melee_attack(shooter: map, damage: number)
+	splash_damage(source: map, owner: map|null, damage: number)
+	open_doors_near(monster: map)
+	use_line(player: PlayerState)
+	cross_lines(player: PlayerState, x0: number, y0: number)
+	touch_pickups(player: PlayerState)
+	tic(command: map)
+end type
+
+type PlayerState extends map
+	game: World
+	x: number
+	y: number
+	z: number
+	angle: number
+	health: number
+	armor: number
+	armor_class: number
+	ammo: list<number>
+	max_ammo: list<number>
+	keys: list<string>
+	berserk: number
+	weapons: map<string, map>
+	weapon: map
+	next_weapon: map|null
+	is_fire_active: number
+	refire: number
+	bob: number
+	damage_count: number
+	bonus_count: number
+	attacker: map|null
+	show_message(text: string)
+	give_ammo(kind: number, amount: number): number
+	select_weapon(name: string)
+	raise_next_weapon()
+	switch_from_empty_weapon()
+	get_weapon_slots(): map
+end type

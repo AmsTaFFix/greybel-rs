@@ -121,7 +121,7 @@ impl<'a> Builder<'a> {
         let ident = &self.input.ident;
         let (impl_generics, ty_generics, where_clause) = &self.input.generics.split_for_impl();
         let children = &self.tagged_fields.children;
-        let collect = self.generate_children_collector();
+        let children_collector = self.generate_children_collector();
         let (as_block, block_impl) = self.generate_block_body();
         let (as_scope, scope_impl) = self.generate_scope_body();
 
@@ -129,7 +129,7 @@ impl<'a> Builder<'a> {
             impl #impl_generics #ast::NodeFieldContainer for #ident #ty_generics #where_clause {
                 fn children(&self, lists: &#ast::NodeListStorage) -> ::std::vec::Vec<#ast::NodeId> {
                     let _ = lists;
-                    #collect
+                    #children_collector
                 }
 
                 fn map_children(
@@ -139,7 +139,7 @@ impl<'a> Builder<'a> {
                     #( #ast::ChildField::map(&mut self.#children, _f); )*
                 }
 
-                fn for_each_child(
+                fn visit_children(
                     &self,
                     _lists: &#ast::NodeListStorage,
                     _f: &mut impl ::std::ops::FnMut(#ast::NodeId),

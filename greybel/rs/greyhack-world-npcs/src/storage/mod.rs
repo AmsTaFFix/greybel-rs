@@ -1,5 +1,3 @@
-//! NPC repositories and the tables they own.
-
 mod mail;
 mod network_admins;
 mod npcs;

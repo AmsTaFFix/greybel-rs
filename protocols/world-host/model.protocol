@@ -1,0 +1,25 @@
+use core 2.0;
+
+/// Runtimes reach the world through the `greyhack-world` protocol on the same connection.
+protocol WorldHost = "greyhack-world-host" {
+    ack HostInfo;
+
+    provider Host {
+        /// Closes every world connection, interrupting their programs.
+        message Reset {} -> Result<HostInfo, ResetFailure>
+    }
+
+    client Admin {}
+}
+
+struct HostInfo {
+    seed: string,
+}
+
+union ResetFailure {
+    /// The world is stored in a database, which a reset would overwrite.
+    Persistent,
+    Generation {
+        message: string,
+    },
+}

@@ -1,7 +1,7 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::check_password;
 
-use super::computer_with_strings;
+use super::find_computer_with_strings;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, refuse, respond, server};
 use crate::protocol::ComputerChangePassword;
@@ -14,7 +14,7 @@ pub fn change_password(
     password: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
     let Some((access, user, password)) =
-        computer_with_strings(vm, this, "change_password", user, password)
+        find_computer_with_strings(vm, this, "change_password", user, password)
     else {
         return Ok(NativeOutput::ready(Value::Null));
     };
@@ -37,6 +37,6 @@ pub fn change_password(
     Ok(respond(
         vm,
         server(vm)?.send_computer_change_password(&message),
-        |_, outcome| outcome.response("change_password"),
+        |_, outcome| outcome.into_value("change_password"),
     ))
 }

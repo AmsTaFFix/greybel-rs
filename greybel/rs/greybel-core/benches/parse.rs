@@ -1,5 +1,3 @@
-//! Lexing and parsing throughput on the MIT-licensed MiniScript corpus in `greybel/benches/corpus`.
-
 use std::hint::black_box;
 use std::path::Path;
 
@@ -16,7 +14,7 @@ const CORPUS: &[&str] = &[
     "acey-deucey.ms",
 ];
 
-fn corpus() -> Vec<(&'static str, String)> {
+fn load_corpus() -> Vec<(&'static str, String)> {
     let dir = Path::new(env!("BENCH_CORPUS"));
 
     CORPUS
@@ -30,12 +28,12 @@ fn corpus() -> Vec<(&'static str, String)> {
 }
 
 fn bench(c: &mut Criterion) {
-    let files = corpus();
-    let total: usize = files.iter().map(|(_, source)| source.len()).sum();
+    let files = load_corpus();
+    let total_bytes: usize = files.iter().map(|(_, source)| source.len()).sum();
 
     let mut group = c.benchmark_group("corpus");
 
-    group.throughput(Throughput::Bytes(total as u64));
+    group.throughput(Throughput::Bytes(total_bytes as u64));
     group.bench_function("lex", |b| {
         b.iter(|| {
             for (_, source) in &files {

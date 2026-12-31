@@ -2,16 +2,16 @@ use greybel_core::{Span, TextSpan};
 
 use super::super::*;
 
-pub fn string() -> Literal {
+pub fn create_string_literal() -> Literal {
     Literal {
         value: LiteralValue::String(TextSpan::new(Span::new(1, 5))),
-        negated: false,
+        has_negation: false,
     }
 }
 
-pub fn number() -> Literal {
+pub fn create_number_literal() -> Literal {
     Literal {
         value: LiteralValue::Number(12.0),
-        negated: false,
+        has_negation: false,
     }
 }

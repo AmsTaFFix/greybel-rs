@@ -1,5 +1,3 @@
-//! Core services: computers and their files, and networks.
-
 pub mod computer;
 mod module;
 pub mod network;
@@ -12,7 +10,7 @@ pub use computer::filesystem::lookup::FileLookup;
 pub use computer::filesystem::permissions::FilePermissionService;
 pub use computer::filesystem::script::ScriptFileService;
 pub use computer::filesystem::sizes::FileSizeService;
-pub use computer::hardware::Hardware;
+pub use computer::hardware::HardwareService;
 pub use computer::logs::LogService;
 pub use computer::net_cards::NetCardService;
 pub use computer::processes::ProcessService;

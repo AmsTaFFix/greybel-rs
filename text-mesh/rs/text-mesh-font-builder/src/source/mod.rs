@@ -6,7 +6,7 @@ use std::fmt;
 
 use literal::Literal;
 
-/// Value written as the Rust expression that rebuilds it, with tables borrowed so a generated file can be a `static` initializer.
+/// Tables are borrowed so a generated file can be a `static` initializer.
 #[derive(Debug, Clone, Copy)]
 pub struct RustSource<'a, T> {
     value: &'a T,
@@ -30,31 +30,35 @@ impl<'a, T> RustSource<'a, T> {
         writeln!(f, "{path} {{")
     }
 
-    fn field(
+    fn write_field(
         &self,
         f: &mut fmt::Formatter<'_>,
         name: &str,
         value: impl fmt::Display,
     ) -> fmt::Result {
-        writeln!(f, "{}{name}: {value},", Self::pad(self.indent + 1))
+        writeln!(
+            f,
+            "{}{name}: {value},",
+            Self::format_indent(self.indent + 1)
+        )
     }
 
     fn close(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}}}", Self::pad(self.indent))
+        write!(f, "{}}}", Self::format_indent(self.indent))
     }
 
-    fn slice<U>(&self, f: &mut fmt::Formatter<'_>, name: &str, items: &'a [U]) -> fmt::Result
+    fn write_slice<U>(&self, f: &mut fmt::Formatter<'_>, name: &str, items: &'a [U]) -> fmt::Result
     where
         RustSource<'a, U>: fmt::Display,
     {
         if items.is_empty() {
-            return self.field(f, name, "::std::borrow::Cow::Borrowed(&[])");
+            return self.write_field(f, name, "::std::borrow::Cow::Borrowed(&[])");
         }
 
         writeln!(
             f,
             "{}{name}: ::std::borrow::Cow::Borrowed(&[",
-            Self::pad(self.indent + 1)
+            Self::format_indent(self.indent + 1)
         )?;
         for item in items {
             let item = RustSource {
@@ -62,13 +66,13 @@ impl<'a, T> RustSource<'a, T> {
                 indent: self.indent + 2,
             };
 
-            writeln!(f, "{}{item},", Self::pad(self.indent + 2))?;
+            writeln!(f, "{}{item},", Self::format_indent(self.indent + 2))?;
         }
 
-        writeln!(f, "{}]),", Self::pad(self.indent + 1))
+        writeln!(f, "{}]),", Self::format_indent(self.indent + 1))
     }
 
-    fn pad(indent: usize) -> String {
+    fn format_indent(indent: usize) -> String {
         "    ".repeat(indent)
     }
 }
@@ -81,6 +85,6 @@ impl fmt::Display for RustSource<'_, usize> {
 
 impl fmt::Display for RustSource<'_, f32> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", Literal::float(*self.value))
+        write!(f, "{}", Literal::from_float(*self.value))
     }
 }

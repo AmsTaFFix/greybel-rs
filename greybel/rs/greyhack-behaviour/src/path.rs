@@ -1,17 +1,11 @@
-//! Path helpers (`Util.Path`), including root-relative paths without a leading slash.
-
 use std::borrow::Cow;
 
 pub const SEPARATOR: char = '/';
 pub const ROOT: &str = "/";
-/// Maximum path length accepted by `get_abs_path`, in string positions.
 pub const MAX_PATH: usize = 1024;
-/// Maximum explicit base-path length accepted by `get_abs_path`, in string positions.
 pub const MAX_BASE_PATH: usize = 64;
 const MAX_FOLDERS: usize = 16;
 
-/// Normalizes `path` to one leading slash with no trailing or duplicate separators. Returns a borrow
-/// when already normalized; empty and all-separator paths become `/`.
 #[must_use]
 pub fn normalize(path: &str) -> Cow<'_, str> {
     if path == ROOT || (path.starts_with('/') && !path.ends_with('/') && !path[1..].contains("//"))
@@ -31,7 +25,6 @@ pub fn normalize(path: &str) -> Cow<'_, str> {
     }
 }
 
-/// Splits path segments like `SplitPath`; `/` returns `["/"]`, and empty input returns `None`.
 #[must_use]
 pub fn split(path: &str) -> Option<Vec<&str>> {
     if path.is_empty() {
@@ -52,10 +45,8 @@ pub fn split(path: &str) -> Option<Vec<&str>> {
     Some(path.split(SEPARATOR).collect())
 }
 
-/// Returns each segment of `path` with the path from the root through it, so `/a/b` gives `a` with
-/// `/a` and `b` with `/a/b`. Gives nothing for an empty path.
 #[must_use]
-pub fn steps(path: &str) -> Vec<(&str, String)> {
+pub fn collect_steps(path: &str) -> Vec<(&str, String)> {
     let mut full = String::new();
 
     split(path)
@@ -70,7 +61,6 @@ pub fn steps(path: &str) -> Vec<(&str, String)> {
         .collect()
 }
 
-/// Extracts the final segment with `GetFileName` semantics.
 #[must_use]
 pub fn file_name(path: &str) -> &str {
     split(path)
@@ -78,8 +68,6 @@ pub fn file_name(path: &str) -> &str {
         .unwrap_or("")
 }
 
-/// Removes the final segment with `GetPathNoFile` semantics. Root files return `/`; a single segment
-/// remains unchanged.
 #[must_use]
 pub fn parent(path: &str) -> &str {
     let name = file_name(path);
@@ -96,19 +84,16 @@ pub fn parent(path: &str) -> &str {
     }
 }
 
-/// Checks whether a path exceeds the 16-separator `ReachedMaxFolders` limit.
 #[must_use]
 pub fn has_too_many_folders(path: &str) -> bool {
     path.matches(SEPARATOR).count() > MAX_FOLDERS
 }
 
-/// Joins `parent` and `name` with `/` and collapses doubled separators like Grey Hack.
 #[must_use]
 pub fn join(parent: &str, name: &str) -> String {
     format!("{parent}/{name}").replace("//", "/")
 }
 
-/// Returns absolute `path` unchanged; otherwise joins `path` to `current`.
 #[must_use]
 pub fn resolve(path: &str, current: &str) -> String {
     if path.starts_with(SEPARATOR) {
@@ -118,7 +103,6 @@ pub fn resolve(path: &str, current: &str) -> String {
     }
 }
 
-/// Checks for a nonempty filename other than `.` using only `[a-zA-Z0-9_.-]`.
 #[must_use]
 pub fn is_valid_name(name: &str) -> bool {
     !name.is_empty()
@@ -128,7 +112,6 @@ pub fn is_valid_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
-/// Checks for a nonempty path without `//` using only `[a-zA-Z0-9-_/.]`.
 #[must_use]
 pub fn is_valid(path: &str) -> bool {
     !path.is_empty()
@@ -138,14 +121,11 @@ pub fn is_valid(path: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-' | '/'))
 }
 
-/// Checks for nonempty text containing only `[a-zA-Z0-9]`.
 #[must_use]
 pub fn is_alphanumeric(text: &str) -> bool {
     !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
-/// Removes the final source extension to name the binary built from `name`; `foo` and `.src` have
-/// none (`ShellIntrinsics.build`).
 #[must_use]
 pub fn binary_name(name: &str) -> Option<&str> {
     match name.rfind('.') {
@@ -154,7 +134,6 @@ pub fn binary_name(name: &str) -> Option<&str> {
     }
 }
 
-/// Returns `user`'s home directory.
 #[must_use]
 pub fn home(user: &str) -> String {
     if user == crate::ROOT_USER {
@@ -164,10 +143,8 @@ pub fn home(user: &str) -> String {
     }
 }
 
-/// Resolves `~`, `.`, and `..` against `current` with `PlayerUtils.GetAbsolutePath` semantics. Only the
-/// root path retains a trailing separator.
 #[must_use]
-pub fn absolute(path: &str, current: &str, user: &str) -> String {
+pub fn resolve_absolute(path: &str, current: &str, user: &str) -> String {
     let home = home(user);
     let mut text = if path == "~" {
         home
@@ -201,7 +178,6 @@ pub fn absolute(path: &str, current: &str, user: &str) -> String {
     }
 }
 
-/// Applies `GetConstructedPath` segment rules: `..` pops the previous segment and `.` is ignored.
 fn resolve_parents(path: &str) -> String {
     let mut segments: Vec<&str> = Vec::new();
 

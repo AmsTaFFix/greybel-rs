@@ -1,0 +1,126 @@
+# 1.0
+
++ core core
++ protocol protocol
++ protocol settings protocol
++ peer provider
++ peer client
++ union Environment
++ union LaunchFailure
++ union Exit
++ enum StopReason
++ enum StepMode
++ enum InspectionFailure
++ union EvaluationFailure
++ struct SourceLocation
++ struct SourceBreakpoint
++ struct Breakpoint
++ struct StackFrame
++ struct Scope
++ struct Variable
++ struct Evaluation
++ enum RunUser
++ enum MultilineStringStyle
+
+# 1.1
+
++ field provider.Launch.profile
++ field provider.Launch.game_capture
++ field provider.Launch.pausable
++ field provider.Launch.gui_reads
++ field provider.Launch.assets
++ field provider.Launch.terminal_size
++ field provider.Launch.features
++ field provider.Launch.pack
++ field provider.Launch.streaming
++ field provider.Launch.key_release_delay
++ message provider.ResizeTerminal
++ message settings provider.ResizeTerminal
++ field provider.ResizeTerminal.size
++ message provider.CaptureGameTerminal
++ message settings provider.CaptureGameTerminal
++ field provider.CaptureGameTerminal.width
++ field provider.CaptureGameTerminal.height
++ field client.LogMessage.pack_module
++ message client.HookVersionNotice
++ message settings client.HookVersionNotice
++ field client.HookVersionNotice.version
++ field client.HookVersionNotice.target_version
++ message client.ProfileReport
++ message settings client.ProfileReport
++ field client.ProfileReport.functions
++ field client.ProfileReport.lines
++ message client.BreakpointResolution
++ message settings client.BreakpointResolution
++ field client.BreakpointResolution.uri
++ field client.BreakpointResolution.breakpoints
++ message client.GameWindowCover
++ message settings client.GameWindowCover
++ field client.GameWindowCover.covered_microseconds
++ field client.GameWindowCover.run_microseconds
++ message client.BreakpointReport
++ message settings client.BreakpointReport
++ field client.BreakpointReport.uri
++ field client.BreakpointReport.breakpoints
++ const PROFILE_FUNCTIONS
++ const PROFILE_LINES
++ struct TerminalArea
++ field TerminalArea.width
++ field TerminalArea.height
++ struct GameCapture
++ field GameCapture.width
++ field GameCapture.height
++ field GameCapture.frames
++ struct GameImage
++ field GameImage.png
++ union GameCaptureFailure
++ variant GameCaptureFailure.Unavailable
++ field GameCaptureFailure.Unavailable.message
++ struct FunctionProfile
++ field FunctionProfile.name
++ field FunctionProfile.location
++ field FunctionProfile.calls
++ field FunctionProfile.total_microseconds
++ field FunctionProfile.self_microseconds
++ field FunctionProfile.wait_microseconds
++ field FunctionProfile.last_call_microseconds
++ field FunctionProfile.after_first_output
++ struct CallMeasurement
++ field CallMeasurement.calls
++ field CallMeasurement.total_microseconds
++ field CallMeasurement.self_microseconds
++ field CallMeasurement.wait_microseconds
++ struct AssetSettings
++ field AssetSettings.files
++ field AssetSettings.exclude
++ field AssetSettings.ingame_folder
++ field AssetSettings.bundle_module
++ struct PackSettings
++ field PackSettings.ingame_folder
++ field PackSettings.entries
++ struct PackEntry
++ field PackEntry.files
++ field PackEntry.palette
++ field PackEntry.output
++ field PackEntry.module
++ field PackEntry.level
++ struct PackModuleDifference
++ field PackModuleDifference.path
++ field PackModuleDifference.content_hash
++ struct LineProfile
++ field LineProfile.uri
++ field LineProfile.line
++ field LineProfile.hits
++ field LineProfile.self_microseconds
++ field Breakpoint.request_line
++ struct BreakpointCount
++ field BreakpointCount.request_line
++ field BreakpointCount.reach_count
++ field BreakpointCount.hit_count
++ enum Feature
++ member Feature.TerminalExtension
++ enum StreamingMode
++ member StreamingMode.Ip
++ member StreamingMode.Url
++ member StreamingMode.Email
++ member StreamingMode.Bank

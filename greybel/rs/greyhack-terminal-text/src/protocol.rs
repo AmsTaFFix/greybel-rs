@@ -1,11 +1,8 @@
-//! Provider-side renderer bindings for the terminal-text protocol.
-
-duplex_core::include_protocol!("$PROTOCOLS/terminal-text", major = 1, role = provider);
-
 use text_mesh_core::LineSplitRule;
 
+pub use crate::bindings::terminal_text_provider::*;
+
 impl LineLimits {
-    /// The split_rule these limits describe.
     #[must_use]
     pub fn split_rule(&self) -> LineSplitRule {
         LineSplitRule::Limits(text_mesh_core::LineLimits::new(

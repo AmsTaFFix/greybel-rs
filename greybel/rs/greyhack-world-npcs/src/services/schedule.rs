@@ -1,14 +1,11 @@
-//! NPC logins and schedules: forced logins, lateness, and work hours.
-
 use greyhack_behaviour::{FORCED_LOGIN_SECONDS, NpcSchedule};
 use greyhack_world_core::{ComputerId, PersonId, Result};
 
-use crate::{NetworkRestore, Npc, NpcLoginCapture, NpcSwitch};
+use crate::{NetworkRestoration, Npc, NpcLoginCapture, NpcSwitch};
 
-/// Methods of [`World`] for npcs schedule.
 impl ScheduleService {
-    pub async fn set_npc_login(&self, npc: PersonId, logged: bool) -> Result<()> {
-        self.npcs.npcs.set_npc_online(npc, logged).await
+    pub async fn set_npc_login(&self, npc: PersonId, online: bool) -> Result<()> {
+        self.npcs.npcs.set_npc_online(npc, online).await
     }
 
     pub async fn set_npc_forced_login(&self, npc: PersonId, until: Option<u64>) -> Result<()> {
@@ -23,9 +20,12 @@ impl ScheduleService {
             .await
     }
 
-    /// Applies social engineering: records the exposed login, then forces an offline NPC online
-    /// (`Persona.ProcesaIngenieraSocial`).
-    pub async fn npc_social_login(&self, computer: ComputerId, user: &str) -> Result<()> {
+    /// Grey Hack `Persona.ProcesaIngenieraSocial`.
+    pub async fn process_social_engineering_attempt(
+        &self,
+        computer: ComputerId,
+        user: &str,
+    ) -> Result<()> {
         let npc = self.npcs.npc_on_computer(computer, user).await?;
 
         if npc
@@ -45,7 +45,6 @@ impl ScheduleService {
         }
     }
 
-    /// Forces an NPC online temporarily and restores an administrator's network.
     pub async fn force_npc_login(&self, npc: &Npc) -> Result<()> {
         let mut row = npc.clone();
 
@@ -77,11 +76,11 @@ impl ScheduleService {
 
     pub async fn reset_npc_lateness(&self, npc: &Npc) -> Result<()> {
         let mut npc = npc.clone();
-        let fire = npc.reset_late_to_work();
+        let is_dismissal_due = npc.reset_late_to_work();
 
         self.npcs.save_npc_job(&npc).await?;
 
-        if fire {
+        if is_dismissal_due {
             self.jobs.fire(&npc).await?;
         }
 
@@ -89,14 +88,13 @@ impl ScheduleService {
     }
 }
 
-/// NPC work schedules, logins, lateness, and phone alarms.
 pub struct ScheduleService {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) computers: greyhack_world_modules::Dep<greyhack_world_core::ComputerService>,
     pub(crate) networks: greyhack_world_modules::Dep<greyhack_world_core::NetworkService>,
     pub(crate) npcs: greyhack_world_modules::Dep<crate::NpcService>,
     pub(crate) jobs: greyhack_world_modules::Dep<crate::JobService>,
-    pub(crate) restores: greyhack_world_modules::Dep<dyn NetworkRestore>,
+    pub(crate) restores: greyhack_world_modules::Dep<dyn NetworkRestoration>,
     pub(crate) login_capture: greyhack_world_modules::Dep<dyn NpcLoginCapture>,
     pub(crate) scheduler: std::rc::Rc<greyhack_world_effects::Scheduler>,
 }
@@ -109,12 +107,12 @@ impl ScheduleService {
     ) -> Self {
         Self {
             world: world.clone(),
-            computers: registry.get(),
-            networks: registry.get(),
-            npcs: registry.get(),
-            jobs: registry.get(),
-            restores: registry.get(),
-            login_capture: registry.get(),
+            computers: registry.request(),
+            networks: registry.request(),
+            npcs: registry.request(),
+            jobs: registry.request(),
+            restores: registry.request(),
+            login_capture: registry.request(),
             scheduler,
         }
     }

@@ -1,0 +1,215 @@
+use core 2.0;
+
+protocol Builds = "greybel-builder" {
+    // Transformed code travels in a single message.
+    limit 16MiB;
+
+    provider Builder {
+        /// Reads sources through the documents protocol on the same transport.
+        message Build {
+            entries: list<string>,
+            /// Defaults to the first entry folder.
+            root?: string,
+            /// Extensions to try in declaration order when an import omits one.
+            extensions: list<string>,
+            transpile: TranspileSettings,
+            ingame_directory: string,
+            /// Only for single-entry builds.
+            output_name?: string,
+            /// Resources are written beside `ingame_directory`.
+            auto_compile?: AutoCompile,
+            /// Installer scripts recreate the build in the game.
+            installer_length?: u32,
+            deploy_port?: u16,
+            /// Splits oversized output files into source files joined by `import_code`.
+            split?: SplitSettings,
+            /// Project files copied unchanged into the game, the output folder and the installer.
+            assets?: AssetSettings,
+            /// Images packed into upload files that go with the assets; the build uses the modules it generates from
+            /// them instead of the project's copies and returns the ones that differ in `modules`.
+            pack?: PackSettings,
+        } -> Result<BuildResult, BuildFailure>
+        message Import {
+            root: string,
+            files: list<string>,
+            ingame_directory: string,
+            port: u16,
+        } -> Result<u32, BuildFailure>
+        message Transform {
+            code: string,
+            transpile: TranspileSettings,
+        } -> Result<string, BuildFailure>
+    }
+
+    client Editor {
+        /// The operation continues despite the mismatch.
+        message HookVersionNotice {
+            version: string,
+            target_version: string,
+        }
+        /// A step of a deploy into Grey Hack, as the deploy script reports it.
+        message DeployProgress {
+            stage: DeployStage,
+            /// `Write`: the files written so far; `Check`: the unchanged assets.
+            count: u32,
+            /// `Write`: the files the deploy writes; `Check`: the checked assets; 0 for other stages.
+            total: u32,
+            /// The written or deleted file, the compiled source or program.
+            path?: string,
+            /// `Failure`: why the command failed.
+            message?: string,
+            /// `Completion`: the deploy's counts.
+            report?: DeployReport,
+        }
+    }
+}
+
+enum DeployStage {
+    Upload,
+    /// The message hook opens the terminal and starts the deploy script.
+    Allocation,
+    PreScript,
+    FileCreation,
+    PostScript,
+    Cleanup,
+    /// The assets were compared with the files in the game.
+    Check,
+    /// An asset the project no longer has was deleted from the game.
+    Deletion,
+    Write,
+    CompilationStart,
+    CompilationEnd,
+    Failure,
+    Completion,
+}
+
+/// What a deploy into Grey Hack did.
+struct DeployReport {
+    write_count: u32,
+    match_count: u32,
+    delete_count: u32,
+    compile_count: u32,
+}
+
+struct TranspileSettings {
+    mode: TranspileMode,
+    /// Shortens names even when runtime code accesses them as strings.
+    obfuscation: bool,
+    strict_mode: bool,
+    /// Values for `#envar`.
+    variables: record<string>,
+    /// `params` and game API names are always preserved.
+    name_exclusions: list<string>,
+    /// Names as in `greybel.json`; absent turns none off.
+    syntax_exclusions?: list<string>,
+    /// Absent writes `Replace`.
+    multiline_strings?: MultilineStringStyle,
+}
+
+/// Grey Hack's parser does not accept strings with line breaks.
+enum MultilineStringStyle {
+    /// `"a¶b".replace("¶",char(10))`, with a marker character the string doesn't contain.
+    Replace,
+    /// `"a"+__NL+"b"` with `__NL=char(10)`.
+    Concatenation,
+    /// `__MSTR(["a","b"])`, which joins the lines with `char(10)`.
+    Join,
+}
+
+union TranspileMode {
+    /// Removes comments while preserving source layout.
+    Default,
+    Uglify {
+        disable_literals_optimization: bool,
+        disable_namespaces_optimization: bool,
+    },
+    Beautify {
+        retain_parentheses: bool,
+        /// Absent means tabs.
+        indentation_spaces?: u32,
+    },
+}
+
+struct AutoCompile {
+    allow_import: bool,
+}
+
+struct SplitSettings {
+    /// Maximum characters per output part; cuts occur at line breaks.
+    max_chars: u32,
+}
+
+struct BuildResult {
+    root: string,
+    files: list<BuiltFile>,
+    installer: list<BuiltFile>,
+    /// `.greybel-source-maps.json`, written into the output folder with the `files`.
+    source_map_index?: BuiltFile,
+    /// Files longer than Grey Hack's per-file character limit; importing or deploying them fails.
+    size_violations?: list<string>,
+    /// Number of additional files produced by splitting output.
+    split_parts?: u32,
+    /// Assets with their paths in the output folder, `pack` upload files included.
+    assets?: list<BuiltFile>,
+    /// The `pack` and `bundle_module` modules whose content differs from the project's file, with project-relative
+    /// paths; the caller writes them into the project.
+    modules?: list<BuiltFile>,
+    /// What the deploy into Grey Hack did, for a build with `deploy_port`.
+    deploy?: DeployReport,
+}
+
+struct PackSettings {
+    /// Absolute in-game folder of the upload files, the assets' folder.
+    ingame_folder: string,
+    entries: list<PackEntry>,
+}
+
+/// PNG images as terminal-extension `Image` commands, compressed, in upload files of at most 160,000 characters.
+struct PackEntry {
+    /// Glob patterns relative to the build's root folder; the images follow the sorted paths, numbered from 0.
+    files: list<string>,
+    /// Text file relative to the root folder: `RRGGBB` or `RRGGBBAA` colors separated by spaces or line breaks.
+    palette: string,
+    /// The first upload file's name; later ones are numbered before the extension, such as `walls.2.pak`.
+    output: string,
+    /// GreyScript file relative to the root folder that lists the upload files and creates their `scene.ImagePack`.
+    module: string,
+    /// DEFLATE level, 0 (stored) to 9.
+    level: u8,
+}
+
+struct AssetSettings {
+    /// Glob patterns relative to the build's root folder.
+    files: list<string>,
+    exclude: list<string>,
+    /// Absolute in-game folder; each asset retains its path relative to the root folder within it.
+    ingame_folder: string,
+    /// Project-relative module of `build.assets.bundle`: the assets go into the game joined into bundle files, and the
+    /// build returns the module in `modules` when it differs from the project's file.
+    bundle_module?: string,
+}
+
+struct BuiltFile {
+    path: string,
+    code: string,
+}
+
+union BuildFailure {
+    Invalid {
+        message: string,
+        location?: SourceLocation,
+    },
+    /// This host cannot deploy to the game, for example in a browser.
+    Unavailable,
+    Unreachable {
+        message: string,
+    },
+}
+
+/// Line and character are one-based.
+struct SourceLocation {
+    uri: string,
+    line: u32,
+    character: u32,
+}
+

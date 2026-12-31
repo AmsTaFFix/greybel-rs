@@ -1,13 +1,13 @@
 import { serveWasm } from 'wasm-host/worker';
 
-export type WasmPart = 'language server' | 'transformer' | 'runtime' | 'world' | 'terminal' | 'API reference';
+export type WasmPart =
+  'language server' | 'daemon' | 'transformer' | 'runtime' | 'world' | 'terminal' | 'script window' | 'API reference';
 
 export interface WasmFailure {
   readonly part: WasmPart;
   readonly message: string;
 }
 
-/** Compiles each WebAssembly module once and tracks which parts of the page are loading, ready or failed. */
 export class WasmLoader {
   readonly #modules = new Map<string, Promise<WebAssembly.Module>>();
   readonly #unsettledCounts = new Map<WasmPart, number>();
@@ -23,11 +23,7 @@ export class WasmLoader {
     return [...this.#failures].map(([part, message]) => ({ part, message }));
   }
 
-  /**
-   * Starts a worker running `scriptUrl` once `part`'s module is compiled, and passes it the module. A channel to a
-   * worker still downloading its module fails its health check after about 20 s, so workers start only when they
-   * can respond.
-   */
+  /** A channel to a worker still downloading its module fails its health check after about 20 s. */
   async startWorker(part: WasmPart, scriptUrl: string | URL, wasmUrl: string): Promise<Worker> {
     const module = await this.load(part, wasmUrl);
     const worker = new Worker(scriptUrl);
@@ -37,7 +33,7 @@ export class WasmLoader {
     return worker;
   }
 
-  /** On failure the part is shown as failed and the promise never settles, so workers wait instead of throwing. */
+  /** On failure the promise never settles, so workers wait instead of throwing. */
   load(part: WasmPart, url: string): Promise<WebAssembly.Module> {
     const module = this.#compile(url);
 
@@ -46,7 +42,6 @@ export class WasmLoader {
     return module.catch(() => new Promise<never>(() => undefined));
   }
 
-  /** A part is ready once all its tracked promises resolved. */
   track(part: WasmPart, promise: Promise<unknown>): void {
     this.#unsettledCounts.set(part, (this.#unsettledCounts.get(part) ?? 0) + 1);
     this.#notifyListeners();
@@ -63,7 +58,6 @@ export class WasmLoader {
     return parts.every((part) => this.#readyParts.has(part));
   }
 
-  /** The incomplete parts as a list in a sentence, such as `language server, runtime and world`. */
   describeIncompleteParts(): string {
     const parts = this.incompleteParts;
 
@@ -78,7 +72,7 @@ export class WasmLoader {
     return () => this.#listeners.delete(listener);
   }
 
-  /** Compiles from the bytes when the response is not served as `application/wasm`. */
+  /** `compileStreaming` rejects responses not served as `application/wasm`. */
   #compile(url: string): Promise<WebAssembly.Module> {
     let module = this.#modules.get(url);
 

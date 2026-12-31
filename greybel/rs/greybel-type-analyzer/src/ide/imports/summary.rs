@@ -3,7 +3,7 @@ use greybel_documents::SourceFile;
 use rustc_hash::FxHashSet;
 
 use crate::analyzer::Analyzer;
-use crate::database::Annotate;
+use crate::database::CommentSource;
 
 #[derive(Default)]
 pub(super) struct FileSummary {

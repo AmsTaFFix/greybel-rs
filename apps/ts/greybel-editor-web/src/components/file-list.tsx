@@ -1,11 +1,11 @@
 import { useState } from 'preact/hooks';
 
 import type { ProjectEditor } from '../editor/view.js';
-import type { Project } from '../project.js';
+import type { ProjectFileManager } from '../project-file-manager.js';
 import { MANIFEST_PATH } from '../project/content.js';
 
 export interface FileListConfiguration {
-  readonly project: Project;
+  readonly files: ProjectFileManager;
   readonly editor: ProjectEditor;
   readonly path: string | undefined;
   readonly onFailure: (message: string) => void;
@@ -13,7 +13,7 @@ export interface FileListConfiguration {
 
 type NameEdit = { readonly kind: 'creation' } | { readonly kind: 'renaming'; readonly path: string };
 
-export function FileList({ project, editor, path, onFailure }: FileListConfiguration) {
+export function FileList({ files, editor, path, onFailure }: FileListConfiguration) {
   const [nameEdit, setNameEdit] = useState<NameEdit>();
   const [name, setName] = useState('');
 
@@ -25,8 +25,8 @@ export function FileList({ project, editor, path, onFailure }: FileListConfigura
   const confirmEdit = () => {
     if (nameEdit === undefined) return;
 
-    const target = project.paths.normalize(name);
-    const problem = nameEdit.kind === 'creation' ? project.create(target) : editor.rename(nameEdit.path, target);
+    const target = files.paths.normalize(name);
+    const problem = nameEdit.kind === 'creation' ? files.create(target) : editor.rename(nameEdit.path, target);
 
     if (problem !== undefined) {
       onFailure(problem);
@@ -76,7 +76,7 @@ export function FileList({ project, editor, path, onFailure }: FileListConfigura
       <ul>
         <li
           key={MANIFEST_PATH}
-          class={`manifest${MANIFEST_PATH === path ? ' active' : ''}${project.has(MANIFEST_PATH) ? '' : ' template'}`}
+          class={`manifest${MANIFEST_PATH === path ? ' active' : ''}${files.has(MANIFEST_PATH) ? '' : ' template'}`}
           data-path={MANIFEST_PATH}
         >
           <span
@@ -87,17 +87,17 @@ export function FileList({ project, editor, path, onFailure }: FileListConfigura
             {MANIFEST_PATH}
           </span>
         </li>
-        {project.scripts.map((file) =>
+        {files.scripts.map((file) =>
           nameEdit?.kind === 'renaming' && nameEdit.path === file ? (
             <li key={file}>{nameField}</li>
           ) : (
             <li key={file} class={file === path ? 'file active' : 'file'} data-path={file}>
               <button
                 type="button"
-                class={file === project.entry ? 'entry-marker entry' : 'entry-marker'}
-                title={file === project.entry ? 'New terminals run this file' : 'Run this file in new terminals'}
-                aria-pressed={file === project.entry}
-                onClick={() => project.setEntry(file)}
+                class={file === files.entry ? 'entry-marker entry' : 'entry-marker'}
+                title={file === files.entry ? 'New terminals run this file' : 'Run this file in new terminals'}
+                aria-pressed={file === files.entry}
+                onClick={() => files.setEntry(file)}
               >
                 ▶
               </button>

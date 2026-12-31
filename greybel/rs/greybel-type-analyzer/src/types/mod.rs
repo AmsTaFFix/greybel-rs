@@ -51,7 +51,7 @@ pub enum LiteralType {
 
 impl LiteralType {
     #[must_use]
-    pub fn number(value: f64) -> Self {
+    pub fn from_number(value: f64) -> Self {
         Self::Number(value.to_bits())
     }
 

@@ -104,7 +104,7 @@ internal sealed class WindowReader(GameAssembly game)
     /// Gets the <paramref name="message"/> field containing its window pid. Senders normally set this field to their
     /// own window pid; otherwise any window pid is accepted. Returns null and logs a warning if multiple fields match.
     /// </summary>
-    internal static string? FromSenders(
+    internal static string? FindSenderWindow(
         MessageContract message,
         IReadOnlyList<FieldContract> fields,
         IReadOnlyList<SentLayout> layouts,
@@ -116,7 +116,7 @@ internal sealed class WindowReader(GameAssembly game)
             return null;
         }
         foreach (
-            Func<SentValue, bool> window in new Func<SentValue, bool>[]
+            Func<SentValue, bool> isWindowPid in new Func<SentValue, bool>[]
             {
                 value => value.OwnPid,
                 value => value.WindowPid,
@@ -128,7 +128,8 @@ internal sealed class WindowReader(GameAssembly game)
             {
                 if (
                     layouts.All(layout =>
-                        layout.Values.ElementAtOrDefault(index) is SentValue value && window(value)
+                        layout.Values.ElementAtOrDefault(index) is SentValue value
+                        && isWindowPid(value)
                     )
                 )
                 {
@@ -155,7 +156,7 @@ internal sealed class WindowReader(GameAssembly game)
     /// <paramref name="handler"/>. The matching field is forwarded as the reply window. Returns null and logs a warning
     /// if multiple fields match.
     /// </summary>
-    public static string? FromReply(
+    public static string? FindReplyWindow(
         MessageContract message,
         IMethod handler,
         Dictionary<(string IdType, string Message), List<SentLayout>> layouts,

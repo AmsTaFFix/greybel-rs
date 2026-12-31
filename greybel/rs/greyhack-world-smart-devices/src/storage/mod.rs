@@ -1,5 +1,3 @@
-//! Smart-appliance, traffic-network, and traffic-cooldown persistence.
-
 mod repository;
 pub(crate) mod schema;
 

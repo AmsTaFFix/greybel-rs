@@ -2,6 +2,7 @@
 source: greyscript-meta/tests/dump.rs
 expression: part
 ---
+classID: coin
 definitionOrder:
   - set_cycle_mining
   - get_cycle_mining
@@ -496,7 +497,7 @@ definitions:
           opt: false
           types:
             - number
-      description: "Facilitates a transaction of the currency between the indicated subwallets. In case of an error, a `string` with the details is returned. In case of success, a `number` with a value of one will be returned. If any of the provided parameters have a type that deviates from the defined signature, the method will return `null`. Coins committed to a pending sale cannot be transferred and return `\"Error: coins are committed to a pending sale. Cancel it before transferring.\"`."
+      description: "Transfers currency between the indicated subwallets. Returns `1` on success, an error `string` on failure, or `null` for invalid argument types. Coins committed to a pending sale cannot be transferred and return `\"Error: coins are committed to a pending sale. Cancel it before transferring.\"`."
       example:
         - "blockchain = include_lib(\"/lib/blockchain.so\")"
         - "coin = blockchain.get_coin(\"test\", \"test\", \"test\")"
@@ -553,7 +554,7 @@ descriptionOrder:
   - reset_password
 descriptions:
   $meta:
-    description: "A `coin` object can be obtained by using [get_coin](#BLOCKCHAIN_GET_COIN). The `classID` used for this object is `\"coin\"`."
+    description: "A `coin` object can be obtained by using [get_coin](#BLOCKCHAIN_GET_COIN)."
     example: ~
   create_subwallet:
     description: "Registers a new account in the `coin` that can be used to manage services such as stores. It is necessary to provide the PIN of the owner's `wallet` that wants to register. In case of success, the method will return a `number` with the value one. If any of the provided parameters have a type that deviates from the defined signature, the method will return `null`. In case of an error, a `string` with the details is returned."
@@ -670,7 +671,7 @@ descriptions:
       - end if
       - "print \"Successfully set reward!\""
   transaction:
-    description: "Facilitates a transaction of the currency between the indicated subwallets. In case of an error, a `string` with the details is returned. In case of success, a `number` with a value of one will be returned. If any of the provided parameters have a type that deviates from the defined signature, the method will return `null`. Coins committed to a pending sale cannot be transferred and return `\"Error: coins are committed to a pending sale. Cancel it before transferring.\"`."
+    description: "Transfers currency between the indicated subwallets. Returns `1` on success, an error `string` on failure, or `null` for invalid argument types. Coins committed to a pending sale cannot be transferred and return `\"Error: coins are committed to a pending sale. Cancel it before transferring.\"`."
     example:
       - "blockchain = include_lib(\"/lib/blockchain.so\")"
       - "coin = blockchain.get_coin(\"test\", \"test\", \"test\")"

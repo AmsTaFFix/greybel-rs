@@ -1,6 +1,5 @@
 use greybel_symbols::contextual_keywords::FROM;
 
-use super::{emit_directive, parse_path};
 use crate::ast::{NodeFieldContainer, NodeList, TextSpan};
 use crate::diagnostics::GreybelDiagnostic;
 use crate::dialect::SyntaxFeatures;
@@ -19,10 +18,20 @@ pub struct Import {
     #[child]
     pub bindings: NodeList,
     pub target: Option<Span>,
+    pub has_comment_prefix: bool,
 }
 
 impl Import {
     pub const MODULE: &'static str = "__m";
+
+    #[must_use]
+    pub fn keyword(&self) -> Keyword {
+        if self.has_comment_prefix {
+            Keyword::ImportWithComment
+        } else {
+            Keyword::Import
+        }
+    }
 }
 
 impl AstNode for Import {
@@ -50,7 +59,7 @@ impl KeywordStatement for ImportRule {
         &[Keyword::Import, Keyword::ImportWithComment]
     }
 
-    fn parse(&self, parser: &mut Parser<'_>, _keyword: Keyword) -> ParseResult<()> {
+    fn parse(&self, parser: &mut Parser<'_>, keyword: Keyword) -> ParseResult<()> {
         parser.advance()?;
 
         let start = parser.prev().span();
@@ -66,7 +75,7 @@ impl KeywordStatement for ImportRule {
         };
         let target_span = target
             .as_ref()
-            .map(|_| target_start.to(&parser.prev().span()));
+            .map(|_| target_start.extend_to(&parser.prev().span()));
         let name = match target {
             Some(_) => {
                 let name = parser.stream.nodes.insert_atom(Import::MODULE);
@@ -91,7 +100,7 @@ impl KeywordStatement for ImportRule {
             .map(|token| token.name(parser.source()))
             != Some(FROM)
         {
-            let span = start.to(&parser.token().span());
+            let span = start.extend_to(&parser.token().span());
 
             parser.raise_at(GreybelDiagnostic::MissingFromKeyword, span)?;
 
@@ -105,7 +114,7 @@ impl KeywordStatement for ImportRule {
 
         parser.advance()?;
 
-        let path = parse_path(parser)?;
+        let path = parser.parse_directive_path()?;
         let bindings = match &target {
             Some(target) => {
                 let module = parser.stream.nodes.clone_subtree(name);
@@ -122,6 +131,7 @@ impl KeywordStatement for ImportRule {
                 path,
                 bindings,
                 target: target_span,
+                has_comment_prefix: keyword == Keyword::ImportWithComment,
             },
             parser.span_from(&start),
         );
@@ -134,6 +144,6 @@ impl KeywordStatement for ImportRule {
             .push(item);
         parser.scope_data_mut().definitions.push(item);
 
-        emit_directive(parser, item)
+        parser.emit_directive(item)
     }
 }

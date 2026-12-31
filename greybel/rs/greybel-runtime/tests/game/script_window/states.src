@@ -1,0 +1,17 @@
+window = create_window("states", 400, 420)
+window.add_label("before", "Before")
+hidden = window.add_label("hidden", "Hidden")
+hidden.set_visible(0)
+button = window.add_button("button", "Disabled")
+button.set_enabled(0)
+input = window.add_input("input", "Disabled input")
+input.set_enabled(0)
+checkbox = window.add_checkbox("checkbox", "Disabled checkbox", 1)
+checkbox.set_enabled(0)
+dropdown = window.add_dropdown("dropdown", ["Disabled"], 0)
+dropdown.set_enabled(0)
+window.add_label("after", "After")
+window.show
+while true
+	window.wait_event
+end while

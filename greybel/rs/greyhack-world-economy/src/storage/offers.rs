@@ -1,5 +1,3 @@
-//! Storage for order books.
-
 use greyhack_behaviour::Side;
 use greyhack_world_core::{CoinId, Database, Result};
 use greyhack_world_storage::sql::{FromRow, RowView, execute, fetch_all, fetch_opt};
@@ -7,7 +5,7 @@ use turso::params;
 
 use crate::{Offer, WalletId};
 
-const fn side_code(side: Side) -> i64 {
+const fn encode_side(side: Side) -> i64 {
     match side {
         Side::Buy => 0,
         Side::Sell => 1,
@@ -31,8 +29,6 @@ impl FromRow for Offer {
     }
 }
 
-/// Queries of [`Database`] for economy offers.
-/// Queries of the tables owned by this area.
 pub(crate) struct OfferRepository {
     db: Database,
 }
@@ -46,12 +42,16 @@ impl OfferRepository {
         Ok(fetch_all(
             &self.db.connection(),
             "SELECT coin_id, wallet_id, subwallet, sell, price, amount FROM offers WHERE coin_id = ?1 AND sell = ?2 ORDER BY id",
-            params![coin.0, side_code(side)],
+            params![coin.0, encode_side(side)],
         )
         .await?)
     }
 
-    pub(crate) async fn offer_of(&self, coin: CoinId, wallet: WalletId) -> Result<Option<Offer>> {
+    pub(crate) async fn wallet_offer(
+        &self,
+        coin: CoinId,
+        wallet: WalletId,
+    ) -> Result<Option<Offer>> {
         Ok(fetch_opt(
             &self.db.connection(),
             "SELECT coin_id, wallet_id, subwallet, sell, price, amount FROM offers WHERE coin_id = ?1 AND wallet_id = ?2",
@@ -60,7 +60,7 @@ impl OfferRepository {
         .await?)
     }
 
-    pub(crate) async fn offers_of_wallet(&self, wallet: WalletId) -> Result<Vec<Offer>> {
+    pub(crate) async fn wallet_offers(&self, wallet: WalletId) -> Result<Vec<Offer>> {
         Ok(fetch_all(
             &self.db.connection(),
             "SELECT coin_id, wallet_id, subwallet, sell, price, amount FROM offers WHERE wallet_id = ?1 ORDER BY id",
@@ -77,7 +77,7 @@ impl OfferRepository {
                 offer.coin.0,
                 offer.wallet.0,
                 offer.subwallet.as_str(),
-                side_code(offer.side),
+                encode_side(offer.side),
                 offer.price,
                 offer.amount,
             ],

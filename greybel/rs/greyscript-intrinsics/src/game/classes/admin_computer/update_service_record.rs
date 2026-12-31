@@ -1,13 +1,11 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::address;
+use super::find_address;
 use crate::error::IntrinsicError;
 use crate::game::client::object::ComputerAddress;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{AdminUpdateServiceRecord, Outcome};
 
-/// Replaces the same person's record in this computer's SQL `service` database with JSON `record`.
-/// Returns empty on success or the game UI error (`FileHelperServer.UpdateFichaServerRpc`).
 #[native(method)]
 pub fn update_service_record(
     vm: &mut Vm,
@@ -16,7 +14,7 @@ pub fn update_service_record(
     record: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
     const NAME: &str = "update_service_record";
-    let Some(ComputerAddress { public_ip, lan_ip }) = address(vm, this, NAME) else {
+    let Some(ComputerAddress { public_ip, lan_ip }) = find_address(vm, this, NAME) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let (Some(service), Some(record)) = (service.as_str(), record.as_str()) else {

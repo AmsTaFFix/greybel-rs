@@ -1,13 +1,13 @@
 use std::rc::Rc;
 
-use duplex_test_support::local::run_local;
+use duplex_scheduler::ManualClock;
+use greybel_test_support::local::run_local;
 use greyhack_behaviour::{DeviceKind, ServiceId, hash_password};
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_operations::WorldServer;
-use scheduler::ManualClock;
 use serde_json::json;
 
-use crate::support::admin_computer::player_server;
+use crate::support::admin_computer::create_player_server;
 use crate::support::connect;
 use crate::support::program::{
     AdminAccessCctv, AdminAddNetCard, AdminInstallSmartphoneAdb, AdminNpcLogin,
@@ -18,11 +18,11 @@ use crate::support::program::{
 #[test]
 fn should_expose_world_setup_apis_through_operations() {
     run_local(async {
-        let (server, public_ip, lan_ip, _) = player_server().await;
+        let (server, public_ip, lan_ip, _) = create_player_server().await;
         let runtime = connect(&server);
         let session = runtime.start("/bin/tool").await;
 
-        let added = runtime
+        let add_outcome = runtime
             .channel
             .send(&AdminAddNetCard {
                 program: session.program,
@@ -33,7 +33,7 @@ fn should_expose_world_setup_apis_through_operations() {
             })
             .unwrap()
             .await;
-        let file_version = runtime
+        let file_version_outcome = runtime
             .channel
             .send(&AdminSetLibraryVersion {
                 program: session.program,
@@ -44,7 +44,7 @@ fn should_expose_world_setup_apis_through_operations() {
             })
             .unwrap()
             .await;
-        let port_version = runtime
+        let port_version_outcome = runtime
             .channel
             .send(&AdminSetPortLibraryVersion {
                 program: session.program,
@@ -64,9 +64,9 @@ fn should_expose_world_setup_apis_through_operations() {
             .unwrap()
             .await;
 
-        assert_eq!(added, Ok(true));
-        assert_eq!(file_version, Ok(true));
-        assert_eq!(port_version, Ok(true));
+        assert_eq!(add_outcome, Ok(true));
+        assert_eq!(file_version_outcome, Ok(true));
+        assert_eq!(port_version_outcome, Ok(true));
         assert_eq!(hash, Ok(hash_password("standalone")));
 
         let world = server.world().await;
@@ -78,7 +78,7 @@ fn should_expose_world_setup_apis_through_operations() {
                 .core
                 .networks
                 .net_cards
-                .net_cards(player)
+                .list_net_cards(player)
                 .await
                 .unwrap()
                 .last()
@@ -91,7 +91,7 @@ fn should_expose_world_setup_apis_through_operations() {
                 .core
                 .computers
                 .hardware
-                .port(player, 22)
+                .find_port(player, 22)
                 .await
                 .unwrap()
                 .unwrap()
@@ -104,7 +104,7 @@ fn should_expose_world_setup_apis_through_operations() {
                 .core
                 .computers
                 .users
-                .password_of_hash(&hash_password("standalone"))
+                .find_password_of_hash(&hash_password("standalone"))
                 .await
                 .unwrap(),
             Some("standalone".to_owned())
@@ -121,7 +121,7 @@ fn should_expose_sql_viewer_read_and_update_channels() {
         world
             .modules
             .services
-            .installs
+            .installer
             .install_service(player, ServiceId::Criminals, "1.0.0")
             .await
             .unwrap();
@@ -131,7 +131,7 @@ fn should_expose_sql_viewer_read_and_update_channels() {
             .core
             .files
             .lookup
-            .file(player, ServiceId::Criminals.config_path(), false)
+            .find_file(player, ServiceId::Criminals.config_path(), false)
             .await
             .unwrap()
             .unwrap();
@@ -154,7 +154,7 @@ fn should_expose_sql_viewer_read_and_update_channels() {
             .core
             .networks
             .topology
-            .public_ip(player)
+            .read_public_ip(player)
             .await
             .unwrap();
         let lan_ip = world
@@ -162,18 +162,18 @@ fn should_expose_sql_viewer_read_and_update_channels() {
             .core
             .networks
             .topology
-            .computer(player)
+            .find_computer(player)
             .await
             .unwrap()
             .unwrap()
             .local_ip;
-        let server = WorldServer::new(world, Rc::new(ManualClock::constant()))
+        let server = WorldServer::new(world, Rc::new(ManualClock::new_constant()))
             .await
             .unwrap();
         let runtime = connect(&server);
         let session = runtime.start("/bin/tool").await;
 
-        let read = runtime
+        let records = runtime
             .channel
             .send(&AdminServiceRecords {
                 program: session.program,
@@ -186,9 +186,9 @@ fn should_expose_sql_viewer_read_and_update_channels() {
             .unwrap()
             .unwrap();
 
-        assert!(read.contains("Before"));
+        assert!(records.contains("Before"));
 
-        let updated = runtime
+        let update_outcome = runtime
             .channel
             .send(&AdminUpdateServiceRecord {
                 program: session.program,
@@ -204,9 +204,9 @@ fn should_expose_sql_viewer_read_and_update_channels() {
             .unwrap()
             .await;
 
-        assert_eq!(updated, Ok(Outcome::True));
+        assert_eq!(update_outcome, Ok(Outcome::True));
 
-        let read = runtime
+        let records = runtime
             .channel
             .send(&AdminServiceRecords {
                 program: session.program,
@@ -219,8 +219,8 @@ fn should_expose_sql_viewer_read_and_update_channels() {
             .unwrap()
             .unwrap();
 
-        assert!(read.contains("After"));
-        assert!(!read.contains("Before"));
+        assert!(records.contains("After"));
+        assert!(!records.contains("Before"));
     });
 }
 
@@ -234,7 +234,7 @@ fn should_expose_the_cctv_browser_channel() {
             .core
             .networks
             .topology
-            .computer(player)
+            .find_computer(player)
             .await
             .unwrap()
             .unwrap();
@@ -254,7 +254,7 @@ fn should_expose_the_cctv_browser_channel() {
             .core
             .networks
             .topology
-            .public_ip(player)
+            .read_public_ip(player)
             .await
             .unwrap();
         let lan_ip = computer.local_ip.clone();
@@ -263,12 +263,12 @@ fn should_expose_the_cctv_browser_channel() {
             .core
             .computers
             .users
-            .users(player)
+            .list_users(player)
             .await
             .unwrap()[0]
             .password
             .clone();
-        let server = WorldServer::new(world, Rc::new(ManualClock::constant()))
+        let server = WorldServer::new(world, Rc::new(ManualClock::new_constant()))
             .await
             .unwrap();
         let runtime = connect(&server);
@@ -312,7 +312,7 @@ fn should_expose_smartphone_adb_installation() {
             .core
             .networks
             .topology
-            .computer(player)
+            .find_computer(player)
             .await
             .unwrap()
             .unwrap();
@@ -332,17 +332,17 @@ fn should_expose_smartphone_adb_installation() {
             .core
             .networks
             .topology
-            .public_ip(player)
+            .read_public_ip(player)
             .await
             .unwrap();
         let lan_ip = computer.local_ip.clone();
-        let server = WorldServer::new(world, Rc::new(ManualClock::constant()))
+        let server = WorldServer::new(world, Rc::new(ManualClock::new_constant()))
             .await
             .unwrap();
         let runtime = connect(&server);
         let session = runtime.start("/bin/tool").await;
 
-        let installed = runtime
+        let install_outcome = runtime
             .channel
             .send(&AdminInstallSmartphoneAdb {
                 program: session.program,
@@ -352,7 +352,7 @@ fn should_expose_smartphone_adb_installation() {
             .unwrap()
             .await;
 
-        assert_eq!(installed, Ok(true));
+        assert_eq!(install_outcome, Ok(true));
         assert!(
             server
                 .world()
@@ -368,11 +368,10 @@ fn should_expose_smartphone_adb_installation() {
     });
 }
 
-/// `AdminNpcLogin` resolves the target computer and triggers the social-engineering login, returning whether it was found.
 #[test]
 fn should_route_an_admin_npc_login_to_its_computer() {
     run_local(async {
-        let (server, public_ip, lan_ip, _) = player_server().await;
+        let (server, public_ip, lan_ip, _) = create_player_server().await;
         let runtime = connect(&server);
         let session = runtime.start("/bin/tool").await;
         let user = server
@@ -384,7 +383,7 @@ fn should_route_an_admin_npc_login_to_its_computer() {
                     .core
                     .computers
                     .users
-                    .users(player)
+                    .list_users(player)
                     .await
                     .unwrap()[0]
                     .name
@@ -392,7 +391,7 @@ fn should_route_an_admin_npc_login_to_its_computer() {
             })
             .await;
 
-        let found = runtime
+        let login_outcome = runtime
             .channel
             .send(&AdminNpcLogin {
                 program: session.program,
@@ -402,7 +401,7 @@ fn should_route_an_admin_npc_login_to_its_computer() {
             })
             .unwrap()
             .await;
-        let missing = runtime
+        let missing_login_outcome = runtime
             .channel
             .send(&AdminNpcLogin {
                 program: session.program,
@@ -413,7 +412,7 @@ fn should_route_an_admin_npc_login_to_its_computer() {
             .unwrap()
             .await;
 
-        assert_eq!(found, Ok(true));
-        assert_eq!(missing, Ok(false));
+        assert_eq!(login_outcome, Ok(true));
+        assert_eq!(missing_login_outcome, Ok(false));
     });
 }

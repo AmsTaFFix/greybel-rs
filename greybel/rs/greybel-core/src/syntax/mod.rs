@@ -8,7 +8,7 @@ mod system;
 pub use chunk::{Chunk, PendingChunk};
 pub use expressions::*;
 pub use statements::*;
-pub use system::{Empty, Invalid, Noop, Unknown};
+pub use system::{EmptyExpression, InvalidCodeExpression, Noop, UnknownExpression};
 
 use crate::parser::{InfixRule, KeywordStatement, PrefixRule};
 

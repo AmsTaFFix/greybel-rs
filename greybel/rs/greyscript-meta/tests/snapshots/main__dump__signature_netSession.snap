@@ -2,6 +2,7 @@
 source: greyscript-meta/tests/dump.rs
 expression: part
 ---
+classID: NetSession
 definitionOrder:
   - dump_lib
   - get_num_conn_gateway
@@ -16,7 +17,7 @@ definitions:
     id: dump_lib
     json:
       arguments: []
-      description: "Returns the `metaLib` associated with the remote service. For example if the `metaxpoit` method `net_use` was used on a ssh port it will return the `metaLib` related to the ssh service. In case the port was zero is will return a `metaLib` related to the kernel router."
+      description: "Returns the `metaLib` associated with the remote service. A session that `net_use` opened on an SSH port returns the SSH service's library. Port zero returns the router kernel's library."
       example:
         - "metax = include_lib(\"/lib/metaxploit.so\")"
         - "ports = get_router(\"12.12.12.12\").used_ports"
@@ -209,10 +210,10 @@ descriptionOrder:
   - flood_connection
 descriptions:
   $meta:
-    description: "A `netSession` object can be obtained by using [net_use](#METAXPLOIT_NET_USE). The `classID` used for this object is `\"NetSession\"`."
+    description: "A `netSession` object can be obtained by using [net_use](#METAXPLOIT_NET_USE)."
     example: ~
   dump_lib:
-    description: "Returns the `metaLib` associated with the remote service. For example if the `metaxpoit` method `net_use` was used on a ssh port it will return the `metaLib` related to the ssh service. In case the port was zero is will return a `metaLib` related to the kernel router."
+    description: "Returns the `metaLib` associated with the remote service. A session that `net_use` opened on an SSH port returns the SSH service's library. Port zero returns the router kernel's library."
     example:
       - "metax = include_lib(\"/lib/metaxploit.so\")"
       - "ports = get_router(\"12.12.12.12\").used_ports"

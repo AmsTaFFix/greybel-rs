@@ -4,20 +4,20 @@ use greyhack_world_core::ComputerId;
 use greyhack_world_creation::{ComputerOptions, NetworkOptions};
 use greyhack_world_libraries::Library;
 
-use super::router;
+use super::read_router;
 
 pub const SSH: &str = "libssh.so";
 pub const SSH_PATH: &str = "/lib/libssh.so";
 pub const FTP_PATH: &str = "/lib/libftp.so";
 
-/// A world with the default player.
-pub async fn world() -> World {
+pub async fn create_world() -> World {
     World::new(&PlayerOptions::default()).await.unwrap()
 }
 
-/// A network with a computer running SSH and FTP for each of `versions`, which it has the library file libssh.so at,
-/// and its public address.
-pub async fn network_of(world: &mut World, versions: &[&str]) -> (String, Vec<ComputerId>) {
+pub async fn create_network_with_versions(
+    world: &mut World,
+    versions: &[&str],
+) -> (String, Vec<ComputerId>) {
     let router_id = world
         .modules
         .creation
@@ -28,7 +28,7 @@ pub async fn network_of(world: &mut World, versions: &[&str]) -> (String, Vec<Co
         })
         .await
         .unwrap();
-    let public_ip = router(world, router_id).await.public_ip;
+    let public_ip = read_router(world, router_id).await.public_ip;
     let mut computers = Vec::new();
 
     for version in versions {
@@ -63,7 +63,6 @@ pub async fn network_of(world: &mut World, versions: &[&str]) -> (String, Vec<Co
     (public_ip, computers)
 }
 
-/// The version of the library file `path` of `computer`.
 pub async fn version_of(world: &World, computer: ComputerId, path: &str) -> String {
     world
         .modules
@@ -76,14 +75,13 @@ pub async fn version_of(world: &World, computer: ComputerId, path: &str) -> Stri
         .version
 }
 
-/// The version `computer`'s port for the service of libssh.so reports.
 pub async fn ssh_port_version(world: &World, computer: ComputerId) -> String {
     world
         .modules
         .core
         .computers
         .processes
-        .ports(computer)
+        .list_ports(computer)
         .await
         .unwrap()
         .into_iter()
@@ -92,8 +90,7 @@ pub async fn ssh_port_version(world: &World, computer: ComputerId) -> String {
         .version
 }
 
-/// A library of `kind` at `version` with no weakness.
-pub fn library_at(kind: LibraryKind, version: &str) -> Library {
+pub fn create_library(kind: LibraryKind, version: &str) -> Library {
     Library {
         kind,
         version: version.to_owned(),

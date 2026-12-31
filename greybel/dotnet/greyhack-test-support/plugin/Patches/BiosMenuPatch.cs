@@ -10,12 +10,10 @@ namespace GreyHackTestSupport.Plugin.Patches;
 [HarmonyPatch(typeof(BiosMenu))]
 public static class BiosMenuPatch
 {
-    /// <summary>Player preference set by the menu's "delete computer" option (<c>BiosMenu.UpdateDeletePlayer</c>).</summary>
     private const string DeletePlayerPreference = "user_force_gameover";
 
     /// <summary>
-    /// True when the next start deletes the player computer like the menu's "delete computer" option. The first game
-    /// start also deletes it so a broken computer left in the save by an earlier run cannot block startup.
+    /// The first start deletes the computer so a broken one left by an earlier run cannot block startup.
     /// </summary>
     public static bool DeleteComputer { get; set; } = true;
 
@@ -35,12 +33,10 @@ public static class BiosMenuPatch
     }
 
     /// <summary>
-    /// Supplies <see cref="DeleteComputer"/> instead of the preference when login reads the menu option
-    /// (<c>PlayerClientMethods.StartClient</c>). All game copies on a machine share one player-preference file, and each
-    /// menu clears this option when opened (<c>BiosMenu.Start</c>, <c>BiosMenu.ResetWipeOptions</c>). Another copy could
-    /// otherwise clear it between assignment and login.
+    /// All game copies share one player-preference file and each menu clears this option on open, so another copy
+    /// could clear it between assignment and login.
     /// </summary>
-    private static int TakeDeletePlayer(string key, int defaultValue)
+    private static int ConsumeDeletePlayerPreference(string key, int defaultValue)
     {
         if (key != DeletePlayerPreference)
         {
@@ -62,17 +58,20 @@ public static class BiosMenuPatch
             IEnumerable<CodeInstruction> instructions
         )
         {
-            MethodInfo read = AccessTools.Method(
+            MethodInfo getIntMethod = AccessTools.Method(
                 typeof(PlayerPrefs),
                 nameof(PlayerPrefs.GetInt),
                 new[] { typeof(string), typeof(int) }
             );
-            MethodInfo take = AccessTools.Method(typeof(BiosMenuPatch), nameof(TakeDeletePlayer));
+            MethodInfo consumeMethod = AccessTools.Method(
+                typeof(BiosMenuPatch),
+                nameof(ConsumeDeletePlayerPreference)
+            );
 
             foreach (CodeInstruction instruction in instructions)
             {
-                yield return instruction.Calls(read)
-                    ? new CodeInstruction(OpCodes.Call, take).MoveLabelsFrom(instruction)
+                yield return instruction.Calls(getIntMethod)
+                    ? new CodeInstruction(OpCodes.Call, consumeMethod).MoveLabelsFrom(instruction)
                     : instruction;
             }
         }

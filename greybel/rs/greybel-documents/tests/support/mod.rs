@@ -1,5 +1,3 @@
-//! Shared fixtures and resolver drivers for `greybel-documents` integration tests.
-
 #![allow(dead_code)]
 
 use greybel_core::{Dialect, ParserOptions};
@@ -8,55 +6,51 @@ use greybel_documents::{
     ResourceResponse, SourceFile, Uri, Workspace,
 };
 use greybel_documents_memory_provider::MemoryProvider;
-use greybel_test_support::documents::CallRecorder;
+use greybel_test_support::editor::documents::CallRecorder;
 
-pub fn uri(path: &str) -> Uri {
-    MemoryProvider::uri(path)
+pub fn create_uri(path: &str) -> Uri {
+    MemoryProvider::create_uri(path)
 }
 
-pub fn options(dialect: Dialect) -> DocumentOptions {
+pub fn create_options(dialect: Dialect) -> DocumentOptions {
     DocumentOptions {
         parser: ParserOptions::new(dialect),
         ..DocumentOptions::default()
     }
 }
 
-/// Creates an unsafe-mode workspace with malformed `/main.src` containing `#include "a.src"`, and returns the
-/// workspace and source file.
-pub fn broken_main_in_unsafe_mode() -> (Workspace, SourceFile) {
+pub fn create_broken_main_in_unsafe_mode() -> (Workspace, SourceFile) {
     let mut workspace = Workspace::new(DocumentOptions {
         unsafe_mode: true,
-        ..options(Dialect::Greybel)
+        ..create_options(Dialect::Greybel)
     });
 
-    workspace.set_file(&uri("/main.src"), "print (\n#include \"a.src\"");
+    workspace.set_file(&create_uri("/main.src"), "print (\n#include \"a.src\"");
 
-    let file = workspace.file(&uri("/main.src")).expect("set");
-
-    (workspace, file)
-}
-
-/// Creates a MiniScript workspace with `/main.ms` containing `x = 1`, and returns the workspace and source file.
-pub fn miniscript_main() -> (Workspace, SourceFile) {
-    let mut workspace = Workspace::new(options(Dialect::MiniScript));
-
-    workspace.set_file(&uri("/main.ms"), "x = 1");
-
-    let file = workspace.file(&uri("/main.ms")).expect("set");
+    let file = workspace.file(&create_uri("/main.src")).expect("set");
 
     (workspace, file)
 }
 
-/// Creates a `MemoryProvider` from `files` and records every resource request.
-pub fn recorded(files: &[(&str, &str)]) -> CallRecorder<MemoryProvider> {
+pub fn create_miniscript_main() -> (Workspace, SourceFile) {
+    let mut workspace = Workspace::new(create_options(Dialect::MiniScript));
+
+    workspace.set_file(&create_uri("/main.ms"), "x = 1");
+
+    let file = workspace.file(&create_uri("/main.ms")).expect("set");
+
+    (workspace, file)
+}
+
+pub fn create_recording_provider(files: &[(&str, &str)]) -> CallRecorder<MemoryProvider> {
     CallRecorder::new(files.iter().copied().collect())
 }
 
-pub fn graph(files: &[(&str, &str)]) -> Result<ModuleGraph, String> {
+pub fn load_graph(files: &[(&str, &str)]) -> Result<ModuleGraph, String> {
     ModuleGraph::load(
-        &uri("/main.src"),
-        &options(Dialect::Greybel),
-        &recorded(files),
+        &create_uri("/main.src"),
+        &create_options(Dialect::Greybel),
+        &create_recording_provider(files),
     )
     .map_err(|error| error.to_string())
 }
@@ -70,7 +64,6 @@ pub const PROJECT: &[(&str, &str)] = &[
     ("/b.src", "#include \"a.src\""),
 ];
 
-/// `/main.src` includes `/types.src` for its types only and runs `/a.src`.
 pub const TYPE_INCLUDE: &[(&str, &str)] = &[
     (
         "/main.src",
@@ -80,220 +73,227 @@ pub const TYPE_INCLUDE: &[(&str, &str)] = &[
     ("/a.src", "print 1"),
 ];
 
-pub fn step(resolver: &mut DependencyResolver, workspace: &Workspace) -> Vec<ResourceRequest> {
-    match resolver.next(workspace) {
+pub fn advance_resolver(
+    resolver: &mut DependencyResolver,
+    workspace: &Workspace,
+) -> Vec<ResourceRequest> {
+    match resolver.advance(workspace) {
         Resolution::Requests(requests) => requests,
         Resolution::Complete => Vec::new(),
     }
 }
 
-pub fn relative(source: &str, target: &str) -> ResourceRequest {
+pub fn create_relative_request(source: &str, target: &str) -> ResourceRequest {
     ResourceRequest::RelativeTo {
-        source: uri(source),
+        source: create_uri(source),
         target: target.to_owned(),
     }
 }
 
-pub fn content(text: &str) -> ResourceResponse {
+pub fn create_content_response(text: &str) -> ResourceResponse {
     ResourceResponse::Content(Some(text.to_owned()))
 }
 
-/// Loads `/main.src` and its dependencies from `files`, returning the workspace and recording provider.
-fn loaded(files: &[(&str, &str)]) -> (Workspace, CallRecorder<MemoryProvider>) {
-    let provider = recorded(files);
-    let mut workspace = Workspace::new(options(Dialect::Greybel));
+fn load_workspace(files: &[(&str, &str)]) -> (Workspace, CallRecorder<MemoryProvider>) {
+    let provider = create_recording_provider(files);
+    let mut workspace = Workspace::new(create_options(Dialect::Greybel));
 
-    workspace.load(&uri("/main.src"), &provider).expect("loads");
+    workspace
+        .load(&create_uri("/main.src"), &provider)
+        .expect("loads");
 
     (workspace, provider)
 }
 
-/// Loads `/main.src` and `/a.src`, then edits `/main.src` without adding includes; `/b.src` remains unused.
-pub fn workspace_after_an_edit_without_new_includes() -> (Workspace, CallRecorder<MemoryProvider>) {
-    let (mut workspace, provider) = loaded(&[
+pub fn create_workspace_with_existing_include() -> (Workspace, CallRecorder<MemoryProvider>) {
+    let (mut workspace, provider) = load_workspace(&[
         ("/main.src", "#include \"a.src\""),
         ("/a.src", "x = 1"),
         ("/b.src", "y = 2"),
     ]);
 
     provider.take();
-    workspace.set_file(&uri("/main.src"), "print 1\n#include \"a.src\"");
+    workspace.set_file(&create_uri("/main.src"), "print 1\n#include \"a.src\"");
 
     (workspace, provider)
 }
 
-/// Starts with [`workspace_after_an_edit_without_new_includes`] and adds `#include "b.src"` to `/main.src`.
-pub fn workspace_after_an_edit_adding_an_include() -> (Workspace, CallRecorder<MemoryProvider>) {
-    let (mut workspace, provider) = workspace_after_an_edit_without_new_includes();
+pub fn create_workspace_with_added_include() -> (Workspace, CallRecorder<MemoryProvider>) {
+    let (mut workspace, provider) = create_workspace_with_existing_include();
 
-    workspace.load(&uri("/main.src"), &provider).expect("loads");
+    workspace
+        .load(&create_uri("/main.src"), &provider)
+        .expect("loads");
     provider.take();
-    workspace.set_file(&uri("/main.src"), "#include \"a.src\"\n#include \"b.src\"");
+    workspace.set_file(
+        &create_uri("/main.src"),
+        "#include \"a.src\"\n#include \"b.src\"",
+    );
 
     (workspace, provider)
 }
 
-/// Reloads `/main.src` after the new include and clears the provider's recorded requests.
-pub fn workspace_reloaded_with_a_new_include() -> (Workspace, CallRecorder<MemoryProvider>) {
-    let (mut workspace, provider) = workspace_after_an_edit_adding_an_include();
+pub fn create_reloaded_workspace_with_include() -> (Workspace, CallRecorder<MemoryProvider>) {
+    let (mut workspace, provider) = create_workspace_with_added_include();
 
-    workspace.load(&uri("/main.src"), &provider).expect("loads");
+    workspace
+        .load(&create_uri("/main.src"), &provider)
+        .expect("loads");
     provider.take();
 
     (workspace, provider)
 }
 
-/// Starts with [`workspace_including_a`] and removes `/a.src`.
-pub fn workspace_with_a_removed_dependency() -> Workspace {
-    let mut workspace = workspace_including_a();
+pub fn create_workspace_with_removed_dependency() -> Workspace {
+    let mut workspace = create_workspace_with_include_a();
 
-    workspace.remove_file(&uri("/a.src"));
+    workspace.remove_file(&create_uri("/a.src"));
 
     workspace
 }
 
-/// Loads `/main.src` with includes for `a` and `b.src` while neither target exists.
-pub fn workspace_with_missing_targets() -> (Workspace, CallRecorder<MemoryProvider>) {
-    loaded(&[("/main.src", "#include \"a\"\n#include \"b.src\"")])
+pub fn create_workspace_with_missing_targets() -> (Workspace, CallRecorder<MemoryProvider>) {
+    load_workspace(&[("/main.src", "#include \"a\"\n#include \"b.src\"")])
 }
 
-/// Computes the missing-target workspace's module graph and clears the provider's recorded requests.
-pub fn workspace_with_missing_targets_checked() -> (Workspace, CallRecorder<MemoryProvider>) {
-    let (workspace, provider) = workspace_with_missing_targets();
-    let _ = workspace.module_graph(&uri("/main.src"));
+pub fn create_workspace_with_checked_missing_targets() -> (Workspace, CallRecorder<MemoryProvider>)
+{
+    let (workspace, provider) = create_workspace_with_missing_targets();
+    let _ = workspace.module_graph(&create_uri("/main.src"));
 
     provider.take();
 
     (workspace, provider)
 }
 
-/// Creates the missing `/a.src` and `/b.src` files and reloads `/main.src`.
-pub fn workspace_with_missing_targets_created() -> (Workspace, CallRecorder<MemoryProvider>) {
-    let (mut workspace, mut provider) = workspace_with_missing_targets_checked();
+pub fn create_workspace_with_available_targets() -> (Workspace, CallRecorder<MemoryProvider>) {
+    let (mut workspace, mut provider) = create_workspace_with_checked_missing_targets();
 
-    workspace.load(&uri("/main.src"), &provider).expect("loads");
+    workspace
+        .load(&create_uri("/main.src"), &provider)
+        .expect("loads");
     provider.take();
     provider.inner.insert("/a.src", "x = 1");
     provider.inner.insert("/b.src", "y = 2");
-    workspace.load(&uri("/main.src"), &provider).expect("loads");
+    workspace
+        .load(&create_uri("/main.src"), &provider)
+        .expect("loads");
     provider.take();
 
     (workspace, provider)
 }
 
-/// Sets `/main.src` to include `a.src` and resolves that include to URI `/a.src`.
-pub fn resolver_told_where_a_is() -> (Workspace, DependencyResolver) {
-    let mut workspace = Workspace::new(options(Dialect::Greybel));
+pub fn create_resolver_with_resolved_a() -> (Workspace, DependencyResolver) {
+    let mut workspace = Workspace::new(create_options(Dialect::Greybel));
 
-    workspace.set_file(&uri("/main.src"), "#include \"a.src\"");
+    workspace.set_file(&create_uri("/main.src"), "#include \"a.src\"");
 
-    let mut resolver = DependencyResolver::new(uri("/main.src"));
+    let mut resolver = DependencyResolver::new(create_uri("/main.src"));
 
-    step(&mut resolver, &workspace);
-    resolver.process_responses(&mut workspace, vec![ResourceResponse::Uri(uri("/a.src"))]);
-
-    (workspace, resolver)
-}
-
-/// Advances the resolver from [`resolver_told_where_a_is`] until it requests content for `/a.src`.
-pub fn resolver_reading_a() -> (Workspace, DependencyResolver) {
-    let (workspace, mut resolver) = resolver_told_where_a_is();
-
-    step(&mut resolver, &workspace);
+    advance_resolver(&mut resolver, &workspace);
+    resolver.process_responses(
+        &mut workspace,
+        vec![ResourceResponse::Uri(create_uri("/a.src"))],
+    );
 
     (workspace, resolver)
 }
 
-/// Sets an unrelated file before answering the pending `/a.src` content request.
-pub fn resolver_answered_after_an_unrelated_change() -> (Workspace, DependencyResolver) {
-    let (mut workspace, mut resolver) = resolver_reading_a();
+pub fn create_resolver_with_pending_a_read() -> (Workspace, DependencyResolver) {
+    let (workspace, mut resolver) = create_resolver_with_resolved_a();
 
-    workspace.set_file(&uri("/other.src"), "z = 3");
-    resolver.process_responses(&mut workspace, vec![content("x = 1")]);
+    advance_resolver(&mut resolver, &workspace);
 
     (workspace, resolver)
 }
 
-/// Changes `/a.src` to include `b.src` while its original content request is pending.
-pub fn resolver_reading_a_set_meanwhile() -> (Workspace, DependencyResolver) {
-    let (mut workspace, resolver) = resolver_reading_a();
+pub fn create_resolver_with_completed_a_read_after_unrelated_change()
+-> (Workspace, DependencyResolver) {
+    let (mut workspace, mut resolver) = create_resolver_with_pending_a_read();
 
-    workspace.set_file(&uri("/a.src"), "#include \"b.src\"");
-
-    (workspace, resolver)
-}
-
-/// Answers the outdated `/a.src` content request after `/a.src` was edited.
-pub fn resolver_answered_after_a_was_set() -> (Workspace, DependencyResolver) {
-    let (mut workspace, mut resolver) = resolver_reading_a_set_meanwhile();
-
-    resolver.process_responses(&mut workspace, vec![content("x = 1")]);
+    workspace.set_file(&create_uri("/other.src"), "z = 3");
+    resolver.process_responses(&mut workspace, vec![create_content_response("x = 1")]);
 
     (workspace, resolver)
 }
 
-/// Resolves the newly included `b.src` to URI `/b.src` after answering the outdated `/a.src` read.
-pub fn resolver_told_where_b_is() -> (Workspace, DependencyResolver) {
-    let (mut workspace, mut resolver) = resolver_answered_after_a_was_set();
+pub fn create_resolver_with_replaced_a() -> (Workspace, DependencyResolver) {
+    let (mut workspace, resolver) = create_resolver_with_pending_a_read();
 
-    step(&mut resolver, &workspace);
-    resolver.process_responses(&mut workspace, vec![ResourceResponse::Uri(uri("/b.src"))]);
+    workspace.set_file(&create_uri("/a.src"), "#include \"b.src\"");
 
     (workspace, resolver)
 }
 
-/// Supplies the contents of `/b.src` after its URI has been resolved.
-pub fn resolver_answered_b() -> (Workspace, DependencyResolver) {
-    let (mut workspace, mut resolver) = resolver_told_where_b_is();
+pub fn create_resolver_with_stale_a_read() -> (Workspace, DependencyResolver) {
+    let (mut workspace, mut resolver) = create_resolver_with_replaced_a();
 
-    step(&mut resolver, &workspace);
-    resolver.process_responses(&mut workspace, vec![content("y = 2")]);
+    resolver.process_responses(&mut workspace, vec![create_content_response("x = 1")]);
 
     (workspace, resolver)
 }
 
-/// Changes `/main.src` to include `c.src` while the original `/a.src` content request is pending.
-pub fn resolver_reading_a_of_an_edited_main() -> (Workspace, DependencyResolver) {
-    let (mut workspace, resolver) = resolver_reading_a();
+pub fn create_resolver_with_resolved_b() -> (Workspace, DependencyResolver) {
+    let (mut workspace, mut resolver) = create_resolver_with_stale_a_read();
 
-    workspace.set_file(&uri("/main.src"), "#include \"c.src\"");
-
-    (workspace, resolver)
-}
-
-/// Answers the original `/a.src` content request after `/main.src` was edited.
-pub fn resolver_answered_a_of_an_edited_main() -> (Workspace, DependencyResolver) {
-    let (mut workspace, mut resolver) = resolver_reading_a_of_an_edited_main();
-
-    resolver.process_responses(&mut workspace, vec![content("x = 1")]);
+    advance_resolver(&mut resolver, &workspace);
+    resolver.process_responses(
+        &mut workspace,
+        vec![ResourceResponse::Uri(create_uri("/b.src"))],
+    );
 
     (workspace, resolver)
 }
 
-/// Resolves the newly included `c.src` to URI `/c.src` after answering the original `/a.src` read.
-pub fn resolver_told_where_c_is() -> (Workspace, DependencyResolver) {
-    let (mut workspace, mut resolver) = resolver_answered_a_of_an_edited_main();
+pub fn create_resolver_with_completed_b_read() -> (Workspace, DependencyResolver) {
+    let (mut workspace, mut resolver) = create_resolver_with_resolved_b();
 
-    step(&mut resolver, &workspace);
-    resolver.process_responses(&mut workspace, vec![ResourceResponse::Uri(uri("/c.src"))]);
-
-    (workspace, resolver)
-}
-
-/// Supplies the contents of `/c.src` after its URI has been resolved.
-pub fn resolver_answered_c() -> (Workspace, DependencyResolver) {
-    let (mut workspace, mut resolver) = resolver_told_where_c_is();
-
-    step(&mut resolver, &workspace);
-    resolver.process_responses(&mut workspace, vec![content("z = 3")]);
+    advance_resolver(&mut resolver, &workspace);
+    resolver.process_responses(&mut workspace, vec![create_content_response("y = 2")]);
 
     (workspace, resolver)
 }
 
-/// Sets `/main.src` to `x = 1`, sets the same text again, then changes it to `x = 2`.
-pub fn workspace_with_two_edits() -> Workspace {
-    let mut workspace = Workspace::new(options(Dialect::Greybel));
-    let main = uri("/main.src");
+pub fn create_resolver_with_pending_a_read_after_main_edit() -> (Workspace, DependencyResolver) {
+    let (mut workspace, resolver) = create_resolver_with_pending_a_read();
+
+    workspace.set_file(&create_uri("/main.src"), "#include \"c.src\"");
+
+    (workspace, resolver)
+}
+
+pub fn create_resolver_with_completed_a_read_after_main_edit() -> (Workspace, DependencyResolver) {
+    let (mut workspace, mut resolver) = create_resolver_with_pending_a_read_after_main_edit();
+
+    resolver.process_responses(&mut workspace, vec![create_content_response("x = 1")]);
+
+    (workspace, resolver)
+}
+
+pub fn create_resolver_with_resolved_c() -> (Workspace, DependencyResolver) {
+    let (mut workspace, mut resolver) = create_resolver_with_completed_a_read_after_main_edit();
+
+    advance_resolver(&mut resolver, &workspace);
+    resolver.process_responses(
+        &mut workspace,
+        vec![ResourceResponse::Uri(create_uri("/c.src"))],
+    );
+
+    (workspace, resolver)
+}
+
+pub fn create_resolver_with_completed_c_read() -> (Workspace, DependencyResolver) {
+    let (mut workspace, mut resolver) = create_resolver_with_resolved_c();
+
+    advance_resolver(&mut resolver, &workspace);
+    resolver.process_responses(&mut workspace, vec![create_content_response("z = 3")]);
+
+    (workspace, resolver)
+}
+
+pub fn create_workspace_with_two_edits() -> Workspace {
+    let mut workspace = Workspace::new(create_options(Dialect::Greybel));
+    let main = create_uri("/main.src");
 
     workspace.set_file(&main, "x = 1");
     workspace.set_file(&main, "x = 1");
@@ -302,25 +302,22 @@ pub fn workspace_with_two_edits() -> Workspace {
     workspace
 }
 
-/// Loads `/main.src` with `#include "/a.src"` and `/a.src` containing `x = 1`.
-pub fn workspace_including_a() -> Workspace {
-    loaded(&[("/main.src", "#include \"a.src\""), ("/a.src", "x = 1")]).0
+pub fn create_workspace_with_include_a() -> Workspace {
+    load_workspace(&[("/main.src", "#include \"a.src\""), ("/a.src", "x = 1")]).0
 }
 
-/// Starts with [`workspace_including_a`] and removes its include line.
-pub fn workspace_without_the_include_line() -> Workspace {
-    let mut workspace = workspace_including_a();
+pub fn create_workspace_without_include() -> Workspace {
+    let mut workspace = create_workspace_with_include_a();
 
-    workspace.set_file(&uri("/main.src"), "x = 2");
+    workspace.set_file(&create_uri("/main.src"), "x = 2");
 
     workspace
 }
 
-/// Starts with [`workspace_without_the_include_line`] and restores its include line.
-pub fn workspace_with_the_include_line_restored() -> Workspace {
-    let mut workspace = workspace_without_the_include_line();
+pub fn create_workspace_with_restored_include() -> Workspace {
+    let mut workspace = create_workspace_without_include();
 
-    workspace.set_file(&uri("/main.src"), "#include \"a.src\"");
+    workspace.set_file(&create_uri("/main.src"), "#include \"a.src\"");
 
     workspace
 }

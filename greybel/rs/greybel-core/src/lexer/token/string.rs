@@ -6,14 +6,14 @@ use super::{PendingToken, Token, TokenKind};
 use crate::ast::TextSpan;
 use crate::diagnostics::LexerDiagnostic;
 use crate::error::ParseError;
-use crate::lexer::{LexResult, Lexer, TokenStream, is_end_of_line, offset};
+use crate::lexer::{LexResult, Lexer, TokenStream};
 use crate::position::Span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StringLiteral {
     pub(super) span: Span,
-    pub(super) after_space: bool,
-    pub(super) escaped: bool,
+    pub(super) has_whitespace_before: bool,
+    pub(super) has_escapes: bool,
     pub(super) template: bool,
 }
 
@@ -30,11 +30,11 @@ impl StringLiteral {
 
     #[must_use]
     pub fn text(&self) -> TextSpan {
-        let quote = offset(QUOTE.len());
+        let quote = Span::to_offset(QUOTE.len());
         let start = self.span.start + quote + u32::from(self.template);
         let inner = Span::new(start, self.span.end.saturating_sub(quote).max(start));
 
-        if self.escaped {
+        if self.has_escapes {
             TextSpan::with_escapes(inner)
         } else {
             TextSpan::new(inner)
@@ -52,7 +52,7 @@ impl Token for StringLiteral {
     }
 
     fn has_whitespace_before(&self) -> bool {
-        self.after_space
+        self.has_whitespace_before
     }
 
     fn value<'s>(&self, source: &'s str) -> Cow<'s, str> {
@@ -81,24 +81,24 @@ impl<'src> Lexer<'src> {
         stream.cursor.advance(QUOTE.len());
 
         let multiline = self.grammar().multiline_strings;
-        let mut closed = false;
-        let mut escaped = false;
+        let mut has_closing_quote = false;
+        let mut has_escapes = false;
 
         while !self.is_at_end(stream) {
             if self.starts_with(stream, ESCAPED_QUOTE) {
-                escaped = true;
+                has_escapes = true;
                 stream.cursor.advance(ESCAPED_QUOTE.len());
             } else if self.starts_with(stream, QUOTE) {
-                closed = true;
+                has_closing_quote = true;
                 break;
-            } else if !multiline && is_end_of_line(self.code_at(stream, 0)) {
+            } else if !multiline && Lexer::is_end_of_line(self.code_at(stream, 0)) {
                 break;
             } else {
                 stream.cursor.advance(1);
             }
         }
 
-        if !closed {
+        if !has_closing_quote {
             let error =
                 ParseError::from_lexer(LexerDiagnostic::UnclosedString, token_start.span(stream));
 
@@ -108,10 +108,10 @@ impl<'src> Lexer<'src> {
         stream.cursor.advance(QUOTE.len());
 
         Ok(
-            token_start.finish(stream, |span, after_space| StringLiteral {
+            token_start.finish(stream, |span, has_whitespace_before| StringLiteral {
                 span,
-                after_space,
-                escaped,
+                has_whitespace_before,
+                has_escapes,
                 template: false,
             }),
         )
@@ -136,10 +136,10 @@ impl<'src> Lexer<'src> {
         stream.cursor.set(shape.end);
 
         Ok(
-            token_start.finish(stream, |span, after_space| StringLiteral {
+            token_start.finish(stream, |span, has_whitespace_before| StringLiteral {
                 span,
-                after_space,
-                escaped: true,
+                has_whitespace_before,
+                has_escapes: true,
                 template: true,
             }),
         )
@@ -188,9 +188,9 @@ impl<'a> TemplateScan<'a> {
             } else if tail[0] == b'{' {
                 let end = self.placeholder_end(index + 1)?;
 
-                placeholders.push(Span::new(offset(index + 1), offset(end)));
+                placeholders.push(Span::new(Span::to_offset(index + 1), Span::to_offset(end)));
                 index = end + 1;
-            } else if !self.multiline && is_end_of_line(tail[0]) {
+            } else if !self.multiline && Lexer::is_end_of_line(tail[0]) {
                 return None;
             } else {
                 index += 1;
@@ -221,7 +221,7 @@ impl<'a> TemplateScan<'a> {
 
                 depth -= 1;
                 index += 1;
-            } else if !self.multiline && is_end_of_line(tail[0]) {
+            } else if !self.multiline && Lexer::is_end_of_line(tail[0]) {
                 return None;
             } else {
                 index += 1;
@@ -241,7 +241,7 @@ impl<'a> TemplateScan<'a> {
                 index += ESCAPED_QUOTE.len();
             } else if tail.starts_with(QUOTE.as_bytes()) {
                 return Some(index + QUOTE.len());
-            } else if !self.multiline && is_end_of_line(tail[0]) {
+            } else if !self.multiline && Lexer::is_end_of_line(tail[0]) {
                 return None;
             } else {
                 index += 1;

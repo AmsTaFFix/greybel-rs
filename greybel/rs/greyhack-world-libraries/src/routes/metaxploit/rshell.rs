@@ -1,5 +1,3 @@
-//! Reverse-shell clients (`MetaExploitIntrinsics.rshell_client`).
-
 use greyhack_world_core::routes::require_connection;
 use greyhack_world_core::{Access, ComputerId, ObjectTableExt as _};
 
@@ -10,7 +8,6 @@ use crate::routes::protocol::{
 };
 use crate::{RshellClient, RshellClientFailure, RshellRemoveFailure};
 
-/// Starts a reverse-shell client connected to `address:port`.
 pub(super) async fn rshell_client(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     access: &Access,
@@ -42,14 +39,13 @@ pub(super) async fn rshell_client(
             }
             Some(Err(RshellClientFailure::Connection(failure))) => {
                 RshellClientOutcome::Failure(Failure::Rshell(
-                    crate::routes::protocol::rshell_failure(failure, address, port),
+                    crate::routes::protocol::create_rshell_failure(failure, address, port),
                 ))
             }
         },
     )
 }
 
-/// Removes reverse shells selected by `rshell_remove`.
 pub(super) async fn rshell_remove(
     world: &impl greyhack_world_router::WorldContext<Computer = ComputerId>,
     objects: &greyhack_world_programs::ObjectTableHandle<ComputerId>,

@@ -1,6 +1,6 @@
 {
   "name": "greybel-io-web",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "The page side of the greybel-io-web crate: its protocol, and routers showing a program's output and reading its input",
   "license": "MIT",
   "type": "module",
@@ -13,9 +13,9 @@
       "default": "./dist/index.js"
     },
     "./program": {
-      "source": "./src/program.generated.ts",
-      "types": "./dist/program.generated.d.ts",
-      "default": "./dist/program.generated.js"
+      "source": "./src/io.client.generated.ts",
+      "types": "./dist/io.client.generated.d.ts",
+      "default": "./dist/io.client.generated.js"
     }
   },
   "files": [
@@ -27,9 +27,16 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "duplex-core": "^0.1.0"
+    "@typeport/duplex-channel": "^1.0.1",
+    "@typeport/duplex-client": "^1.0.1",
+    "@typeport/duplex-core": "^1.0.1",
+    "@typeport/duplex-provider": "^1.0.1",
+    "@typeport/duplex-transport": "^1.0.1",
+    "@typeport/typecast-binary": "^1.0.1",
+    "@typeport/typedef-core": "^1.0.1"
   },
   "devDependencies": {
-    "duplex-driver-worker": "^0.1.0"
+    "@typeport/duplex-client-driver-worker": "^1.0.1",
+    "@typeport/duplex-provider-driver-worker": "^1.0.1"
   }
 }

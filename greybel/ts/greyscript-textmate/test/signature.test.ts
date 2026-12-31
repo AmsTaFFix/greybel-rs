@@ -27,15 +27,14 @@ beforeAll(async () => {
     }),
     loadGrammar: async (scopeName) => textmate.parseRawGrammar(JSON.stringify(grammars[scopeName]), `${scopeName}.json`)
   });
-  const loaded = await registry.loadGrammar(SIGNATURE);
+  const loadedGrammar = await registry.loadGrammar(SIGNATURE);
 
-  if (!loaded) throw new Error('the signature grammar did not load');
+  if (!loadedGrammar) throw new Error('the signature grammar did not load');
 
-  grammar = loaded;
+  grammar = loadedGrammar;
 });
 
-/** Each non-blank token of `text` with its innermost scope. */
-function scopes(text: string): Array<[string, string]> {
+function tokenize(text: string): Array<[string, string]> {
   const tokens: Array<[string, string]> = [];
   let state = textmate.INITIAL;
 
@@ -58,7 +57,7 @@ function scopes(text: string): Array<[string, string]> {
 
 describe('the signature grammar for hovers', () => {
   it('should highlight the name, parameters, defaults and return type of a function', () => {
-    const tokens = scopes('get_shell: function(user: string = "", password: string = ""): shell or null or string');
+    const tokens = tokenize('get_shell: function(user: string = "", password: string = ""): shell or null or string');
 
     expect(tokens).toEqual([
       ['get_shell', 'entity.name.function.greyscript'],
@@ -89,7 +88,7 @@ describe('the signature grammar for hovers', () => {
   });
 
   it('should highlight source defaults as code up to the next parameter', () => {
-    const tokens = scopes('fill: function(items: list<number> = [1, 2], cb: any = @print, size: number?): list<any>');
+    const tokens = tokenize('fill: function(items: list<number> = [1, 2], cb: any = @print, size: number?): list<any>');
 
     expect(tokens).toEqual([
       ['fill', 'entity.name.function.greyscript'],
@@ -130,7 +129,7 @@ describe('the signature grammar for hovers', () => {
   });
 
   it('should highlight the declared type and the entries of a map', () => {
-    const tokens = scopes(
+    const tokens = tokenize(
       [
         'x: map (declared: map or null) {',
         '  "count": number,',
@@ -189,7 +188,7 @@ describe('the signature grammar for hovers', () => {
   });
 
   it('should highlight a type without a name', () => {
-    const tokens = scopes('Point<number> or funcRef');
+    const tokens = tokenize('Point<number> or funcRef');
 
     expect(tokens).toEqual([
       ['Point', 'entity.name.type.greyscript'],
@@ -202,7 +201,7 @@ describe('the signature grammar for hovers', () => {
   });
 
   it('should highlight the return type of a type guard', () => {
-    const tokens = scopes('isDog: function(value: any): value is Dog');
+    const tokens = tokenize('isDog: function(value: any): value is Dog');
 
     expect(tokens.slice(-3)).toEqual([
       ['value', 'variable.parameter.greyscript'],

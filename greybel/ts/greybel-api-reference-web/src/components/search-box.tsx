@@ -1,4 +1,3 @@
-/** A search field with a button that clears it, shown whenever it has text. */
 export function SearchBox({
   query,
   placeholder,

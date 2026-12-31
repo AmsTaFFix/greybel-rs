@@ -1,0 +1,13 @@
+# 1.0
+
++ core core
++ protocol protocol
++ protocol settings protocol
++ peer provider
++ peer client
++ enum Echo
++ enum ReadFailure
++ union Output
++ struct PrintOptions
++ union Key
++ enum Side

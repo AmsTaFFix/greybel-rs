@@ -1,0 +1,171 @@
+// Doom's status bar as pictures at their places in Doom's 320 x 200 screen,
+// which both renderers draw, and the face in its middle, which looks around,
+// grins, winces and bleeds as the player fares.
+
+#include_once "lib/math.src"
+#include type "interfaces.src"
+
+const BIG_DIGIT_WIDTH = 14
+const SMALL_DIGIT_WIDTH = 4
+// The rows of the ammunition table: bullets, shells, rockets, cells.
+const AMMO_ROWS = [173, 179, 185, 191]
+
+// Health selects the face's picture set; these constants select its expression.
+const LOOK = 0
+const LOOK_RIGHT = 1
+const LOOK_LEFT = 2
+const TURN_RIGHT = 3
+const TURN_LEFT = 4
+const OUCH = 5
+const GRIN = 6
+const RAMPAGE = 7
+
+export class Face
+	constructor()
+		self.look = LOOK
+		self.is_dead = 0
+		self.tics = 0
+		self.priority = 0
+		self.old_health = 100
+		self.fire_tics = -1
+		self.previous_weapon_count = 2
+		return self
+	end function
+
+	// One tic: a stronger reason to change the face replaces a weaker one,
+	// and without one the face looks around every half second.
+	update(player: PlayerState)
+		if self.priority < 10 and player.health <= 0 then
+			self.priority = 9
+			self.is_dead = 1
+			self.tics = 1
+		end if
+		if self.priority < 9 and player.bonus_count > 0 and player.weapons.len > self.previous_weapon_count then
+			self.priority = 8
+			self.look = GRIN
+			self.tics = 70
+		end if
+		self.previous_weapon_count = player.weapons.len
+		if self.priority < 8 and player.damage_count > 0 and player.attacker != null and player.attacker != player then
+			self.priority = 7
+			if abs(player.health - self.old_health) > 20 then
+				self.look = OUCH
+			else
+				turn = angle_difference(angle_to(player.x, player.y, player.attacker.x, player.attacker.y), player.angle)
+				if abs(turn) < 45 then
+					self.look = RAMPAGE
+				else if turn > 0 then
+					self.look = TURN_RIGHT
+				else
+					self.look = TURN_LEFT
+				end if
+			end if
+			self.tics = 35
+		end if
+		if self.priority < 7 and player.damage_count > 0 then
+			self.priority = 6
+			self.look = RAMPAGE
+			if self.old_health - player.health > 20 then
+				self.priority = 7
+				self.look = OUCH
+			end if
+			self.tics = 35
+		end if
+		// Two seconds of continuous fire selects the rampage face.
+		if self.priority < 6 then
+			if not player.is_fire_active then
+				self.fire_tics = -1
+			else if self.fire_tics == -1 then
+				self.fire_tics = 70
+			else
+				self.fire_tics -= 1
+				if self.fire_tics == 0 then
+					self.priority = 5
+					self.look = RAMPAGE
+					self.tics = 1
+					self.fire_tics = 1
+				end if
+			end if
+		end if
+		if self.tics <= 0 then
+			self.look = random_byte % 3
+			self.tics = 17
+			self.priority = 0
+		end if
+		self.tics -= 1
+		self.old_health = player.health
+	end function
+
+	// The face picture: one of five for health from 100% down, then
+	// what the face does.
+	picture(player: PlayerState): string
+		if self.is_dead then return "STFDEAD0"
+		pain = floor((100 - min(100, max(0, player.health))) * 5 / 101)
+		if self.look <= LOOK_LEFT then return "STFST" + pain + self.look
+		if self.look == TURN_RIGHT then return "STFTR" + pain + "0"
+		if self.look == TURN_LEFT then return "STFTL" + pain + "0"
+		if self.look == OUCH then return "STFOUCH" + pain
+		if self.look == GRIN then return "STFEVL" + pain
+		return "STFKILL" + pain
+	end function
+end class
+
+// The digits of a right-aligned number: slot name + k shows the digit k
+// places from the right, or nothing.
+add_number = function(slots: map, name: string, value: number|null, digits: number, x: number, y: number, font: string, width: number)
+	for k in range(0, digits - 1)
+		slots[name + k] = ["", x - width * (k + 1), y]
+	end for
+	if value == null then return
+	value = max(0, value)
+	k = 0
+	while k < digits
+		slots[name + k][0] = font + (value % 10)
+		value = floor(value / 10)
+		k += 1
+		if value == 0 then break
+	end while
+end function
+
+// Every picture of the status bar: slot name -> [picture or "", x, y],
+// placed by its offset at x, y of Doom's screen.
+export slots = function(player: PlayerState): map
+	result = {"bar": ["STBAR", 0, 168], "arms": ["STARMS", 104, 168]}
+	weapon = player.weapon
+	ammo = null
+	if weapon.ammo_type >= 0 then ammo = player.ammo[weapon.ammo_type]
+	add_number(result, "ammo", ammo, 3, 44, 171, "STTNUM", BIG_DIGIT_WIDTH)
+	add_number(result, "health", player.health, 3, 90, 171, "STTNUM", BIG_DIGIT_WIDTH)
+	result.health_percent = ["STTPRCNT", 90, 171]
+	add_number(result, "armor", player.armor, 3, 221, 171, "STTNUM", BIG_DIGIT_WIDTH)
+	result.armor_percent = ["STTPRCNT", 221, 171]
+	weapon_slots = player.get_weapon_slots
+	for slot in range(2, 7)
+		font = "STGNUM"
+		if weapon_slots.hasIndex(slot) then font = "STYSNUM"
+		i = slot - 2
+		result["slot" + slot] = [font + slot, 111 + (i % 3) * 12, 172 + floor(i / 3) * 10]
+	end for
+	result.face = [player.face.picture(player), 143, 168]
+	// Skull keys reuse their card's position, three entries later in STKEYS.
+	for key in range(0, 2)
+		picture = ""
+		if player.keys[key] != "" then
+			picture = "STKEYS" + key
+			if player.keys[key][1:] == "SKU" then picture = "STKEYS" + (key + 3)
+		end if
+		result["key" + key] = [picture, 239, 171 + key * 10]
+	end for
+	for kind in range(0, 3)
+		add_number(result, "current_ammo" + kind + "_", player.ammo[kind], 3, 288, AMMO_ROWS[kind], "STYSNUM", SMALL_DIGIT_WIDTH)
+		add_number(result, "most" + kind + "_", player.max_ammo[kind], 3, 314, AMMO_ROWS[kind], "STYSNUM", SMALL_DIGIT_WIDTH)
+	end for
+	return result
+end function
+
+// The palette that tints the view: red for damage, gold for a pickup.
+export palette_index = function(player: PlayerState): number
+	if player.damage_count > 0 then return min(8, floor((player.damage_count + 7) / 8))
+	if player.bonus_count > 0 then return 8 + min(4, floor((player.bonus_count + 7) / 8))
+	return 0
+end function

@@ -5,7 +5,6 @@ use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminGrantCoins;
 
-/// Grants wallet `walletUser` a balance of `amount` in `coin`; not available in Grey Hack.
 #[native(method)]
 pub fn grant_coins(
     vm: &mut Vm,

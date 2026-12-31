@@ -1,11 +1,8 @@
-//! Coin order-book matching and bank-settled wallet trades.
-
 use greyhack_behaviour::{Side, check_order, clamp_balance};
 use greyhack_world_core::{CoinId, Result};
 
 use crate::model::{MarketFailure, Offer, Trade, WalletId};
 
-/// Methods of [`World`] for economy market.
 impl Market {
     #[expect(
         clippy::cast_possible_truncation,
@@ -70,7 +67,7 @@ impl Market {
 
         let prior = self
             .offers
-            .offer_of(coin_id, buyer)
+            .wallet_offer(coin_id, buyer)
             .await?
             .map(|offer| offer.side);
 
@@ -130,7 +127,7 @@ impl Market {
             return Ok(Some(Err(MarketFailure::NoBankAccount)));
         }
 
-        if let Some(offer) = self.offers.offer_of(coin_id, seller).await? {
+        if let Some(offer) = self.offers.wallet_offer(coin_id, seller).await? {
             return Ok(Some(Err(MarketFailure::OpenOffer {
                 offer: offer.side,
                 order: Side::Sell,
@@ -209,8 +206,6 @@ impl Market {
             };
             let trade_amount = unmatched_amount.min(offer.amount);
             let offer_account = self.subwallets.subwallet(coin_id, &offer.subwallet).await?;
-            // As in `BlockchainSystem.SellCoin`/`BuyCoin`, offers are invalid if their sub-wallet
-            // is missing, owner cannot pay, or balance is below the offered amount.
             let affordable = match (side, &offer_account) {
                 (_, None) => false,
                 (Side::Sell, Some(_)) => self
@@ -250,14 +245,11 @@ impl Market {
                 self.subwallets.save_subwallet(&account).await?;
             }
 
-            // The offer's sub-wallet takes the opposite side (`BlockchainSystem.AutoTransaction`).
             if let Some(mut account) = offer_account {
                 account.balance = clamp_balance(account.balance - delta);
                 self.subwallets.save_subwallet(&account).await?;
             }
 
-            // Every match contributes to the next daily coin price
-            // (`BlockchainSystem.AutoTransaction`).
             self.record_trade(coin_id, offer.price as i64, trade_amount as i64)
                 .await?;
             unmatched_amount -= trade_amount;
@@ -287,21 +279,19 @@ impl Market {
             .await?;
 
         Ok(if matched_amount <= 0.0 {
-            Trade::Pending
+            Trade::Open
         } else {
             Trade::Partial
         })
     }
 }
 
-/// Order amount, unit price, and credited or debited sub-wallet.
 pub(crate) struct Order<'a> {
     amount: f64,
     price: f64,
     subwallet: &'a str,
 }
 
-/// A world service with only its declared dependencies.
 pub struct Market {
     pub(crate) world: greyhack_world_core::WorldRef,
     pub(crate) banks: std::rc::Rc<crate::storage::BankRepository>,
@@ -330,9 +320,9 @@ impl Market {
             wallet_rows,
             offers,
             subwallets,
-            bank: registry.get(),
-            coins: registry.get(),
-            wallets: registry.get(),
+            bank: registry.request(),
+            coins: registry.request(),
+            wallets: registry.request(),
         }
     }
 }

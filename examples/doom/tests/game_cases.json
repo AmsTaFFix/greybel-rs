@@ -1,0 +1,148 @@
+{
+  "cases": [
+    {
+      "name": "the default map loads: Freedoom's E1M1 with its BSP tree, blockmap, collision, sight, turning, the view on stairs, using a door, save file",
+      "path": "logic.src",
+      "contains": ["E1M1: 182 sectors, 1175 lines, 2057 segs, 682 subsectors, 681 nodes, 635 floor pieces, 253 things", "BSP agrees with 635 of 635 floor pieces", "points of lines missing from the blockmap: 0", "free at the start: 1", "room under a closed door: 0", "sight across the start room: 1", "sight through a closed door: 0", "turn steps: 0.7 0.88 1.09 1.37 1.71 2.14 2.67 3.34 4.17 5.14 5.14 5.14", "view after stairs: 27 20.5 20.5 25.31 30.38 35.69 41 41 41 41 41 41", "use through a door frame: 1", "save: written, skill 3, turn speed 240, renderer text, best 1:23"]
+    },
+    {
+      "name": "options window: a wrong turn speed is refused, then the game starts with the chosen options",
+      "path": "../src/main.src",
+      "window_events": [
+        { "change": "skill", "value": 1, "at_seconds": 0.3 },
+        {
+          "set": { "turn_speed": "999" },
+          "at_seconds": 0.5
+        },
+        { "click": "start", "at_seconds": 0.6 },
+        {
+          "set": { "turn_speed": "120" },
+          "at_seconds": 1
+        },
+        { "change": "renderer", "value": 0, "at_seconds": 1.1 },
+        { "click": "start", "at_seconds": 1.4 }
+      ],
+      "keys": [
+        { "key": "Escape", "at_seconds": 8 }
+      ],
+      "expected_window": {
+        "title": "Doom for Grey Hack",
+        "closed": true,
+        "values": { "skill": "1", "turn_speed": "120", "renderer": "0" }
+      },
+      "contains": ["E1M1 on Easy: kills 0/"]
+    },
+    {
+      "name": "save file: the window shows the options the last game saved",
+      "path": "../src/main.src",
+      "window_events": [
+        { "click": "quit", "at_seconds": 0.5 }
+      ],
+      "expected_window": {
+        "closed": true,
+        "values": { "skill": "1", "turn_speed": "120", "renderer": "0" }
+      }
+    },
+    {
+      "name": "walking and turning with simultaneous keys",
+      "path": "scenario.src",
+      "params": ["walk"],
+      "keys_from": "first_output",
+      "keys": [
+        { "key": "w", "at_seconds": 3, "duration_seconds": 2 },
+        { "key": "LeftArrow", "at_seconds": 3.5, "duration_seconds": 0.5 },
+        { "key": "Escape", "at_seconds": 6 }
+      ],
+      "numbers": [
+        { "after": "walked ", "min": 300, "max": 1200 },
+        { "after": "turned ", "min": 20, "max": 120 }
+      ]
+    },
+    {
+      "name": "opening a door",
+      "path": "scenario.src",
+      "params": ["door"],
+      "keys_from": "first_output",
+      "keys": [
+        { "key": "r", "at_seconds": 3, "duration_seconds": 0.1 },
+        { "key": "Escape", "at_seconds": 5.5 }
+      ],
+      "contains": ["door ceiling -128 -> "],
+      "numbers": [
+        { "after": "door ceiling -128 -> ", "min": -60, "max": -12 }
+      ]
+    },
+    {
+      "name": "shooting a zombieman until it dies",
+      "path": "scenario.src",
+      "params": ["shoot"],
+      "keys_from": "first_output",
+      "keys": [
+        { "key": "Space", "at_seconds": 3, "duration_seconds": 4 },
+        { "key": "Escape", "at_seconds": 7.5 }
+      ],
+      "numbers": [
+        { "after": "kills ", "min": 1, "max": 1 },
+        { "after": "ammo ", "min": 0, "max": 48 }
+      ]
+    },
+    {
+      "name": "picking up a clip",
+      "path": "scenario.src",
+      "params": ["pickup"],
+      "keys_from": "first_output",
+      "keys": [
+        { "key": "w", "at_seconds": 3, "duration_seconds": 1 },
+        { "key": "Escape", "at_seconds": 5 }
+      ],
+      "contains": ["ammo 60", "message: Picked up a clip."]
+    },
+    {
+      "name": "dying to an imp's claws",
+      "path": "scenario.src",
+      "params": ["death"],
+      "keys_from": "first_output",
+      "keys": [
+        { "key": "Escape", "at_seconds": 8.5 }
+      ],
+      "contains": ["health 0", "message: You died. Press Enter to restart."]
+    },
+    {
+      "name": "rich-text renderer in Grey Hack's own terminal: walking and turning",
+      "path": "scenario.src",
+      "params": ["walk"],
+      "features": [],
+      "keys_from": "first_output",
+      "keys": [
+        { "key": "Enter", "at_seconds": 0.1 },
+        { "key": "w", "at_seconds": 2.5, "duration_seconds": 1.5 },
+        { "key": "LeftArrow", "at_seconds": 4.5, "duration_seconds": 0.8 },
+        { "key": "Escape", "at_seconds": 6.5 }
+      ],
+      "contains": ["AMMO", "HEALTH", "ARMS", "ARMOR", "BULL"],
+      "numbers": [
+        { "after": "walked ", "min": 100, "max": 1200 },
+        { "after": "turned ", "min": 2, "max": 200 }
+      ],
+      "screenshot_path": "../screenshots/tests/game-rich-text.png"
+    },
+    {
+      "name": "the program in Grey Hack's own terminal: options window, rich text, summary",
+      "path": "../src/main.src",
+      "features": [],
+      "keys_from": "first_output",
+      "keys": [
+        { "key": "Enter", "at_seconds": 0.1 },
+        { "key": "Escape", "at_seconds": 9 }
+      ],
+      "window_events": [
+        { "click": "start", "at_seconds": 0.5 }
+      ],
+      "expected_window": {
+        "closed": true,
+        "values": { "renderer": "1" }
+      },
+      "contains": ["E1M1 on Easy: kills 0/"]
+    }
+  ]
+}

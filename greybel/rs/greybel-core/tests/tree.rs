@@ -1,23 +1,23 @@
 use greybel_core::NodeKind;
 
-use crate::support::tree::path_names;
+use crate::support::tree::collect_path_names;
 
 #[test]
 fn should_descend_to_the_deepest_node_at_an_offset() {
     let source = "x = foo.bar(1, \"a\")\nif x then\n  y = [x]\nend if";
-    let ast = greybel_core::parse(source, greybel_core::ParserOptions::default()).unwrap();
-    let at = |text: &str| source.find(text).unwrap();
+    let ast = greybel_core::Ast::parse(source, greybel_core::ParserOptions::default()).unwrap();
+    let find_offset = |text: &str| source.find(text).unwrap();
     let offsets = [
-        at("bar"),
-        at("bar") + 3,
-        at("(1") + 1,
-        at("1"),
-        at("[x]") + 1,
+        find_offset("bar"),
+        find_offset("bar") + 3,
+        find_offset("(1") + 1,
+        find_offset("1"),
+        find_offset("[x]") + 1,
         source.len() + 10,
     ];
 
-    let [bar, after_bar, argument, one, list_value, past_end] =
-        offsets.map(|offset| path_names(&ast, offset));
+    let [bar, after_bar, argument, first_number, list_value, past_end] =
+        offsets.map(|offset| collect_path_names(&ast, offset));
 
     assert_eq!(
         bar,
@@ -49,7 +49,7 @@ fn should_descend_to_the_deepest_node_at_an_offset() {
         ]
     );
     assert_eq!(
-        one,
+        first_number,
         [
             "Chunk",
             "AssignmentStatement",
@@ -74,7 +74,7 @@ fn should_descend_to_the_deepest_node_at_an_offset() {
 
 #[test]
 fn should_take_literal_text_from_the_source_under_its_span() {
-    let ast = greybel_core::parse(
+    let ast = greybel_core::Ast::parse(
         "x = [\"a\"\"b\", 1.50, -2, true, null]",
         greybel_core::ParserOptions::default(),
     )

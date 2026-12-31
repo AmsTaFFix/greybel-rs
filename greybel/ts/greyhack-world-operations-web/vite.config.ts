@@ -1,10 +1,10 @@
-import { wasmWorker } from 'wasm-host';
+import { createWasmWorkerConfig } from 'wasm-host';
 import { defineConfig } from 'vite';
 
 import { folders } from '../config.ts';
 
 export default defineConfig(
-  wasmWorker({
+  createWasmWorkerConfig({
     crate: 'greyhack-world-operations-web',
     outDir: 'dist',
     crates: folders.rust,

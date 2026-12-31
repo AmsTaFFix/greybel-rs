@@ -1,6 +1,3 @@
-//! Bundles `data/` (asset-bundle) for the crate to embed: its JSON deflate-compressed, unpacked when the crate first
-//! loads it.
-
 use std::path::{Path, PathBuf};
 
 use asset_bundle::BundleWriter;

@@ -1,5 +1,3 @@
-//! Computer processes, their services, rebooting, and what scripts do to them.
-
 use std::rc::Rc;
 
 use greyhack_world_modules::Dep;
@@ -16,7 +14,6 @@ pub mod scripts;
 pub mod services;
 pub mod table;
 
-/// Computer process, service, and reboot rules.
 pub struct ProcessService {
     pub(crate) world: WorldRef,
     pub(crate) computer_rows: Rc<ComputerRepository>,
@@ -44,14 +41,14 @@ impl ProcessService {
             world: registry.world::<WorldRef>().clone(),
             computer_rows,
             hardware_rows,
-            users: registry.get(),
-            startup: registry.get(),
-            net_cards: registry.get(),
+            users: registry.request(),
+            startup: registry.request(),
+            net_cards: registry.request(),
             library_rows,
             user_rows,
             person_rows,
-            lookup: registry.get(),
-            permissions: registry.get(),
+            lookup: registry.request(),
+            permissions: registry.request(),
         }
     }
 }

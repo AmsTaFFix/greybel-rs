@@ -42,6 +42,7 @@ mod npcs_jobs;
 mod npcs_people;
 mod npcs_rental_admin;
 mod npcs_schedule;
+mod passwd;
 mod player_game_over;
 mod processes;
 mod random_content;

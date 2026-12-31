@@ -9,7 +9,7 @@ use crate::position::Span;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NumericLiteral {
     pub(super) span: Span,
-    pub(super) after_space: bool,
+    pub(super) has_whitespace_before: bool,
 }
 
 impl NumericLiteral {
@@ -26,12 +26,12 @@ impl NumericLiteral {
 
     #[must_use]
     pub fn number(&self, source: &str) -> f64 {
-        Self::value_of(self.raw(source))
+        Self::parse_number(self.raw(source))
     }
 
     #[must_use]
     #[allow(clippy::cast_precision_loss)]
-    pub fn value_of(raw: &str) -> f64 {
+    pub fn parse_number(raw: &str) -> f64 {
         let radix_digits =
             |prefixes: [&str; 2]| prefixes.iter().find_map(|prefix| raw.strip_prefix(prefix));
         let digits = |text: &str| text.replace(char::from(Self::DIGIT_SEPARATOR), "");
@@ -82,7 +82,7 @@ impl Token for NumericLiteral {
     }
 
     fn has_whitespace_before(&self) -> bool {
-        self.after_space
+        self.has_whitespace_before
     }
 
     fn value<'s>(&self, source: &'s str) -> Cow<'s, str> {
@@ -108,7 +108,7 @@ pub(crate) struct NumberShape {
     point: bool,
     exponent: bool,
     exponent_digits: bool,
-    malformed: bool,
+    has_syntax_error: bool,
     separators: bool,
 }
 
@@ -124,12 +124,12 @@ impl NumberShape {
         if byte.is_ascii_digit() {
             self.exponent_digits |= self.exponent;
         } else if byte == NumericLiteral::DIGIT_SEPARATOR && self.separators {
-            self.malformed |= !self.previous.is_ascii_digit();
+            self.has_syntax_error |= !self.previous.is_ascii_digit();
         } else if byte == NumericLiteral::DECIMAL_POINT {
-            self.malformed |= self.point || self.exponent;
+            self.has_syntax_error |= self.point || self.exponent;
             self.point = true;
         } else if NumericLiteral::EXPONENT_MARKERS.contains(&byte) {
-            self.malformed |= self.exponent;
+            self.has_syntax_error |= self.exponent;
             self.exponent = true;
         } else if !(NumericLiteral::EXPONENT_SIGNS.contains(&byte)
             && NumericLiteral::EXPONENT_MARKERS.contains(&self.previous))
@@ -143,7 +143,7 @@ impl NumberShape {
     }
 
     pub(crate) fn is_valid(self) -> bool {
-        !self.malformed
+        !self.has_syntax_error
             && (!self.exponent || self.exponent_digits)
             && self.previous != NumericLiteral::DIGIT_SEPARATOR
     }
@@ -173,9 +173,9 @@ impl<'src> Lexer<'src> {
 
         if shape.is_valid() {
             return Ok(
-                token_start.finish(stream, |span, after_space| NumericLiteral {
+                token_start.finish(stream, |span, has_whitespace_before| NumericLiteral {
                     span,
-                    after_space,
+                    has_whitespace_before,
                 }),
             );
         }
@@ -214,7 +214,7 @@ impl Lexer<'_> {
 
         let mut digits = 0;
         let mut previous = b'x';
-        let mut malformed = false;
+        let mut has_syntax_error = false;
 
         while !self.is_at_end(stream) {
             let byte = self.code_at(stream, 0);
@@ -222,9 +222,9 @@ impl Lexer<'_> {
             if char::from(byte).is_digit(radix) {
                 digits += 1;
             } else if byte == NumericLiteral::DIGIT_SEPARATOR {
-                malformed |= !char::from(previous).is_digit(radix);
+                has_syntax_error |= !char::from(previous).is_digit(radix);
             } else if byte.is_ascii_alphanumeric() {
-                malformed = true;
+                has_syntax_error = true;
             } else {
                 break;
             }
@@ -233,11 +233,11 @@ impl Lexer<'_> {
             stream.cursor.advance(1);
         }
 
-        if digits > 0 && !malformed && previous != NumericLiteral::DIGIT_SEPARATOR {
+        if digits > 0 && !has_syntax_error && previous != NumericLiteral::DIGIT_SEPARATOR {
             return Ok(
-                token_start.finish(stream, |span, after_space| NumericLiteral {
+                token_start.finish(stream, |span, has_whitespace_before| NumericLiteral {
                     span,
-                    after_space,
+                    has_whitespace_before,
                 }),
             );
         }

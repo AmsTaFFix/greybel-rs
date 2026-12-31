@@ -3,3 +3,5 @@ export twice = function(n)
 end function
 export count = 1
 export = 2
+export let total: number = 3
+export const LIMIT = 4

@@ -1,6 +1,4 @@
-//! World-protocol operations sent by game intrinsics to the game server.
-
-duplex_core::include_protocol!("$PROTOCOLS/world", major = 1, role = client);
+pub use crate::bindings::world_client::*;
 
 impl From<&SourceMap> for greybel_source_map::SourceMap {
     fn from(map: &SourceMap) -> Self {

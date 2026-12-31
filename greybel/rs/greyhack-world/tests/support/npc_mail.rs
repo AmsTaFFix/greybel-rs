@@ -12,8 +12,7 @@ pub struct Member {
     pub address: String,
 }
 
-/// A network of `NPC_COUNT` NPC workstations whose mail passwords are `PASSWORD`.
-pub async fn network() -> (World, String, Vec<Member>) {
+pub async fn create_network_world() -> (World, String, Vec<Member>) {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
     let router = world
         .modules
@@ -31,7 +30,7 @@ pub async fn network() -> (World, String, Vec<Member>) {
         .core
         .networks
         .routers
-        .router(router)
+        .find_router(router)
         .await
         .unwrap()
         .unwrap()
@@ -120,11 +119,11 @@ pub async fn inbox(world: &World, address: &str) -> Vec<Email> {
 }
 
 pub async fn inboxes(world: &World, members: &[Member]) -> Vec<Vec<Email>> {
-    let mut all = Vec::new();
+    let mut all_inboxes = Vec::new();
 
     for member in members {
-        all.push(inbox(world, &member.address).await);
+        all_inboxes.push(inbox(world, &member.address).await);
     }
 
-    all
+    all_inboxes
 }

@@ -5,7 +5,6 @@ use crate::error::IntrinsicError;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminNetworks;
 
-/// Returns every network's public address.
 #[native(method)]
 pub fn networks(vm: &mut Vm, this: &Value) -> Result<NativeFuture, IntrinsicError> {
     if !is_admin(vm, this, "networks") {

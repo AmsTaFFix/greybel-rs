@@ -1,18 +1,19 @@
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use clap::Args;
+use greybel_builder::StaleOutput;
 use greybel_builder::protocol::BuiltFile;
 use greybel_documents::Uri;
 use greybel_documents_fs_provider::FsProvider;
 use greybel_project::Project;
 
-use super::block_on;
+use super::CommandRuntime;
 use super::options::{
-    MessageHook, ProjectOptions, SourceOptions, Transpilation, VariableOptions, current_folder,
+    DaemonOptions, MessageHook, ProjectOptions, SourceOptions, Transpilation, VariableOptions,
 };
-use crate::report::{Failure, Report};
+use crate::report::{DeployLog, Failure, Report};
 
-/// Glob pattern metacharacters recognized within a path segment.
 const GLOB_CHARACTERS: &[char] = &['*', '?', '[', '{'];
 
 #[derive(Debug, Args)]
@@ -66,76 +67,99 @@ pub struct BuildCommand {
     )]
     output_filename: Option<String>,
     #[command(flatten)]
+    daemon: DaemonOptions,
+    #[command(flatten)]
     report: Report,
 }
 
 impl BuildCommand {
-    pub fn run(self) -> Result<(), Failure> {
+    pub fn run(self, runtime: &CommandRuntime) -> Result<(), Failure> {
         let (project, entries) = self.entries()?;
-
-        if entries.is_empty() {
-            return Err(Failure::input(match &self.filepath {
-                Some(pattern) => format!("No files match {pattern}."),
-                None => "Name the files to build, or the entries of greybel.json.".to_owned(),
-            }));
-        }
-
-        let project = self.project(project);
+        let mut project = self.configure_project(project);
 
         if project.manifest.build.output_name.is_some() && entries.len() > 1 {
-            return Err(Failure::input(
+            return Err(Failure::from_input(
                 "The output filename names the build of one file only.",
             ));
         }
 
-        let variables = self
-            .variables
-            .read(&project, &project.manifest.build.variables)?;
+        self.variables.apply(&mut project.build_variables)?;
+
         let message = project.build(
             &entries,
-            variables,
             self.create_ingame.then_some(self.message_hook.port),
         );
-        let result = block_on(greybel_builder::build(&message, FsProvider::new))
-            .map_err(|failure| Failure::build(&failure))?;
+        let root = project
+            .root
+            .clone()
+            .unwrap_or_else(FsProvider::read_current_folder);
+        let result = runtime.block_on(async {
+            let builder = self
+                .daemon
+                .start_builder(root, Rc::new(DeployLog::new(self.report)))
+                .await?;
+
+            builder
+                .build(&message)
+                .await
+                .map_err(|failure| Failure::build(&failure))
+        })?;
         let output = self.output_folder(&project)?;
 
-        write(&output, &result.files)?;
-        write(&output, &result.installer)?;
+        let folder = BuildOutputFolder(&output);
+
+        folder.write(&result.files)?;
+        folder.write(&result.installer)?;
+        folder.write(result.source_map_index.as_slice())?;
+        folder.write(result.assets.as_deref().unwrap_or_default())?;
+
+        if let Some(line) = folder.remove_stale(
+            &result.installer,
+            result.assets.as_deref().unwrap_or_default(),
+        )? {
+            self.report.print_progress(line);
+        }
+
+        if let Some(project_folder) = FsProvider::path(&project.folder) {
+            BuildOutputFolder(&project_folder)
+                .write(result.modules.as_deref().unwrap_or_default())?;
+        }
 
         if self.create_ingame {
-            self.report.progress(format!(
+            self.report.print_progress(format!(
                 "Created the build in Grey Hack in {}.",
                 project.manifest.build.ingame_directory
             ));
         }
 
         self.report
-            .progress(format!("Build done. Available in {}.", output.display()));
+            .print_progress(format!("Build done. Available in {}.", output.display()));
 
         Ok(())
     }
 
-    /// Files to build and the project they are in: those `filepath` names in the project of the first, or the
-    /// entries of the current folder's project.
     fn entries(&self) -> Result<(Project, Vec<Uri>), Failure> {
         let Some(pattern) = &self.filepath else {
             let project = self.project.current_project()?;
-            let entries = project.entries(&current_folder());
+            let entries = project.entries();
+
+            if entries.is_empty() {
+                return Err(Failure::from_input(
+                    "Name the files to build, or the entries of greybel.json.",
+                ));
+            }
 
             return Ok((project, entries));
         };
-        let entries = entries(pattern);
-        let project = match entries.first() {
-            Some(entry) => self.project.project_of(entry)?,
-            None => Project::default(),
+        let entries = EntryPattern(pattern).files();
+        let Some(first) = entries.first() else {
+            return Err(Failure::from_input(format!("No files match {pattern}.")));
         };
 
-        Ok((project, entries))
+        Ok((self.project.open_project(first)?, entries))
     }
 
-    /// Apply option overrides to `project` and return it.
-    fn project(&self, mut project: Project) -> Project {
+    fn configure_project(&self, mut project: Project) -> Project {
         let manifest = &mut project.manifest;
 
         self.sources.apply(manifest);
@@ -171,8 +195,6 @@ impl BuildCommand {
         project
     }
 
-    /// Folder the build is written into: greybel.json's build output in the output folder, emptied first, or the
-    /// output folder itself.
     fn output_folder(&self, project: &Project) -> Result<PathBuf, Failure> {
         let folder = match &self.output {
             Some(output) => output.clone(),
@@ -202,48 +224,67 @@ impl BuildCommand {
     }
 }
 
-/// File `pattern` names, or the files it matches when a segment of it is a glob pattern, sorted.
-fn entries(pattern: &str) -> Vec<Uri> {
-    let path = Path::new(pattern);
-    let glob_start = path.components().position(|component| {
-        component
-            .as_os_str()
-            .to_string_lossy()
-            .contains(GLOB_CHARACTERS)
-    });
-    let Some(glob_start) = glob_start else {
-        return if path.is_file() {
-            vec![FsProvider::uri(path)]
-        } else {
-            Vec::new()
-        };
-    };
-    let folder: PathBuf = path.components().take(glob_start).collect();
-    let glob = path
-        .components()
-        .skip(glob_start)
-        .map(|component| component.as_os_str().to_string_lossy().into_owned())
-        .collect::<Vec<_>>()
-        .join("/");
+struct EntryPattern<'a>(&'a str);
 
-    FsProvider::find_in(&folder, &glob)
+impl EntryPattern<'_> {
+    fn files(&self) -> Vec<Uri> {
+        let path = Path::new(self.0);
+        let glob_start = path.components().position(|component| {
+            component
+                .as_os_str()
+                .to_string_lossy()
+                .contains(GLOB_CHARACTERS)
+        });
+        let Some(glob_start) = glob_start else {
+            return if path.is_file() {
+                vec![FsProvider::create_uri(path)]
+            } else {
+                Vec::new()
+            };
+        };
+        let folder: PathBuf = path.components().take(glob_start).collect();
+        let glob = path
+            .components()
+            .skip(glob_start)
+            .map(|component| component.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+
+        FsProvider::find_in(&folder, &glob)
+    }
 }
 
-/// Write each built file to `output` using its build-relative path.
-fn write(output: &Path, files: &[BuiltFile]) -> Result<(), Failure> {
-    for file in files {
-        let path = output.join(&file.path);
+struct BuildOutputFolder<'a>(&'a Path);
 
-        path.parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&path, &file.code))
-            .map_err(|error| {
-                Failure::new(
-                    "Output error",
-                    format!("Can't write {}: {error}", path.display()),
-                )
-            })?;
+impl BuildOutputFolder<'_> {
+    fn remove_stale(
+        &self,
+        installers: &[BuiltFile],
+        assets: &[BuiltFile],
+    ) -> Result<Option<String>, Failure> {
+        let output_error = |error: std::io::Error| Failure::new("Output error", error.to_string());
+        let stale = StaleOutput::find(self.0, installers, assets).map_err(output_error)?;
+
+        stale.remove().map_err(output_error)?;
+
+        Ok(stale.describe(self.0))
     }
 
-    Ok(())
+    fn write(&self, files: &[BuiltFile]) -> Result<(), Failure> {
+        for file in files {
+            let path = self.0.join(&file.path);
+
+            path.parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(&path, &file.code))
+                .map_err(|error| {
+                    Failure::new(
+                        "Output error",
+                        format!("Can't write {}: {error}", path.display()),
+                    )
+                })?;
+        }
+
+        Ok(())
+    }
 }

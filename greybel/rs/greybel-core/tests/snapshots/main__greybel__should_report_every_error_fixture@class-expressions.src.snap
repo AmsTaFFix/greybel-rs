@@ -1,0 +1,38 @@
+---
+source: greybel-core/tests/greybel.rs
+expression: rendered
+input_file: greybel-core/tests/fixtures/greybel/errors/class-expressions.src
+---
+--- strict
+1:8 - 1:13 UnexpectedToken(2001): a class without a name must be the value of an assignment statement (name = class)
+--- tree
+Chunk[1:1-14:1][
+	ClassStatement[4:1-7:10][
+		AssignmentStatement[4:1-4:8][Identifier[4:7-4:8][A] = MapConstructor[4:1-4:1][]]
+		AssignmentStatement[4:1-4:1][MemberExpression[4:1-4:1][Identifier[4:7-4:8][A].Identifier[4:1-4:1][__classID]] = Literal[4:7-4:8][A]]
+		AssignmentStatement[6:9-6:22][MemberExpression[6:9-6:18][Identifier[4:7-4:8][A].Identifier[6:9-6:18][__classID]] = Literal[6:21-6:22][2]]
+		AssignmentStatement[7:1-7:1][MemberExpression[7:1-7:1][Identifier[4:7-4:8][A].Identifier[4:7-4:7][constructor]] = Function[7:1-7:1][ =>
+			IfStatement[7:1-7:1][
+				IfShorthandClause[7:1-7:1][MemberExpression[7:1-7:1][Identifier[7:1-7:1][self].Identifier[7:1-7:1][__classID]]
+					AssignmentStatement[7:1-7:1][MemberExpression[7:1-7:1][Identifier[7:1-7:1][self].Identifier[7:1-7:1][classID]] = MemberExpression[7:1-7:1][Identifier[7:1-7:1][self].Identifier[7:1-7:1][__classID]]]
+				]
+			]
+			AssignmentStatement[5:2-5:13][MemberExpression[5:2-5:9][Identifier[7:1-7:1][self].Identifier[5:2-5:9][classID]] = Literal[5:12-5:13][1]]
+			ReturnStatement[7:1-7:1][Identifier[7:1-7:1][self]]
+		]]
+		AssignmentStatement[7:1-7:1][MemberExpression[7:1-7:1][Identifier[4:7-4:8][A].Identifier[4:7-4:7][create]] = Function[7:1-7:1][ =>
+			ReturnStatement[7:1-7:1][CallExpression[7:1-7:1][MemberExpression[7:1-7:1][UnaryExpression[7:1-7:1][new Identifier[7:1-7:1][self]].Identifier[7:1-7:1][constructor]]()]]
+		]]
+	]
+	AssignmentStatement[8:1-11:13][Identifier[8:1-8:2][g] = FunctionDeclaration[8:5-11:13][]]
+]
+--- errors
+1:8 - 1:13 UnexpectedToken(2001): a class without a name must be the value of an assignment statement (name = class)
+2:3 - 2:8 UnexpectedToken(2001): a class without a name must be the value of an assignment statement (name = class)
+3:10 - 3:10 UnmatchedEnd(4001): 'end class' without matching block starter
+5:2 - 5:9 UnexpectedToken(2001): 'classID' is reserved for the class ID
+6:9 - 6:18 UnexpectedToken(2001): '__classID' is reserved for the class ID
+9:2 - 9:8 UnexpectedToken(2001): 'export' is only allowed at the top level of a file
+10:11 - 10:11 UnmatchedEnd(4001): 'end class' without matching block starter
+12:1 - 12:16 InvalidAssignmentTarget(5005): 'export' needs an assignment to a variable
+13:10 - 13:10 UnmatchedEnd(4001): 'end class' without matching block starter

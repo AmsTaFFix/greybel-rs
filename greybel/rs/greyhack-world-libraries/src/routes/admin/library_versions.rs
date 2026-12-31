@@ -1,22 +1,14 @@
-//! Releasing library versions and reporting weaknesses (`get_greybel_util()`).
-
 use greyhack_behaviour::LibraryKind;
 
 use crate::WeaknessReportFailure;
 use crate::routes::Result;
 use crate::routes::protocol::{AdminFailure, Failure, LibraryRelease, Outcome};
 
-/// Releases the next version of the library file `library` (`VersionsControl.ForceInitialVersionGeneration`); a
-/// library the world does not have has no version to release.
-///
-/// # Errors
-///
-/// Returns errors from database reads and writes.
 pub(super) async fn release_library_version(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     library: &str,
 ) -> Result<LibraryRelease> {
-    let version = match LibraryKind::of_file(library) {
+    let version = match LibraryKind::from_file_name(library) {
         Some(kind) => {
             world
                 .module::<crate::LibraryModule>()
@@ -35,11 +27,6 @@ pub(super) async fn release_library_version(
     })
 }
 
-/// Reports a weakness of the newest library file `library` (`FileHelperServer.ExploitReportServerRpc`).
-///
-/// # Errors
-///
-/// Returns errors from database reads and writes.
 pub(super) async fn report_exploit(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     library: &str,
@@ -63,7 +50,7 @@ pub(super) async fn report_exploit(
                 WeaknessReportFailure::UnknownValue { value, zone } => {
                     AdminFailure::UnknownReportedValue { value, zone }
                 }
-                WeaknessReportFailure::Pending => AdminFailure::ReportPending,
+                WeaknessReportFailure::OutstandingReport => AdminFailure::ReportPending,
             })),
         },
     )

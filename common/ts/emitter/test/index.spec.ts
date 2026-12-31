@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { Emitter } from "../src/emitter.js";
 import * as emitter from "../src/index.js";
-import { NextEmitter } from "../src/next.js";
+import { OneShotEmitter } from "../src/next.js";
 
 describe("emitter", () => {
   it("should expose exactly the public runtime surface", () => {
     const expected = {
       Emitter,
-      NextEmitter,
+      OneShotEmitter,
     };
 
-    const exported = { ...emitter };
+    const runtimeExports = { ...emitter };
 
-    expect(exported).toEqual(expected);
+    expect(runtimeExports).toEqual(expected);
   });
 });

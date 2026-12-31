@@ -1,4 +1,5 @@
 mod positions;
+mod unit_index;
 mod units;
 
 use std::fmt;
@@ -8,6 +9,7 @@ use std::rc::Rc;
 use greybel_core::PositionEncoding;
 pub use positions::TextUnitView;
 use thin_str::ThinStr;
+pub use unit_index::UnitIndexCache;
 pub use units::EncodedText;
 
 use super::Number;
@@ -43,7 +45,7 @@ impl Text {
     }
 
     #[must_use]
-    pub fn of_char(c: char) -> Self {
+    pub fn from_char(c: char) -> Self {
         match u8::try_from(c) {
             Ok(byte) if byte.is_ascii() => {
                 ASCII_CHARACTERS.with(|characters| characters[usize::from(byte)].clone())

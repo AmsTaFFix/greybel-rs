@@ -19,7 +19,7 @@ export interface RecordedCase {
 
 export const WIDTH = 1000;
 
-export function recordedCase(index: number): RecordedCase {
+export function readRecordedCase(index: number): RecordedCase {
   const root = `${inject('rust')}/${FIXTURES}`;
   const fixture = JSON.parse(readFileSync(`${root}/tmp-meshes.json`, 'utf8')) as {
     cases: { source: string; image: string; height: number }[];
@@ -31,7 +31,7 @@ export function recordedCase(index: number): RecordedCase {
 
 let pageScript: Promise<string> | undefined;
 
-function bundledPage(): Promise<string> {
+function bundlePage(): Promise<string> {
   pageScript ??= build({
     entryPoints: [PAGE],
     bundle: true,
@@ -42,28 +42,40 @@ function bundledPage(): Promise<string> {
     conditions: ['source'],
     write: false,
     logLevel: 'warning'
-  }).then((bundled) => bundled.outputFiles[0]!.text);
+  }).then((buildResult) => buildResult.outputFiles[0]!.text);
 
   return pageScript;
 }
 
-export async function openPage(width: number, height: number): Promise<Page> {
-  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+/** Simulates machines whose graphics the browser blocklists. */
+export async function openPage(width: number, height: number, { webgl = true, pixelRatio = 1 } = {}): Promise<Page> {
+  const browser = await chromium.launch({
+    args: webgl ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--disable-webgl', '--disable-3d-apis']
+  });
 
   onTestFinished(() => browser.close());
 
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: pixelRatio });
 
   await page.setContent(
     `<body style="margin:0"><canvas id="terminal" style="display:block;width:${width}px;height:${height}px"></canvas></body>`
   );
   await page.addScriptTag({ content: readFileSync(SCRIPT, 'utf8') });
-  await page.addScriptTag({ content: await bundledPage() });
+  await page.addScriptTag({ content: await bundlePage() });
   await page.evaluate((wasm) => terminalPage.open(wasm), readFileSync(WASM).toString('base64'));
 
   return page;
 }
 
-export async function screenshot(page: Page): Promise<string> {
+export async function takeScreenshot(page: Page): Promise<string> {
   return (await page.locator('#terminal').screenshot()).toString('base64');
+}
+
+export async function resizeCanvas(page: Page, width: number, height: number): Promise<void> {
+  await page.evaluate(() => terminalPage.expectDraw());
+  await page.setViewportSize({ width, height });
+  await page
+    .locator('#terminal')
+    .evaluate((element, size) => Object.assign(element.style, size), { width: `${width}px`, height: `${height}px` });
+  await page.evaluate(() => terminalPage.awaitDraw());
 }

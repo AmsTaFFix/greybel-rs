@@ -1,14 +1,11 @@
-//! Network creation and administrator restoration used by NPC services.
-
 use greyhack_world_core::{ComputerId, PersonId, Result, RouterId};
 use greyhack_world_effects::BoxFuture;
 
-/// Network and phone creation used by NPC accounts, people, and rental administrators.
 pub trait NetworkCreation {
-    /// Creates a network at `public_ip` for generated NPC content (`ServerMap.SpawnRouter`).
+    /// Grey Hack `ServerMap.SpawnRouter`.
     fn add_network<'a>(&'a self, public_ip: &'a str) -> BoxFuture<'a, Result<RouterId>>;
 
-    /// Creates an NPC’s phone with its initial account (`NetworkLan.AddSmartPhone`).
+    /// Grey Hack `NetworkLan.AddSmartPhone`.
     fn add_phone<'a>(
         &'a self,
         owner: ComputerId,
@@ -18,8 +15,10 @@ pub trait NetworkCreation {
     ) -> BoxFuture<'a, Result<Option<ComputerId>>>;
 }
 
-/// Restores an administrator's network from the NPC scheduler.
-pub trait NetworkRestore {
-    /// `Router.AdminRestoreNetwork`: restores the administrator's network.
+pub trait NetworkRestoration {
+    /// Grey Hack `Router.AdminRestoreNetwork`.
     fn restore_admin_network(&self, admin_computer: ComputerId) -> BoxFuture<'_, Result<()>>;
+
+    /// Grey Hack `NetworkLan.HireNpc`.
+    fn rebuild_npc_computer(&self, computer: ComputerId) -> BoxFuture<'_, Result<()>>;
 }

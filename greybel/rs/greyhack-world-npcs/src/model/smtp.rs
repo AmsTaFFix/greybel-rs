@@ -1,7 +1,6 @@
-/// SMTP lookup errors from `PlayerUtils.GetSmtpServer`.
+/// Grey Hack `PlayerUtils.GetSmtpServer` failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SmtpFailure {
-    /// The address is not a valid IP address.
     InvalidAddress,
     /// The querying computer no longer exists.
     HostDown,
@@ -13,6 +12,5 @@ pub enum SmtpFailure {
     MissingPort(u16),
     /// The public port does not forward to the computer SMTP port.
     InvalidService,
-    /// The computer does not run SMTP.
     MissingService,
 }

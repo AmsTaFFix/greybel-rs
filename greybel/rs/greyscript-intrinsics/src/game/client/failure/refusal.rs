@@ -1,11 +1,8 @@
-//! Grey Hack text for rule-rejected arguments.
-
 use greyhack_behaviour::{Credential, FileOwnership, NameKind, Refusal};
 
 use crate::error::IntrinsicError;
 
-/// Converts `refusal` into `intrinsic`'s return text or raised error, selected by [`Refusal::is_raised`].
-pub(in crate::game) fn refusal_text(
+pub(in crate::game) fn format_refusal(
     intrinsic: &'static str,
     refusal: &Refusal,
 ) -> Result<String, IntrinsicError> {
@@ -23,7 +20,7 @@ pub(in crate::game) fn refusal_text(
         Refusal::ContentTooLong => {
             "I can't save the file. The maximum of 160,000 characters has been exceeded.".to_owned()
         }
-        // Preserve Grey Hack's misspelling of "process" and its message claiming 28 characters for the actual 24-character limit.
+        // Grey Hack misspells "process" and reports a 28-character limit although the actual limit is 24.
         Refusal::InvalidProcessName => {
             "Error: only alphanumeric allowed as proccess name.".to_owned()
         }
@@ -78,13 +75,13 @@ pub(in crate::game) fn refusal_text(
         }
         Refusal::InvalidArguments => return Err(IntrinsicError::InvalidArguments(intrinsic)),
         Refusal::TooLong(credential) => {
-            return Err(IntrinsicError::TooLong(match credential {
+            return Err(IntrinsicError::LengthLimit(match credential {
                 Credential::UserName => "username",
                 Credential::Password => "password",
                 Credential::GroupName => "groupname",
             }));
         }
-        Refusal::NameTooLong => return Err(IntrinsicError::NameTooLong(intrinsic)),
+        Refusal::NameTooLong => return Err(IntrinsicError::NameLengthLimit(intrinsic)),
         Refusal::FileOwnershipInvalidName(FileOwnership::Owner) => {
             return Err(IntrinsicError::InvalidOwner);
         }
@@ -92,16 +89,15 @@ pub(in crate::game) fn refusal_text(
             return Err(IntrinsicError::InvalidGroup);
         }
         Refusal::FileOwnershipNameTooLong(FileOwnership::Owner) => {
-            return Err(IntrinsicError::OwnerTooLong);
+            return Err(IntrinsicError::OwnerLengthLimit);
         }
         Refusal::FileOwnershipNameTooLong(FileOwnership::Group) => {
-            return Err(IntrinsicError::GroupTooLong);
+            return Err(IntrinsicError::GroupLengthLimit);
         }
     })
 }
 
-/// Converts world-rule argument failures for `intrinsic` like [`refusal_text`].
-pub(in crate::game) fn protocol_refusal_text(
+pub(in crate::game) fn format_protocol_refusal(
     intrinsic: &'static str,
     refusal: &crate::protocol::Refusal,
 ) -> Result<String, IntrinsicError> {
@@ -158,5 +154,5 @@ pub(in crate::game) fn protocol_refusal_text(
         Protocol::ReservedProcessName(name) => Refusal::ReservedProcessName(name.clone()),
     };
 
-    refusal_text(intrinsic, &refusal)
+    format_refusal(intrinsic, &refusal)
 }

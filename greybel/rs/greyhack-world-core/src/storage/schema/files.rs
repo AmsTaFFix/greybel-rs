@@ -1,14 +1,12 @@
-//! The file tree: nodes, their commands, and their libraries.
-
 use greyhack_world_storage::TableSet;
 
-pub(super) const GROUP: TableSet = TableSet::new(
+pub(super) const TABLES: TableSet = TableSet::new(
     "CREATE TABLE IF NOT EXISTS nodes (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     computer_id      INTEGER NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
     parent_id        INTEGER REFERENCES nodes(id) ON DELETE CASCADE,
     path             TEXT NOT NULL,
-    -- order among the parent's children; a move appends
+    -- a move appends
     seq              INTEGER NOT NULL,
     kind             INTEGER NOT NULL,
     owner            TEXT NOT NULL,
@@ -21,8 +19,7 @@ pub(super) const GROUP: TableSet = TableSet::new(
     size             INTEGER,
     allow_import     INTEGER,
     encrypt_password TEXT,
-    -- a built program's source map as JSON: its sources and mappings `[first, last, source, line]`
-    -- (`Archivo.helperImport`)
+    -- source map JSON: sources and `[first, last, source, line]` mappings (`Archivo.helperImport`)
     source_map       TEXT,
     default_content  INTEGER NOT NULL DEFAULT 0,
     command_string   TEXT NOT NULL DEFAULT '',
@@ -37,7 +34,7 @@ CREATE TABLE IF NOT EXISTS node_commands (
     command INTEGER NOT NULL
 );
 
--- a library file's library; many files share one
+-- many files share one library
 CREATE TABLE IF NOT EXISTS node_libraries (
     node_id    INTEGER PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
     library_id INTEGER NOT NULL REFERENCES libraries(id)

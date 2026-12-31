@@ -84,10 +84,10 @@ namespace TextMeshReference.Editor
 
         public static void Run()
         {
-            var setup = Setup.FromCommandLine();
+            var setup = Setup.LoadFromCommandLine();
             var output = CommandLine.GetRequiredArgument("-recordOutput");
             Directory.CreateDirectory(output);
-            var specsToRecord = setup.fonts.Where(spec => spec.IsGiven).Concat(setup.bundled);
+            var specsToRecord = setup.fonts.Where(spec => spec.HasAtlases).Concat(setup.bundled);
             foreach (var spec in specsToRecord.Where(spec => !string.IsNullOrEmpty(spec.source)))
             {
                 Record(setup, spec, output);

@@ -1,16 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { ProjectContent } from '../src/project/content.js';
-import { PathResolver } from '../src/project/paths.js';
-
-const paths = new PathResolver();
 
 describe('the text of a project', () => {
   it("should be the code of greybel-js's single file", () => {
-    const single = new ProjectContent('main.src', new Map([['main.src', 'print(1)']]));
+    const singleFileProject = new ProjectContent('main.src', new Map([['main.src', 'print(1)']]));
 
-    expect(single.encode()).toBe('print(1)');
-    expect(ProjectContent.decode('print(1)', paths)).toEqual(single);
+    expect(singleFileProject.encode()).toBe('print(1)');
+    expect(ProjectContent.decode('print(1)')).toEqual(singleFileProject);
   });
 
   it('should be a project document for several files', () => {
@@ -22,18 +19,18 @@ describe('the text of a project', () => {
       ])
     );
 
-    expect(ProjectContent.decode(project.encode(), paths)).toEqual(project);
+    expect(ProjectContent.decode(project.encode())).toEqual(project);
   });
 
   it('should be code when it is JSON but no project document', () => {
     for (const text of ['{"a": 1}', '{"greybel":"project","version":2,"entry":"a","files":{"a":""}}', '{']) {
-      expect(ProjectContent.decode(text, paths).files.get('main.src')).toBe(text);
+      expect(ProjectContent.decode(text).files.get('main.src')).toBe(text);
     }
   });
 
   it('should be code when a path of the document is invalid', () => {
     const text = JSON.stringify({ greybel: 'project', version: 1, entry: 'a', files: { '../a': '' } });
 
-    expect(ProjectContent.decode(text, paths).files.get('main.src')).toBe(text);
+    expect(ProjectContent.decode(text).files.get('main.src')).toBe(text);
   });
 });

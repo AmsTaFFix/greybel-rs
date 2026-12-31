@@ -10,7 +10,6 @@ const SHIFT_LEFT: &str = "<<";
 const SHIFT_RIGHT: &str = ">>";
 const UNSIGNED_SHIFT_RIGHT: &str = ">>>";
 
-/// Implements `bitwise` on 64-bit integers with C#-compatible shift counts.
 #[native]
 #[expect(
     clippy::cast_possible_truncation,
@@ -40,7 +39,6 @@ pub fn bitwise(operator: &Value, num1: &Value, num2: f64) -> Option<f64> {
     Some(result as f64)
 }
 
-/// Applies 32-bit integer bit operators using Grey Hack semantics, not MiniScript's sign-and-magnitude semantics.
 #[native]
 pub fn bit_and(#[default(0)] i: i32, #[default(0)] j: i32) -> f64 {
     f64::from(i & j)
@@ -56,7 +54,6 @@ pub fn bit_xor(#[default(0)] i: i32, #[default(0)] j: i32) -> f64 {
     f64::from(i ^ j)
 }
 
-/// Implements `sign`; Grey Hack's `Math.Sign` throws on NaN, crashing the script rather than raising a runtime error.
 #[native]
 pub fn sign(#[default(0)] x: f64) -> Result<f64, IntrinsicError> {
     greybel_ms_intrinsics::natives::math::sign(x).map_err(|_| IntrinsicError::GameCrash)

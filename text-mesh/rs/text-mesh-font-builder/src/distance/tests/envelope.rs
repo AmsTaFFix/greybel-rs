@@ -7,7 +7,7 @@ fn should_find_the_lowest_parabola_like_a_brute_force_search() {
         .collect();
     let envelope = LowerEnvelope::new(&values);
 
-    let found: Vec<Option<i64>> = (-5..90)
+    let result: Vec<Option<i64>> = (-5..90)
         .map(|position| envelope.query(position).map(|(value, _)| value))
         .collect();
 
@@ -25,14 +25,14 @@ fn should_find_the_lowest_parabola_like_a_brute_force_search() {
         })
         .collect();
 
-    assert_eq!(found, expected);
+    assert_eq!(result, expected);
 }
 
 #[test]
 fn should_have_nothing_to_find_without_values() {
     let envelope = LowerEnvelope::new(&[None, None]);
 
-    let found = envelope.query(3);
+    let result = envelope.query(3);
 
-    assert_eq!(found, None);
+    assert_eq!(result, None);
 }

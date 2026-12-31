@@ -1,5 +1,3 @@
-//! Network creation, mission placement, and administrator restoration services.
-
 pub mod devices;
 pub mod lan;
 pub mod layout;
@@ -11,6 +9,6 @@ pub mod restore;
 pub mod routers;
 pub mod zero_day;
 
-pub use missions::MissionPlacement;
-pub use network::NetworkGeneration;
+pub use missions::MissionPlacementService;
+pub use network::NetworkGenerationService;
 pub use restore::RestoreService;

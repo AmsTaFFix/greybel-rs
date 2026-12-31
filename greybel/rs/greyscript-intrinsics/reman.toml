@@ -1,7 +1,10 @@
 [project]
 kind = "library"
 
-# The wasm tests (wasm-bindgen-test-runner).
 [tasks.wasm]
 suite = "integration"
 run = "cargo test -p greyscript-intrinsics --target wasm32-unknown-unknown --test web"
+
+[tasks.dotnet-regex]
+suite = "integration"
+run = "cargo nextest run -p greyscript-intrinsics --features dotnet-regex --test main -E 'test(/^regex_engine::/)'"

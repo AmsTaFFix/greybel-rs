@@ -1,0 +1,26 @@
+// header
+x = 1
+m = { // open
+	"a": 1, // a
+	// between
+	"b": 2,
+} // close
+one = {
+	"a": 1, // only entry
+}
+// own line in arguments
+print x, m // after first argument // after call
+y = 2 + 3 // after operator
+q = 1 + 2 // inline block
+many = foo(
+	1,
+	2,
+	3,
+	4) // first of four
+while x < len([ 1, 2 ]) // in condition
+	x += 1
+end while
+if x then
+	// inside
+	print x
+end if

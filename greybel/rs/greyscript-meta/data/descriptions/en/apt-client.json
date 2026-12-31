@@ -1,6 +1,6 @@
 {
   "$meta": {
-    "description": "A `aptClient` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB). The `classID` used for this object is `\"aptclientLib\"`."
+    "description": "An `aptClient` object can be obtained by using [include_lib](#GENERAL_INCLUDE_LIB)."
   },
   "show": {
     "description": "Show displays all the packages available in a repository. The repository must be listed in the `\"/etc/apt/sources.txt\"` file. If the provided repository value is anything other than a `string`, this method will return `null`. If it cannot find a repository, it will return various error messages. On success, it will return a `string` containing all packages and their descriptions, with each entry separated by a newline. An invalid cache returns `\"/etc/apt/aptcache.bin is not a valid apt cache. Launch apt with the update option to refresh the file\"`.",

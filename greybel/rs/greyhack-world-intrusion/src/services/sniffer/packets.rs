@@ -1,5 +1,3 @@
-//! Packets sniffers record from logins and service connections.
-
 use greyhack_behaviour::SSHD_CONFIG_PATH;
 use greyhack_world_core::{ComputerId, Result};
 use greyhack_world_services::{DEFAULT_ENCODE_PATH, SshdConfig};
@@ -35,7 +33,6 @@ impl<'a> LoginPacket<'a> {
     }
 }
 
-/// Methods of [`World`] for intrusion sniffer packets.
 impl SnifferService {
     pub async fn record_packet(
         &self,
@@ -100,8 +97,10 @@ impl SnifferService {
             user,
             password,
         } = packet;
-        let path = self.login_path(source, destination, address).await?;
-        let sniffers = self.sniffers_on_path(&path).await?;
+        let path = self
+            .resolve_login_path(source, destination, address)
+            .await?;
+        let sniffers = self.find_sniffers_on_path(&path).await?;
 
         if sniffers.is_empty() {
             return Ok(());
@@ -112,26 +111,27 @@ impl SnifferService {
                 let path = self
                     .files
                     .lookup
-                    .content(destination, SSHD_CONFIG_PATH, true)
+                    .read_content(destination, SSHD_CONFIG_PATH, true)
                     .await?
                     .and_then(|content| SshdConfig::parse(&content))
                     .map_or_else(|| DEFAULT_ENCODE_PATH.to_owned(), |config| config.path_enc);
 
-                self.files.lookup.content(destination, &path, true).await?
+                self.files
+                    .lookup
+                    .read_content(destination, &path, true)
+                    .await?
             }
             Some(false) | None => {
                 self.files
                     .lookup
-                    .content(destination, DEFAULT_ENCODE_PATH, true)
+                    .read_content(destination, DEFAULT_ENCODE_PATH, true)
                     .await?
             }
         };
-        // Login source includes the computer public and LAN addresses
-        // (`PlayerUtils.ConnectService`).
-        let source = match self.computers.computer(source).await? {
+        let source = match self.computers.find_computer(source).await? {
             Some(computer) => format!(
                 "{}/{}",
-                self.networks.topology.public_ip(computer.id).await?,
+                self.networks.topology.read_public_ip(computer.id).await?,
                 computer.local_ip
             ),
             None => String::new(),
@@ -142,7 +142,7 @@ impl SnifferService {
             protocol: port.to_string(),
             user: user.to_owned(),
             password: password.to_owned(),
-            encrypted: encryption.unwrap_or_else(|| encoder.is_some()),
+            has_encryption: encryption.unwrap_or_else(|| encoder.is_some()),
             encoder,
         };
 

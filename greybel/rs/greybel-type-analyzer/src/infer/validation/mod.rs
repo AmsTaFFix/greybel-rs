@@ -1,3 +1,4 @@
+mod annotation;
 mod class;
 mod condition;
 mod declaration;
@@ -7,6 +8,7 @@ mod inheritance;
 mod literal;
 mod member;
 mod operation;
+mod type_test;
 
 use greybel_core::ast::{NodeFieldContainer, NodeList};
 use greybel_core::{Ast, NodeId, NodeKind};
@@ -16,11 +18,12 @@ use greybel_symbols::names::SELF;
 use rustc_hash::FxHashSet;
 
 pub(crate) use self::class::ClassTable;
+pub(crate) use self::literal::LiteralTable;
 pub(crate) use self::operation::{Evaluation, Operand};
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::infer::Inference;
 use crate::infer::generic::Evidence;
-use crate::model::{DocumentIndex, ScopeId, SignatureType};
+use crate::model::{DocumentIndex, ScopeId, SignatureType, Site};
 use crate::types::{FunctionRef, LiteralType, Type, TypeId, TypeNotation};
 
 pub(crate) struct DeferredDiagnostic {
@@ -30,7 +33,7 @@ pub(crate) struct DeferredDiagnostic {
     message: Vec<MessagePart>,
 }
 
-enum MessagePart {
+pub(super) enum MessagePart {
     Text(String),
     Type(TypeId),
 }
@@ -55,10 +58,15 @@ impl DeferredDiagnostic {
 }
 
 impl Inference<'_> {
-    fn defer_diagnostic(&mut self, kind: DiagnosticKind, node: NodeId, message: Vec<MessagePart>) {
-        if self.context.current.is_none() {
+    pub(super) fn defer_diagnostic(
+        &mut self,
+        kind: DiagnosticKind,
+        node: NodeId,
+        message: Vec<MessagePart>,
+    ) {
+        if self.position.context.current.is_none() {
             self.pass.deferred_diagnostics.push(DeferredDiagnostic {
-                document: self.current_document,
+                document: self.position.document,
                 kind,
                 node,
                 message,
@@ -84,7 +92,7 @@ impl Inference<'_> {
         }
 
         match (actual, target) {
-            (Type::Class(actual), Type::Class(target)) => self.api.inherits(actual, target),
+            (Type::Class(actual), Type::Class(target)) => self.program.api.inherits(actual, target),
             (Type::Literal(actual), Type::Literal(target)) => actual == target,
             (
                 Type::Literal(LiteralType::Number(_)) | Type::Number,
@@ -189,7 +197,10 @@ impl Inference<'_> {
             .parameters
             .iter()
             .map(|parameter| match parameter.ty {
-                SignatureType::Value(ty) if parameter.is_annotated => Some(ty),
+                SignatureType::Value(ty) if parameter.has_annotation && parameter.optional => {
+                    Some(self.types.union_all([ty, TypeId::NULL]))
+                }
+                SignatureType::Value(ty) if parameter.has_annotation => Some(ty),
                 _ => None,
             })
             .collect();
@@ -378,7 +389,7 @@ impl Inference<'_> {
         let Some(name_id) = self.identifier_name_id(target) else {
             return;
         };
-        let Some(slot) = self.model.variable_by_id(self.current_scope, name_id) else {
+        let Some(slot) = self.model.variable_by_id(self.position.scope, name_id) else {
             return;
         };
 
@@ -394,7 +405,7 @@ impl Inference<'_> {
     }
 
     pub(crate) fn validate_native_override(&mut self, node: NodeId, name: &str) {
-        if self.api.is_general_function(name) {
+        if self.program.api.is_general_function(name) {
             self.report(
                 DiagnosticKind::NativeOverride,
                 node,
@@ -404,13 +415,14 @@ impl Inference<'_> {
     }
 
     pub(crate) fn validate_variables(&mut self) {
-        let read = self.references.read_slots();
+        let read_slots = self.references.read_slots();
+        let loop_variables = self.collect_loop_variables();
         let mut unused_diagnostics = Vec::new();
 
         for id in self.model.functions() {
             let function = self.model.function(id);
             let document = function.site.document;
-            let ast = self.documents[document as usize].ast;
+            let ast = self.program.ast(document);
 
             if !matches!(ast.kind(function.site.node), NodeKind::Function(_)) {
                 continue;
@@ -449,28 +461,54 @@ impl Inference<'_> {
                     continue;
                 }
 
-                let is_unused_reportable = name != SELF
+                let is_reportable = name != SELF
                     && !name.starts_with('_')
                     && self
                         .model
                         .known_slot_type(slot)
                         .is_none_or(|ty| self.types.function_refs(ty).next().is_none());
 
-                if is_unused_reportable && !read.contains(&slot) {
+                if is_reportable && !read_slots.contains(&slot) {
                     let (kind, label) = if parameter {
                         (DiagnosticKind::UnusedParameter, "Unused parameter")
                     } else {
                         (DiagnosticKind::UnusedLocal, "Unused local")
                     };
 
-                    unused_diagnostics.push((kind, first, format!("{label} \"{name}\".")));
+                    let message = if parameter {
+                        format!(
+                            "{label} \"{name}\"; name it \"_{name}\" if callers need the parameter."
+                        )
+                    } else {
+                        format!("{label} \"{name}\".")
+                    };
+
+                    unused_diagnostics.push((kind, first, message));
                 }
 
-                if !parameter && self.has_outer_binding(function.outer_scope, name) {
+                if !parameter
+                    && let Some(outer) =
+                        self.find_outer_binding(function.outer_scope, name, &loop_variables)
+                {
+                    let document = &self.program.document(outer.document);
+                    let line = document
+                        .ast
+                        .lines()
+                        .line(document.ast.span(outer.node).start);
+
+                    let kind = if outer.document == first.document {
+                        DiagnosticKind::Shadow
+                    } else {
+                        DiagnosticKind::CrossFileShadow
+                    };
+
                     unused_diagnostics.push((
-                        DiagnosticKind::Shadow,
+                        kind,
                         first,
-                        format!("\"{name}\" shadows an outer variable."),
+                        format!(
+                            "\"{name}\" shadows the variable from {}:{line}.",
+                            document.uri.label()
+                        ),
                     ));
                 }
             }
@@ -481,9 +519,39 @@ impl Inference<'_> {
         }
     }
 
-    fn has_outer_binding(&self, outer: ScopeId, name: &str) -> bool {
+    /// Ignore `for` loop variables: a function local with the same name is a separate counter.
+    fn find_outer_binding(
+        &self,
+        outer: ScopeId,
+        name: &str,
+        loop_variables: &FxHashSet<Site>,
+    ) -> Option<Site> {
         [outer, ScopeId::Global]
             .into_iter()
-            .any(|scope| self.model.variable(scope, name).is_some())
+            .filter_map(|scope| self.model.variable(scope, name))
+            .map(|slot| self.references.definition_sites(slot))
+            .filter(|sites| !sites.iter().all(|site| loop_variables.contains(site)))
+            .flatten()
+            .min_by_key(|site| site.document)
+            .copied()
+    }
+
+    fn collect_loop_variables(&self) -> FxHashSet<Site> {
+        (0..)
+            .zip(&self.program.documents)
+            .flat_map(|(document, source)| {
+                source
+                    .ast
+                    .nodes()
+                    .iter()
+                    .filter_map(move |(_, node)| match &node.kind {
+                        NodeKind::For(for_loop) => Some(Site {
+                            document,
+                            node: for_loop.variable,
+                        }),
+                        _ => None,
+                    })
+            })
+            .collect()
     }
 }

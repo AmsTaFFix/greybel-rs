@@ -1,4 +1,4 @@
-/* The reference's page; VS Code's theme variables where a webview has them, a dark theme elsewhere. */
+/* VS Code theme variables where a webview has them, a dark theme elsewhere. */
 .api-reference {
   --reference-foreground: var(--vscode-foreground, #d4d4d4);
   --reference-background: var(--vscode-editor-background, #1e1e1e);
@@ -12,7 +12,7 @@
   --reference-input-foreground: var(--vscode-input-foreground, #cccccc);
   --reference-button-background: var(--vscode-button-secondaryBackground, #3a3d41);
   --reference-button-foreground: var(--vscode-button-secondaryForeground, #cccccc);
-  /* The sticky toolbar's height, which the app measures; scrolled-to headings stay below it. */
+  /* The app measures it; scrolled-to headings stay below it. */
   --reference-toolbar-height: 6em;
   --reference-scroll-margin: calc(var(--reference-toolbar-height) + 0.75em);
 
@@ -67,8 +67,6 @@
   outline: 1px solid var(--reference-accent);
   outline-offset: 1px;
 }
-
-/* The title, the tabs and the API's filter. */
 
 .api-reference .overview {
   display: flex;
@@ -185,8 +183,6 @@
   opacity: 0.55;
 }
 
-/* A tab's sidebar and its content. */
-
 .api-reference .layout {
   display: flex;
   gap: 2em;
@@ -241,10 +237,7 @@
   font-weight: 600;
 }
 
-/*
- * A narrow reference, such as a webview or panel beside an editor, leaves the tabs and the sidebar out for the
- * content; a menu beside the search lists both instead.
- */
+/* A narrow reference hides the tabs and sidebar; a menu beside the search lists both instead. */
 .api-reference .menu-toggle,
 .api-reference .menu {
   display: none;
@@ -334,8 +327,6 @@
   scroll-margin-top: var(--reference-scroll-margin);
 }
 
-/* The API's types and members. */
-
 .api-reference .section {
   padding-top: 0.75em;
 }
@@ -355,6 +346,31 @@
   color: var(--reference-muted);
   font-size: 0.7em;
   font-weight: normal;
+}
+
+.api-reference .section h2 .alias {
+  font-size: 0.8em;
+  font-weight: normal;
+}
+
+.api-reference .section .exports {
+  color: var(--reference-muted);
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+}
+
+/* A library module's page: the module, then the types it declares, set in under it. */
+.api-reference .library-page + .library-page {
+  margin-top: 1.5em;
+  border-top: 1px solid var(--reference-border);
+}
+
+.api-reference .library-page > .section + .section {
+  margin-left: 1em;
+  border-top-style: dashed;
+}
+
+.api-reference .library-page > .section + .section h2 {
+  font-size: 1.15em;
 }
 
 .api-reference .member {
@@ -427,8 +443,6 @@
   cursor: pointer;
 }
 
-/* Code blocks, with their "Open in editor" in their corner. */
-
 .api-reference .example-box {
   position: relative;
   margin: 0.75em 0;
@@ -459,7 +473,7 @@
   line-height: 1.5;
 }
 
-/* Code in Grey Hack's code editor colors, from its CodeStyling asset, whatever the surrounding theme. */
+/* Grey Hack's CodeStyling colors, whatever the surrounding theme. */
 .api-reference .example {
   background: #040719;
   color: #ffffff;
@@ -553,7 +567,6 @@
   color: #ca7aff;
 }
 
-/* A Mermaid diagram from a guide's code block, in a viewport that scrolls and can be dragged. */
 .api-reference .diagram {
   max-height: 70vh;
   overflow: auto;
@@ -589,8 +602,6 @@
   text-align: center;
   color: var(--reference-muted);
 }
-
-/* The guide: its introduction and chapters, at a width that reads well. */
 
 .api-reference .guide > * {
   max-width: 52em;
@@ -630,8 +641,6 @@
   margin-top: 0.25em;
 }
 
-/* The `#` after a part's heading, which links to it. */
-
 .api-reference .heading-link::after {
   content: '#';
 }
@@ -654,8 +663,6 @@
   color: var(--reference-link);
   text-decoration: none;
 }
-
-/* Tables, scrolled sideways where the page is narrower. */
 
 .api-reference .description .table {
   margin: 0.75em 0;

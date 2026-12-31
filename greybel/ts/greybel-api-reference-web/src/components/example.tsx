@@ -1,6 +1,6 @@
 import { useContext } from 'preact/hooks';
 
-import { Highlight, type Token } from '../protocol.generated.js';
+import { Highlight, type Token } from '../api-reference.client.generated.js';
 import { Diagram } from './diagram.js';
 import { LinkTo } from './link.js';
 import { ReferenceContext } from './reference-context.js';
@@ -18,12 +18,11 @@ const HIGHLIGHT_CLASSES: Record<Highlight, string | undefined> = {
   [Highlight.Library]: 'token library'
 };
 
-/** Bracket colors cycle through this many classes by nesting depth, as in Grey Hack's code editor. */
+/** Colors cycle by nesting depth, as in Grey Hack's code editor. */
 const BRACKET_DEPTHS = 6;
 
 const BRACKET_NAMES: Partial<Record<string, string>> = { '(': 'paren', ')': 'paren', '[': 'square', ']': 'square' };
 
-/** Gives brackets a class by nesting depth, `paren-<1..6>` or `square-<1..6>`, and colons `colon`. */
 class BracketDepth {
   readonly #depths = new Map<string, number>();
 
@@ -43,7 +42,7 @@ class BracketDepth {
   }
 }
 
-/** Code highlighted as examples are, which the editor can open; or, with `language`, the plain text of another language. */
+/** With `language`, the plain text of another language. */
 export function Example({ tokens, language }: { tokens: readonly Token[]; language?: string }) {
   const { openExample } = useContext(ReferenceContext);
 

@@ -1,12 +1,12 @@
 use std::rc::Rc;
 
+use duplex_scheduler::ManualClock;
 use greyhack_behaviour::{LibraryKind, ServiceId};
 use greyhack_world::{PlayerOptions, World};
 use greyhack_world_libraries::Library;
 use greyhack_world_operations::WorldServer;
-use scheduler::ManualClock;
 
-pub async fn player_server() -> (WorldServer, String, String, String) {
+pub async fn create_player_server() -> (WorldServer, String, String, String) {
     let world = World::new(&PlayerOptions::default()).await.unwrap();
     let player = world.handle.player();
     let file = world
@@ -14,7 +14,7 @@ pub async fn player_server() -> (WorldServer, String, String, String) {
         .core
         .files
         .lookup
-        .file(player, "/lib/libssh.so", false)
+        .find_file(player, "/lib/libssh.so", false)
         .await
         .unwrap()
         .unwrap();
@@ -36,7 +36,7 @@ pub async fn player_server() -> (WorldServer, String, String, String) {
     world
         .modules
         .services
-        .installs
+        .installer
         .install_service(player, ServiceId::Ssh, "1.0.0")
         .await
         .unwrap();
@@ -46,7 +46,7 @@ pub async fn player_server() -> (WorldServer, String, String, String) {
         .core
         .networks
         .topology
-        .public_ip(player)
+        .read_public_ip(player)
         .await
         .unwrap();
     let lan_ip = world
@@ -54,7 +54,7 @@ pub async fn player_server() -> (WorldServer, String, String, String) {
         .core
         .networks
         .topology
-        .computer(player)
+        .find_computer(player)
         .await
         .unwrap()
         .unwrap()
@@ -64,14 +64,14 @@ pub async fn player_server() -> (WorldServer, String, String, String) {
         .core
         .computers
         .users
-        .users(player)
+        .list_users(player)
         .await
         .unwrap()[0]
         .password
         .clone();
 
     (
-        WorldServer::new(world, Rc::new(ManualClock::constant()))
+        WorldServer::new(world, Rc::new(ManualClock::new_constant()))
             .await
             .unwrap(),
         public_ip,

@@ -1,19 +1,15 @@
-//! Captures the logs of one test.
-
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::run;
 
-/// Code that must not appear in any log.
 pub const SECRET_CODE: &str = "print \"secret token 12345\"";
 
 thread_local! {
     static THREAD_BUFFER: RefCell<Option<Arc<Mutex<Vec<u8>>>>> = const { RefCell::new(None) };
 }
 
-/// Log lines written while `run` executes, in the text format. One global subscriber writes to the buffer of the
-/// running thread: a per-thread default subscriber misses events whose callsites another test thread hit first.
+/// Use one global subscriber because per-thread defaults miss callsites first hit by another thread.
 #[derive(Clone, Default)]
 pub struct LogCapture {
     bytes: Arc<Mutex<Vec<u8>>>,
@@ -41,7 +37,6 @@ impl LogCapture {
         output
     }
 
-    /// The lines that contain `text`.
     pub fn find(&self, text: &str) -> Vec<String> {
         let bytes = self.bytes.lock().expect("the log");
 
@@ -57,7 +52,6 @@ impl LogCapture {
     }
 }
 
-/// Appends to the running thread's capture buffer; discards outside `LogCapture::run`.
 struct ThreadWriter;
 
 impl std::io::Write for ThreadWriter {

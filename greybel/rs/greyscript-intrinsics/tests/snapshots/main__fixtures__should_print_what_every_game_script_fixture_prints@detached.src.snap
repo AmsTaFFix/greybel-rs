@@ -44,4 +44,6 @@ ftpshell
 **Warning: One or more memory zones with possible vulnerabilities could not be scanned. Update your Metaxploit library.**
 1
 **Warning: One or more memory zones with possible vulnerabilities could not be scanned. Update your Metaxploit library.**
+<color=red>Runtime Error: Index Error: list index (0) out of range (0 to -1) [/unknown line 73]</color>
+<color=red>  /unknown:73</color>
 error: Index Error: list index (0) out of range (0 to -1)

@@ -7,8 +7,6 @@ use crate::error::IntrinsicError;
 use crate::game::Terminal;
 use crate::game::client::login_encryption::LoginEncryption;
 
-/// Reads a line, or one Grey Hack key name when `anyKey` is true.
-/// `addToHistory` has no effect.
 #[allow(
     clippy::too_many_arguments,
     reason = "the game's five parameters and three host values"
@@ -43,14 +41,17 @@ pub async fn user_input(
     ) else {
         return Err(IntrinsicError::InvalidArguments("user_input"));
     };
-    // Echo typed text unless `echo` is false; mask passwords with `*` (`TerminalListAdapter.GetPasswordBuildLine`).
     let echo = match (echo != 0.0, password != 0.0) {
         (false, _) => Echo::Hidden,
         (true, true) => Echo::Masked,
         (true, false) => Echo::Visible,
     };
 
-    terminal.send();
+    terminal.send_after_pause().await;
+
+    if let Some(response) = stdin.respond_to_prompt(message) {
+        return Ok(response);
+    }
 
     let read = if any_key == 0.0 {
         stdin.read_line(message, echo).await
@@ -61,15 +62,14 @@ pub async fn user_input(
     Ok(read.unwrap_or_default())
 }
 
-/// Reads until the terminal accepts a key, reproducing its echo behavior.
 async fn read_key(stdin: &dyn Stdin, terminal: &Terminal, prompt: &str) -> io::Result<String> {
     let mut prompt = prompt;
 
     loop {
         let key = stdin.read_key(prompt).await?;
 
-        if let Some(input) = super::input(key) {
-            if let Some(echo) = super::echo(key) {
+        if let Some(input) = super::format_input_key(key) {
+            if let Some(echo) = super::format_echo_key(key) {
                 terminal.show(&echo);
             }
 

@@ -1,5 +1,3 @@
-//! Mine jobs run on a computer for a sub-wallet until winning a coin round.
-
 use std::rc::Rc;
 
 use greyhack_behaviour::{GpuFault, check_gpu};
@@ -11,7 +9,6 @@ use crate::{
     CoinRound, CoinService, MineJob, MineJobFailure, MineJobState, WalletId, WalletService,
 };
 
-/// Mining subscriptions and their typed work results.
 pub struct MineJobService {
     world: WorldRef,
     computers: greyhack_world_modules::Dep<ComputerService>,
@@ -23,7 +20,7 @@ pub struct MineJobService {
     coin_round: greyhack_world_modules::Dep<CoinRound>,
 }
 
-pub(crate) struct MineJobServiceSupport {
+pub(crate) struct MineJobServiceDependencies {
     pub(crate) computers: greyhack_world_modules::Dep<ComputerService>,
     pub(crate) coins: greyhack_world_modules::Dep<CoinService>,
     pub(crate) wallets: greyhack_world_modules::Dep<WalletService>,
@@ -34,7 +31,7 @@ pub(crate) struct MineJobServiceSupport {
 }
 
 impl MineJobService {
-    pub(crate) fn new(world: &WorldRef, dependencies: MineJobServiceSupport) -> Self {
+    pub(crate) fn new(world: &WorldRef, dependencies: MineJobServiceDependencies) -> Self {
         Self {
             world: world.clone(),
             computers: dependencies.computers,
@@ -47,7 +44,6 @@ impl MineJobService {
         }
     }
 
-    /// Lists active mining subscriptions.
     pub async fn mine_jobs(&self) -> Result<Vec<MineJob>> {
         self.jobs.mine_subscribers().await
     }
@@ -72,15 +68,15 @@ impl MineJobService {
         }
 
         let Some(coin_data) = self.coins.coin(coin).await? else {
-            return Ok(Err(MineJobFailure::CoinMissing));
+            return Ok(Err(MineJobFailure::MissingCoin));
         };
 
         if coin_data.mined_coins >= coin_data.max_supply {
-            return Ok(Err(MineJobFailure::AllMined(coin_data.name)));
+            return Ok(Err(MineJobFailure::ExhaustedSupply(coin_data.name)));
         }
 
         if self.wallets.subwallet(coin, subwallet).await?.is_none() {
-            return Ok(Err(MineJobFailure::SubwalletMissing));
+            return Ok(Err(MineJobFailure::MissingSubwallet));
         }
 
         if self
@@ -94,7 +90,7 @@ impl MineJobService {
         }
 
         // The no-GPU CPU-decipher path of `SubWalletIntrinsics.mining` is not modeled.
-        let hardware = self.computers.hardware(computer).await?;
+        let hardware = self.computers.read_hardware(computer).await?;
 
         if let Some(gpu) = hardware.gpus.first() {
             match check_gpu(&mut self.world.world_mut().rng, gpu.part.health) {
@@ -109,7 +105,7 @@ impl MineJobService {
             .insert_mine_subscriber(coin, subwallet, computer)
             .await?
         else {
-            return Ok(Err(MineJobFailure::SubwalletMissing));
+            return Ok(Err(MineJobFailure::MissingSubwallet));
         };
 
         self.work.link_computer(id, computer.0);
@@ -145,7 +141,7 @@ impl MineJobService {
         let mut work = self.coin_jobs(coin.id).await?;
 
         work.extend(self.routines.coin_round(coin.id).await?.map(WorkId::from));
-        self.fail(&work, &MineJobFailure::CoinMissing).await?;
+        self.fail(&work, &MineJobFailure::MissingCoin).await?;
         self.coins.coins.remove_coin(coin.id).await?;
 
         Ok(true)
@@ -161,7 +157,7 @@ impl MineJobService {
             .map(|job| job.id)
             .collect();
 
-        self.fail(&jobs, &MineJobFailure::SubwalletMissing).await?;
+        self.fail(&jobs, &MineJobFailure::MissingSubwallet).await?;
 
         self.wallets.remove_subwallet(coin, user).await
     }
@@ -182,7 +178,6 @@ impl MineJobService {
         Ok(())
     }
 
-    /// Cancels mine job `id` and reports whether it existed.
     pub async fn cancel(&self, id: WorkId) -> Result<bool> {
         let present = self.jobs.remove_mine_subscriber(id).await?;
 
@@ -199,7 +194,7 @@ impl MineJobService {
         for &computer in computers {
             jobs.extend(
                 self.jobs
-                    .mine_subscribers_on(computer)
+                    .computer_subscribers(computer)
                     .await?
                     .iter()
                     .map(|job| job.id),

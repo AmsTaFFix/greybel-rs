@@ -109,8 +109,8 @@ internal sealed class CollationFixtureBuilder : IFixtureBuilder
 
     private static readonly string[] Tables = ["collation.core.bin", "collation.tailoring.bin"];
 
-    private const int RandomTexts = 260;
-    private const int SuffixTrials = 6000;
+    private const int RandomTextCount = 260;
+    private const int SuffixTrialCount = 6000;
 
     public string CrateName => "mono-string";
 
@@ -121,7 +121,7 @@ internal sealed class CollationFixtureBuilder : IFixtureBuilder
         var json = new JsonWriter();
         json.WriteStartObject();
         json.WriteArray("texts", texts.Select(Json.FormatUnits));
-        json.WriteProperty("compare", Json.FormatString(FormatCompares(texts)));
+        json.WriteProperty("compare", Json.FormatString(FormatComparisons(texts)));
         json.WriteArray("ends_with", FormatEndsWithRows(texts));
         json.WriteEndObject();
         json.Save(crate.GetFixturePath("collation.json"));
@@ -150,17 +150,17 @@ internal sealed class CollationFixtureBuilder : IFixtureBuilder
         OutputFile.WriteBytes(crate.GetPath("src", "collation", "unassigned.bin"), unassignedBits);
     }
 
-    private static string FormatCompares(List<string> texts)
+    private static string FormatComparisons(List<string> texts)
     {
-        var compares = new StringBuilder();
+        var comparisons = new StringBuilder();
         foreach (string a in texts)
         {
             foreach (string b in texts)
             {
-                compares.Append("-0+"[Math.Sign(a.CompareTo(b)) + 1]);
+                comparisons.Append("-0+"[Math.Sign(a.CompareTo(b)) + 1]);
             }
         }
-        return compares.ToString();
+        return comparisons.ToString();
     }
 
     private const ulong SuffixSeed = 0xc011a7e;
@@ -168,7 +168,7 @@ internal sealed class CollationFixtureBuilder : IFixtureBuilder
     private static IEnumerable<string> FormatEndsWithRows(List<string> texts)
     {
         var random = new SplitMix(SuffixSeed);
-        for (int trial = 0; trial < SuffixTrials; trial++)
+        for (int trial = 0; trial < SuffixTrialCount; trial++)
         {
             string text = texts[random.NextInt(texts.Count)];
             string suffix = Mutate(
@@ -189,7 +189,7 @@ internal sealed class CollationFixtureBuilder : IFixtureBuilder
     {
         var random = new SplitMix(CollationTextSeed);
         var texts = new List<string> { "" };
-        while (texts.Count < RandomTexts)
+        while (texts.Count < RandomTextCount)
         {
             string text =
                 random.NextInt(3) == 0
@@ -212,13 +212,15 @@ internal sealed class CollationFixtureBuilder : IFixtureBuilder
 
     private static string Mutate(SplitMix random, string text)
     {
-        int at = random.NextInt(text.Length + 1);
+        int position = random.NextInt(text.Length + 1);
         string piece = Alphabet[random.NextInt(Alphabet.Length)];
         return random.NextInt(3) switch
         {
-            0 => text.Insert(at, piece),
-            1 => at < text.Length ? text.Remove(at, 1) : text + piece,
-            _ => at < text.Length ? text.Remove(at, 1).Insert(at, piece) : text + piece,
+            0 => text.Insert(position, piece),
+            1 => position < text.Length ? text.Remove(position, 1) : text + piece,
+            _ => position < text.Length
+                ? text.Remove(position, 1).Insert(position, piece)
+                : text + piece,
         };
     }
 }

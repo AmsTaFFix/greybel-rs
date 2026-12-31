@@ -1,13 +1,11 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::access;
+use super::find_access;
 use crate::error::IntrinsicError;
 use crate::game::client::server::{program, raise, server, settle};
 use crate::game::send_output;
 use crate::protocol::{AptClientInstall, Outcome};
 
-/// Installs `package` into `custom_path` or the default folder.
-/// Returns `true` on success or Grey Hack's failure message.
 #[native(method)]
 pub fn install(
     vm: &mut Vm,
@@ -15,9 +13,11 @@ pub fn install(
     package: &Value,
     #[default("")] custom_path: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
-    let (Some(access), Some(package), Some(custom_path)) =
-        (access(vm, this), package.as_str(), custom_path.as_str())
-    else {
+    let (Some(access), Some(package), Some(custom_path)) = (
+        find_access(vm, this),
+        package.as_str(),
+        custom_path.as_str(),
+    ) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let message = AptClientInstall {
@@ -30,14 +30,13 @@ pub fn install(
     Ok(settle(
         server(vm)?.send_apt_client_install(&message),
         |vm, outcome| {
-            // Grey Hack flushes output when the transfer starts; the transfer returns true.
             if matches!(outcome, Ok(Outcome::True)) {
                 send_output(vm);
             }
 
             outcome
                 .map_err(|failure| raise("install", failure))?
-                .response("install")
+                .into_value("install")
         },
     ))
 }

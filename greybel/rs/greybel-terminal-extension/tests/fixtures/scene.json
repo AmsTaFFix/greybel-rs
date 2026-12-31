@@ -1,0 +1,1285 @@
+[
+  {
+    "name": "frame replaces every pixel of an image",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 16711935, 65535, 0, 0]}},
+      {"Image": {"image": 101, "width": 2, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [4, 4, 4, 4]}},
+      {"Frame": {"pixels": [0, 1, 2, 3], "image": 101}}
+    ],
+    "images": {
+      "101": {"width": 2, "height": 2, "pixels": ["ff0000ff", "00ff00ff", "0000ffff", "00000000"]}
+    }
+  },
+  {
+    "name": "patch and fill are clipped to the image",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [255, 4294967295, 0]}},
+      {"Image": {"image": 101, "width": 3, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [2, 2, 2, 2, 2, 2]}},
+      {"Fill": {"area": {"x": 0, "y": 0, "width": 3, "height": 2}, "color": 0, "image": 101}},
+      {"Patch": {"area": {"x": 2, "y": 1, "width": 2, "height": 1}, "pixels": [1, 1], "image": 101}},
+      {"Fill": {"area": {"x": -1, "y": 0, "width": 2, "height": 1}, "color": 1, "image": 101}}
+    ],
+    "images": {
+      "101": {"width": 3, "height": 2, "pixels": ["ffffffff", "000000ff", "000000ff", "000000ff", "000000ff", "ffffffff"]}
+    }
+  },
+  {
+    "name": "blit scales, shades and skips transparent image pixels",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 0, 4294967295, 0]}},
+      {"Image": {"image": 5, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 1]}},
+      {"Image": {"image": 101, "width": 4, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [3, 3, 3, 3]}},
+      {"Fill": {"area": {"x": 0, "y": 0, "width": 4, "height": 1}, "color": 2, "image": 101}},
+      {"Blit": {"image": 101, "source": 5, "area": {"x": 0, "y": 0, "width": 4, "height": 1}, "sourceArea": {"x": 0, "y": 0, "width": 2, "height": 1}, "shade": 128}}
+    ],
+    "images": {
+      "101": {"width": 4, "height": 1, "pixels": ["800000ff", "800000ff", "ffffffff", "ffffffff"]}
+    }
+  },
+  {
+    "name": "columns step through their source rows, wrap at the image height and clip at the image edges",
+    "naive_reference": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 65535, 16711935, 0]}},
+      {"Image": {"image": 2, "width": 1, "height": 3, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 1, 2]}},
+      {"Image": {"image": 101, "width": 3, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]}},
+      {"ColumnBatch": {"image": 101, "source": 2, "columns": [{"x": 0, "top": -2, "height": 6, "sourceX": 0, "v": 0, "dv": 65536, "shade": 255}, {"x": 1, "top": 1, "height": 10, "sourceX": 0, "v": -65536, "dv": 32768, "shade": 255}, {"x": 2, "top": 0, "height": 4, "sourceX": 0, "v": 327680, "dv": -65536, "shade": 255}, {"x": 3, "top": 0, "height": 4, "sourceX": 0, "v": 0, "dv": 65536, "shade": 255}, {"x": -1, "top": 0, "height": 4, "sourceX": 0, "v": 0, "dv": 65536, "shade": 255}]}}
+    ],
+    "images": {
+      "101": {"width": 3, "height": 4, "pixels": ["00ff00ff", "00000000", "00ff00ff", "ff0000ff", "00ff00ff", "0000ffff", "0000ffff", "00ff00ff", "ff0000ff", "00ff00ff", "ff0000ff", "00ff00ff"]}
+    }
+  },
+  {
+    "name": "columns stretch an image column over each strip",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 65535, 0]}},
+      {"Image": {"image": 2, "width": 1, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 1]}},
+      {"Image": {"image": 101, "width": 2, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [2, 2, 2, 2, 2, 2, 2, 2]}},
+      {"ColumnBatch": {"image": 101, "source": 2, "columns": [{"x": 0, "top": 0, "height": 4, "sourceX": 0, "v": 0, "dv": 32768, "shade": 255}, {"x": 1, "top": 1, "height": 2, "sourceX": 0, "v": 0, "dv": 65536, "shade": 255}]}}
+    ],
+    "images": {
+      "101": {"width": 2, "height": 4, "pixels": ["ff0000ff", "00000000", "ff0000ff", "ff0000ff", "0000ffff", "0000ffff", "0000ffff", "00000000"]}
+    }
+  },
+  {
+    "name": "spans wrap in both directions, floor coordinates and clip to the image",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 16711935, 65535, 4294902015, 4278255615, 4294967295, 0]}},
+      {"Image": {"image": 2, "width": 3, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 1, 2, 3, 4, 5]}},
+      {"Image": {"image": 101, "width": 5, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]}},
+      {"SpanBatch": {"image": 101, "source": 2, "spans": [{"y": 0, "x1": -2, "x2": 3, "u": -147456, "v": 114688, "du": 65536, "dv": 0, "shade": 255}, {"y": 1, "x1": 0, "x2": 5, "u": 180224, "v": -16384, "du": 65536, "dv": -65536, "shade": 255}, {"y": 2, "x1": 2, "x2": 2, "u": 0, "v": 0, "du": 65536, "dv": 0, "shade": 255}, {"y": 3, "x1": 3, "x2": 9, "u": 0, "v": 0, "du": 65536, "dv": 0, "shade": 255}, {"y": 5, "x1": 0, "x2": 5, "u": 0, "v": 0, "du": 65536, "dv": 0, "shade": 255}]}}
+    ],
+    "images": {
+      "101": {"width": 5, "height": 4, "pixels": ["ffffffff", "ffff00ff", "ff00ffff", "00000000", "00000000", "ffffffff", "ff0000ff", "ff00ffff", "0000ffff", "ffff00ff", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "ff0000ff", "00ff00ff"]}
+    }
+  },
+  {
+    "name": "spans shade colors and skip transparent texels",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 0, 4294967295, 0]}},
+      {"Image": {"image": 2, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 1]}},
+      {"Image": {"image": 101, "width": 3, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [3, 3, 3]}},
+      {"Fill": {"area": {"x": 0, "y": 0, "width": 3, "height": 1}, "color": 2, "image": 101}},
+      {"SpanBatch": {"image": 101, "source": 2, "spans": [{"y": 0, "x1": 0, "x2": 2, "u": 0, "v": 0, "du": 65536, "dv": 0, "shade": 128}]}}
+    ],
+    "images": {
+      "101": {"width": 3, "height": 1, "pixels": ["800000ff", "ffffffff", "ffffffff"]}
+    }
+  },
+  {
+    "name": "lines draw steep, flat and single-point paths and clip to the image",
+    "naive_reference": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 16711935, 65535, 0]}},
+      {"Image": {"image": 101, "width": 8, "height": 8, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]}},
+      {"LineBatch": {"lines": [{"x0": 1, "y0": 0, "x1": 3, "y1": 6, "color": 0}, {"x0": 0, "y0": 7, "x1": 6, "y1": 2, "color": 1}, {"x0": 7, "y0": 7, "x1": 7, "y1": 7, "color": 2}, {"x0": -2, "y0": 0, "x1": 2, "y1": 2, "color": 0}, {"x0": 8, "y0": 8, "x1": 9, "y1": 9, "color": 1}, {"x0": -3, "y0": -1, "x1": -2, "y1": -1, "color": 2}], "image": 101}}
+    ],
+    "images": {
+      "101": {"width": 8, "height": 8, "pixels": ["00000000", "ff0000ff", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "ff0000ff", "ff0000ff", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "ff0000ff", "00000000", "00000000", "00000000", "00ff00ff", "00000000", "00000000", "00000000", "ff0000ff", "00000000", "00000000", "00ff00ff", "00000000", "00000000", "00000000", "00000000", "ff0000ff", "00000000", "00ff00ff", "00000000", "00000000", "00000000", "00000000", "00000000", "00ff00ff", "00ff00ff", "00000000", "00000000", "00000000", "00000000", "00000000", "00ff00ff", "00000000", "ff0000ff", "00000000", "00000000", "00000000", "00000000", "00ff00ff", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "0000ffff"]}
+    }
+  },
+  {
+    "name": "huge line clips across octant 1",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4294967295, 0]}},
+      {"Image": {"image": 101, "width": 5, "height": 5, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}},
+      {"LineBatch": {"lines": [{"x0": -1999999998, "y0": -999999998, "x1": 2000000002, "y1": 1000000002, "color": 0}], "image": 101}}
+    ],
+    "images": {
+      "101": {"width": 5, "height": 5, "pixels": ["00000000", "00000000", "00000000", "00000000", "00000000", "ffffffff", "ffffffff", "00000000", "00000000", "00000000", "00000000", "00000000", "ffffffff", "ffffffff", "00000000", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "00000000"]}
+    }
+  },
+  {
+    "name": "huge line clips across octant 2",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4294967295, 0]}},
+      {"Image": {"image": 101, "width": 5, "height": 5, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}},
+      {"LineBatch": {"lines": [{"x0": -1999999998, "y0": 1000000002, "x1": 2000000002, "y1": -999999998, "color": 0}], "image": 101}}
+    ],
+    "images": {
+      "101": {"width": 5, "height": 5, "pixels": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "ffffffff", "ffffffff", "00000000", "ffffffff", "ffffffff", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"]}
+    }
+  },
+  {
+    "name": "huge line clips across octant 3",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4294967295, 0]}},
+      {"Image": {"image": 101, "width": 5, "height": 5, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}},
+      {"LineBatch": {"lines": [{"x0": 2000000002, "y0": -999999998, "x1": -1999999998, "y1": 1000000002, "color": 0}], "image": 101}}
+    ],
+    "images": {
+      "101": {"width": 5, "height": 5, "pixels": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "ffffffff", "ffffffff", "00000000", "ffffffff", "ffffffff", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"]}
+    }
+  },
+  {
+    "name": "huge line clips across octant 4",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4294967295, 0]}},
+      {"Image": {"image": 101, "width": 5, "height": 5, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}},
+      {"LineBatch": {"lines": [{"x0": 2000000002, "y0": 1000000002, "x1": -1999999998, "y1": -999999998, "color": 0}], "image": 101}}
+    ],
+    "images": {
+      "101": {"width": 5, "height": 5, "pixels": ["00000000", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "00000000", "ffffffff", "ffffffff", "00000000", "00000000", "00000000", "00000000", "00000000", "ffffffff", "ffffffff", "00000000", "00000000", "00000000", "00000000", "00000000"]}
+    }
+  },
+  {
+    "name": "huge line clips across octant 5",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4294967295, 0]}},
+      {"Image": {"image": 101, "width": 5, "height": 5, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}},
+      {"LineBatch": {"lines": [{"x0": -999999998, "y0": -1999999998, "x1": 1000000002, "y1": 2000000002, "color": 0}], "image": 101}}
+    ],
+    "images": {
+      "101": {"width": 5, "height": 5, "pixels": ["00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000"]}
+    }
+  },
+  {
+    "name": "huge line clips across octant 6",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4294967295, 0]}},
+      {"Image": {"image": 101, "width": 5, "height": 5, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}},
+      {"LineBatch": {"lines": [{"x0": 1000000002, "y0": -1999999998, "x1": -999999998, "y1": 2000000002, "color": 0}], "image": 101}}
+    ],
+    "images": {
+      "101": {"width": 5, "height": 5, "pixels": ["00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000"]}
+    }
+  },
+  {
+    "name": "huge line clips across octant 7",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4294967295, 0]}},
+      {"Image": {"image": 101, "width": 5, "height": 5, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}},
+      {"LineBatch": {"lines": [{"x0": -999999998, "y0": 2000000002, "x1": 1000000002, "y1": -1999999998, "color": 0}], "image": 101}}
+    ],
+    "images": {
+      "101": {"width": 5, "height": 5, "pixels": ["00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000"]}
+    }
+  },
+  {
+    "name": "huge line clips across octant 8",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4294967295, 0]}},
+      {"Image": {"image": 101, "width": 5, "height": 5, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}},
+      {"LineBatch": {"lines": [{"x0": 1000000002, "y0": 2000000002, "x1": -999999998, "y1": -1999999998, "color": 0}], "image": 101}}
+    ],
+    "images": {
+      "101": {"width": 5, "height": 5, "pixels": ["00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000", "00000000", "00000000", "00000000", "ffffffff", "00000000"]}
+    }
+  },
+  {
+    "name": "huge lines entirely outside the image draw nothing",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4294967295, 0]}},
+      {"Image": {"image": 101, "width": 5, "height": 5, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}},
+      {"LineBatch": {"lines": [{"x0": -2000000000, "y0": -1, "x1": 2000000000, "y1": -1, "color": 0}, {"x0": -2000000000, "y0": 5, "x1": 2000000000, "y1": 5, "color": 0}, {"x0": -1, "y0": -2000000000, "x1": -1, "y1": 2000000000, "color": 0}, {"x0": 5, "y0": -2000000000, "x1": 5, "y1": 2000000000, "color": 0}, {"x0": -2000000000, "y0": 0, "x1": -1000000000, "y1": 0, "color": 0}, {"x0": 1000000000, "y0": 0, "x1": 2000000000, "y1": 0, "color": 0}, {"x0": -2000000000, "y0": -2000000000, "x1": 2000000000, "y1": -1000000000, "color": 0}, {"x0": -2000000000, "y0": 1000000000, "x1": 2000000000, "y1": 2000000000, "color": 0}], "image": 101}}
+    ],
+    "images": {
+      "101": {"width": 5, "height": 5, "pixels": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"]}
+    }
+  },
+  {
+    "name": "images use the palette of the drawing, not of their upload",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 0]}},
+      {"Image": {"image": 1, "width": 1, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0]}},
+      {"Palette": {"first": 0, "colors": [16711935, 0]}},
+      {"Image": {"image": 101, "width": 1, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1]}},
+      {"Blit": {"image": 101, "source": 1, "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "sourceArea": {"x": 0, "y": 0, "width": 1, "height": 1}, "shade": 255}}
+    ],
+    "images": {
+      "101": {"width": 1, "height": 1, "pixels": ["00ff00ff"]}
+    }
+  },
+  {
+    "name": "a palette switch recolors a drawn frame at the next show",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 16711935, 0]}},
+      {"Image": {"image": 1, "width": 1, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1]}},
+      {"Image": {"image": 101, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [2, 2]}},
+      {"Fill": {"area": {"x": 0, "y": 0, "width": 2, "height": 1}, "color": 0, "image": 101}},
+      {"Blit": {"image": 101, "source": 1, "area": {"x": 1, "y": 0, "width": 1, "height": 1}, "sourceArea": {"x": 0, "y": 0, "width": 1, "height": 1}, "shade": 128}},
+      {"Palette": {"first": 0, "colors": [65535, 4294967295, 0]}}
+    ],
+    "images": {
+      "101": {"width": 2, "height": 1, "pixels": ["0000ffff", "808080ff"]}
+    }
+  },
+  {
+    "name": "a translucent color blends over the drawn color and its blend stays through a palette switch",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 16711808, 0]}},
+      {"Image": {"image": 1, "width": 1, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1]}},
+      {"Image": {"image": 101, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [2, 2]}},
+      {"Fill": {"area": {"x": 0, "y": 0, "width": 2, "height": 1}, "color": 0, "image": 101}},
+      {"Blit": {"image": 101, "source": 1, "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "sourceArea": {"x": 0, "y": 0, "width": 1, "height": 1}, "shade": 255}},
+      {"Palette": {"first": 0, "colors": [65535, 16711808, 0]}}
+    ],
+    "images": {
+      "101": {"width": 2, "height": 1, "pixels": ["7f8000ff", "0000ffff"]}
+    }
+  },
+  {
+    "name": "images and their drawings before the palette take the palette at the next show",
+    "commands": [
+      {"Image": {"image": 1, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0]}},
+      {"Frame": {"image": 1, "pixels": [1, 0]}},
+      {"ShadedImage": {"image": 2, "width": 4, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "isWide": false, "pixels": [0, 0, 0, 0], "shades": [], "blends": []}},
+      {"Fill": {"image": 2, "area": {"x": 0, "y": 0, "width": 4, "height": 1}, "color": 2}},
+      {"Patch": {"image": 2, "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "pixels": [1]}},
+      {"LineBatch": {"image": 2, "lines": [{"x0": 3, "y0": 0, "x1": 3, "y1": 0, "color": 0}]}},
+      {"Palette": {"first": 0, "colors": [4278190335, 16711935, 65535]}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 8, "height": 2}, "scale": 1.0, "background": 255}},
+      {"Sprite": {"object": 1, "image": 1, "source": {"x": 0, "y": 0, "width": 2, "height": 1}, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Sprite": {"object": 2, "image": 2, "source": {"x": 0, "y": 0, "width": 4, "height": 1}, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 1.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Show": {}}
+    ],
+    "frame_images": {
+      "1": ["00ff00ff", "ff0000ff"],
+      "2": ["00ff00ff", "0000ffff", "0000ffff", "ff0000ff"]
+    }
+  },
+  {
+    "name": "an index beyond the palette draws transparent",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 16711935]}},
+      {"Image": {"image": 1, "width": 3, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 1, 5]}},
+      {"ShadedImage": {"image": 2, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "isWide": true, "pixels": [300, 1], "shades": [128, 255], "blends": []}},
+      {"Image": {"image": 3, "width": 1, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0]}},
+      {"Fill": {"image": 3, "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "color": 4095}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 4, "height": 3}, "scale": 1.0, "background": 255}},
+      {"Sprite": {"object": 1, "image": 1, "source": {"x": 0, "y": 0, "width": 3, "height": 1}, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Sprite": {"object": 2, "image": 2, "source": {"x": 0, "y": 0, "width": 2, "height": 1}, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 1.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Sprite": {"object": 3, "image": 3, "source": {"x": 0, "y": 0, "width": 1, "height": 1}, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 2.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Show": {}}
+    ],
+    "images": {
+      "1": {"width": 3, "height": 1, "pixels": ["ff0000ff", "00ff00ff", "00000000"]},
+      "2": {"width": 2, "height": 1, "pixels": ["00000000", "00ff00ff"]},
+      "3": {"width": 1, "height": 1, "pixels": ["00000000"]}
+    },
+    "frame_images": {
+      "1": ["ff0000ff", "00ff00ff", "00000000"],
+      "2": ["00000000", "00ff00ff"],
+      "3": ["00000000"]
+    }
+  },
+  {
+    "name": "failing image commands change nothing and the others still run",
+    "scene_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4294967295]}},
+      {"Frame": {"image": 9, "pixels": [0]}},
+      {"Image": {"image": 1, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0]}},
+      {"Frame": {"image": 1, "pixels": [0]}},
+      {"Fill": {"image": 1, "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "color": 3}},
+      {"Image": {"image": 2, "width": 0, "height": 5, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": []}},
+      {"Image": {"image": 3, "width": 1025, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": []}},
+      {"Blit": {"image": 1, "source": 7, "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "sourceArea": {"x": 0, "y": 0, "width": 1, "height": 1}, "shade": 255}},
+      {"DestroyImage": {"image": 8}}
+    ],
+    "errors": [
+      {"index": 1, "message": "there is no image 9"},
+      {"index": 3, "message": "the command has 1 pixels; 2 are needed"},
+      {"index": 5, "message": "0 × 5 pixels is outside 1 to 1024 per side"},
+      {"index": 6, "message": "1025 × 1 pixels is outside 1 to 1024 per side"},
+      {"index": 7, "message": "there is no image 7"},
+      {"index": 8, "message": "there is no image 8"}
+    ],
+    "images": {
+      "1": {"width": 2, "height": 1, "pixels": ["00000000", "ffffffff"]},
+      "2": null
+    }
+  },
+  {
+    "name": "a blit from a shaded image multiplies both shades",
+    "scene_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4294967295]}},
+      {"Image": {"image": 1, "width": 1, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0]}},
+      {"Image": {"image": 2, "width": 1, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0]}},
+      {"Image": {"image": 3, "width": 1, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0]}},
+      {"Blit": {"image": 1, "source": 2, "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "sourceArea": {"x": 0, "y": 0, "width": 1, "height": 1}, "shade": 128}},
+      {"Blit": {"image": 3, "source": 1, "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "sourceArea": {"x": 0, "y": 0, "width": 1, "height": 1}, "shade": 128}}
+    ],
+    "images": {
+      "1": {"width": 1, "height": 1, "pixels": ["808080ff"]},
+      "3": {"width": 1, "height": 1, "pixels": ["404040ff"]}
+    }
+  },
+  {
+    "name": "a blit draws an image into itself from its pixels before the blit",
+    "scene_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 4294967295]}},
+      {"Image": {"image": 1, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 1]}},
+      {"Blit": {"image": 1, "source": 1, "area": {"x": 0, "y": 0, "width": 2, "height": 1}, "sourceArea": {"x": 1, "y": 0, "width": 1, "height": 1}, "shade": 255}}
+    ],
+    "images": {
+      "1": {"width": 2, "height": 1, "pixels": ["ffffffff", "ffffffff"]}
+    }
+  },
+  {
+    "name": "a translucent pixel of a source image blends over the target as a color",
+    "scene_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [65535, 4278190208]}},
+      {"Image": {"image": 1, "width": 1, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0]}},
+      {"Image": {"image": 2, "width": 1, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1]}},
+      {"Image": {"image": 3, "width": 1, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0]}},
+      {"Blit": {"image": 1, "source": 2, "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "sourceArea": {"x": 0, "y": 0, "width": 1, "height": 1}, "shade": 255}},
+      {"Blit": {"image": 3, "source": 1, "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "sourceArea": {"x": 0, "y": 0, "width": 1, "height": 1}, "shade": 255}}
+    ],
+    "images": {
+      "1": {"width": 1, "height": 1, "pixels": ["80007fff"]},
+      "3": {"width": 1, "height": 1, "pixels": ["80007fff"]}
+    },
+    "memory": 31
+  },
+  {
+    "name": "an image stores a byte per index until an index of 256 or more, and shades from its first shaded drawing",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 16711935, 65535]}},
+      {"Image": {"image": 1, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 1]}},
+      {"Image": {"image": 2, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1, 1]}},
+      {"Blit": {"image": 2, "source": 1, "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "sourceArea": {"x": 0, "y": 0, "width": 1, "height": 1}, "shade": 128}},
+      {"Patch": {"image": 1, "area": {"x": 1, "y": 0, "width": 1, "height": 1}, "pixels": [256]}},
+      {"Blit": {"image": 2, "source": 1, "area": {"x": 1, "y": 0, "width": 1, "height": 1}, "sourceArea": {"x": 1, "y": 0, "width": 1, "height": 1}, "shade": 255}}
+    ],
+    "images": {
+      "1": {"width": 2, "height": 1, "pixels": ["ff0000ff", "0000ffff"]},
+      "2": {"width": 2, "height": 1, "pixels": ["800000ff", "0000ffff"]}
+    },
+    "memory": 26
+  },
+  {
+    "name": "a scene has an opaque background and a centered camera",
+    "scene_case": true,
+    "commands": [
+      {"Scene": {"kind": "Flat", "area": {"x": 4, "y": 8, "width": 320, "height": 200}, "scale": 2.0, "background": 270544896}}
+    ],
+    "memory": 256000,
+    "scene": {"kind": "Flat", "area": [4.0, 8.0, 320, 200], "scale": 2.0, "background": "102030ff", "camera": [160.0, 100.0, 1.0]},
+    "frame": null
+  },
+  {
+    "name": "a terminal has one scene until it is destroyed",
+    "scene_case": true,
+    "commands": [
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 320, "height": 200}, "scale": 1.0, "background": 255}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 320, "height": 200}, "scale": 1.0, "background": 255}},
+      {"DestroyScene": {}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 8, "height": 8}, "scale": 1.0, "background": 255}},
+      {"DestroyScene": {}},
+      {"DestroyScene": {}}
+    ],
+    "errors": [
+      {"index": 1, "message": "the terminal has a scene"},
+      {"index": 5, "message": "there is no scene"}
+    ],
+    "memory": 0,
+    "scene": null
+  },
+  {
+    "name": "objects, cameras and shows need a scene",
+    "scene_case": true,
+    "commands": [
+      {"Rectangle": {"object": 1, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Show": {}},
+      {"Camera": {"x": 0.0, "y": 0.0, "zoom": 1.0}},
+      {"Place": {"object": 1, "x": 0.0, "y": 0.0}},
+      {"SceneArea": {"area": {"x": 0, "y": 0, "width": 1, "height": 1}, "scale": 1.0}}
+    ],
+    "errors": [
+      {"index": 0, "message": "there is no scene"},
+      {"index": 1, "message": "there is no scene"},
+      {"index": 2, "message": "there is no scene"},
+      {"index": 3, "message": "there is no scene"},
+      {"index": 4, "message": "there is no scene"}
+    ],
+    "objects": [],
+    "frame": null
+  },
+  {
+    "name": "scene sizes and scales are limited",
+    "scene_case": true,
+    "commands": [
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 1025, "height": 1}, "scale": 1.0, "background": 255}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "scale": 0.0, "background": 255}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "scale": 16.00390625, "background": 255}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 1024, "height": 1024}, "scale": 16.0, "background": 255}},
+      {"SceneArea": {"area": {"x": 0, "y": 0, "width": 0, "height": 1}, "scale": 1.0}},
+      {"SceneArea": {"area": {"x": 2, "y": 3, "width": 16, "height": 8}, "scale": 3.0}}
+    ],
+    "errors": [
+      {"index": 0, "message": "1025 × 1 pixels is outside 1 to 1024 per side"},
+      {"index": 1, "message": "scale 0 is outside 0.00390625 to 16 UI pixels per scene pixel"},
+      {"index": 2, "message": "scale 16.00390625 is outside 0.00390625 to 16 UI pixels per scene pixel"},
+      {"index": 4, "message": "0 × 1 pixels is outside 1 to 1024 per side"}
+    ],
+    "memory": 512,
+    "scene": {"kind": "Flat", "area": [2.0, 3.0, 16, 8], "scale": 3.0, "background": "000000ff", "camera": [512.0, 512.0, 1.0]}
+  },
+  {
+    "name": "show makes the scene visible and later changes wait for the next show",
+    "scene_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 2, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0]}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 16, "height": 8}, "scale": 2.0, "background": 255}},
+      {"Sprite": {"object": 1, "image": 1, "source": {"x": 0, "y": 0, "width": 2, "height": 2}, "hasPivot": true, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Show": {}},
+      {"Place": {"object": 1, "x": 2.0, "y": 1.0}},
+      {"Rectangle": {"object": 2, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"SceneArea": {"area": {"x": 0, "y": 0, "width": 4, "height": 4}, "scale": 1.0}},
+      {"Camera": {"x": 0.0, "y": 0.0, "zoom": 2.0}}
+    ],
+    "objects": [
+      {"id": 1, "kind": "sprite", "placement": [2.0, 1.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "source": [0, 0, 2, 2], "pivot": [0.0, 0.0], "hasPivot": true},
+      {"id": 2, "kind": "shape", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "points": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], "fill": "ff0000ff", "outline": "00000000", "outlineWidth": 0.0}
+    ],
+    "frame": {"version": 1, "area": [0.0, 0.0, 16, 8], "scale": 2.0, "background": "000000ff", "camera": [8.0, 4.0, 1.0], "objects": [1], "images": [1]}
+  },
+  {
+    "name": "objects are drawn by order, then by id, without hidden ones, and an unchanged show keeps the frame",
+    "scene_case": true,
+    "commands": [
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 320, "height": 200}, "scale": 1.0, "background": 255}},
+      {"Rectangle": {"object": 1, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 5}},
+      {"Rectangle": {"object": 2, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 1}},
+      {"Rectangle": {"object": 3, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 1}},
+      {"Rectangle": {"object": 4, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 1}},
+      {"Rectangle": {"object": 5, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": -3}},
+      {"Visibility": {"object": 3, "isVisible": false}},
+      {"Order": {"object": 5, "order": 1}},
+      {"Show": {}},
+      {"Show": {}}
+    ],
+    "frame": {"version": 1, "area": [0.0, 0.0, 320, 200], "scale": 1.0, "background": "000000ff", "camera": [160.0, 100.0, 1.0], "objects": [2, 4, 5, 1], "images": []}
+  },
+  {
+    "name": "rectangles and circles are polygons of their points",
+    "scene_case": true,
+    "commands": [
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 320, "height": 200}, "scale": 1.0, "background": 255}},
+      {"Rectangle": {"object": 1, "area": {"x": -1.0, "y": 2.0, "width": 4.0, "height": 3.0}, "fill": 287454020, "outline": 1432778632, "outlineWidth": 0.5, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Circle": {"object": 2, "center": {"x": 0.390625, "y": -0.78125}, "radius": 10.0, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}}
+    ],
+    "objects": [
+      {"id": 1, "kind": "shape", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "points": [[-1.0, 2.0], [3.0, 2.0], [3.0, 5.0], [-1.0, 5.0]], "fill": "11223344", "outline": "55667788", "outlineWidth": 0.5},
+      {"id": 2, "kind": "shape", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "points": [[10.390625, -0.78125], [10.198516845703125, 1.169586181640625], [9.629364013671875, 3.045654296875], [8.705291748046875, 4.77447509765625], [7.461700439453125, 6.289825439453125], [5.94635009765625, 7.533416748046875], [4.217529296875, 8.457489013671875], [2.341461181640625, 9.026641845703125], [0.390625, 9.21875], [-1.560211181640625, 9.026641845703125], [-3.436279296875, 8.457489013671875], [-5.16510009765625, 7.533416748046875], [-6.680450439453125, 6.289825439453125], [-7.924041748046875, 4.77447509765625], [-8.848114013671875, 3.045654296875], [-9.417266845703125, 1.169586181640625], [-9.609375, -0.78125], [-9.417266845703125, -2.732086181640625], [-8.848114013671875, -4.608154296875], [-7.924041748046875, -6.33697509765625], [-6.680450439453125, -7.852325439453125], [-5.16510009765625, -9.095916748046875], [-3.436279296875, -10.019989013671875], [-1.560211181640625, -10.589141845703125], [0.390625, -10.78125], [2.341461181640625, -10.589141845703125], [4.217529296875, -10.019989013671875], [5.94635009765625, -9.095916748046875], [7.461700439453125, -7.852325439453125], [8.705291748046875, -6.33697509765625], [9.629364013671875, -4.608154296875], [10.198516845703125, -2.732086181640625]], "fill": "ff0000ff", "outline": "00000000", "outlineWidth": 0.0}
+    ]
+  },
+  {
+    "name": "polygons have 3 to 64 points around a convex area",
+    "scene_case": true,
+    "commands": [
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 320, "height": 200}, "scale": 1.0, "background": 255}},
+      {"Polygon": {"object": 1, "points": [{"x": 0.0, "y": 0.0}, {"x": 1.0, "y": 0.0}], "fill": 4278190335, "outline": 4294967295, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Polygon": {"object": 2, "points": [{"x": 0.0, "y": 0.0}, {"x": 0.00390625, "y": 0.00390625}, {"x": 0.0078125, "y": 0.015625}, {"x": 0.01171875, "y": 0.03515625}, {"x": 0.015625, "y": 0.0625}, {"x": 0.01953125, "y": 0.09765625}, {"x": 0.0234375, "y": 0.140625}, {"x": 0.02734375, "y": 0.19140625}, {"x": 0.03125, "y": 0.25}, {"x": 0.03515625, "y": 0.31640625}, {"x": 0.0390625, "y": 0.390625}, {"x": 0.04296875, "y": 0.47265625}, {"x": 0.046875, "y": 0.5625}, {"x": 0.05078125, "y": 0.66015625}, {"x": 0.0546875, "y": 0.765625}, {"x": 0.05859375, "y": 0.87890625}, {"x": 0.0625, "y": 1.0}, {"x": 0.06640625, "y": 1.12890625}, {"x": 0.0703125, "y": 1.265625}, {"x": 0.07421875, "y": 1.41015625}, {"x": 0.078125, "y": 1.5625}, {"x": 0.08203125, "y": 1.72265625}, {"x": 0.0859375, "y": 1.890625}, {"x": 0.08984375, "y": 2.06640625}, {"x": 0.09375, "y": 2.25}, {"x": 0.09765625, "y": 2.44140625}, {"x": 0.1015625, "y": 2.640625}, {"x": 0.10546875, "y": 2.84765625}, {"x": 0.109375, "y": 3.0625}, {"x": 0.11328125, "y": 3.28515625}, {"x": 0.1171875, "y": 3.515625}, {"x": 0.12109375, "y": 3.75390625}, {"x": 0.125, "y": 4.0}, {"x": 0.12890625, "y": 4.25390625}, {"x": 0.1328125, "y": 4.515625}, {"x": 0.13671875, "y": 4.78515625}, {"x": 0.140625, "y": 5.0625}, {"x": 0.14453125, "y": 5.34765625}, {"x": 0.1484375, "y": 5.640625}, {"x": 0.15234375, "y": 5.94140625}, {"x": 0.15625, "y": 6.25}, {"x": 0.16015625, "y": 6.56640625}, {"x": 0.1640625, "y": 6.890625}, {"x": 0.16796875, "y": 7.22265625}, {"x": 0.171875, "y": 7.5625}, {"x": 0.17578125, "y": 7.91015625}, {"x": 0.1796875, "y": 8.265625}, {"x": 0.18359375, "y": 8.62890625}, {"x": 0.1875, "y": 9.0}, {"x": 0.19140625, "y": 9.37890625}, {"x": 0.1953125, "y": 9.765625}, {"x": 0.19921875, "y": 10.16015625}, {"x": 0.203125, "y": 10.5625}, {"x": 0.20703125, "y": 10.97265625}, {"x": 0.2109375, "y": 11.390625}, {"x": 0.21484375, "y": 11.81640625}, {"x": 0.21875, "y": 12.25}, {"x": 0.22265625, "y": 12.69140625}, {"x": 0.2265625, "y": 13.140625}, {"x": 0.23046875, "y": 13.59765625}, {"x": 0.234375, "y": 14.0625}, {"x": 0.23828125, "y": 14.53515625}, {"x": 0.2421875, "y": 15.015625}, {"x": 0.24609375, "y": 15.50390625}, {"x": 0.25, "y": 16.0}], "fill": 4278190335, "outline": 4294967295, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Polygon": {"object": 3, "points": [{"x": 0.0, "y": -3.90625}, {"x": 2.296875, "y": 3.16015625}, {"x": -3.71484375, "y": -1.20703125}, {"x": 3.71484375, "y": -1.20703125}, {"x": -2.296875, "y": 3.16015625}], "fill": 4278190335, "outline": 4294967295, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Polygon": {"object": 4, "points": [{"x": 0.0, "y": 0.0}, {"x": 2.0, "y": 0.0}, {"x": 1.0, "y": 0.5}, {"x": 2.0, "y": 2.0}, {"x": 0.0, "y": 2.0}], "fill": 4278190335, "outline": 4294967295, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Polygon": {"object": 5, "points": [{"x": 0.0, "y": 0.0}, {"x": 1.0, "y": 0.0}, {"x": 2.0, "y": 0.0}], "fill": 4278190335, "outline": 4294967295, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Polygon": {"object": 6, "points": [{"x": 0.0, "y": 0.0}, {"x": 2.0, "y": 0.0}, {"x": 1.0, "y": 0.0}, {"x": 1.0, "y": 2.0}], "fill": 4278190335, "outline": 4294967295, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Polygon": {"object": 7, "points": [{"x": 0.0, "y": 0.0}, {"x": 1.0, "y": 0.0}, {"x": 1.0, "y": 0.0}, {"x": 2.0, "y": 0.0}, {"x": 2.0, "y": 2.0}, {"x": 0.0, "y": 2.0}], "fill": 4278190335, "outline": 4294967295, "outlineWidth": 0.25, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Polygon": {"object": 8, "points": [{"x": 0.0, "y": 0.0}, {"x": 0.0, "y": 2.0}, {"x": 2.0, "y": 2.0}], "fill": 4278190335, "outline": 4294967295, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}}
+    ],
+    "errors": [
+      {"index": 1, "message": "a polygon has 3 to 64 points, not 2"},
+      {"index": 2, "message": "a polygon has 3 to 64 points, not 65"},
+      {"index": 3, "message": "the polygon isn't convex"},
+      {"index": 4, "message": "the polygon isn't convex"},
+      {"index": 5, "message": "the polygon isn't convex"},
+      {"index": 6, "message": "the polygon isn't convex"}
+    ],
+    "objects": [
+      {"id": 7, "kind": "shape", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "points": [[0.0, 0.0], [1.0, 0.0], [1.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]], "fill": "ff0000ff", "outline": "ffffffff", "outlineWidth": 0.25},
+      {"id": 8, "kind": "shape", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "points": [[0.0, 0.0], [0.0, 2.0], [2.0, 2.0]], "fill": "ff0000ff", "outline": "ffffffff", "outlineWidth": 0.0}
+    ]
+  },
+  {
+    "name": "positions, sizes, scales and the zoom are limited",
+    "scene_case": true,
+    "commands": [
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 320, "height": 200}, "scale": 1.0, "background": 255}},
+      {"Rectangle": {"object": 1, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 65536.00390625, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Rectangle": {"object": 2, "area": {"x": -65536.00390625, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Rectangle": {"object": 3, "area": {"x": 0.0, "y": 0.0, "width": 65536.00390625, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Rectangle": {"object": 4, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 0.0, "scaleY": 1.0}, "order": 0}},
+      {"Rectangle": {"object": 5, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": -64.00390625}, "order": 0}},
+      {"Segment": {"object": 6, "x0": 0.0, "y0": 0.0, "x1": 0.0, "y1": -65536.00390625, "color": 4294967295, "width": 1.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Rectangle": {"object": 7, "area": {"x": -65536.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": -65536.0, "y": 65536.0, "rotation": 549.3109130859375, "scaleX": -64.0, "scaleY": 0.00390625}, "order": 0}},
+      {"Scale": {"object": 7, "scaleX": 64.00390625, "scaleY": 1.0}},
+      {"Place": {"object": 7, "x": 0.0, "y": -65536.00390625}},
+      {"Camera": {"x": 0.0, "y": 0.0, "zoom": 0.0}},
+      {"Camera": {"x": 65536.00390625, "y": 0.0, "zoom": 1.0}},
+      {"Camera": {"x": -2.0, "y": 4.0, "zoom": 64.0}}
+    ],
+    "errors": [
+      {"index": 1, "message": "65536.00390625 is outside -65536 to 65536 pixels or world units"},
+      {"index": 2, "message": "-65536.00390625 is outside -65536 to 65536 pixels or world units"},
+      {"index": 3, "message": "65536.00390625 is outside 0 to 65536 pixels or world units"},
+      {"index": 4, "message": "scale 0 is outside 0.00390625 to 64 (a negative scale mirrors)"},
+      {"index": 5, "message": "scale -64.00390625 is outside 0.00390625 to 64 (a negative scale mirrors)"},
+      {"index": 6, "message": "-65536.00390625 is outside -65536 to 65536 pixels or world units"},
+      {"index": 8, "message": "scale 64.00390625 is outside 0.00390625 to 64 (a negative scale mirrors)"},
+      {"index": 9, "message": "-65536.00390625 is outside -65536 to 65536 pixels or world units"},
+      {"index": 10, "message": "scale 0 is outside 0.00390625 to 64 (a negative scale mirrors)"},
+      {"index": 11, "message": "65536.00390625 is outside -65536 to 65536 pixels or world units"}
+    ],
+    "scene": {"kind": "Flat", "area": [0.0, 0.0, 320, 200], "scale": 1.0, "background": "000000ff", "camera": [-2.0, 4.0, 64.0]},
+    "objects": [
+      {"id": 7, "kind": "shape", "placement": [-65536.0, 65536.0, 549.3109130859375, -64.0, 0.00390625], "order": 0, "tint": "ffffffff", "isVisible": true, "points": [[-65536.0, 0.0], [-65535.0, 0.0], [-65535.0, 1.0], [-65536.0, 1.0]], "fill": "ff0000ff", "outline": "00000000", "outlineWidth": 0.0}
+    ]
+  },
+  {
+    "name": "texts have at most 256 UTF-16 units and 4 to 128 pixels",
+    "scene_case": true,
+    "commands": [
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 320, "height": 200}, "scale": 1.0, "background": 255}},
+      {"Text": {"object": 1, "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 8, "color": 4294967295, "isSharp": false, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Text": {"object": 2, "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀", "size": 8, "color": 4294967295, "isSharp": false, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Text": {"object": 3, "text": "x", "size": 3, "color": 4294967295, "isSharp": false, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Text": {"object": 4, "text": "x", "size": 129, "color": 4294967295, "isSharp": false, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Text": {"object": 5, "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀", "size": 128, "color": 4294967295, "isSharp": false, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"SetText": {"object": 5, "text": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},
+      {"SetText": {"object": 5, "text": "<b>4</b>"}}
+    ],
+    "errors": [
+      {"index": 1, "message": "a text has at most 256 UTF-16 units, not 257"},
+      {"index": 2, "message": "a text has at most 256 UTF-16 units, not 258"},
+      {"index": 3, "message": "text size 3 is outside 4 to 128 pixels"},
+      {"index": 4, "message": "text size 129 is outside 4 to 128 pixels"},
+      {"index": 6, "message": "a text has at most 256 UTF-16 units, not 257"}
+    ],
+    "objects": [
+      {"id": 5, "kind": "text", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "text": "<b>4</b>", "size": 128, "color": "ffffffff"}
+    ]
+  },
+  {
+    "name": "sprites show an area inside their image",
+    "scene_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 320, "height": 200}, "scale": 1.0, "background": 255}},
+      {"Sprite": {"object": 1, "image": 9, "source": {"x": 0, "y": 0, "width": 1, "height": 1}, "hasPivot": true, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Sprite": {"object": 2, "image": 1, "source": {"x": 3, "y": 0, "width": 2, "height": 1}, "hasPivot": true, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Sprite": {"object": 3, "image": 1, "source": {"x": 0, "y": 0, "width": 0, "height": 1}, "hasPivot": true, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Sprite": {"object": 4, "image": 1, "source": {"x": -1, "y": 0, "width": 1, "height": 1}, "hasPivot": true, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Sprite": {"object": 5, "image": 1, "source": {"x": 1, "y": 1, "width": 3, "height": 1}, "hasPivot": true, "pivot": {"x": 0.5, "y": -1.0}, "placement": {"x": 1.0, "y": 2.0, "rotation": 90.0, "scaleX": -1.0, "scaleY": 2.0}, "order": 7}},
+      {"SetSprite": {"object": 5, "image": 1, "source": {"x": 0, "y": 2, "width": 1, "height": 1}}},
+      {"SetSprite": {"object": 5, "image": 1, "source": {"x": 0, "y": 0, "width": 4, "height": 2}}}
+    ],
+    "errors": [
+      {"index": 3, "message": "there is no image 9"},
+      {"index": 4, "message": "source area 3, 0, 2 × 1 isn't inside image 1 of 4 × 2 pixels"},
+      {"index": 5, "message": "source area 0, 0, 0 × 1 isn't inside image 1 of 4 × 2 pixels"},
+      {"index": 6, "message": "source area -1, 0, 1 × 1 isn't inside image 1 of 4 × 2 pixels"},
+      {"index": 8, "message": "source area 0, 2, 1 × 1 isn't inside image 1 of 4 × 2 pixels"}
+    ],
+    "objects": [
+      {"id": 5, "kind": "sprite", "placement": [1.0, 2.0, 90.0, -1.0, 2.0], "order": 7, "tint": "ffffffff", "isVisible": true, "image": 1, "source": [0, 0, 4, 2], "pivot": [0.5, -1.0], "hasPivot": true}
+    ]
+  },
+  {
+    "name": "changes replace one part of an object of the right kind",
+    "scene_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 2, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0]}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 320, "height": 200}, "scale": 1.0, "background": 255}},
+      {"Sprite": {"object": 1, "image": 1, "source": {"x": 0, "y": 0, "width": 1, "height": 1}, "hasPivot": true, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Text": {"object": 2, "text": "hi", "size": 8, "color": 4294967295, "isSharp": false, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Tilemap": {"object": 3, "image": 1, "tileWidth": 1, "tileHeight": 1, "columns": 2, "rows": 1, "tiles": [1, 0], "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Place": {"object": 1, "x": -2.0, "y": 3.0}},
+      {"Rotate": {"object": 1, "rotation": -90.0}},
+      {"Scale": {"object": 1, "scaleX": -1.0, "scaleY": 2.0}},
+      {"Order": {"object": 1, "order": 3}},
+      {"Tint": {"object": 1, "color": 2155905152}},
+      {"Visibility": {"object": 1, "isVisible": false}},
+      {"SetText": {"object": 1, "text": "x"}},
+      {"SetTiles": {"object": 2, "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "tiles": [1]}},
+      {"SetSprite": {"object": 3, "image": 1, "source": {"x": 0, "y": 0, "width": 1, "height": 1}}},
+      {"Tint": {"object": 9, "color": 0}},
+      {"SetText": {"object": 2, "text": "ho"}},
+      {"SetTiles": {"object": 3, "area": {"x": 1, "y": 0, "width": 1, "height": 1}, "tiles": [4]}},
+      {"DestroyObject": {"object": 9}}
+    ],
+    "errors": [
+      {"index": 12, "message": "object 1 isn't a text"},
+      {"index": 13, "message": "object 2 isn't a tile map"},
+      {"index": 14, "message": "object 3 isn't a sprite"},
+      {"index": 15, "message": "there is no object 9"},
+      {"index": 18, "message": "there is no object 9"}
+    ],
+    "objects": [
+      {"id": 1, "kind": "sprite", "placement": [-2.0, 3.0, -90.0, -1.0, 2.0], "order": 3, "tint": "80808080", "isVisible": false, "image": 1, "source": [0, 0, 1, 1], "pivot": [0.0, 0.0], "hasPivot": true},
+      {"id": 2, "kind": "text", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "text": "ho", "size": 8, "color": "ffffffff"},
+      {"id": 3, "kind": "tile map", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "tileWidth": 1, "tileHeight": 1, "columns": 2, "rows": 1, "tiles": [1, 4]}
+    ]
+  },
+  {
+    "name": "tile maps have 1 to 256 tiles per side of 1 to 1024 pixels",
+    "scene_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 2, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0]}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 320, "height": 200}, "scale": 1.0, "background": 255}},
+      {"Tilemap": {"object": 1, "image": 1, "tileWidth": 1, "tileHeight": 1, "columns": 0, "rows": 1, "tiles": [], "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Tilemap": {"object": 2, "image": 1, "tileWidth": 1, "tileHeight": 1, "columns": 257, "rows": 1, "tiles": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Tilemap": {"object": 3, "image": 1, "tileWidth": 1025, "tileHeight": 1, "columns": 1, "rows": 1, "tiles": [0], "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Tilemap": {"object": 4, "image": 1, "tileWidth": 1, "tileHeight": 1, "columns": 2, "rows": 2, "tiles": [0, 0, 0], "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Tilemap": {"object": 5, "image": 9, "tileWidth": 1, "tileHeight": 1, "columns": 1, "rows": 1, "tiles": [0], "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Tilemap": {"object": 6, "image": 1, "tileWidth": 2, "tileHeight": 1, "columns": 2, "rows": 2, "tiles": [1, 2, 3, 4], "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"SetTiles": {"object": 6, "area": {"x": 1, "y": 1, "width": 2, "height": 1}, "tiles": [0, 0]}},
+      {"SetTiles": {"object": 6, "area": {"x": 0, "y": 1, "width": 2, "height": 1}, "tiles": [9]}},
+      {"SetTiles": {"object": 6, "area": {"x": -1, "y": 0, "width": 1, "height": 1}, "tiles": [9]}},
+      {"SetTiles": {"object": 6, "area": {"x": 0, "y": 1, "width": 2, "height": 1}, "tiles": [7, 8]}}
+    ],
+    "errors": [
+      {"index": 3, "message": "a tile map has 1 to 256 columns and rows and tiles of 1 to 1024 pixels per side"},
+      {"index": 4, "message": "a tile map has 1 to 256 columns and rows and tiles of 1 to 1024 pixels per side"},
+      {"index": 5, "message": "a tile map has 1 to 256 columns and rows and tiles of 1 to 1024 pixels per side"},
+      {"index": 6, "message": "the command has 3 tiles; 4 are needed"},
+      {"index": 7, "message": "there is no image 9"},
+      {"index": 9, "message": "tile area 1, 1, 2 × 1 isn't inside the 2 × 2 tiles of object 6"},
+      {"index": 10, "message": "the command has 1 tiles; 2 are needed"},
+      {"index": 11, "message": "tile area -1, 0, 1 × 1 isn't inside the 2 × 2 tiles of object 6"}
+    ],
+    "memory": 256028,
+    "objects": [
+      {"id": 6, "kind": "tile map", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "tileWidth": 2, "tileHeight": 1, "columns": 2, "rows": 2, "tiles": [1, 2, 7, 8]}
+    ]
+  },
+  {
+    "name": "an image that objects use is neither destroyed nor resized",
+    "scene_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 4294967295]}},
+      {"Image": {"image": 1, "width": 2, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0]}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 320, "height": 200}, "scale": 1.0, "background": 255}},
+      {"Sprite": {"object": 1, "image": 1, "source": {"x": 0, "y": 0, "width": 1, "height": 1}, "hasPivot": true, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"DestroyImage": {"image": 1}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Image": {"image": 1, "width": 2, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1, 1, 1, 1]}},
+      {"DestroyObject": {"object": 1}},
+      {"Image": {"image": 1, "width": 1, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [1]}},
+      {"DestroyImage": {"image": 1}}
+    ],
+    "errors": [
+      {"index": 4, "message": "image 1 is used by object 1"},
+      {"index": 5, "message": "image 1 is used by object 1; its replacement must be 2 × 2 pixels"}
+    ],
+    "images": {
+      "1": null
+    },
+    "objects": []
+  },
+  {
+    "name": "destroying the scene removes its objects and frame",
+    "scene_case": true,
+    "commands": [
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 4, "height": 4}, "scale": 1.0, "background": 255}},
+      {"Rectangle": {"object": 1, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Show": {}},
+      {"DestroyScene": {}}
+    ],
+    "memory": 0,
+    "scene": null,
+    "objects": [],
+    "frame": null
+  },
+  {
+    "name": "a palette has at most 4096 colors",
+    "scene_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}}
+    ],
+    "errors": [
+      {"index": 0, "message": "a palette has at most 4096 colors, not 4097"}
+    ]
+  },
+  {
+    "name": "a level scene starts with its camera at the origin, no fade and no flash",
+    "level_case": true,
+    "commands": [
+      {"Scene": {"kind": "Level", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}}
+    ],
+    "scene": {"kind": "Level", "area": [0.0, 0.0, 64, 40], "scale": 1.0, "background": "000000ff", "camera": [32.0, 20.0, 1.0], "level": {"camera": [0.0, 0.0, 0.0, 0.0, 0.0, 90.0, 0.0], "fade": [0.0, 0], "flash": "00000000"}}
+  },
+  {
+    "name": "commands of the other scene kind fail, and a level takes 2D objects in its screen layer",
+    "level_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Wall": {"object": 1, "image": 1, "x0": 0.0, "y0": 0.0, "x1": 10.0, "y1": 0.0, "bottom": 0.0, "top": 4.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"LevelCamera": {"x": 0.0, "y": 0.0, "z": 0.0, "angle": 0.0, "pitch": 0.0, "fieldOfView": 90.0, "shift": 0.0}},
+      {"Fade": {"distance": 1.0, "level": 0}},
+      {"Flash": {"color": 4278190335}},
+      {"Light": {"object": 1, "level": 3}},
+      {"LevelPlaceBatch": {"places": []}},
+      {"Background": {"object": 2, "image": 1, "turnWidth": 1024, "top": 0.0}},
+      {"DestroyScene": {}},
+      {"Scene": {"kind": "Level", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Sprite": {"object": 1, "image": 1, "source": {"x": 0, "y": 0, "width": 1, "height": 1}, "hasPivot": true, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Camera": {"x": 0.0, "y": 0.0, "zoom": 1.0}},
+      {"Place": {"object": 1, "x": 0.0, "y": 0.0}},
+      {"PlaceBatch": {"places": []}},
+      {"Rotate": {"object": 1, "rotation": 0.0}},
+      {"Order": {"object": 1, "order": 0}},
+      {"Rectangle": {"object": 2, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Layer": {"object": 1, "isScreen": true}},
+      {"Scroll": {"object": 1, "x": 0.5, "y": 0.5}}
+    ],
+    "errors": [
+      {"index": 3, "message": "wall needs a level or space scene; the scene is flat"},
+      {"index": 4, "message": "level_camera needs a level or space scene; the scene is flat"},
+      {"index": 5, "message": "fade needs a level or space scene; the scene is flat"},
+      {"index": 7, "message": "light needs a level or space scene; the scene is flat"},
+      {"index": 8, "message": "level_place_batch needs a level or space scene; the scene is flat"},
+      {"index": 9, "message": "background needs a level or space scene; the scene is flat"},
+      {"index": 13, "message": "camera needs a flat scene; the scene is level"},
+      {"index": 19, "message": "layer needs a flat scene; the scene is level"},
+      {"index": 20, "message": "scroll needs a flat scene; the scene is level"}
+    ],
+    "triangles": 2
+  },
+  {
+    "name": "a level camera sees 30° to 120° and shifts at most the scene's height",
+    "level_case": true,
+    "commands": [
+      {"Scene": {"kind": "Level", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"LevelCamera": {"x": 0.0, "y": 0.0, "z": 0.0, "angle": 0.0, "pitch": 0.0, "fieldOfView": 29.99, "shift": 0.0}},
+      {"LevelCamera": {"x": 0.0, "y": 0.0, "z": 0.0, "angle": 0.0, "pitch": 0.0, "fieldOfView": 120.01, "shift": 0.0}},
+      {"LevelCamera": {"x": 65536.00390625, "y": 0.0, "z": 0.0, "angle": 0.0, "pitch": 0.0, "fieldOfView": 90.0, "shift": 0.0}},
+      {"LevelCamera": {"x": -1.0, "y": 2.0, "z": 56.0, "angle": -90.0, "pitch": 0.0, "fieldOfView": 30.0, "shift": 40.0}},
+      {"LevelCamera": {"x": -1.0, "y": 2.0, "z": 56.0, "angle": -90.0, "pitch": 0.0, "fieldOfView": 120.0, "shift": 40.5}},
+      {"LevelCamera": {"x": -1.0, "y": 2.0, "z": 56.0, "angle": -90.0, "pitch": 0.0, "fieldOfView": 120.0, "shift": -40.01}},
+      {"LevelCamera": {"x": -1.0, "y": 2.0, "z": 56.0, "angle": -90.0, "pitch": 0.0, "fieldOfView": 120.0, "shift": -40.0}}
+    ],
+    "errors": [
+      {"index": 1, "message": "field of view 29.99 is outside 30 to 120 degrees"},
+      {"index": 2, "message": "field of view 120.01 is outside 30 to 120 degrees"},
+      {"index": 3, "message": "65536.00390625 is outside -65536 to 65536 pixels or world units"},
+      {"index": 5, "message": "shift 40.5 is outside -40 to 40 scene pixels"},
+      {"index": 6, "message": "shift -40.01 is outside -40 to 40 scene pixels"}
+    ],
+    "scene": {"kind": "Level", "area": [0.0, 0.0, 64, 40], "scale": 1.0, "background": "000000ff", "camera": [32.0, 20.0, 1.0], "level": {"camera": [-1.0, 2.0, 56.0, -90.0, 0.0, 120.0, -40.0], "fade": [0.0, 0], "flash": "00000000"}}
+  },
+  {
+    "name": "fade, flash and level camera show in the frame",
+    "level_case": true,
+    "commands": [
+      {"Scene": {"kind": "Level", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Fade": {"distance": 1024.0, "level": 64}},
+      {"Flash": {"color": 4278190144}},
+      {"LevelCamera": {"x": 2.0, "y": 1.0, "z": 40.0, "angle": 45.0, "pitch": 0.0, "fieldOfView": 90.0, "shift": 0.0}},
+      {"Show": {}}
+    ],
+    "frame": {"version": 1, "area": [0.0, 0.0, 64, 40], "scale": 1.0, "background": "000000ff", "camera": [32.0, 20.0, 1.0], "objects": [], "images": [], "level": {"camera": [2.0, 1.0, 40.0, 45.0, 0.0, 90.0, 0.0], "fade": [1024.0, 64], "flash": "ff000040"}}
+  },
+  {
+    "name": "walls, planes, billboards and backgrounds are checked when created",
+    "level_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Image": {"image": 2, "width": 8, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Level", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Wall": {"object": 1, "image": 1, "x0": 0.0, "y0": 0.0, "x1": 10.0, "y1": 0.0, "bottom": 4.0, "top": 0.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Wall": {"object": 2, "image": 9, "x0": 0.0, "y0": 0.0, "x1": 10.0, "y1": 0.0, "bottom": 0.0, "top": 4.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Wall": {"object": 3, "image": 1, "x0": -65536.00390625, "y0": 0.0, "x1": 10.0, "y1": 0.0, "bottom": 0.0, "top": 4.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Plane": {"object": 4, "image": 1, "points": [{"x": 0.0, "y": 0.0}, {"x": 1.0, "y": 0.0}], "z": 0.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Plane": {"object": 5, "image": 1, "points": [{"x": 0.0, "y": 0.0}, {"x": 2.0, "y": 0.0}, {"x": 1.0, "y": 0.5}, {"x": 2.0, "y": 2.0}, {"x": 0.0, "y": 2.0}], "z": 0.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Billboard": {"object": 6, "image": 1, "source": {"x": 2, "y": 2, "width": 4, "height": 4}, "hasPivot": true, "pivot": {"x": 2.0, "y": 4.0}, "x": 0.0, "y": 0.0, "z": 0.0, "scaleX": 1.0, "scaleY": 1.0, "light": 255}},
+      {"Billboard": {"object": 7, "image": 1, "source": {"x": 0, "y": 0, "width": 4, "height": 4}, "hasPivot": true, "pivot": {"x": 2.0, "y": 4.0}, "x": 0.0, "y": 0.0, "z": 0.0, "scaleX": 0.0, "scaleY": 1.0, "light": 255}},
+      {"Background": {"object": 8, "image": 1, "turnWidth": 0, "top": 0.0}},
+      {"Background": {"object": 9, "image": 1, "turnWidth": 16777217, "top": 0.0}},
+      {"Wall": {"object": 10, "image": 1, "x0": -2.0, "y0": 1.0, "x1": 4.0, "y1": 3.0, "bottom": -1.0, "top": 8.0, "u": 0.5, "v": -0.25, "light": 200}},
+      {"Plane": {"object": 11, "image": 1, "points": [{"x": 0.0, "y": 0.0}, {"x": 10.0, "y": 0.0}, {"x": 10.0, "y": 10.0}], "z": -2.0, "u": 0.25, "v": 0.125, "light": 10}},
+      {"Billboard": {"object": 12, "image": 1, "source": {"x": 1, "y": 0, "width": 2, "height": 3}, "hasPivot": true, "pivot": {"x": 0.5, "y": 3.0}, "x": 1.0, "y": 2.0, "z": 0.5, "scaleX": -1.0, "scaleY": 2.0, "light": 99}},
+      {"Background": {"object": 13, "image": 2, "turnWidth": 2048, "top": -4.0}}
+    ],
+    "errors": [
+      {"index": 4, "message": "a wall's bottom 4 is above its top 0"},
+      {"index": 5, "message": "there is no image 9"},
+      {"index": 6, "message": "-65536.00390625 is outside -65536 to 65536 pixels or world units"},
+      {"index": 7, "message": "a polygon has 3 to 64 points, not 2"},
+      {"index": 8, "message": "the polygon isn't convex"},
+      {"index": 9, "message": "source area 2, 2, 4 × 4 isn't inside image 1 of 4 × 4 pixels"},
+      {"index": 10, "message": "scale 0 is outside 0.00390625 to 64 (a negative scale mirrors)"},
+      {"index": 11, "message": "turn width 0 is outside 1 to 16777216 texels"},
+      {"index": 12, "message": "turn width 16777217 is outside 1 to 16777216 texels"}
+    ],
+    "objects": [
+      {"id": 10, "kind": "wall", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "start": [-2.0, 1.0], "end": [4.0, 3.0], "bottom": -1.0, "top": 8.0, "texel": [0.5, -0.25], "light": 200},
+      {"id": 11, "kind": "plane", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "points": [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]], "z": -2.0, "texel": [0.25, 0.125], "light": 10},
+      {"id": 12, "kind": "billboard", "placement": [1.0, 2.0, 0.0, -1.0, 2.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "source": [1, 0, 2, 3], "pivot": [0.5, 3.0], "hasPivot": true, "z": 0.5, "light": 99},
+      {"id": 13, "kind": "background", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 2, "turnWidth": 2048, "top": -4.0}
+    ]
+  },
+  {
+    "name": "light, tint, scale and set_sprite take only the objects they change",
+    "level_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Level", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Wall": {"object": 1, "image": 1, "x0": 0.0, "y0": 0.0, "x1": 10.0, "y1": 0.0, "bottom": 0.0, "top": 4.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Plane": {"object": 2, "image": 1, "points": [{"x": 0.0, "y": 0.0}, {"x": 1.0, "y": 0.0}, {"x": 0.0, "y": 1.0}], "z": 0.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Billboard": {"object": 3, "image": 1, "source": {"x": 0, "y": 0, "width": 4, "height": 4}, "hasPivot": true, "pivot": {"x": 2.0, "y": 4.0}, "x": 0.0, "y": 0.0, "z": 0.0, "scaleX": 1.0, "scaleY": 1.0, "light": 255}},
+      {"Background": {"object": 4, "image": 1, "turnWidth": 1024, "top": 0.0}},
+      {"Light": {"object": 4, "level": 1}},
+      {"Tint": {"object": 1, "color": 0}},
+      {"Scale": {"object": 2, "scaleX": 2.0, "scaleY": 2.0}},
+      {"SetSprite": {"object": 1, "image": 1, "source": {"x": 0, "y": 0, "width": 1, "height": 1}}},
+      {"Light": {"object": 1, "level": 7}},
+      {"Light": {"object": 2, "level": 8}},
+      {"Light": {"object": 3, "level": 9}},
+      {"Tint": {"object": 3, "color": 2155905152}},
+      {"Scale": {"object": 3, "scaleX": -2.0, "scaleY": 0.5}},
+      {"SetSprite": {"object": 3, "image": 1, "source": {"x": 1, "y": 1, "width": 2, "height": 2}}},
+      {"Visibility": {"object": 4, "isVisible": false}}
+    ],
+    "errors": [
+      {"index": 7, "message": "object 4 isn't a wall, plane, mesh or billboard"},
+      {"index": 8, "message": "object 1 isn't a 2D object or billboard"},
+      {"index": 9, "message": "object 2 isn't a 2D object or billboard"},
+      {"index": 10, "message": "object 1 isn't a sprite or billboard"}
+    ],
+    "objects": [
+      {"id": 1, "kind": "wall", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "start": [0.0, 0.0], "end": [10.0, 0.0], "bottom": 0.0, "top": 4.0, "texel": [0.0, 0.0], "light": 7},
+      {"id": 2, "kind": "plane", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "points": [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], "z": 0.0, "texel": [0.0, 0.0], "light": 8},
+      {"id": 3, "kind": "billboard", "placement": [0.0, 0.0, 0.0, -2.0, 0.5], "order": 0, "tint": "80808080", "isVisible": true, "image": 1, "source": [1, 1, 2, 2], "pivot": [2.0, 4.0], "hasPivot": true, "z": 0.0, "light": 9},
+      {"id": 4, "kind": "background", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": false, "image": 1, "turnWidth": 1024, "top": 0.0}
+    ]
+  },
+  {
+    "name": "a level place batch moves billboards and fails as a whole",
+    "level_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Level", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Wall": {"object": 1, "image": 1, "x0": 0.0, "y0": 0.0, "x1": 10.0, "y1": 0.0, "bottom": 0.0, "top": 4.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Billboard": {"object": 2, "image": 1, "source": {"x": 0, "y": 0, "width": 4, "height": 4}, "hasPivot": true, "pivot": {"x": 2.0, "y": 4.0}, "x": 0.0, "y": 0.0, "z": 0.0, "scaleX": 1.0, "scaleY": 1.0, "light": 255}},
+      {"Billboard": {"object": 3, "image": 1, "source": {"x": 0, "y": 0, "width": 4, "height": 4}, "hasPivot": true, "pivot": {"x": 2.0, "y": 4.0}, "x": 0.0, "y": 0.0, "z": 0.0, "scaleX": 1.0, "scaleY": 1.0, "light": 255}},
+      {"LevelPlaceBatch": {"places": [{"object": 2, "x": 1.0, "y": 2.0, "z": 3.0}, {"object": 3, "x": -1.0, "y": -2.0, "z": -3.0}]}},
+      {"LevelPlaceBatch": {"places": [{"object": 2, "x": 0.00390625, "y": 0.00390625, "z": 0.00390625}, {"object": 1, "x": 0.0, "y": 0.0, "z": 0.0}]}},
+      {"LevelPlaceBatch": {"places": [{"object": 2, "x": 0.00390625, "y": 0.00390625, "z": 0.00390625}, {"object": 9, "x": 0.0, "y": 0.0, "z": 0.0}]}},
+      {"LevelPlaceBatch": {"places": [{"object": 2, "x": 0.00390625, "y": 0.00390625, "z": 65536.00390625}]}}
+    ],
+    "errors": [
+      {"index": 7, "message": "object 1 isn't a billboard"},
+      {"index": 8, "message": "there is no object 9"},
+      {"index": 9, "message": "65536.00390625 is outside -65536 to 65536 pixels or world units"}
+    ],
+    "objects": [
+      {"id": 1, "kind": "wall", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "start": [0.0, 0.0], "end": [10.0, 0.0], "bottom": 0.0, "top": 4.0, "texel": [0.0, 0.0], "light": 255},
+      {"id": 2, "kind": "billboard", "placement": [1.0, 2.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "source": [0, 0, 4, 4], "pivot": [2.0, 4.0], "hasPivot": true, "z": 3.0, "light": 255},
+      {"id": 3, "kind": "billboard", "placement": [-1.0, -2.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "source": [0, 0, 4, 4], "pivot": [2.0, 4.0], "hasPivot": true, "z": -3.0, "light": 255}
+    ]
+  },
+  {
+    "name": "a place batch moves and turns flat objects and fails as a whole",
+    "level_case": true,
+    "commands": [
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Rectangle": {"object": 1, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Rectangle": {"object": 2, "area": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"PlaceBatch": {"places": [{"object": 1, "x": 1.0, "y": 2.0, "rotation": 90.0}, {"object": 2, "x": -1.0, "y": -2.0, "rotation": -0.0054931640625}]}},
+      {"PlaceBatch": {"places": [{"object": 1, "x": 0.0, "y": 0.0, "rotation": 0.0}, {"object": 7, "x": 0.0, "y": 0.0, "rotation": 0.0}]}},
+      {"PlaceBatch": {"places": [{"object": 1, "x": 65536.00390625, "y": 0.0, "rotation": 0.0}]}}
+    ],
+    "errors": [
+      {"index": 4, "message": "there is no object 7"},
+      {"index": 5, "message": "65536.00390625 is outside -65536 to 65536 pixels or world units"}
+    ],
+    "objects": [
+      {"id": 1, "kind": "shape", "placement": [1.0, 2.0, 90.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "points": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], "fill": "ff0000ff", "outline": "00000000", "outlineWidth": 0.0},
+      {"id": 2, "kind": "shape", "placement": [-1.0, -2.0, -0.0054931640625, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "points": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], "fill": "ff0000ff", "outline": "00000000", "outlineWidth": 0.0}
+    ]
+  },
+  {
+    "name": "a fade splits walls and planes into triangles of at most an eighth of its distance, and fails past the limit",
+    "level_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Level", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Wall": {"object": 1, "image": 1, "x0": 0.0, "y0": 0.0, "x1": 10.0, "y1": 0.0, "bottom": 0.0, "top": 4.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Plane": {"object": 2, "image": 1, "points": [{"x": 0.0, "y": 0.0}, {"x": 10.0, "y": 0.0}, {"x": 0.0, "y": 10.0}], "z": 0.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Billboard": {"object": 3, "image": 1, "source": {"x": 0, "y": 0, "width": 4, "height": 4}, "hasPivot": true, "pivot": {"x": 2.0, "y": 4.0}, "x": 0.0, "y": 0.0, "z": 0.0, "scaleX": 1.0, "scaleY": 1.0, "light": 255}},
+      {"Background": {"object": 4, "image": 1, "turnWidth": 1024, "top": 0.0}},
+      {"Fade": {"distance": 8.0, "level": 0}},
+      {"Fade": {"distance": 0.03125, "level": 0}},
+      {"Wall": {"object": 5, "image": 1, "x0": 0.0, "y0": 0.0, "x1": 10.00390625, "y1": 0.0, "bottom": 0.0, "top": 4.0, "u": 0.0, "v": 0.0, "light": 255}}
+    ],
+    "errors": [
+      {"index": 8, "message": "the scene would use more than 20000 triangles"}
+    ],
+    "triangles": 271,
+    "scene": {"kind": "Level", "area": [0.0, 0.0, 64, 40], "scale": 1.0, "background": "000000ff", "camera": [32.0, 20.0, 1.0], "level": {"camera": [0.0, 0.0, 0.0, 0.0, 0.0, 90.0, 0.0], "fade": [8.0, 0], "flash": "00000000"}}
+  },
+  {
+    "name": "an unchanged show keeps the frame; images, the palette, objects and the camera change it",
+    "level_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Level", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Wall": {"object": 1, "image": 1, "x0": 0.0, "y0": 0.0, "x1": 10.0, "y1": 0.0, "bottom": 0.0, "top": 4.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Show": {}},
+      {"Show": {}},
+      {"LevelCamera": {"x": 1.0, "y": 0.0, "z": 0.0, "angle": 0.0, "pitch": 0.0, "fieldOfView": 90.0, "shift": 0.0}},
+      {"Show": {}},
+      {"Show": {}},
+      {"Light": {"object": 1, "level": 4}},
+      {"Show": {}},
+      {"Palette": {"first": 0, "colors": [4278190335, 4278190335]}},
+      {"Show": {}},
+      {"Fill": {"image": 1, "area": {"x": 0, "y": 0, "width": 1, "height": 1}, "color": 1}},
+      {"Show": {}},
+      {"Show": {}},
+      {"Dock": {"side": "Bottom"}},
+      {"Show": {}}
+    ],
+    "frame": {"version": 5, "area": [0.0, 0.0, 64, 40], "scale": 1.0, "background": "000000ff", "camera": [32.0, 20.0, 1.0], "objects": [1], "images": [1], "level": {"camera": [1.0, 0.0, 0.0, 0.0, 0.0, 90.0, 0.0], "fade": [0.0, 0], "flash": "00000000"}}
+  },
+  {
+    "name": "a space scene takes the level objects, meshes and a pitched camera",
+    "level_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Space", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Wall": {"object": 1, "image": 1, "x0": 0.0, "y0": 0.0, "x1": 10.0, "y1": 0.0, "bottom": 0.0, "top": 4.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Plane": {"object": 2, "image": 1, "points": [{"x": 0.0, "y": 0.0}, {"x": 1.0, "y": 0.0}, {"x": 0.0, "y": 1.0}], "z": 0.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Billboard": {"object": 3, "image": 1, "source": {"x": 0, "y": 0, "width": 4, "height": 4}, "hasPivot": true, "pivot": {"x": 2.0, "y": 4.0}, "x": 0.0, "y": 0.0, "z": 0.0, "scaleX": 1.0, "scaleY": 1.0, "light": 255}},
+      {"Background": {"object": 4, "image": 1, "turnWidth": 1024, "top": 0.0}},
+      {"Mesh": {"object": 5, "image": 1, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [{"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 3}, {"a": 0, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}], "x": 2.0, "y": -1.0, "z": 4.0, "yaw": 45.0, "pitch": -22.5, "roll": 90.0, "scale": 2.0, "light": 77}},
+      {"LevelCamera": {"x": 1.0, "y": 2.0, "z": 3.0, "angle": 5.625, "pitch": 85.0, "fieldOfView": 120.0, "shift": 0.0}},
+      {"Show": {}}
+    ],
+    "memory": 10448,
+    "triangles": 11,
+    "scene": {"kind": "Space", "area": [0.0, 0.0, 64, 40], "scale": 1.0, "background": "000000ff", "camera": [32.0, 20.0, 1.0], "level": {"camera": [1.0, 2.0, 3.0, 5.625, 85.0, 120.0, 0.0], "fade": [0.0, 0], "flash": "00000000"}},
+    "objects": [
+      {"id": 1, "kind": "wall", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "start": [0.0, 0.0], "end": [10.0, 0.0], "bottom": 0.0, "top": 4.0, "texel": [0.0, 0.0], "light": 255},
+      {"id": 2, "kind": "plane", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "points": [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], "z": 0.0, "texel": [0.0, 0.0], "light": 255},
+      {"id": 3, "kind": "billboard", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "source": [0, 0, 4, 4], "pivot": [2.0, 4.0], "hasPivot": true, "z": 0.0, "light": 255},
+      {"id": 4, "kind": "background", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "turnWidth": 1024, "top": 0.0},
+      {"id": 5, "kind": "mesh", "placement": [2.0, -1.0, 45.0, 2.0, 2.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "vertices": [[0.0, 0.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 8.0, 0.0], [0.0, 1.0, 0.0, 0.0, 8.0], [0.0, 0.0, 1.0, 8.0, 8.0]], "triangles": [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]], "z": 4.0, "pitch": -22.5, "roll": 90.0, "light": 77}
+    ]
+  },
+  {
+    "name": "meshes and space commands fail outside a space scene",
+    "level_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Level", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Mesh": {"object": 1, "image": 1, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [{"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 3}, {"a": 0, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}], "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 1.0, "light": 255}},
+      {"SpacePlaceBatch": {"places": []}},
+      {"DestroyScene": {}},
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Mesh": {"object": 1, "image": 1, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [{"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 3}, {"a": 0, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}], "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 1.0, "light": 255}}
+    ],
+    "errors": [
+      {"index": 3, "message": "mesh needs a space scene; the scene is level"},
+      {"index": 4, "message": "space_place_batch needs a space scene; the scene is level"},
+      {"index": 7, "message": "mesh needs a space scene; the scene is flat"}
+    ],
+    "objects": []
+  },
+  {
+    "name": "meshes are checked when created",
+    "level_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Space", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Mesh": {"object": 1, "image": 1, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}], "triangles": [{"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 3}, {"a": 0, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}], "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 1.0, "light": 255}},
+      {"Mesh": {"object": 2, "image": 1, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [], "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 1.0, "light": 255}},
+      {"Mesh": {"object": 3, "image": 1, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [{"a": 0, "b": 1, "c": 4}], "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 1.0, "light": 255}},
+      {"Mesh": {"object": 4, "image": 1, "vertices": [{"x": 65536.00390625, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [{"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 3}, {"a": 0, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}], "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 1.0, "light": 255}},
+      {"Mesh": {"object": 5, "image": 1, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [{"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 3}, {"a": 0, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}], "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 0.0, "light": 255}},
+      {"Mesh": {"object": 6, "image": 9, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [{"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 3}, {"a": 0, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}], "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 1.0, "light": 255}},
+      {"Mesh": {"object": 7, "image": 1, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [{"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 3}, {"a": 0, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}], "x": 0.0, "y": 0.0, "z": -65536.00390625, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 1.0, "light": 255}},
+      {"LevelCamera": {"x": 0.0, "y": 0.0, "z": 0.0, "angle": 0.0, "pitch": 85.01, "fieldOfView": 90.0, "shift": 0.0}},
+      {"LevelCamera": {"x": 0.0, "y": 0.0, "z": 0.0, "angle": 0.0, "pitch": -85.01, "fieldOfView": 90.0, "shift": 0.0}},
+      {"Mesh": {"object": 8, "image": 1, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [{"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 3}, {"a": 0, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}], "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 1.0, "light": 255}}
+    ],
+    "errors": [
+      {"index": 3, "message": "a mesh has 3 to 65536 vertices, not 2"},
+      {"index": 4, "message": "a mesh has at least one triangle"},
+      {"index": 5, "message": "triangle 0 of the mesh names vertex 4 of 4"},
+      {"index": 6, "message": "65536.00390625 is outside -65536 to 65536 pixels or world units"},
+      {"index": 7, "message": "scale 0 is outside 0.00390625 to 64 (a negative scale mirrors)"},
+      {"index": 8, "message": "there is no image 9"},
+      {"index": 9, "message": "-65536.00390625 is outside -65536 to 65536 pixels or world units"},
+      {"index": 10, "message": "pitch 85.01 is outside -85 to 85 degrees"},
+      {"index": 11, "message": "pitch -85.01 is outside -85 to 85 degrees"}
+    ],
+    "objects": [
+      {"id": 8, "kind": "mesh", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "vertices": [[0.0, 0.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 8.0, 0.0], [0.0, 1.0, 0.0, 0.0, 8.0], [0.0, 0.0, 1.0, 8.0, 8.0]], "triangles": [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]], "z": 0.0, "pitch": 0.0, "roll": 0.0, "light": 255}
+    ]
+  },
+  {
+    "name": "a space place batch moves and turns meshes and fails as a whole; light, visibility and tint",
+    "level_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Space", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Mesh": {"object": 1, "image": 1, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [{"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 3}, {"a": 0, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}], "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 1.0, "light": 255}},
+      {"Mesh": {"object": 2, "image": 1, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [{"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 3}, {"a": 0, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}], "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 1.0, "light": 255}},
+      {"Billboard": {"object": 3, "image": 1, "source": {"x": 0, "y": 0, "width": 4, "height": 4}, "hasPivot": true, "pivot": {"x": 2.0, "y": 4.0}, "x": 0.0, "y": 0.0, "z": 0.0, "scaleX": 1.0, "scaleY": 1.0, "light": 255}},
+      {"SpacePlaceBatch": {"places": [{"object": 1, "x": 1.0, "y": 2.0, "z": 3.0, "yaw": 0.0054931640625, "pitch": 0.010986328125, "roll": 0.0164794921875}, {"object": 2, "x": -1.0, "y": -2.0, "z": -3.0, "yaw": -0.0054931640625, "pitch": -0.010986328125, "roll": -0.0164794921875}]}},
+      {"SpacePlaceBatch": {"places": [{"object": 1, "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0}, {"object": 3, "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0}]}},
+      {"SpacePlaceBatch": {"places": [{"object": 1, "x": 65536.00390625, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0}]}},
+      {"Light": {"object": 2, "level": 9}},
+      {"Visibility": {"object": 2, "isVisible": false}},
+      {"Tint": {"object": 1, "color": 0}},
+      {"Scale": {"object": 1, "scaleX": 2.0, "scaleY": 2.0}},
+      {"LevelPlaceBatch": {"places": [{"object": 1, "x": 0.0, "y": 0.0, "z": 0.0}]}}
+    ],
+    "errors": [
+      {"index": 7, "message": "object 3 isn't a mesh"},
+      {"index": 8, "message": "65536.00390625 is outside -65536 to 65536 pixels or world units"},
+      {"index": 11, "message": "object 1 isn't a 2D object or billboard"},
+      {"index": 12, "message": "object 1 isn't a 2D object or billboard"},
+      {"index": 13, "message": "object 1 isn't a billboard"}
+    ],
+    "objects": [
+      {"id": 1, "kind": "mesh", "placement": [1.0, 2.0, 0.0054931640625, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "vertices": [[0.0, 0.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 8.0, 0.0], [0.0, 1.0, 0.0, 0.0, 8.0], [0.0, 0.0, 1.0, 8.0, 8.0]], "triangles": [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]], "z": 3.0, "pitch": 0.010986328125, "roll": 0.0164794921875, "light": 255},
+      {"id": 2, "kind": "mesh", "placement": [-1.0, -2.0, -0.0054931640625, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": false, "image": 1, "vertices": [[0.0, 0.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 8.0, 0.0], [0.0, 1.0, 0.0, 0.0, 8.0], [0.0, 0.0, 1.0, 8.0, 8.0]], "triangles": [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]], "z": -3.0, "pitch": -0.010986328125, "roll": -0.0164794921875, "light": 9},
+      {"id": 3, "kind": "billboard", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "source": [0, 0, 4, 4], "pivot": [2.0, 4.0], "hasPivot": true, "z": 0.0, "light": 255}
+    ]
+  },
+  {
+    "name": "mesh triangles count against the triangle limit, and a fade splits only walls and planes",
+    "level_case": true,
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Space", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Fade": {"distance": 0.03125, "level": 0}},
+      {"Wall": {"object": 1, "image": 1, "x0": 0.0, "y0": 0.0, "x1": 10.0, "y1": 0.0, "bottom": 0.0, "top": 4.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Wall": {"object": 2, "image": 1, "x0": 0.0, "y0": 1.0, "x1": 10.0, "y1": 1.0, "bottom": 0.0, "top": 4.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Wall": {"object": 3, "image": 1, "x0": 0.0, "y0": 2.0, "x1": 10.0, "y1": 2.0, "bottom": 0.0, "top": 4.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Wall": {"object": 4, "image": 1, "x0": 0.0, "y0": 3.0, "x1": 9.0, "y1": 3.0, "bottom": 0.0, "top": 4.0, "u": 0.0, "v": 0.0, "light": 255}},
+      {"Mesh": {"object": 5, "image": 1, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [{"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 2}], "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 1.0, "light": 255}},
+      {"Mesh": {"object": 6, "image": 1, "vertices": [{"x": 0.0, "y": 0.0, "z": 0.0, "u": 0.0, "v": 0.0}, {"x": 1.0, "y": 0.0, "z": 0.0, "u": 8.0, "v": 0.0}, {"x": 0.0, "y": 1.0, "z": 0.0, "u": 0.0, "v": 8.0}, {"x": 0.0, "y": 0.0, "z": 1.0, "u": 8.0, "v": 8.0}], "triangles": [{"a": 0, "b": 1, "c": 2}, {"a": 0, "b": 1, "c": 3}, {"a": 0, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}], "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "scale": 1.0, "light": 255}},
+      {"Fade": {"distance": 0.0, "level": 0}}
+    ],
+    "errors": [
+      {"index": 9, "message": "the scene would use more than 20000 triangles"}
+    ],
+    "triangles": 40
+  },
+  {
+    "name": "a scene's position and scale take fractions, its size integer scene pixels",
+    "commands": [
+      {"Scene": {"kind": "Flat", "area": {"x": 2.5, "y": 0.25, "width": 16, "height": 8}, "scale": 1.5, "background": 255}},
+      {"SceneArea": {"area": {"x": -3.75, "y": 10.5, "width": 20, "height": 10}, "scale": 0.75}},
+      {"SceneArea": {"area": {"x": 65536.5, "y": 0.0, "width": 20, "height": 10}, "scale": 0.75}},
+      {"Show": {}}
+    ],
+    "errors": [
+      {"index": 2, "message": "65536.5 is outside -65536 to 65536 pixels or world units"}
+    ],
+    "scene": {"kind": "Flat", "area": [-3.75, 10.5, 20, 10], "scale": 0.75, "background": "000000ff", "camera": [8.0, 4.0, 1.0]},
+    "frame": {"version": 1, "area": [-3.75, 10.5, 20, 10], "scale": 0.75, "background": "000000ff", "camera": [8.0, 4.0, 1.0], "objects": [], "images": []}
+  },
+  {
+    "name": "an image's pivot comes with its upload or a pivot command, and sprites and billboards without their own follow it",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": true, "pivot": {"x": 1.5, "y": 4.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Image": {"image": 2, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 9.0, "y": 9.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Pivot": {"image": 2, "x": -1.0, "y": 0.5}},
+      {"Pivot": {"image": 9, "x": 0.0, "y": 0.0}},
+      {"Pivot": {"image": 1, "x": 65537.0, "y": 0.0}},
+      {"Image": {"image": 3, "width": 4, "height": 4, "hasPivot": true, "pivot": {"x": 0.0, "y": -65537.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Level", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Sprite": {"object": 1, "image": 1, "source": {"x": 0, "y": 0, "width": 4, "height": 4}, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Billboard": {"object": 2, "image": 2, "source": {"x": 0, "y": 0, "width": 4, "height": 4}, "hasPivot": false, "pivot": {"x": 2.0, "y": 4.0}, "x": 0.0, "y": 0.0, "z": 0.0, "scaleX": 1.0, "scaleY": 1.0, "light": 255}},
+      {"SetSprite": {"object": 1, "image": 2, "source": {"x": 1, "y": 1, "width": 2, "height": 2}}}
+    ],
+    "errors": [
+      {"index": 4, "message": "there is no image 9"},
+      {"index": 5, "message": "65537 is outside -65536 to 65536 pixels or world units"},
+      {"index": 6, "message": "-65537 is outside -65536 to 65536 pixels or world units"}
+    ],
+    "images": {
+      "1": {"width": 4, "height": 4, "pixels": ["ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff"], "pivot": [1.5, 4.0]},
+      "2": {"width": 4, "height": 4, "pixels": ["ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff", "ff0000ff"], "pivot": [-1.0, 0.5]},
+      "3": null
+    },
+    "objects": [
+      {"id": 1, "kind": "sprite", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 2, "source": [1, 1, 2, 2], "pivot": [0.0, 0.0], "hasPivot": false},
+      {"id": 2, "kind": "billboard", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 2, "source": [0, 0, 4, 4], "pivot": [2.0, 4.0], "hasPivot": false, "z": 0.0, "light": 255}
+    ]
+  },
+  {
+    "name": "a level's screen layer takes 2D objects, which only 2D object commands move, turn and order",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335]}},
+      {"Image": {"image": 1, "width": 4, "height": 4, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+      {"Scene": {"kind": "Space", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Billboard": {"object": 1, "image": 1, "source": {"x": 0, "y": 0, "width": 4, "height": 4}, "hasPivot": true, "pivot": {"x": 2.0, "y": 4.0}, "x": 0.0, "y": 0.0, "z": 0.0, "scaleX": 1.0, "scaleY": 1.0, "light": 255}},
+      {"Sprite": {"object": 2, "image": 1, "source": {"x": 0, "y": 0, "width": 4, "height": 4}, "hasPivot": true, "pivot": {"x": 0.0, "y": 0.0}, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Text": {"object": 3, "text": "AMMO", "size": 8, "color": 4294967295, "isSharp": false, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Rectangle": {"object": 4, "area": {"x": 0.0, "y": 0.0, "width": 64.0, "height": 8.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": -1}},
+      {"Place": {"object": 2, "x": 10.5, "y": 32.0}},
+      {"Place": {"object": 1, "x": 0.0, "y": 0.0}},
+      {"PlaceBatch": {"places": [{"object": 3, "x": 2.0, "y": 33.0, "rotation": 0.0}, {"object": 1, "x": 0.0, "y": 0.0, "rotation": 0.0}]}},
+      {"PlaceBatch": {"places": [{"object": 3, "x": 2.0, "y": 33.0, "rotation": 90.0}]}},
+      {"Rotate": {"object": 1, "rotation": 45.0}},
+      {"Order": {"object": 1, "order": 2}},
+      {"Order": {"object": 2, "order": 2}},
+      {"Scale": {"object": 2, "scaleX": 2.0, "scaleY": 2.0}},
+      {"Tint": {"object": 3, "color": 2155905152}},
+      {"Show": {}}
+    ],
+    "errors": [
+      {"index": 8, "message": "object 1 isn't a 2D object"},
+      {"index": 9, "message": "object 1 isn't a 2D object"},
+      {"index": 11, "message": "object 1 isn't a 2D object"},
+      {"index": 12, "message": "object 1 isn't a 2D object"}
+    ],
+    "triangles": 4,
+    "objects": [
+      {"id": 1, "kind": "billboard", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "image": 1, "source": [0, 0, 4, 4], "pivot": [2.0, 4.0], "hasPivot": true, "z": 0.0, "light": 255},
+      {"id": 2, "kind": "sprite", "placement": [10.5, 32.0, 0.0, 2.0, 2.0], "order": 2, "tint": "ffffffff", "isVisible": true, "image": 1, "source": [0, 0, 4, 4], "pivot": [0.0, 0.0], "hasPivot": true},
+      {"id": 3, "kind": "text", "placement": [2.0, 33.0, 90.0, 1.0, 1.0], "order": 0, "tint": "80808080", "isVisible": true, "text": "AMMO", "size": 8, "color": "ffffffff"},
+      {"id": 4, "kind": "shape", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": -1, "tint": "ffffffff", "isVisible": true, "points": [[0.0, 0.0], [64.0, 0.0], [64.0, 8.0], [0.0, 8.0]], "fill": "ff0000ff", "outline": "00000000", "outlineWidth": 0.0}
+    ],
+    "frame": {"version": 1, "area": [0.0, 0.0, 64, 40], "scale": 1.0, "background": "000000ff", "camera": [32.0, 20.0, 1.0], "objects": [4, 1, 3, 2], "images": [1], "level": {"camera": [0.0, 0.0, 0.0, 0.0, 0.0, 90.0, 0.0], "fade": [0.0, 0], "flash": "00000000"}}
+  },
+  {
+    "name": "a shaded image uploads its shades and blends",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 16711935, 65535, 4294967295]}},
+      {"ShadedImage": {"image": 1, "width": 2, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "isWide": false, "pixels": [0, 1, 2, 3], "shades": [255, 128, 0, 255], "blends": [{"pixel": 3, "color": 2155905152}]}}
+    ],
+    "images": {
+      "1": {"width": 2, "height": 2, "pixels": ["ff0000ff", "008000ff", "000000ff", "80808080"]}
+    },
+    "memory": 32
+  },
+  {
+    "name": "drawing over a blend of a shaded image replaces the blend and the shade",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 16711935, 65535, 4294967295]}},
+      {"ShadedImage": {"image": 1, "width": 2, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "isWide": false, "pixels": [0, 1, 2, 3], "shades": [255, 128, 0, 255], "blends": [{"pixel": 3, "color": 2155905152}]}},
+      {"Patch": {"image": 1, "area": {"x": 1, "y": 0, "width": 1, "height": 2}, "pixels": [0, 0]}}
+    ],
+    "images": {
+      "1": {"width": 2, "height": 2, "pixels": ["ff0000ff", "ff0000ff", "000000ff", "ff0000ff"]}
+    },
+    "memory": 24
+  },
+  {
+    "name": "a shaded image's indices take 2 bytes with its wide flag, and its shades and blends are checked",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4294967295, 4278190335]}},
+      {"ShadedImage": {"image": 1, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "isWide": true, "pixels": [0, 1], "shades": [], "blends": []}},
+      {"ShadedImage": {"image": 2, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "isWide": false, "pixels": [0, 1], "shades": [255], "blends": []}},
+      {"ShadedImage": {"image": 3, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "isWide": false, "pixels": [0, 1], "shades": [], "blends": [{"pixel": 1, "color": 4278190335}, {"pixel": 0, "color": 4278190335}]}},
+      {"ShadedImage": {"image": 4, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "isWide": false, "pixels": [0, 1], "shades": [], "blends": [{"pixel": 2, "color": 4278190335}]}},
+      {"ShadedImage": {"image": 5, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "isWide": false, "pixels": [0, 1], "shades": [], "blends": [{"pixel": 0, "color": 305419776}]}},
+      {"ShadedImage": {"image": 6, "width": 2, "height": 1, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "isWide": false, "pixels": [5, 0], "shades": [], "blends": []}}
+    ],
+    "errors": [
+      {"index": 2, "message": "the command has 1 shades; 2 or none are needed"},
+      {"index": 3, "message": "blend pixel 0 isn't past the previous one and inside the image's 2 pixels"},
+      {"index": 4, "message": "blend pixel 2 isn't past the previous one and inside the image's 2 pixels"},
+      {"index": 5, "message": "the blend of pixel 0 has alpha 0"}
+    ],
+    "images": {
+      "1": {"width": 2, "height": 1, "pixels": ["ffffffff", "ff0000ff"]},
+      "2": null,
+      "3": null,
+      "4": null,
+      "5": null,
+      "6": {"width": 2, "height": 1, "pixels": ["00000000", "ffffffff"]}
+    },
+    "memory": 22
+  },
+  {
+    "name": "a palette command replaces colors from its first index, grows the palette with transparent colors and never shrinks it",
+    "commands": [
+      {"Palette": {"first": 0, "colors": [4278190335, 16711935, 65535]}},
+      {"Image": {"image": 101, "width": 3, "height": 2, "hasPivot": false, "pivot": {"x": 0.0, "y": 0.0}, "pixels": [0, 1, 2, 3, 4, 5]}},
+      {"Palette": {"first": 1, "colors": [4294967295]}},
+      {"Palette": {"first": 5, "colors": [2155905279]}},
+      {"Palette": {"first": 0, "colors": [255]}},
+      {"Palette": {"first": 4095, "colors": [255, 255]}},
+      {"Palette": {"first": 4294967295, "colors": [255]}},
+      {"Palette": {"first": 4096, "colors": []}}
+    ],
+    "errors": [
+      {"index": 5, "message": "a palette has at most 4096 colors, not 4097"},
+      {"index": 6, "message": "a palette has at most 4096 colors, not 4294967296"}
+    ],
+    "images": {
+      "101": {"width": 3, "height": 2, "pixels": ["000000ff", "ffffffff", "0000ffff", "00000000", "00000000", "808080ff"]}
+    }
+  },
+  {
+    "name": "a flat scene's objects move to its screen layer and take scroll factors, and its flash shows in the frame",
+    "commands": [
+      {"Scene": {"kind": "Flat", "area": {"x": 0, "y": 0, "width": 64, "height": 40}, "scale": 1.0, "background": 255}},
+      {"Rectangle": {"object": 1, "area": {"x": 0.0, "y": 0.0, "width": 4.0, "height": 4.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Text": {"object": 2, "text": "HUD", "size": 8, "color": 4294967295, "isSharp": true, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Rectangle": {"object": 3, "area": {"x": 0.0, "y": 0.0, "width": 4.0, "height": 4.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Layer": {"object": 2, "isScreen": true}},
+      {"Scroll": {"object": 1, "x": 0.5, "y": 0.0}},
+      {"Scroll": {"object": 1, "x": 64.5, "y": 0.0}},
+      {"Scroll": {"object": 1, "x": 0.0, "y": -64.5}},
+      {"Layer": {"object": 9, "isScreen": true}},
+      {"Scroll": {"object": 9, "x": 0.0, "y": 0.0}},
+      {"Layer": {"object": 3, "isScreen": true}},
+      {"Scroll": {"object": 3, "x": -1.0, "y": 2.0}},
+      {"Rectangle": {"object": 3, "area": {"x": 0.0, "y": 0.0, "width": 4.0, "height": 4.0}, "fill": 4278190335, "outline": 0, "outlineWidth": 0.0, "placement": {"x": 0.0, "y": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}, "order": 0}},
+      {"Flash": {"color": 4278190144}},
+      {"Show": {}}
+    ],
+    "errors": [
+      {"index": 6, "message": "scroll factor 64.5 is outside -64 to 64"},
+      {"index": 7, "message": "scroll factor -64.5 is outside -64 to 64"},
+      {"index": 8, "message": "there is no object 9"},
+      {"index": 9, "message": "there is no object 9"}
+    ],
+    "objects": [
+      {"id": 1, "kind": "shape", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "scroll": [0.5, 0.0], "points": [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]], "fill": "ff0000ff", "outline": "00000000", "outlineWidth": 0.0},
+      {"id": 2, "kind": "text", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "isScreen": true, "text": "HUD", "size": 8, "color": "ffffffff", "isSharp": true},
+      {"id": 3, "kind": "shape", "placement": [0.0, 0.0, 0.0, 1.0, 1.0], "order": 0, "tint": "ffffffff", "isVisible": true, "points": [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]], "fill": "ff0000ff", "outline": "00000000", "outlineWidth": 0.0}
+    ],
+    "frame": {"version": 1, "area": [0.0, 0.0, 64, 40], "scale": 1.0, "background": "000000ff", "camera": [32.0, 20.0, 1.0], "objects": [1, 2, 3], "images": [], "flash": "ff000040"}
+  }
+]

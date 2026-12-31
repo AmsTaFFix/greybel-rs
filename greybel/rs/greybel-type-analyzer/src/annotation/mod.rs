@@ -1,6 +1,7 @@
 mod doc;
 mod ignore;
 mod type_expr;
+mod type_name;
 
 use std::sync::Arc;
 
@@ -12,6 +13,7 @@ use greybel_core::{Ast, Comment, Span};
 pub(crate) use ignore::IgnoreTable;
 use rustc_hash::FxHashMap;
 pub use type_expr::{FunctionTypeParameter, TypeExpr, TypeLiteral};
+pub(crate) use type_name::{type_name_at, type_name_uses};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CommentBlock {
@@ -107,9 +109,11 @@ impl CommentTable {
     }
 
     pub fn doc_at(&self, line: u32) -> Option<&Arc<DocComment>> {
-        self.block_index
-            .get(&line)
-            .map(|&block| &self.blocks[block].doc)
+        self.block_at(line).map(|block| &self.blocks[block].doc)
+    }
+
+    pub fn block_at(&self, line: u32) -> Option<usize> {
+        self.block_index.get(&line).copied()
     }
 
     fn code_lines(ast: &Ast) -> Vec<u32> {

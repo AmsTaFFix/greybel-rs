@@ -7,7 +7,7 @@ use crate::text_layout::metrics::ElementMetrics;
 use crate::text_layout::records::{CharacterInfo, Extents, LineInfo};
 use crate::text_layout::source::{Source, Token};
 use crate::text_layout::tags::TagContext;
-use crate::text_layout::{mono_sum, unicode};
+use crate::text_layout::{add_with_mono_precision, unicode};
 
 pub(crate) struct PreferredHeight<'a> {
     fonts: &'a FontSet,
@@ -22,7 +22,7 @@ pub(crate) struct PreferredHeight<'a> {
     index: isize,
     character_count: usize,
     is_first_word_of_line: bool,
-    is_soft_hyphen_ignored: bool,
+    suppress_soft_hyphen: bool,
     is_last_character_east_asian: bool,
     rendered_height: f32,
     word_wrap: WrapState,
@@ -58,7 +58,7 @@ impl<'a> PreferredHeight<'a> {
             index: 0,
             character_count: 0,
             is_first_word_of_line: true,
-            is_soft_hyphen_ignored: false,
+            suppress_soft_hyphen: false,
             is_last_character_east_asian: false,
             rendered_height: 0.0,
             word_wrap: initial,
@@ -74,8 +74,8 @@ impl<'a> PreferredHeight<'a> {
 
         while self.index < tokens.len() as isize {
             match tokens[self.index as usize] {
-                Token::Element(element) => self.element(element),
-                Token::Position(x) => self.cursor.tags.position(x, self.margin_width),
+                Token::Element(element) => self.process_element(element),
+                Token::Position(x) => self.cursor.tags.set_position(x, self.margin_width),
                 Token::Space(width) => self.cursor.tags.add_space(width),
                 Token::Layout(change) => {
                     let context = TagContext {
@@ -114,7 +114,7 @@ impl<'a> PreferredHeight<'a> {
         ((f64::from(height) * 100.0 + 1.0) as i32) as f32 / 100.0
     }
 
-    fn element(&mut self, element_index: usize) {
+    fn process_element(&mut self, element_index: usize) {
         let element = self.source.elements[element_index];
         let style = element.style;
         let total = self.source.elements.len();
@@ -219,7 +219,7 @@ impl<'a> PreferredHeight<'a> {
                 && code != unicode::ZERO_WIDTH_SPACE
                 && code != unicode::SOFT_HYPHEN
                 && code != unicode::END_OF_TEXT)
-            || (code == unicode::SOFT_HYPHEN && !self.is_soft_hyphen_ignored)
+            || (code == unicode::SOFT_HYPHEN && !self.suppress_soft_hyphen)
             || is_sprite
         {
             let tags = &self.cursor.tags;
@@ -340,9 +340,9 @@ impl<'a> PreferredHeight<'a> {
         state.restore_into(&mut self.cursor);
         self.character_count = (state.count + 1) as usize;
         self.index = state.index;
-        self.is_soft_hyphen_ignored = false;
+        self.suppress_soft_hyphen = false;
         if self.characters[self.character_count].character == unicode::SOFT_HYPHEN {
-            self.is_soft_hyphen_ignored = true;
+            self.suppress_soft_hyphen = true;
 
             return;
         }
@@ -377,8 +377,7 @@ impl<'a> PreferredHeight<'a> {
         }
     }
 
-    /// Advances after a line break (`paragraph_break`) or wrap. TMP evaluates either offset in double precision
-    /// like Mono, but only line breaks first store the offset in a float local.
+    /// TMP evaluates the offset in double precision like Mono, but only line breaks first store it in a float local.
     fn advance_line(&mut self, ascender: f32, paragraph: f32, paragraph_break: bool) {
         let spacing = (f64::from(self.settings.line_spacing) + f64::from(paragraph))
             * f64::from(self.em_scale);
@@ -389,13 +388,14 @@ impl<'a> PreferredHeight<'a> {
         let cursor = &mut self.cursor;
 
         if let Some(line_height) = cursor.tags.line_height {
-            cursor.line_offset = mono_sum(cursor.line_offset, f64::from(line_height) + spacing);
+            cursor.line_offset =
+                add_with_mono_precision(cursor.line_offset, f64::from(line_height) + spacing);
             cursor.is_driven_line_spacing = true;
         } else if paragraph_break {
             cursor.line_offset += delta as f32;
             cursor.is_driven_line_spacing = false;
         } else {
-            cursor.line_offset = mono_sum(cursor.line_offset, delta);
+            cursor.line_offset = add_with_mono_precision(cursor.line_offset, delta);
             cursor.is_driven_line_spacing = false;
         }
 
@@ -405,13 +405,13 @@ impl<'a> PreferredHeight<'a> {
 
     fn save_break_opportunity(&mut self, code: u32, is_white_space: bool) {
         let count = self.character_count as isize;
-        let non_breaking = self.cursor.tags.non_breaking;
+        let no_break = self.cursor.tags.no_break;
 
         if (is_white_space
             || code == unicode::ZERO_WIDTH_SPACE
             || code == unicode::HYPHEN
             || code == unicode::SOFT_HYPHEN)
-            && !non_breaking
+            && !no_break
             && !matches!(
                 code,
                 unicode::NO_BREAK_SPACE
@@ -424,14 +424,14 @@ impl<'a> PreferredHeight<'a> {
             self.word_wrap = self.save(count);
             self.is_first_word_of_line = false;
             self.is_last_character_east_asian = false;
-        } else if !non_breaking && LineBreak::is_east_asian(code) {
-            let is_leading = LineBreak::is_leading(code);
+        } else if !no_break && LineBreak::is_east_asian(code) {
+            let is_prefix = LineBreak::is_prefix(code);
             let next = self.character_count + 1;
-            let is_following = next < self.source.elements.len()
-                && LineBreak::is_following(self.source.elements[next].unicode());
+            let is_suffix = next < self.source.elements.len()
+                && LineBreak::is_suffix(self.source.elements[next].unicode());
 
-            if self.is_first_word_of_line || !is_leading {
-                if !is_following {
+            if self.is_first_word_of_line || !is_prefix {
+                if !is_suffix {
                     self.word_wrap = self.save(count);
                     self.is_first_word_of_line = false;
                 }
@@ -443,7 +443,7 @@ impl<'a> PreferredHeight<'a> {
 
             self.is_last_character_east_asian = true;
         } else if self.is_last_character_east_asian {
-            if !LineBreak::is_leading(code) {
+            if !LineBreak::is_prefix(code) {
                 self.word_wrap = self.save(count);
             }
 

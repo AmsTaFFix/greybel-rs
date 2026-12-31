@@ -1,25 +1,22 @@
 use greyhack_behaviour::{DeviceDraw, DeviceKind, NetworkKind, Rng};
 
-/// The loot table is drawn once per device, also when the computer is its only entry (`RDSTable.rdsResult`).
 #[test]
 fn should_draw_once_per_device_in_a_residential_network() {
     let mut draw = DeviceDraw::default();
     let mut rng = Rng::new(7);
-    let mut skipped = rng.clone();
+    let mut skipped_rng = rng.clone();
 
     for _ in 0..20 {
         assert_eq!(
             draw.draw(&mut rng, NetworkKind::Residential),
             DeviceKind::Computer
         );
-        skipped.skip(1);
+        skipped_rng.skip(1);
     }
 
-    assert_eq!(rng, skipped);
+    assert_eq!(rng, skipped_rng);
 }
 
-/// The fridge and the microwave count as taken as soon as they are candidates, drawn or not
-/// (`NetworkLan.GetRandomTypeDevice`).
 #[test]
 fn should_offer_the_fridge_and_the_microwave_once() {
     for seed in 0..50 {
@@ -39,7 +36,6 @@ fn should_offer_the_fridge_and_the_microwave_once() {
     }
 }
 
-/// Every device kind is drawn, with a computer twice as often as each camera or appliance (weights 70 and 35).
 #[test]
 fn should_weight_the_candidates() {
     let mut rng = Rng::new(3);
@@ -67,7 +63,6 @@ fn should_weight_the_candidates() {
     );
 }
 
-/// A network has six cameras at most (`GlobalLan.camIndex`).
 #[test]
 fn should_stop_drawing_cameras_after_six() {
     let mut draw = DeviceDraw::default();

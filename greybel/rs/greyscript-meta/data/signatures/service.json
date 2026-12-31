@@ -1,6 +1,7 @@
 {
   "type": "service",
   "extends": "map",
+  "classID": "service",
   "definitions": {
     "install_service": {
       "id": "install_service",

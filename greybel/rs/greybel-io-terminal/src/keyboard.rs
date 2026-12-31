@@ -1,5 +1,5 @@
-use std::cell::OnceCell;
 use std::io;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use crossterm::event::{
@@ -20,62 +20,72 @@ pub(crate) enum Press {
 
 #[derive(Default)]
 pub(crate) struct Keyboard {
-    enhanced: OnceCell<bool>,
+    enhancement_support: OnceLock<bool>,
 }
 
 impl Keyboard {
-    pub(crate) fn raw(&self) -> io::Result<RawMode> {
-        let enhanced = *self
-            .enhanced
+    pub(crate) fn enter_raw_mode(&self) -> io::Result<RawMode> {
+        let supports_enhancement = *self
+            .enhancement_support
             .get_or_init(|| terminal::supports_keyboard_enhancement().unwrap_or(false));
 
-        RawMode::enter(enhanced)
+        RawMode::enter(supports_enhancement)
     }
 }
 
 pub(crate) struct RawMode {
-    enhanced: bool,
+    has_enhancement: bool,
 }
 
 impl RawMode {
-    fn enter(enhanced: bool) -> io::Result<Self> {
+    fn enter(supports_enhancement: bool) -> io::Result<Self> {
         terminal::enable_raw_mode()?;
 
-        let mut mode = Self { enhanced: false };
+        let mut mode = Self {
+            has_enhancement: false,
+        };
 
-        if enhanced {
+        if supports_enhancement {
             execute!(io::stdout(), PushKeyboardEnhancementFlags(ENHANCEMENT))?;
-            mode.enhanced = true;
+            mode.has_enhancement = true;
         }
 
         Ok(mode)
     }
 
-    pub(crate) fn next() -> io::Result<Press> {
+    pub(crate) fn read_press() -> io::Result<Press> {
         loop {
             if let Event::Key(event) = event::read()?
-                && let Some(press) = press(event)
+                && let Some(press) = Press::from_event(event)
             {
                 return Ok(press);
             }
         }
     }
 
-    pub(crate) fn poll() -> io::Result<Option<Press>> {
-        if !event::poll(Duration::ZERO)? {
-            return Ok(None);
+    /// Grey Hack does not queue presses between polls; only the latest press is retained.
+    pub(crate) fn poll_latest() -> io::Result<Option<Press>> {
+        let mut latest_press = None;
+
+        while event::poll(Duration::ZERO)? {
+            if let Event::Key(event) = event::read()?
+                && let Some(press) = Press::from_event(event)
+            {
+                if matches!(press, Press::Interrupt) {
+                    return Ok(Some(press));
+                }
+
+                latest_press = Some(press);
+            }
         }
 
-        match event::read()? {
-            Event::Key(event) => Ok(press(event)),
-            _ => Ok(None),
-        }
+        Ok(latest_press)
     }
 }
 
 impl Drop for RawMode {
     fn drop(&mut self) {
-        if self.enhanced {
+        if self.has_enhancement {
             let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
         }
 
@@ -83,48 +93,50 @@ impl Drop for RawMode {
     }
 }
 
-fn press(event: KeyEvent) -> Option<Press> {
-    if event.kind == KeyEventKind::Release {
-        return None;
+impl Press {
+    fn from_event(event: KeyEvent) -> Option<Self> {
+        if event.kind == KeyEventKind::Release {
+            return None;
+        }
+
+        let key = match event.code {
+            KeyCode::Char('c' | 'C') if event.modifiers.contains(KeyModifiers::CONTROL) => {
+                return Some(Self::Interrupt);
+            }
+            KeyCode::Char(char) => Key::Char(char),
+            KeyCode::Enter => Key::Enter,
+            KeyCode::Esc => Key::Escape,
+            KeyCode::Tab | KeyCode::BackTab => Key::Tab,
+            KeyCode::Backspace => Key::Backspace,
+            KeyCode::Delete => Key::Delete,
+            KeyCode::Insert => Key::Insert,
+            KeyCode::Home => Key::Home,
+            KeyCode::End => Key::End,
+            KeyCode::PageUp => Key::PageUp,
+            KeyCode::PageDown => Key::PageDown,
+            KeyCode::Up => Key::Up,
+            KeyCode::Down => Key::Down,
+            KeyCode::Left => Key::Left,
+            KeyCode::Right => Key::Right,
+            KeyCode::F(number) => Key::F(number),
+            KeyCode::Modifier(modifier) => Self::map_modifier(modifier)?,
+            _ => return None,
+        };
+
+        Some(Self::Key(key))
     }
 
-    let key = match event.code {
-        KeyCode::Char('c' | 'C') if event.modifiers.contains(KeyModifiers::CONTROL) => {
-            return Some(Press::Interrupt);
-        }
-        KeyCode::Char(char) => Key::Char(char),
-        KeyCode::Enter => Key::Enter,
-        KeyCode::Esc => Key::Escape,
-        KeyCode::Tab | KeyCode::BackTab => Key::Tab,
-        KeyCode::Backspace => Key::Backspace,
-        KeyCode::Delete => Key::Delete,
-        KeyCode::Insert => Key::Insert,
-        KeyCode::Home => Key::Home,
-        KeyCode::End => Key::End,
-        KeyCode::PageUp => Key::PageUp,
-        KeyCode::PageDown => Key::PageDown,
-        KeyCode::Up => Key::Up,
-        KeyCode::Down => Key::Down,
-        KeyCode::Left => Key::Left,
-        KeyCode::Right => Key::Right,
-        KeyCode::F(number) => Key::F(number),
-        KeyCode::Modifier(modifier) => modifier_key(modifier)?,
-        _ => return None,
-    };
-
-    Some(Press::Key(key))
-}
-
-fn modifier_key(modifier: ModifierKeyCode) -> Option<Key> {
-    Some(match modifier {
-        ModifierKeyCode::LeftShift => Key::Shift(Side::Left),
-        ModifierKeyCode::RightShift => Key::Shift(Side::Right),
-        ModifierKeyCode::LeftControl => Key::Control(Side::Left),
-        ModifierKeyCode::RightControl => Key::Control(Side::Right),
-        ModifierKeyCode::LeftAlt => Key::Alt(Side::Left),
-        ModifierKeyCode::RightAlt => Key::Alt(Side::Right),
-        _ => return None,
-    })
+    fn map_modifier(modifier: ModifierKeyCode) -> Option<Key> {
+        Some(match modifier {
+            ModifierKeyCode::LeftShift => Key::Shift(Side::Left),
+            ModifierKeyCode::RightShift => Key::Shift(Side::Right),
+            ModifierKeyCode::LeftControl => Key::Control(Side::Left),
+            ModifierKeyCode::RightControl => Key::Control(Side::Right),
+            ModifierKeyCode::LeftAlt => Key::Alt(Side::Left),
+            ModifierKeyCode::RightAlt => Key::Alt(Side::Right),
+            _ => return None,
+        })
+    }
 }
 
 #[cfg(test)]

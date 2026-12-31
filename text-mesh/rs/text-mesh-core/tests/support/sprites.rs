@@ -2,7 +2,7 @@ use text_mesh_core::{Color, Run};
 
 use crate::support::parse;
 
-pub fn sprites(text: &str) -> Vec<(u32, Color)> {
+pub fn parse_sprites(text: &str) -> Vec<(u32, Color)> {
     parse(text)
         .runs
         .into_iter()

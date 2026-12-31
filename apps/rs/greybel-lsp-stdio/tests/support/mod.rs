@@ -1,7 +1,6 @@
-//! Shared helpers for `greybel-lsp-stdio` integration tests.
-
 #![allow(dead_code)]
 
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
@@ -11,10 +10,9 @@ use std::{fs, thread};
 
 use greybel_lsp::Uri;
 use greybel_test_support::TempFolder;
-use greybel_test_support::lsp::{did_open_params, initialize_params};
+use greybel_test_support::editor::lsp::{create_did_open_params, initialize_params};
 use serde_json::{Value, json};
 
-/// On-disk test project deleted on drop.
 pub struct Project(TempFolder);
 
 impl Project {
@@ -39,7 +37,22 @@ pub fn send(stdin: &mut ChildStdin, message: &Value) {
     stdin.flush().expect("flushes");
 }
 
-pub fn messages(stdout: impl Read + Send + 'static) -> Receiver<Value> {
+/// Writes all messages in one batch so they arrive during the first request.
+pub fn send_all(stdin: &mut ChildStdin, messages: &[Value]) {
+    let mut bytes = Vec::new();
+
+    for message in messages {
+        let body = serde_json::to_vec(message).expect("serializes");
+
+        write!(bytes, "Content-Length: {}\r\n\r\n", body.len()).expect("writes");
+        bytes.extend_from_slice(&body);
+    }
+
+    stdin.write_all(&bytes).expect("writes");
+    stdin.flush().expect("flushes");
+}
+
+pub fn spawn_message_reader(stdout: impl Read + Send + 'static) -> Receiver<Value> {
     let (sender, receiver) = mpsc::channel();
 
     thread::spawn(move || {
@@ -81,30 +94,30 @@ pub fn messages(stdout: impl Read + Send + 'static) -> Receiver<Value> {
     receiver
 }
 
-pub fn next(receiver: &Receiver<Value>, mut wanted: impl FnMut(&Value) -> bool) -> Value {
+pub fn receive_first(
+    receiver: &Receiver<Value>,
+    mut predicate: impl FnMut(&Value) -> bool,
+) -> Value {
     loop {
         let message = receiver
             .recv_timeout(Duration::from_secs(120))
             .expect("the server answers in time");
 
-        if wanted(&message) {
+        if predicate(&message) {
             return message;
         }
     }
 }
 
-/// LSP server process running against an on-disk project with a library and a `main.src` that includes it.
 pub struct Session {
     pub project: Project,
     pub child: Child,
     pub stdin: ChildStdin,
     pub receiver: Receiver<Value>,
-    /// Method names of requests and notifications sent by the server.
     pub methods: Vec<String>,
 }
 
 impl Session {
-    /// Starts the server `binary` (the test's `CARGO_BIN_EXE_greybel-lsp`) with its default project and pipes.
     pub fn start(binary: &str) -> Self {
         Self::start_with(binary, &[])
     }
@@ -129,7 +142,7 @@ impl Session {
             .spawn()
             .expect("starts");
         let stdin = child.stdin.take().expect("stdin");
-        let receiver = messages(child.stdout.take().expect("stdout"));
+        let receiver = spawn_message_reader(child.stdout.take().expect("stdout"));
 
         Self {
             project,
@@ -140,7 +153,6 @@ impl Session {
         }
     }
 
-    /// Sends request `id` calling `method` with optional `params`, then waits for and returns its response.
     fn request(&mut self, id: u32, method: &str, params: Option<Value>) -> Value {
         let mut message = json!({ "jsonrpc": "2.0", "id": id, "method": method });
 
@@ -150,22 +162,21 @@ impl Session {
 
         send(&mut self.stdin, &message);
 
-        self.next(|message| message["id"] == id)
+        self.receive_first(|message| message["id"] == id)
     }
 
-    fn next(&mut self, wanted: impl Fn(&Value) -> bool) -> Value {
+    fn receive_first(&mut self, predicate: impl Fn(&Value) -> bool) -> Value {
         let methods = &mut self.methods;
 
-        next(&self.receiver, |message| {
+        receive_first(&self.receiver, |message| {
             if let Some(method) = message["method"].as_str() {
                 methods.push(method.to_owned());
             }
 
-            wanted(message)
+            predicate(message)
         })
     }
 
-    /// Sends the notification `method` with optional `params`.
     fn notify(&mut self, method: &str, params: Option<Value>) {
         let mut message = json!({ "jsonrpc": "2.0", "method": method });
 
@@ -182,27 +193,59 @@ impl Session {
         self.request(1, "initialize", Some(params))
     }
 
-    pub fn initialized(&mut self) {
+    pub fn notify_initialization(&mut self) {
         self.notify("initialized", Some(json!({})));
     }
 
-    /// Opens `main.src` and waits for its `publishDiagnostics` message.
     pub fn open_main(&mut self) -> Value {
         let main = self.project.uri("main.src");
         let text = fs::read_to_string(self.project.root().join("main.src")).expect("reads");
 
         self.notify(
             "textDocument/didOpen",
-            Some(did_open_params(&main, "greyscript", &text)),
+            Some(create_did_open_params(&main, "greyscript", &text)),
         );
 
-        self.next(|message| {
+        self.receive_first(|message| {
             message["method"] == "textDocument/publishDiagnostics"
                 && message["params"]["uri"] == main
         })
     }
 
-    /// Sends `workspace/didChangeConfiguration` with the server's `greybel` settings.
+    pub fn send_requests_with_cancellations(&mut self) {
+        let main = self.project.uri("main.src");
+        let mut text = fs::read_to_string(self.project.root().join("main.src")).expect("reads");
+
+        for index in 0..5000 {
+            writeln!(
+                text,
+                "f{index} = function(x)\n\treturn x + {index}\nend function"
+            )
+            .expect("writes to a string");
+        }
+
+        let position =
+            json!({ "textDocument": { "uri": main }, "position": { "line": 1, "character": 6 } });
+        let mut references = position.clone();
+
+        references["context"] = json!({ "includeDeclaration": true });
+        send_all(
+            &mut self.stdin,
+            &[
+                json!({ "jsonrpc": "2.0", "method": "textDocument/didOpen", "params": create_did_open_params(&main, "greyscript", &text) }),
+                json!({ "jsonrpc": "2.0", "id": 10, "method": "textDocument/hover", "params": position }),
+                json!({ "jsonrpc": "2.0", "id": 11, "method": "textDocument/references", "params": references }),
+                json!({ "jsonrpc": "2.0", "method": "$/cancelRequest", "params": { "id": 10 } }),
+                json!({ "jsonrpc": "2.0", "method": "$/cancelRequest", "params": { "id": 11 } }),
+                json!({ "jsonrpc": "2.0", "id": 12, "method": "textDocument/completion", "params": position }),
+            ],
+        );
+    }
+
+    pub fn receive_response(&mut self, id: u32) -> Value {
+        self.receive_first(|message| message["id"] == id)
+    }
+
     pub fn configure(&mut self, settings: Value) {
         self.notify(
             "workspace/didChangeConfiguration",
@@ -210,7 +253,7 @@ impl Session {
         );
     }
 
-    pub fn workspace_symbols(&mut self, query: &str) -> Value {
+    pub fn request_workspace_symbols(&mut self, query: &str) -> Value {
         self.request(2, "workspace/symbol", Some(json!({ "query": query })))
     }
 
@@ -225,37 +268,34 @@ impl Session {
     }
 }
 
-/// Starts a session and completes the `initialize` request and `initialized` notification.
-pub fn initialized_session(binary: &str) -> Session {
+pub fn start_initialized_session(binary: &str) -> Session {
     let mut session = Session::start(binary);
 
     session.initialize();
-    session.initialized();
+    session.notify_initialization();
 
     session
 }
 
-/// Initializes a session and opens `main.src`.
-pub fn session_with_main_open(binary: &str) -> Session {
-    let mut session = initialized_session(binary);
+pub fn start_session_with_open_main(binary: &str) -> Session {
+    let mut session = start_initialized_session(binary);
 
     session.open_main();
 
     session
 }
 
-/// Requests workspace symbols in [`session_with_main_open`], then shuts down the session.
-pub fn shut_down_session(binary: &str) -> Session {
-    let mut session = session_with_main_open(binary);
+pub fn start_session_after_shutdown(binary: &str) -> Session {
+    let mut session = start_session_with_open_main(binary);
 
-    session.workspace_symbols("greet");
+    session.request_workspace_symbols("greet");
     session.shutdown();
 
     session
 }
 
-pub fn codes(published: &Value) -> Vec<&str> {
-    published["params"]["diagnostics"]
+pub fn extract_diagnostic_codes(notification: &Value) -> Vec<&str> {
+    notification["params"]["diagnostics"]
         .as_array()
         .expect("diagnostics")
         .iter()

@@ -1,0 +1,21 @@
+{
+  "name": "greyhack-script-window-page",
+  "version": "0.2.2",
+  "private": true,
+  "description": "The page `greybel execute --gui browser` serves for a program's script window: greyhack-script-window-web mounted on it, the program's ops arriving as server-sent events and the window's events posted back",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vite build && vitest run"
+  },
+  "dependencies": {
+    "@typeport/typecast-binary": "^1.0.1",
+    "greybel-io-web": "workspace:*",
+    "greyhack-script-window-web": "workspace:*"
+  },
+  "devDependencies": {
+    "playwright": "1.64.1"
+  }
+}

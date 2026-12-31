@@ -2,11 +2,10 @@ use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
 use super::is_admin;
 use crate::error::IntrinsicError;
-use crate::game::client::failure::failure_value;
+use crate::game::client::failure::create_failure_value;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::{AdminRateCtfEvent, CtfRating};
 
-/// Rates an event as the current sandbox player and returns both rewards.
 #[native(method)]
 #[expect(
     clippy::cast_precision_loss,
@@ -50,7 +49,7 @@ pub fn rate_ctf_event(
                     vm.heap_mut()
                         .add_list(vec![(participant as f64).into(), (creator as f64).into()]),
                 ),
-                CtfRating::Failure(failure) => failure_value(NAME, &failure)?,
+                CtfRating::Failure(failure) => create_failure_value(NAME, &failure)?,
             })
         },
     ))

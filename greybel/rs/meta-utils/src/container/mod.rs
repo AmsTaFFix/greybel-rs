@@ -65,6 +65,13 @@ impl Container {
     }
 
     #[must_use]
+    pub fn signature_by_class_id(&self, class_id: &str) -> Option<&Signature> {
+        self.signatures
+            .values()
+            .find(|signature| signature.class_id() == Some(class_id))
+    }
+
+    #[must_use]
     pub fn lookup_type(&self, name: &str) -> TypeLookup<'_> {
         if let Some(base) = BaseType::from_name(name) {
             TypeLookup::Base(base)
@@ -105,8 +112,8 @@ impl Container {
     pub fn available_tags(&self) -> Vec<&str> {
         let tags: IndexSet<&str> = self
             .signatures()
-            .flat_map(|signature| signature.definitions().values())
-            .flat_map(|definition| definition.tags().iter().map(String::as_str))
+            .flat_map(Signature::public_definitions)
+            .flat_map(|(_, definition)| definition.tags().iter().map(String::as_str))
             .collect();
 
         tags.into_iter().collect()

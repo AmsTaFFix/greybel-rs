@@ -5,15 +5,15 @@ input_file: greybel-core/tests/fixtures/greyscript/scripts/shorthand.src
 ---
 Chunk[1:1-43:7][
 	IfStatement[1:1-1:29][
-		IfShortcutClause[1:1-1:29][Literal[1:5-1:9][true]
+		IfShorthandClause[1:1-1:29][Literal[1:5-1:9][true]
 			CallExpression[1:16-1:29][Identifier[1:16-1:21][print](Literal[1:22-1:28][true])]
 		]
 	]
 	IfStatement[2:1-2:49][
-		IfShortcutClause[2:1-2:35][Literal[2:5-2:10][false]
+		IfShorthandClause[2:1-2:35][Literal[2:5-2:10][false]
 			CallExpression[2:17-2:30][Identifier[2:17-2:22][print](Literal[2:23-2:29][true])]
 		]
-		ElseShortcutClause[2:36-2:49][
+		ElseShorthandClause[2:36-2:49][
 			CallExpression[2:36-2:49][Identifier[2:36-2:41][print](Literal[2:42-2:48][true])]
 		}]
 	]
@@ -33,10 +33,10 @@ Chunk[1:1-43:7][
 		ElseClause[11:1-14:7][
 			CallExpression[12:2-12:13][Identifier[12:2-12:7][print](Literal[12:8-12:12][true])]
 			IfStatement[13:2-13:50][
-				IfShortcutClause[13:2-13:36][Literal[13:6-13:11][false]
+				IfShorthandClause[13:2-13:36][Literal[13:6-13:11][false]
 					CallExpression[13:18-13:31][Identifier[13:18-13:23][print](Literal[13:24-13:30][true])]
 				]
-				ElseShortcutClause[13:37-13:50][
+				ElseShorthandClause[13:37-13:50][
 					CallExpression[13:37-13:50][Identifier[13:37-13:42][print](Literal[13:43-13:49][true])]
 				}]
 			]

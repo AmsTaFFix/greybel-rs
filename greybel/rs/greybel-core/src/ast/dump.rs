@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use greybel_symbols::literals::NULL;
 
 use super::{AstNode, Atom, AtomTable, NodeId, NodeList, NodeListStorage, NodeStore, TextSpan};
-use crate::position::{ColumnSettings, LineIndex, Span};
+use crate::position::{ColumnSettings, LineIndex};
 
 pub struct DumpContext<'a> {
     location: String,
@@ -35,7 +35,7 @@ impl DumpContext<'_> {
     }
 
     #[must_use]
-    pub fn optional(&self, id: Option<NodeId>) -> String {
+    pub fn optional_child(&self, id: Option<NodeId>) -> String {
         id.map_or_else(|| NULL.to_owned(), |id| self.child(id))
     }
 
@@ -67,32 +67,24 @@ impl DumpContext<'_> {
     }
 }
 
-pub(super) fn render(
-    nodes: &NodeStore,
-    source: &str,
-    lines: &LineIndex,
-    columns: ColumnSettings,
-    id: NodeId,
-) -> String {
-    let node = nodes.get(id);
-    let child = |id: NodeId| render(nodes, source, lines, columns, id);
-    let ctx = DumpContext {
-        location: span_location(lines, columns, node.span),
-        source,
-        atoms: nodes.atoms(),
-        lists: nodes.lists(),
-        child: &child,
-    };
+impl NodeStore {
+    pub(super) fn render(
+        &self,
+        source: &str,
+        lines: &LineIndex,
+        columns: ColumnSettings,
+        id: NodeId,
+    ) -> String {
+        let node = self.get(id);
+        let child = |id: NodeId| self.render(source, lines, columns, id);
+        let ctx = DumpContext {
+            location: lines.format_location(node.span, columns),
+            source,
+            atoms: self.atoms(),
+            lists: self.lists(),
+            child: &child,
+        };
 
-    node.kind.dump(&ctx)
-}
-
-#[must_use]
-pub fn span_location(lines: &LineIndex, columns: ColumnSettings, span: Span) -> String {
-    let range = lines.range(span, columns);
-
-    format!(
-        "{}:{}-{}:{}",
-        range.start.line, range.start.character, range.end.line, range.end.character
-    )
+        node.kind.dump(&ctx)
+    }
 }

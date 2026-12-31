@@ -11,7 +11,7 @@ pub struct Origin {
 #[derive(Debug, Clone, Default)]
 pub struct EmitOutput {
     code: String,
-    starts: Vec<usize>,
+    line_starts: Vec<usize>,
     line_start: usize,
     comments: Vec<String>,
     origins: Vec<Option<Origin>>,
@@ -44,9 +44,9 @@ impl EmitOutput {
         &self.origins
     }
 
-    pub fn eol(&mut self) {
+    pub fn push_eol(&mut self) {
         self.origins.push(self.origin.take());
-        self.starts.push(self.line_start);
+        self.line_starts.push(self.line_start);
         self.code.push('\n');
         self.line_start = self.code.len();
     }
@@ -58,7 +58,7 @@ impl EmitOutput {
 
     #[must_use]
     pub fn line_count(&self) -> usize {
-        self.starts.len()
+        self.line_starts.len()
     }
 
     pub fn append_comment(&mut self, index: usize, comment: impl fmt::Display) {
@@ -94,13 +94,19 @@ impl EmitOutput {
     }
 
     pub fn lines(&self) -> impl Iterator<Item = (&str, &str)> {
-        let ends = self.starts.iter().skip(1).map(|&start| start - 1).chain(
-            std::iter::once(self.line_start.saturating_sub(1)).filter(|_| !self.starts.is_empty()),
-        );
-
-        self.starts
+        let line_ends = self
+            .line_starts
             .iter()
-            .zip(ends)
+            .skip(1)
+            .map(|&start| start - 1)
+            .chain(
+                std::iter::once(self.line_start.saturating_sub(1))
+                    .filter(|_| !self.line_starts.is_empty()),
+            );
+
+        self.line_starts
+            .iter()
+            .zip(line_ends)
             .enumerate()
             .map(|(index, (&start, end))| {
                 let comment = self.comments.get(index).map_or("", String::as_str);

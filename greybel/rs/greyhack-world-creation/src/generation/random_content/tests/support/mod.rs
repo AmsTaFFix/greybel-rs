@@ -19,7 +19,7 @@ pub(super) fn draw(seed: i32, neurobox: bool) -> RandomContent {
     )
 }
 
-pub(super) fn all(neurobox: bool) -> Vec<RandomContent> {
+pub(super) fn draw_all(neurobox: bool) -> Vec<RandomContent> {
     (0..SEEDS).map(|seed| draw(seed, neurobox)).collect()
 }
 

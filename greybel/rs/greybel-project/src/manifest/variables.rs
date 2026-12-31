@@ -1,31 +1,6 @@
 use std::collections::BTreeMap;
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
-/// Values for `#envar`, loaded from `NAME=value` lines in `files` and then `values`; later entries override
-/// earlier entries with the same name.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
-pub struct VariableSettings {
-    /// Project-relative files containing `NAME=value` lines; missing files contribute no values.
-    #[schemars(extend("x-vscode-format" = "commaList"))]
-    pub files: Vec<String>,
-    pub values: BTreeMap<String, String>,
-}
-
-impl VariableSettings {
-    pub const DEFAULT_FILE: &str = ".env";
-}
-
-impl Default for VariableSettings {
-    fn default() -> Self {
-        Self {
-            files: vec![Self::DEFAULT_FILE.to_owned()],
-            values: BTreeMap::new(),
-        }
-    }
-}
+use super::VariableSettings;
 
 impl VariableSettings {
     #[must_use]
@@ -45,7 +20,6 @@ impl VariableSettings {
     }
 }
 
-/// Text with one `NAME=value` assignment per line; blank lines and lines starting with `#` are skipped.
 #[derive(Debug, Clone, Copy)]
 pub struct VariableFile<'t> {
     text: &'t str,

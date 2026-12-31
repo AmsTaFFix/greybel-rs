@@ -1,0 +1,10 @@
+#[cfg(feature = "documents")]
+pub mod documents;
+#[cfg(feature = "file-editor")]
+pub mod files;
+#[cfg(feature = "io")]
+pub mod io;
+#[cfg(feature = "lsp")]
+pub mod lsp;
+#[cfg(feature = "terminal")]
+pub mod terminal;

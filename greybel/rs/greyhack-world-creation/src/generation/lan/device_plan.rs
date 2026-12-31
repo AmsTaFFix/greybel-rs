@@ -2,21 +2,19 @@ use greyhack_behaviour::{DeviceKind, FirewallRule};
 
 use super::ComputerPlan;
 
-/// Planned router, switch, or hub.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DevicePlan {
     pub kind: DeviceKind,
     /// Empty for hubs.
     pub local_ip: String,
     pub parent: Option<usize>,
-    /// BSSID and ESSID for routers with Wi-Fi.
+    /// BSSID and ESSID.
     pub wifi: Option<(String, String)>,
     pub firewall: Vec<FirewallRule>,
     pub computers: Vec<ComputerPlan>,
-    /// Child hubs and switches, followed by routers, referenced by index.
+    /// Child hubs and switches, then routers, referenced by index.
     pub(super) hubs: Vec<usize>,
     pub(super) routers: Vec<usize>,
-    /// Gateway computer address for a hub private subnet (`RouterNet.privateGateway`).
     pub(super) private_gateway: String,
 }
 

@@ -1,5 +1,3 @@
-//! Administrator operations that create or change library files on a computer.
-
 use greyhack_behaviour::{FileData, PermissionSet, path};
 use greyhack_world_core::{ComputerId, NodeDraft, ObjectTableExt as _};
 use greyhack_world_programs::protocol::{
@@ -15,7 +13,7 @@ pub(super) fn register<
     routes.change::<_, _, W, greyhack_world_core::WorldError>(
         async move |ctx: &RouteContext<'_, W>, _call, message: AdminSetLibraryVersion<'static>| {
             let world = &*ctx.modules;
-            let Some(computer) = computer_at(world, &message.public_ip, &message.lan_ip).await?
+            let Some(computer) = find_computer(world, &message.public_ip, &message.lan_ip).await?
             else {
                 return Ok(false);
             };
@@ -33,7 +31,7 @@ pub(super) fn register<
                     _call,
                     message: AdminSetPortLibraryVersion<'static>| {
             let world = &*ctx.modules;
-            let Some(computer) = computer_at(world, &message.public_ip, &message.lan_ip).await?
+            let Some(computer) = find_computer(world, &message.public_ip, &message.lan_ip).await?
             else {
                 return Ok(false);
             };
@@ -66,7 +64,7 @@ pub(super) fn register<
     );
 }
 
-async fn computer_at(
+async fn find_computer(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     public_ip: &str,
     lan_ip: &str,
@@ -75,7 +73,7 @@ async fn computer_at(
         .module::<greyhack_world_core::CoreModule>()
         .networks
         .routers
-        .computer_at(public_ip, lan_ip)
+        .find_computer_at(public_ip, lan_ip)
         .await?)
 }
 
@@ -90,16 +88,16 @@ async fn create_program(
         .module::<greyhack_world_core::CoreModule>()
         .files
         .lookup
-        .folder(computer, path::parent(path), true)
+        .find_folder(computer, path::parent(path), true)
         .await?
     else {
         return Ok(false);
     };
-    let node = NodeDraft::file(
+    let node = NodeDraft::new_file(
         path::file_name(path),
         user,
-        PermissionSet::default_for(false),
-        FileData::script(source),
+        PermissionSet::from_folder_flag(false),
+        FileData::from_script(source),
     );
 
     world

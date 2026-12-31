@@ -1,10 +1,13 @@
+mod beautify;
+mod depth;
 mod emit_output;
 mod greybel;
 mod greyscript;
 mod loader;
 mod name_table;
 mod namespaces;
-mod nesting;
+mod once_load;
 mod path_mapping;
+mod shared_dependencies;
 mod source_map;
 mod support;

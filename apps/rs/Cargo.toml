@@ -1,52 +1,71 @@
-# The applications: what is released for people to run, built from the libraries of the other workspaces, which
-# depend on nothing here (README.md, Layout).
-
 [workspace]
 resolver = "3"
 members = ["greybel-*", "greyhack-*"]
-# Deployed on its own with its own lock file, so its build needs only its folder.
+# Deployed on its own, with its own lock file.
 exclude = ["greybel-editor-service"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.2"
 edition = "2024"
 license = "MIT"
 rust-version = "1.93"
 repository = "https://github.com/ayecue/greybel-rs"
 
 [workspace.dependencies]
-greybel-builder = { path = "../../greybel/rs/greybel-builder" }
+oxc_allocator = "0.155"
+typecast-binary = "1.0.1"
+typecast-core = "1.0.1"
+typecast-json = "1.0.1"
+typedef-core = "1.0.1"
+typedef-schema = "1.0.1"
+greybel-builder = { path = "../../greybel/rs/greybel-builder", default-features = false }
 greybel-core = { path = "../../greybel/rs/greybel-core" }
 greybel-documents = { path = "../../greybel/rs/greybel-documents" }
+greybel-endpoints = { path = "../../greybel/rs/greybel-endpoints" }
 greybel-documents-fs-provider = { path = "../../greybel/rs/greybel-documents-fs-provider" }
 greybel-io = { path = "../../greybel/rs/greybel-io" }
+greybel-io-web = { path = "../../greybel/rs/greybel-io-web", default-features = false }
 greybel-io-terminal = { path = "../../greybel/rs/greybel-io-terminal" }
 greybel-lsp = { path = "../../greybel/rs/greybel-lsp" }
 greybel-mcp = { path = "../../greybel/rs/greybel-mcp" }
+greybel-daemon-client = { path = "../../greybel/rs/greybel-daemon-client" }
+greybel-daemon-server = { path = "../../greybel/rs/greybel-daemon-server", default-features = false }
+greybel-toolchain = { path = "../../greybel/rs/greybel-toolchain" }
+greybel-doctor = { path = "../../greybel/rs/greybel-doctor" }
 greyhack-setup = { path = "../../greybel/rs/greyhack-setup" }
 greybel-project = { path = "../../greybel/rs/greybel-project" }
-greybel-runtime = { path = "../../greybel/rs/greybel-runtime" }
-greybel-runtime-world = { path = "../../greybel/rs/greybel-runtime-world" }
+greybel-runtime = { path = "../../greybel/rs/greybel-runtime", default-features = false }
+greybel-runtime-client = { path = "../../greybel/rs/greybel-runtime-client" }
+greybel-scene-render = { path = "../../greybel/rs/greybel-scene-render" }
+greybel-terminal-extension = { path = "../../greybel/rs/greybel-terminal-extension" }
+greybel-builder-client = { path = "../../greybel/rs/greybel-builder-client" }
 greybel-test-support = { path = "../../greybel/rs/greybel-test-support" }
 greyhack-message-hook-client = { path = "../../greybel/rs/greyhack-message-hook-client" }
+greyhack-script-window = { path = "../../greybel/rs/greyhack-script-window" }
 greyhack-terminal-text = { path = "../../greybel/rs/greyhack-terminal-text" }
+greyhack-terminal-video = { path = "../../greybel/rs/greyhack-terminal-video" }
 greyhack-world = { path = "../../greybel/rs/greyhack-world" }
 greyhack-world-core = { path = "../../greybel/rs/greyhack-world-core" }
-greyhack-world-host = { path = "../../greybel/rs/greyhack-world-host" }
+greyhack-game-watch = { path = "../../greybel/rs/greyhack-game-watch" }
+greyhack-world-host = { path = "../../greybel/rs/greyhack-world-host", default-features = false }
 greyhack-world-operations = { path = "../../greybel/rs/greyhack-world-operations" }
 greyscript-intrinsics = { path = "../../greybel/rs/greyscript-intrinsics" }
 
-# Crates of the other workspaces in the repository.
-scheduler = { path = "../../common/rs/scheduler" }
-duplex-core = { path = "../../duplex/rs/duplex-core" }
-duplex-driver-stdio = { path = "../../duplex/rs/duplex-driver-stdio" }
-duplex-test-support = { path = "../../duplex/rs/duplex-test-support" }
+duplex-scheduler = "1.0.1"
+duplex-core = "1.0.1"
+duplex-client = "1.0.1"
+duplex-transport = "1.0.1"
+duplex-channel = "1.0.1"
+duplex-client-driver-stream = "1.0.1"
+duplex-provider-driver-stream = "1.0.1"
 greyhack-world-assets = { path = "../../assets/rs/greyhack-world-assets" }
 
+base64 = "0.22"
 clap = { version = "4.6", features = ["derive", "env"] }
+rmcp = { version = "3.11", default-features = false, features = ["client"] }
 crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
 flate2 = "1"
-self-replace = "1"
+getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -55,14 +74,12 @@ thiserror = "2"
 tokio = "1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
-# Keep local line tables, omitting other debug info and all dependency debug info.
 [profile.dev]
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
 
-# Binaries choose their own panic behavior.
 [profile.release]
 lto = "fat"
 codegen-units = 1

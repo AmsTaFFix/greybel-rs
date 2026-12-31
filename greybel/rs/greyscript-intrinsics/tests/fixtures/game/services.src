@@ -1,6 +1,6 @@
 // A service runs as a process that binds a port; start/stop and launch.
 // Service control needs root, so take a root session on our own computer.
-get_greybel_util().sudo
+__get_internal_greybel().sudo
 shell = get_shell
 computer = shell.host_computer
 print computer.get_ports.len

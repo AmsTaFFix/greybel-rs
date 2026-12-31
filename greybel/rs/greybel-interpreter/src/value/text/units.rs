@@ -43,6 +43,6 @@ impl EncodedText {
             Self::Chars(chars) => *chars.get(index)?,
         };
 
-        Some(Text::of_char(c))
+        Some(Text::from_char(c))
     }
 }

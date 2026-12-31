@@ -22,44 +22,44 @@ public class Panel
         count = number;
     }
 
-    public void SendsAPidOfAWindowFromAField() => Sink.Send(chatPID);
+    public void SendWindowPidField() => Sink.Send(chatPID);
 
-    public void SendsANumberFromAField() => Sink.Send(count);
+    public void SendNumberField() => Sink.Send(count);
 }
 
 public class Finder : Ventana
 {
     private Chat chat = new Chat();
 
-    public void SendsItsOwnPid() => Sink.Send(GetPID());
+    public void SendOwnPid() => Sink.Send(GetPID());
 
-    public void SendsItsOwnPidField() => Sink.Send(PID);
+    public void SendOwnPidField() => Sink.Send(PID);
 
-    public void SendsItsOwnPidThroughALocal()
+    public void SendOwnPidLocal()
     {
         int pid = GetPID();
         Sink.Send(pid);
     }
 
-    public void SendsAnotherWindowPid() => Sink.Send(chat.GetPID());
+    public void SendOtherWindowPid() => Sink.Send(chat.GetPID());
 
-    public void SendsANumber() => Sink.Send(3);
+    public void SendNumber() => Sink.Send(3);
 
-    public void Opens()
+    public void CallSenders()
     {
-        SendsAPassedPid(GetPID());
-        SendsAPassedPid(chat.GetPID());
-        SendsAPassedNumber(GetPID());
-        SendsAPassedNumber(7);
-        Sink.Register(SendsADelegatesPid);
-        SendsADelegatesPid(GetPID());
+        SendPidParameter(GetPID());
+        SendPidParameter(chat.GetPID());
+        SendNumberParameter(GetPID());
+        SendNumberParameter(7);
+        Sink.Register(SendCallbackPid);
+        SendCallbackPid(GetPID());
     }
 
-    private void SendsAPassedPid(int pid) => Sink.Send(pid);
+    private void SendPidParameter(int pid) => Sink.Send(pid);
 
-    private void SendsAPassedNumber(int pid) => Sink.Send(pid);
+    private void SendNumberParameter(int pid) => Sink.Send(pid);
 
-    private void SendsADelegatesPid(int pid) => Sink.Send(pid);
+    private void SendCallbackPid(int pid) => Sink.Send(pid);
 }
 
 public static class Sink

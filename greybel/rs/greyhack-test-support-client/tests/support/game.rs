@@ -1,17 +1,13 @@
-//! Game test-support client and player-network fixture setup.
-
-use greybel_test_support::game::Game;
+use greybel_test_support::game::headless::Game;
 use greyhack_test_support_client::protocol::test_support::{
     FixtureNetworkReply, FixtureService, FixtureTarget, FixtureTargetReply, LanNodeKind,
     NetworkSnapshot,
 };
 use greyhack_test_support_client::{TestClient, TestClientOptions};
 
-/// The kind of network [`setup_player`] generates and joins (`ServerMap.TipoRed`); its main router forwards SSH.
 pub const DEFAULT_NETWORK_KIND: &str = "Supermercados";
 
-/// Connects a `TestClient` to the game's test-support port.
-pub async fn test_client(game: &Game) -> TestClient {
+pub async fn connect_test_client(game: &Game) -> TestClient {
     TestClient::connect(TestClientOptions {
         request_timeout: std::time::Duration::from_secs(120),
         ..TestClientOptions::with_port(game.test_port())
@@ -20,22 +16,15 @@ pub async fn test_client(game: &Game) -> TestClient {
     .expect("the test-support protocol connects")
 }
 
-/// Creates the player fixture, connects it over Wi-Fi to a network generated for the test, stops the game clock and
-/// returns its user.
-///
-/// The clock runs at 14 game seconds per second, so between reading the game's state and running a script in it, NPCs
-/// could log in or out, which decides active users, phones and administrators. Stopped, both worlds run the script at
-/// the moment the copy was read; a test that needs time to pass moves the clock itself. The next player setup starts
-/// it again.
+/// Freezes the game clock so NPC logins cannot change active users between the snapshot and the script run.
 pub async fn setup_player(client: &TestClient) -> String {
-    let ready = client
+    let player_reply = client
         .setup_player()
         .await
         .expect("the player fixture is created");
 
-    // A network generated for this test alone: within a run each copy of the game serves many tests, and the files,
-    // passwords, services and libraries a test's scripts change on a network stay there for the tests after it.
-    let network = ssh_network(client).await;
+    // Use a fresh network because reused game sessions retain changes made by earlier tests.
+    let network = create_ssh_network(client).await;
 
     join_network(client, &network.public_ip).await;
     client
@@ -43,21 +32,18 @@ pub async fn setup_player(client: &TestClient) -> String {
         .await
         .expect("the game clock is stopped");
 
-    ready.user.clone()
+    player_reply.user.clone()
 }
 
-/// Creates a fresh supermarket with a named, publicly forwarded SSH computer.
-pub async fn ssh_network(client: &TestClient) -> FixtureNetworkReply {
-    ssh_network_of_kind(client, DEFAULT_NETWORK_KIND).await
+pub async fn create_ssh_network(client: &TestClient) -> FixtureNetworkReply {
+    create_ssh_network_with_kind(client, DEFAULT_NETWORK_KIND).await
 }
 
-/// Creates a fresh network of `kind` with a named, publicly forwarded SSH computer.
-pub async fn ssh_network_of_kind(client: &TestClient, kind: &str) -> FixtureNetworkReply {
-    service_network(client, kind, "ssh", 10_022, 10_022).await
+pub async fn create_ssh_network_with_kind(client: &TestClient, kind: &str) -> FixtureNetworkReply {
+    create_service_network(client, kind, "ssh", 10_022, 10_022).await
 }
 
-/// Creates a fresh network with a named public service computer.
-pub async fn service_network(
+pub async fn create_service_network(
     client: &TestClient,
     kind: &str,
     service: &str,
@@ -87,8 +73,31 @@ pub async fn service_network(
         .expect("the service fixture is created")
 }
 
-/// Creates a fresh public SSH target whose library is the world's first generated libssh version.
-pub async fn old_ssh_network(client: &TestClient) -> FixtureNetworkReply {
+pub async fn create_two_computer_network(client: &TestClient) -> FixtureNetworkReply {
+    let targets = [("first", 10_022), ("second", 10_023)]
+        .into_iter()
+        .map(|(name, port)| FixtureTarget {
+            name: name.to_owned(),
+            device: "COMPUTER".to_owned(),
+            location: "main".to_owned(),
+            root_password: String::new(),
+            library_state: String::new(),
+            services: vec![FixtureService {
+                service: "ssh".to_owned(),
+                internal_port: port,
+                public_port: Some(port),
+                oldest_library: false,
+            }],
+        })
+        .collect();
+
+    client
+        .create_fixture_network(DEFAULT_NETWORK_KIND, "flat", false, targets)
+        .await
+        .expect("the network with two computers is created")
+}
+
+pub async fn create_old_ssh_network(client: &TestClient) -> FixtureNetworkReply {
     client
         .create_fixture_network(
             DEFAULT_NETWORK_KIND,
@@ -112,16 +121,14 @@ pub async fn old_ssh_network(client: &TestClient) -> FixtureNetworkReply {
         .expect("the old SSH fixture is created")
 }
 
-/// Creates a fresh supermarket whose main router has the world's first generated kernel.
-pub async fn router_update_network(client: &TestClient) -> FixtureNetworkReply {
+pub async fn create_router_update_network(client: &TestClient) -> FixtureNetworkReply {
     client
         .create_fixture_network(DEFAULT_NETWORK_KIND, "flat", true, Vec::new())
         .await
         .expect("the router update fixture is created")
 }
 
-/// Creates one public computer running both SSH and FTP.
-pub async fn dual_service_network(client: &TestClient) -> FixtureNetworkReply {
+pub async fn create_dual_service_network(client: &TestClient) -> FixtureNetworkReply {
     client
         .create_fixture_network(
             DEFAULT_NETWORK_KIND,
@@ -153,28 +160,55 @@ pub async fn dual_service_network(client: &TestClient) -> FixtureNetworkReply {
         .expect("the dual-service fixture is created")
 }
 
-/// Creates a fresh MailServices network with a publicly forwarded SMTP computer.
-pub async fn smtp_network(client: &TestClient) -> FixtureNetworkReply {
-    service_network(client, "MailServices", "smtp", 10_025, 10_025).await
+pub async fn create_ssh_smtp_network(client: &TestClient) -> FixtureNetworkReply {
+    client
+        .create_fixture_network(
+            DEFAULT_NETWORK_KIND,
+            "flat",
+            false,
+            vec![FixtureTarget {
+                name: "mail".to_owned(),
+                device: "COMPUTER".to_owned(),
+                location: "main".to_owned(),
+                root_password: String::new(),
+                library_state: String::new(),
+                services: vec![
+                    FixtureService {
+                        service: "ssh".to_owned(),
+                        internal_port: 10_022,
+                        public_port: Some(10_022),
+                        oldest_library: false,
+                    },
+                    FixtureService {
+                        service: "smtp".to_owned(),
+                        internal_port: 10_025,
+                        public_port: Some(10_025),
+                        oldest_library: false,
+                    },
+                ],
+            }],
+        )
+        .await
+        .expect("the ssh and smtp fixture is created")
 }
 
-/// Creates a fresh supermarket with an SMTP computer on public port 25.
-pub async fn public_smtp_network(client: &TestClient) -> FixtureNetworkReply {
-    service_network(client, DEFAULT_NETWORK_KIND, "smtp", 25, 25).await
+pub async fn create_smtp_network(client: &TestClient) -> FixtureNetworkReply {
+    create_service_network(client, "MailServices", "smtp", 10_025, 10_025).await
 }
 
-/// Creates a fresh supermarket with a publicly forwarded FTP computer.
-pub async fn ftp_network(client: &TestClient) -> FixtureNetworkReply {
-    service_network(client, DEFAULT_NETWORK_KIND, "ftp", 10_021, 10_021).await
+pub async fn create_public_smtp_network(client: &TestClient) -> FixtureNetworkReply {
+    create_service_network(client, DEFAULT_NETWORK_KIND, "smtp", 25, 25).await
 }
 
-/// Creates a fresh supermarket with public SSH and a child router, optionally with a switch too.
-pub async fn router_ssh_network(client: &TestClient, switch: bool) -> FixtureNetworkReply {
-    router_ssh_network_of_kind(client, DEFAULT_NETWORK_KIND, switch).await
+pub async fn create_ftp_network(client: &TestClient) -> FixtureNetworkReply {
+    create_service_network(client, DEFAULT_NETWORK_KIND, "ftp", 10_021, 10_021).await
 }
 
-/// [`router_ssh_network`] on the selected network kind.
-pub async fn router_ssh_network_of_kind(
+pub async fn create_router_ssh_network(client: &TestClient, switch: bool) -> FixtureNetworkReply {
+    create_router_ssh_network_with_kind(client, DEFAULT_NETWORK_KIND, switch).await
+}
+
+pub async fn create_router_ssh_network_with_kind(
     client: &TestClient,
     kind: &str,
     switch: bool,
@@ -202,8 +236,7 @@ pub async fn router_ssh_network_of_kind(
         .expect("the router fixture is created")
 }
 
-/// Creates a fresh supermarket with an SSH computer behind its guaranteed Wi-Fi child router.
-pub async fn routed_ssh_network(client: &TestClient) -> FixtureNetworkReply {
+pub async fn create_routed_ssh_network(client: &TestClient) -> FixtureNetworkReply {
     client
         .create_fixture_network(
             DEFAULT_NETWORK_KIND,
@@ -227,8 +260,7 @@ pub async fn routed_ssh_network(client: &TestClient) -> FixtureNetworkReply {
         .expect("the routed SSH fixture is created")
 }
 
-/// Creates a fresh supermarket with a smartphone running SSH.
-pub async fn smartphone_network(client: &TestClient) -> FixtureNetworkReply {
+pub async fn create_smartphone_network(client: &TestClient) -> FixtureNetworkReply {
     client
         .create_fixture_network(
             DEFAULT_NETWORK_KIND,
@@ -252,8 +284,7 @@ pub async fn smartphone_network(client: &TestClient) -> FixtureNetworkReply {
         .expect("the smartphone fixture is created")
 }
 
-/// Creates a fresh FastFood network with a reachable smart-appliance fridge.
-pub async fn fridge_network(client: &TestClient) -> FixtureNetworkReply {
+pub async fn create_fridge_network(client: &TestClient) -> FixtureNetworkReply {
     client
         .create_fixture_network(
             "FastFood",
@@ -277,8 +308,7 @@ pub async fn fridge_network(client: &TestClient) -> FixtureNetworkReply {
         .expect("the fridge fixture is created")
 }
 
-/// Creates a fridge on an adminless RentServer network so an overflow is not intercepted.
-pub async fn adminless_fridge_network(client: &TestClient) -> FixtureNetworkReply {
+pub async fn create_adminless_fridge_network(client: &TestClient) -> FixtureNetworkReply {
     client
         .create_fixture_network(
             "RentServer",
@@ -302,16 +332,14 @@ pub async fn adminless_fridge_network(client: &TestClient) -> FixtureNetworkRepl
         .expect("the adminless fridge fixture is created")
 }
 
-/// Creates a fresh network of `kind` without extra targets; its generated content remains intact.
-pub async fn empty_network(client: &TestClient, kind: &str) -> FixtureNetworkReply {
+pub async fn create_empty_network(client: &TestClient, kind: &str) -> FixtureNetworkReply {
     client
         .create_fixture_network(kind, "flat", false, Vec::new())
         .await
         .expect("the empty fixture is created")
 }
 
-/// Creates a fresh Comisaria with its criminals service and a public SSH workstation.
-pub async fn police_workstation(client: &TestClient) -> FixtureNetworkReply {
+pub async fn create_police_workstation(client: &TestClient) -> FixtureNetworkReply {
     client
         .create_fixture_network(
             "Comisaria",
@@ -350,8 +378,7 @@ pub async fn police_workstation(client: &TestClient) -> FixtureNetworkReply {
         .expect("the police workstation fixture is created")
 }
 
-/// Creates a fresh HackShop with HTTP and its generated repository on one target.
-pub async fn hackshop_repository(client: &TestClient) -> FixtureNetworkReply {
+pub async fn create_hackshop_repository(client: &TestClient) -> FixtureNetworkReply {
     client
         .create_fixture_network(
             "HackShop",
@@ -383,8 +410,7 @@ pub async fn hackshop_repository(client: &TestClient) -> FixtureNetworkReply {
         .expect("the HackShop repository fixture is created")
 }
 
-/// Creates a fresh enabled MailServices network with SMTP and `npc_computers` extra NPC workstations.
-pub async fn mail_network(client: &TestClient, npc_computers: usize) -> FixtureNetworkReply {
+pub async fn create_mail_network(client: &TestClient, npc_computers: usize) -> FixtureNetworkReply {
     let mut targets = vec![FixtureTarget {
         name: "smtp".to_owned(),
         device: "COMPUTER".to_owned(),
@@ -414,8 +440,10 @@ pub async fn mail_network(client: &TestClient, npc_computers: usize) -> FixtureN
         .expect("the mail fixture is created")
 }
 
-/// Returns a named target from a fixture reply.
-pub fn fixture_target<'a>(network: &'a FixtureNetworkReply, name: &str) -> &'a FixtureTargetReply {
+pub fn find_fixture_target<'a>(
+    network: &'a FixtureNetworkReply,
+    name: &str,
+) -> &'a FixtureTargetReply {
     network
         .targets
         .iter()
@@ -423,25 +451,22 @@ pub fn fixture_target<'a>(network: &'a FixtureNetworkReply, name: &str) -> &'a F
         .unwrap_or_else(|| panic!("the fixture has target {name}"))
 }
 
-/// Joins a created fixture and reads its complete server-side state.
 pub async fn join_fixture(client: &TestClient, network: &FixtureNetworkReply) -> NetworkSnapshot {
     join_network(client, &network.public_ip).await;
 
     client.network_state().await.expect("the fixture is read")
 }
 
-/// Connects the player's computer to the network at `public_ip` over Wi-Fi.
 pub async fn join_network(client: &TestClient, public_ip: &str) {
     let connection = client
         .connect_network(public_ip)
         .await
         .expect("the player connects over Wi-Fi");
 
-    assert!(connection.connected, "{}", connection.error);
+    assert!(connection.is_connected, "{}", connection.error);
 }
 
-/// The game JSON content of the main router's `kernel_router.so`, as the game has it now.
-pub async fn kernel_content(client: &TestClient) -> String {
+pub async fn read_kernel_content(client: &TestClient) -> String {
     let network = client.network_state().await.expect("the network is read");
 
     network
@@ -456,9 +481,7 @@ pub async fn kernel_content(client: &TestClient) -> String {
         .expect("the main router is in the network")
 }
 
-/// The routers and switches between the computer at `local_ip` and the main router of `network`, without either
-/// (`NetworkLan.ReversePing` without hubs).
-pub fn devices_above(network: &NetworkSnapshot, local_ip: &str) -> Vec<String> {
+pub fn find_devices_above(network: &NetworkSnapshot, local_ip: &str) -> Vec<String> {
     let mut index = network
         .nodes
         .iter()

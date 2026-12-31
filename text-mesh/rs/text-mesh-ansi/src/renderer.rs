@@ -52,7 +52,7 @@ impl<'a> AnsiRenderer<'a> {
     }
 
     #[must_use]
-    pub const fn laid_out(self, layout: TextLayout<'a>, columns: usize) -> Self {
+    pub const fn with_layout(self, layout: TextLayout<'a>, columns: usize) -> Self {
         Self {
             layout: Some((layout, columns)),
             ..self
@@ -117,11 +117,11 @@ impl<'a> AnsiRenderer<'a> {
                         continue;
                     }
 
-                    let decorated = style.highlight.is_some()
+                    let has_decoration = style.highlight.is_some()
                         || style.underline.is_some()
                         || style.strikethrough.is_some();
 
-                    if !element.visible && !decorated {
+                    if !element.visible && !has_decoration {
                         continue;
                     }
 
@@ -170,7 +170,7 @@ impl<'a> AnsiRenderer<'a> {
 
         let mut out = String::new();
 
-        grid.write(self.blank(), &mut out);
+        grid.write(self.blank_sgr(), &mut out);
 
         out
     }
@@ -179,8 +179,8 @@ impl<'a> AnsiRenderer<'a> {
     fn render_runs(&self, text: &Text) -> String {
         let cell_width = self.cells.advance * self.component.size;
         let row_height = self.cells.line_height * self.component.size;
-        let column = |x: f32| (x / cell_width).round().max(0.0) as usize;
-        let row_of =
+        let calculate_column = |x: f32| (x / cell_width).round().max(0.0) as usize;
+        let calculate_row =
             |line: i32, style: &Style| line + (-style.vertical_offset / row_height).round() as i32;
         let mut grid = Grid::default();
         let mut x = 0.0_f32;
@@ -192,7 +192,7 @@ impl<'a> AnsiRenderer<'a> {
             match run {
                 Run::Text { text, style } => {
                     let sgr = self.sgr(style);
-                    let row = row_of(line, style);
+                    let row = calculate_row(line, style);
 
                     lowest = lowest.max(row);
 
@@ -212,12 +212,12 @@ impl<'a> AnsiRenderer<'a> {
                             || style.underline.is_some()
                             || style.strikethrough.is_some();
 
-                        grid.put(row, column(x), Cell { character, sgr }, draws);
+                        grid.put(row, calculate_column(x), Cell { character, sgr }, draws);
                         x += advance;
                     }
                 }
                 Run::Sprite { color, style, .. } => {
-                    let row = row_of(line, style);
+                    let row = calculate_row(line, style);
 
                     lowest = lowest.max(row);
 
@@ -230,7 +230,7 @@ impl<'a> AnsiRenderer<'a> {
                         sgr: self.sgr(&style),
                     };
 
-                    grid.put(row, column(x), cell, true);
+                    grid.put(row, calculate_column(x), cell, true);
                 }
                 Run::Position {
                     x: Length::Pixels(position),
@@ -251,7 +251,7 @@ impl<'a> AnsiRenderer<'a> {
 
         let mut out = String::new();
 
-        grid.write(self.blank(), &mut out);
+        grid.write(self.blank_sgr(), &mut out);
 
         out
     }
@@ -265,8 +265,8 @@ impl<'a> AnsiRenderer<'a> {
         )
     }
 
-    fn blank(&self) -> Sgr {
-        Sgr::blank(
+    fn blank_sgr(&self) -> Sgr {
+        Sgr::new_blank(
             self.component.color,
             self.background,
             self.paints_background,

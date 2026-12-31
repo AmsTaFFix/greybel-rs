@@ -1,10 +1,9 @@
 use greyhack_world::{PlayerOptions, ScheduledRoutine, World};
 use greyhack_world_core::CoinId;
 
-use crate::support::subwallet;
+use crate::support::create_subwallet;
 
-/// A world with Ether sub-wallets "alice" and "bob", whose mining cycle is an hour.
-pub async fn mining_world() -> (World, CoinId) {
+pub async fn create_mining_world() -> (World, CoinId) {
     let world = World::new(&PlayerOptions::default())
         .await
         .expect("the world generates");
@@ -27,7 +26,7 @@ pub async fn mining_world() -> (World, CoinId) {
             .await
             .expect("the wallet is added");
 
-        let mut account = subwallet(coin, user, 0.0);
+        let mut account = create_subwallet(coin, user, 0.0);
 
         account.password_hash = greyhack_behaviour::hash_password("");
         world
@@ -51,8 +50,7 @@ pub async fn mining_world() -> (World, CoinId) {
     (world, coin)
 }
 
-/// The scheduled routines but the periodic check for library versions, which every world has.
-pub async fn scheduled_work(world: &World) -> Vec<ScheduledRoutine> {
+pub async fn scheduled_routines(world: &World) -> Vec<ScheduledRoutine> {
     world
         .modules
         .routines

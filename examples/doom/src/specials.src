@@ -1,0 +1,361 @@
+// What lines and sectors do: doors, lifts and floors that move when the
+// player uses or crosses a line with a special, switches that change their
+// picture, the exit, and sectors that blink, hurt or hide a secret.
+
+#include_once "lib/math.src"
+#include type "interfaces.src"
+
+const DOOR_WAIT = 150
+const LIFT_WAIT = 105
+const SWITCH_TICS = 35
+
+// Doom's line specials that this game knows, by number: how the player
+// triggers them ("use" a door from either side of it, "switch" when used,
+// "walk" when crossed), whether they work again, what they do, the speed in
+// units per tic, and the key a door needs (0 blue, 1 yellow, 2 red).
+const LINE_SPECIALS = {
+	1: {"trigger": "use", "repeats": 1, "action": "door", "speed": 2},
+	26: {"trigger": "use", "repeats": 1, "action": "door", "speed": 2, "key": 0},
+	27: {"trigger": "use", "repeats": 1, "action": "door", "speed": 2, "key": 1},
+	28: {"trigger": "use", "repeats": 1, "action": "door", "speed": 2, "key": 2},
+	117: {"trigger": "use", "repeats": 1, "action": "door", "speed": 8},
+	31: {"trigger": "use", "repeats": 0, "action": "open", "speed": 2},
+	32: {"trigger": "use", "repeats": 0, "action": "open", "speed": 2, "key": 0},
+	33: {"trigger": "use", "repeats": 0, "action": "open", "speed": 2, "key": 2},
+	34: {"trigger": "use", "repeats": 0, "action": "open", "speed": 2, "key": 1},
+	2: {"trigger": "walk", "repeats": 0, "action": "open", "speed": 2},
+	4: {"trigger": "walk", "repeats": 0, "action": "door", "speed": 2},
+	86: {"trigger": "walk", "repeats": 1, "action": "open", "speed": 2},
+	29: {"trigger": "switch", "repeats": 0, "action": "door", "speed": 2},
+	63: {"trigger": "switch", "repeats": 1, "action": "door", "speed": 2},
+	103: {"trigger": "switch", "repeats": 0, "action": "open", "speed": 2},
+	61: {"trigger": "switch", "repeats": 1, "action": "open", "speed": 2},
+	23: {"trigger": "switch", "repeats": 0, "action": "lower", "speed": 1},
+	60: {"trigger": "switch", "repeats": 1, "action": "lower", "speed": 1},
+	38: {"trigger": "walk", "repeats": 0, "action": "lower", "speed": 1},
+	82: {"trigger": "walk", "repeats": 1, "action": "lower", "speed": 1},
+	21: {"trigger": "switch", "repeats": 0, "action": "lift", "speed": 4},
+	62: {"trigger": "switch", "repeats": 1, "action": "lift", "speed": 4},
+	10: {"trigger": "walk", "repeats": 0, "action": "lift", "speed": 4},
+	88: {"trigger": "walk", "repeats": 1, "action": "lift", "speed": 4},
+	11: {"trigger": "switch", "repeats": 0, "action": "exit"},
+	51: {"trigger": "switch", "repeats": 0, "action": "exit"},
+	52: {"trigger": "walk", "repeats": 0, "action": "exit"},
+	124: {"trigger": "walk", "repeats": 0, "action": "exit"}}
+
+const KEY_NAMES = ["blue", "yellow", "red"]
+
+// The trigger of a line's special, or null when the game doesn't know it.
+export trigger_of = function(line: Line): string|null
+	if not LINE_SPECIALS.hasIndex(line.special) then return null
+	return LINE_SPECIALS[line.special].trigger
+end function
+
+// Runs the special of `line`, used or crossed by `actor`. Monsters only
+// open unlocked, untagged doors. Returns whether something happened.
+export activate = function(game: World, line: Line, actor: map): number
+	special = LINE_SPECIALS[line.special]
+	is_player = actor == game.player
+	if not is_player and (special.action != "door" or special.hasIndex("key") or line.tag != 0) then return false
+	if special.hasIndex("key") and is_player and actor.keys[special.key] == "" then
+		game.player.show_message("You need a " + KEY_NAMES[special.key] + " key to open this door.")
+		return false
+	end if
+	if special.action == "exit" then
+		game.is_finished = 1
+		is_activated = true
+	else if special.trigger == "use" then
+		is_activated = use_door(game, line.back_sector, special)
+	else
+		is_activated = false
+		for sector in game.map.tagged_sectors(line.tag)
+			if start_mover(game, sector, special) then is_activated = true
+		end for
+	end if
+	if is_activated and special.trigger == "switch" then flip_switch(game, line, special.repeats)
+	if is_activated and not special.repeats then line.special = 0
+	return is_activated
+end function
+
+// A door used from either side: it opens, or a door that waits open closes.
+use_door = function(game: World, sector: Sector|null, special: map): number
+	if sector == null then return false
+	if sector.mover != null then
+		mover = sector.mover
+		if mover isa Door and special.action == "door" then mover.toggle
+		return true
+	end if
+	return start_mover(game, sector, special)
+end function
+
+start_mover = function(game: World, sector: Sector, special: map): number
+	if sector.mover != null then return false
+	if special.action == "door" or special.action == "open" then
+		Door.create(game, sector, special.speed, special.action == "door")
+	else if special.action == "lift" then
+		Lift.create(game, sector, special.speed)
+	else if special.action == "lower" then
+		Floor.create(game, sector, special.speed, lowest_floor_around(sector))
+	end if
+	return true
+end function
+
+// A switch shows its other picture (SW1 and SW2 textures); a switch that
+// works again changes back after a second.
+flip_switch = function(game: World, line: Line, repeats: number)
+	side = line.front
+	for part in ["upper", "middle", "lower"]
+		name = side[part]
+		if name.indexOf("SW1") == 0 then
+			side[part] = "SW2" + name[3:]
+		else if name.indexOf("SW2") == 0 then
+			side[part] = "SW1" + name[3:]
+		else
+			continue
+		end if
+		game.line_changes[line.index] = line
+		if repeats then game.switches.push({"line": line, "part": part, "name": name, "tics": SWITCH_TICS})
+	end for
+end function
+
+// Changes the switches back whose time ran out.
+export update_switches = function(game: World)
+	active_switches = []
+	for switch in game.switches
+		switch.tics -= 1
+		if switch.tics > 0 then
+			active_switches.push(switch)
+			continue
+		end if
+		switch.line.front[switch.part] = switch.name
+		game.line_changes[switch.line.index] = switch.line
+	end for
+	game.switches = active_switches
+end function
+
+lowest_floor_around = function(sector: Sector): number
+	lowest = sector.floor
+	for other in sector.neighbours
+		lowest = min(lowest, other.floor)
+	end for
+	return lowest
+end function
+
+lowest_ceiling_around = function(sector: Sector): number
+	lowest = 1e9
+	for other in sector.neighbours
+		lowest = min(lowest, other.ceiling)
+	end for
+	if lowest == 1e9 then return sector.ceiling
+	return lowest
+end function
+
+// A sector whose floor or ceiling moves; it registers with the game, which
+// calls `tic` until it returns false.
+class Mover
+	constructor(game: World, sector: Sector, speed: number)
+		self.game = game
+		self.sector = sector
+		self.speed = speed
+		sector.mover = self
+		game.movers.push(self)
+		return self
+	end function
+
+	// Moves a plane, "floor" or "ceiling", toward `target`; returns
+	// "moved", "arrived", or "blocked" when an actor is in the way.
+	move_plane(plane: string, target: number): string
+		sector = self.sector
+		old = sector[plane]
+		if old < target then
+			sector[plane] = min(target, old + self.speed)
+		else
+			sector[plane] = max(target, old - self.speed)
+		end if
+		if not self.game.sector_moved(sector) then
+			sector[plane] = old
+			self.game.sector_moved(sector)
+			return "blocked"
+		end if
+		if sector[plane] == target then return "arrived"
+		return "moved"
+	end function
+
+	finish()
+		self.sector.mover = null
+	end function
+end class
+
+// A door opens its ceiling to 4 units below the lowest ceiling around it;
+// one that closes again waits open for DOOR_WAIT tics first.
+class Door extends Mover
+	constructor(game: World, sector: Sector, speed: number, closes: number)
+		super.constructor(game, sector, speed)
+		self.closes = closes
+		self.top = lowest_ceiling_around(sector) - 4
+		self.direction = 1
+		self.wait = 0
+	end function
+
+	toggle()
+		if self.direction == 1 then return
+		self.direction = -self.direction
+		if self.direction == 0 then self.direction = -1
+	end function
+
+	tic(): number
+		if self.direction == 1 then
+			if self.move_plane("ceiling", self.top) == "arrived" then
+				if not self.closes then return false
+				self.direction = 0
+				self.wait = DOOR_WAIT
+			end if
+		else if self.direction == 0 then
+			self.wait -= 1
+			if self.wait <= 0 then self.direction = -1
+		else
+			result = self.move_plane("ceiling", self.sector.floor)
+			if result == "blocked" then self.direction = 1
+			if result == "arrived" then return false
+		end if
+		return true
+	end function
+end class
+
+// A lift lowers to the lowest floor around it, waits LIFT_WAIT tics and
+// rises back; it lowers again when something stands in its way.
+class Lift extends Mover
+	constructor(game: World, sector: Sector, speed: number)
+		super.constructor(game, sector, speed)
+		self.home = sector.floor
+		self.bottom = lowest_floor_around(sector)
+		self.direction = -1
+		self.wait = 0
+	end function
+
+	tic(): number
+		if self.direction == -1 then
+			if self.move_plane("floor", self.bottom) == "arrived" then
+				self.direction = 0
+				self.wait = LIFT_WAIT
+			end if
+		else if self.direction == 0 then
+			self.wait -= 1
+			if self.wait <= 0 then self.direction = 1
+		else
+			result = self.move_plane("floor", self.home)
+			if result == "blocked" then self.direction = -1
+			if result == "arrived" then return false
+		end if
+		return true
+	end function
+end class
+
+class Floor extends Mover
+	constructor(game: World, sector: Sector, speed: number, target: number)
+		super.constructor(game, sector, speed)
+		self.target = target
+	end function
+
+	tic(): number
+		return self.move_plane("floor", self.target) != "arrived"
+	end function
+end class
+
+// Sector lights that change by themselves, between the sector's light and
+// the darkest light around it.
+class LightEffect
+	constructor(game: World, sector: Sector)
+		self.game = game
+		self.sector = sector
+		self.bright = sector.light
+		self.dark = sector.light
+		for other in sector.neighbours
+			self.dark = min(self.dark, other.light)
+		end for
+		if self.dark == self.bright then self.dark = 0
+		self.tics = 1
+		return self
+	end function
+
+	set_light(level: number)
+		if self.sector.light == level then return
+		self.sector.light = level
+		self.game.light_changes[self.sector.index] = self.sector
+	end function
+end class
+
+// Dark for a moment at random times.
+class RandomBlink extends LightEffect
+	tic()
+		self.tics -= 1
+		if self.tics > 0 then return
+		if self.sector.light == self.bright then
+			self.set_light(self.dark)
+			self.tics = random_byte % 8 + 1
+		else
+			self.set_light(self.bright)
+			self.tics = random_byte % 64 + 1
+		end if
+	end function
+end class
+
+// Bright for 5 tics, then dark for `dark_tics`; synchronised strobes start
+// together, others at a random tic.
+class Strobe extends LightEffect
+	constructor(game: World, sector: Sector, dark_tics: number, is_synchronised: number)
+		super.constructor(game, sector)
+		self.dark_tics = dark_tics
+		if is_synchronised then self.tics = 1 else self.tics = random_byte % 8 + 1
+	end function
+
+	tic()
+		self.tics -= 1
+		if self.tics > 0 then return
+		if self.sector.light == self.bright then
+			self.set_light(self.dark)
+			self.tics = self.dark_tics
+		else
+			self.set_light(self.bright)
+			self.tics = 5
+		end if
+	end function
+end class
+
+// Fades down to the darkest light around and back, 8 levels a tic.
+class Glow extends LightEffect
+	constructor(game: World, sector: Sector)
+		super.constructor(game, sector)
+		self.step = -8
+	end function
+
+	tic()
+		level = self.sector.light + self.step
+		if level <= self.dark or level >= self.bright then
+			self.step = -self.step
+			level = clamp(level, self.dark, self.bright)
+		end if
+		self.set_light(level)
+	end function
+end class
+
+// The light effect of a sector's special, or null.
+export light_effect = function(game: World, sector: Sector): map|null
+	special = sector.special
+	if special == 1 then return RandomBlink.create(game, sector)
+	if special == 2 or special == 4 then return Strobe.create(game, sector, 15, 0)
+	if special == 3 then return Strobe.create(game, sector, 35, 0)
+	if special == 12 then return Strobe.create(game, sector, 35, 1)
+	if special == 13 then return Strobe.create(game, sector, 15, 1)
+	if special == 8 then return Glow.create(game, sector)
+	return null
+end function
+
+// Sector specials determine floor damage every 32 tics.
+export floor_damage = function(sector: Sector): number
+	special = sector.special
+	if special == 7 then return 5
+	if special == 5 then return 10
+	if special == 4 or special == 16 then return 20
+	return 0
+end function

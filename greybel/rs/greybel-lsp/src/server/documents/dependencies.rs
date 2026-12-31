@@ -10,7 +10,7 @@ use crate::server::state::{FileAccess, PendingFetch};
 impl Server {
     pub(in crate::server) fn load(&mut self, uri: &Uri) {
         self.fetch_handle.cancel(uri);
-        self.fetch_handle.active.push(PendingFetch {
+        self.fetch_handle.active_fetches.push(PendingFetch {
             entry: uri.clone(),
             resolver: DependencyResolver::new(uri.clone()),
             batch: Vec::new(),
@@ -25,21 +25,21 @@ impl Server {
     }
 
     pub(in crate::server) fn execute_all(&mut self) {
-        let active_fetches = std::mem::take(&mut self.fetch_handle.active);
+        let active_fetches = std::mem::take(&mut self.fetch_handle.active_fetches);
 
         for mut fetch in active_fetches {
             if !self.finish_fetch(&mut fetch) {
-                self.fetch_handle.active.push(fetch);
+                self.fetch_handle.active_fetches.push(fetch);
             }
         }
 
-        self.respond_imported_files();
+        self.respond_import_searches();
     }
 
     fn finish_fetch(&mut self, fetch: &mut PendingFetch) -> bool {
         loop {
             if fetch.batch.is_empty() {
-                match fetch.resolver.next(&self.workspace) {
+                match fetch.resolver.advance(&self.workspace) {
                     Resolution::Complete => return true,
                     Resolution::Requests(requests) => fetch.batch = requests,
                 }
@@ -48,30 +48,53 @@ impl Server {
             let responses: Vec<ResourceResponse> = fetch
                 .batch
                 .iter()
-                .filter_map(|request| self.resource(request))
+                .filter_map(|request| self.resolve_resource(request))
                 .collect();
 
             if responses.len() < fetch.batch.len() {
                 return false;
             }
 
+            for request in &fetch.batch {
+                if let ResourceRequest::Read(uri) = request {
+                    let options = self.create_document_options_for(uri);
+
+                    self.workspace.set_file_options(uri, options);
+                }
+            }
+
             fetch
                 .resolver
                 .process_responses(&mut self.workspace, responses);
+
+            for request in &fetch.batch {
+                if let ResourceRequest::Read(uri) = request
+                    && self.workspace.text(uri).is_some()
+                {
+                    self.sidx.remove(uri);
+                }
+            }
+
             fetch.batch.clear();
         }
     }
 
-    fn resource(&mut self, request: &ResourceRequest) -> Option<ResourceResponse> {
+    fn resolve_resource(&mut self, request: &ResourceRequest) -> Option<ResourceResponse> {
+        if let Some(response) = request.respond_from_library() {
+            return Some(response);
+        }
+
         match request {
             ResourceRequest::RelativeTo { source, target } => {
-                Some(ResourceResponse::Uri(self.relative_to(source, target)))
+                Some(ResourceResponse::Uri(self.resolve_relative(source, target)))
             }
             ResourceRequest::Read(uri) => {
-                if self.workspace.file(uri).is_some() {
-                    return Some(ResourceResponse::Content(
-                        self.workspace.text(uri).map(|text| text.to_string()),
-                    ));
+                if let Some(text) = self.workspace.text(uri) {
+                    return Some(ResourceResponse::Content(Some(text.to_string())));
+                }
+
+                if self.workspace.file(uri).is_some() && !self.sidx.contains(uri) {
+                    return Some(ResourceResponse::Content(None));
                 }
 
                 match &self.access {
@@ -89,14 +112,18 @@ impl Server {
         }
     }
 
-    fn relative_to(&self, source: &Uri, target: &str) -> Uri {
-        self.access
-            .resolution()
-            .relative_to(source, target, |uri| self.exists(uri))
+    pub(in crate::server) fn resolve_relative(&self, source: &Uri, target: &str) -> Uri {
+        let resolution = self
+            .projects
+            .resolution(source)
+            .unwrap_or_else(|| self.access.resolution());
+
+        resolution.resolve_relative(source, target, |uri| self.exists(uri))
     }
 
     fn exists(&self, uri: &Uri) -> bool {
-        if self.files.contains(uri) || self.workspace.text(uri).is_some() {
+        if self.files.contains(uri) || self.workspace.text(uri).is_some() || self.sidx.contains(uri)
+        {
             return true;
         }
 

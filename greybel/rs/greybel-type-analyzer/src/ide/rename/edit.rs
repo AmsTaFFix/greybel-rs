@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use greybel_core::Range;
 use greybel_documents::Uri;
 
-use crate::ide::Location;
+use crate::ide::{BuiltinUse, GroupMember, Location};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TextEdit {
@@ -14,10 +14,14 @@ pub struct TextEdit {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct WorkspaceEdit {
     pub changes: BTreeMap<Uri, Vec<TextEdit>>,
+    /// Member-name edits on receivers of unknown type that require user confirmation.
+    pub possible_changes: BTreeMap<Uri, Vec<TextEdit>>,
+    pub group: Vec<GroupMember>,
+    pub builtin_uses: Vec<BuiltinUse>,
 }
 
 impl WorkspaceEdit {
-    pub(crate) fn of_file(uri: &Uri, edits: Vec<TextEdit>) -> Self {
+    pub(crate) fn from_file(uri: &Uri, edits: Vec<TextEdit>) -> Self {
         let mut edit = Self::default();
 
         edit.changes.insert(uri.clone(), edits);
@@ -25,13 +29,58 @@ impl WorkspaceEdit {
         edit
     }
 
+    pub fn include_possible_changes(&mut self, select: impl Fn(&Uri, &TextEdit) -> bool) {
+        for (uri, edits) in &mut self.possible_changes {
+            let (selection, remainder) = std::mem::take(edits)
+                .into_iter()
+                .partition(|edit| select(uri, edit));
+
+            *edits = remainder;
+            self.changes
+                .entry(uri.clone())
+                .or_default()
+                .extend::<Vec<TextEdit>>(selection);
+        }
+
+        self.changes.retain(|_, edits| !edits.is_empty());
+        self.possible_changes.retain(|_, edits| !edits.is_empty());
+    }
+
+    #[must_use]
+    pub fn extract_files(&mut self, select: impl Fn(&Uri) -> bool) -> Self {
+        Self {
+            changes: Self::extract(&mut self.changes, &select),
+            possible_changes: Self::extract(&mut self.possible_changes, &select),
+            group: Vec::new(),
+            builtin_uses: Vec::new(),
+        }
+    }
+
+    fn extract(
+        changes: &mut BTreeMap<Uri, Vec<TextEdit>>,
+        select: &impl Fn(&Uri) -> bool,
+    ) -> BTreeMap<Uri, Vec<TextEdit>> {
+        let (selection, remainder) = std::mem::take(changes)
+            .into_iter()
+            .partition(|(uri, _)| select(uri));
+
+        *changes = remainder;
+
+        selection
+    }
+
     pub(crate) fn add(&mut self, location: Location, text: String) {
-        self.changes
-            .entry(location.uri)
-            .or_default()
-            .push(TextEdit {
-                range: location.range,
-                new_text: text,
-            });
+        Self::insert(&mut self.changes, location, text);
+    }
+
+    pub(crate) fn add_possible(&mut self, location: Location, text: String) {
+        Self::insert(&mut self.possible_changes, location, text);
+    }
+
+    fn insert(changes: &mut BTreeMap<Uri, Vec<TextEdit>>, location: Location, text: String) {
+        changes.entry(location.uri).or_default().push(TextEdit {
+            range: location.range,
+            new_text: text,
+        });
     }
 }

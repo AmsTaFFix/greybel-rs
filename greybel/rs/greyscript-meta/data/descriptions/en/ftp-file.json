@@ -1,6 +1,6 @@
 {
   "$meta": {
-    "description": "A `ftpFile` object can be acquired by using [File](#FTPCOMPUTER_FILE). The `classID` used for this object is `\"ftpFile\"`. Game objects compare and hash by identity, and repeated retrieval of the same underlying file returns the same object. Path operations require execute permission on each parent folder."
+    "description": "A `ftpFile` object can be acquired by using [File](#FTPCOMPUTER_FILE). Game objects compare and hash by identity, and repeated retrieval of the same underlying file returns the same object. Path operations require execute permission on each parent folder."
   },
   "copy": {
     "description": "Copies a file or folder and returns one on success. Argument and path validation failures return error strings. If some nested items cannot be copied, returns `\"Warning: one or more files or folders cannot be copied.\"`. Read access is required, including execute permission on every parent folder; SSH encryption still raises.",
@@ -33,7 +33,7 @@
     ]
   },
   "rename": {
-    "description": "Rename the file with the name provided. Files can only be renamed if the user has write permissions or is root. The new filename has to be below 128 characters and alphanumeric. On failure, this method will return a `string` with details. Otherwise, this method will return an empty string. If this method is used within an SSH encryption process, an error will be thrown, causing the script execution to be interrupted. In case the provided name is `null`, this method will return a `number` with the value zero.",
+    "description": "Rename the file with the name provided. Files can only be renamed if the user has write permissions or is root. The new name can contain ASCII letters, digits, `_`, `.` and `-`, and can be at most 128 characters. On failure, this method will return a `string` with details. Otherwise, this method will return an empty string. If this method is used within an SSH encryption process, an error will be thrown, causing the script execution to be interrupted. In case the provided name is `null`, this method will return a `number` with the value zero.",
     "example": [
       "shell = get_shell",
       "ftpShell = shell.connect_service(\"172.8.0.5\", 21, \"test\", \"test\", \"ftp\")",
@@ -118,7 +118,7 @@
     ]
   },
   "delete": {
-    "description": "Deletes a file or folder and returns an empty `string` on complete success. Partial deletion returns `\"Warning: one or more files or folders cannot be deleted.\"`; denied access cancels the whole operation with `\"Deletion cancelled: permission denied: <path>. No files or folders were deleted.\"`. Execute permission is required on every parent folder.",
+    "description": "Deletes a file or folder and returns an empty `string` on complete success. Partial deletion returns `\"Warning: one or more files or folders cannot be deleted.\"`; denied access cancels the entire operation with `\"Deletion cancelled: permission denied: <path>. No files or folders were deleted.\"`. Execute permission is required on every parent folder.",
     "example": [
       "shell = get_shell",
       "ftpShell = shell.connect_service(\"172.8.0.5\", 21, \"test\", \"test\", \"ftp\")",
@@ -187,7 +187,7 @@
     ]
   },
   "group": {
-    "description": "Returns a `string` with the name of the group to which this file belongs. Group permissions get applied to whoever is the owner of a file. In case the current file gets deleted, this method will return `null`.",
+    "description": "Returns a `string` with the name of the group to which this file belongs. Group permissions apply to users who belong to the file's group. In case the current file gets deleted, this method will return `null`.",
     "example": [
       "shell = get_shell",
       "ftpShell = shell.connect_service(\"172.8.0.5\", 21, \"test\", \"test\", \"ftp\")",
@@ -197,7 +197,7 @@
     ]
   },
   "size": {
-    "description": "Returns a `string` with the size of the file in bytes. There is no correlation between file size and actual file content. Instead, the file size is depending on the name of the file. In case the current file gets deleted, this method will return `null`.",
+    "description": "Returns the file size as a string. Text-file size is the content's UTF-16 length; binary files store a size, and generated binaries derive it from their names. Returns `null` when the file no longer exists.",
     "example": [
       "shell = get_shell",
       "ftpShell = shell.connect_service(\"172.8.0.5\", 21, \"test\", \"test\", \"ftp\")",

@@ -5,5 +5,5 @@
     "declaration": true
   },
   "include": [],
-  "files": ["src/workbench.generated.ts", "src/workbench-editor.generated.ts"]
+  "files": ["src/workbench.provider.generated.ts"]
 }

@@ -1,5 +1,3 @@
-//! Zero-day rumor and library patch-state storage.
-
 use greyhack_behaviour::{LibraryKind, WorldSeed, date_parts};
 use greyhack_world_core::{ComputerId, Database, NodeId, Result};
 use greyhack_world_storage::sql::{FromRow, RowView, execute, fetch_opt};
@@ -46,8 +44,6 @@ impl FromRow for DebugLibraryRow {
     }
 }
 
-/// Queries of [`Database`] for debug.
-/// Queries of the tables owned by this area.
 pub(crate) struct DebugRepository {
     db: Database,
 }

@@ -149,9 +149,9 @@ impl Inference<'_> {
                         .map(|&(_, ty)| ty),
                 );
 
-                let bound = self.types.union_all(types);
+                let bound_type = self.types.union_all(types);
 
-                (name, bound)
+                (name, bound_type)
             })
             .collect();
         let (node, current) = match effect.target {
@@ -167,7 +167,7 @@ impl Inference<'_> {
             for map in maps {
                 let object = self.object_type(map);
 
-                self.assign_dynamic_entry(object, key, value);
+                self.assign_dynamic_entry(node, object, key, value);
             }
         }
 
@@ -186,6 +186,7 @@ impl Inference<'_> {
         for slot in self.target_slots(node) {
             self.widen(slot, container_type);
             self.widen_fact(slot, container_type);
+            self.flow.add_mutation(&self.model, slot);
             self.add_binding_change(slot, container_type);
         }
 
@@ -193,7 +194,7 @@ impl Inference<'_> {
     }
 
     fn current_binding(&mut self, slot: SlotId) -> Option<(FunctionId, Binding)> {
-        let ScopeId::Function(function) = self.current_scope else {
+        let ScopeId::Function(function) = self.position.scope else {
             return None;
         };
         let data = self.model.function(function);
@@ -210,24 +211,19 @@ impl Inference<'_> {
             }
         };
 
-        (!self.binding_use(function).assignments.contains(binding)).then_some((function, binding))
+        (!self
+            .flow
+            .binding_use(&self.program, &self.model, function)
+            .assignments
+            .contains(binding))
+        .then_some((function, binding))
     }
 
     fn add_binding_change(&mut self, slot: SlotId, container_type: TypeId) {
         let Some((function, binding)) = self.current_binding(slot) else {
             return;
         };
-        let changes = self.binding_changes.entry(function).or_default();
-        let change = match changes.iter().find(|&&(candidate, _)| candidate == binding) {
-            Some(&(_, slot)) => slot,
-            None => {
-                let slot = self.model.add_slot();
-
-                changes.push((binding, slot));
-
-                slot
-            }
-        };
+        let change = self.flow.binding_change(&mut self.model, function, binding);
 
         self.widen(change, container_type);
     }
@@ -238,8 +234,8 @@ impl Inference<'_> {
         body: FunctionId,
         site: &CallSite<'_>,
     ) {
-        let uses = self.binding_use(callee);
-        let additions = self.additions(callee, uses);
+        let uses = self.flow.binding_use(&self.program, &self.model, callee);
+        let additions = self.flow.additions(&self.model, callee, uses);
         let parameters = self.model.function(callee).parameters.len();
         let arguments: Vec<NodeId> = (0..=parameters)
             .map(|position| match position.checked_sub(1) {
@@ -259,12 +255,12 @@ impl Inference<'_> {
                 if let Some((function, binding)) = self.current_binding(slot) {
                     let site = self.model.function(function).site;
 
-                    self.add_indirect_addition(site, binding);
+                    self.pass.has_changes |= self.flow.add_indirect_addition(site, binding);
                 }
             }
         }
 
-        let Some(changes) = self.binding_changes.get(&body) else {
+        let Some(changes) = self.flow.binding_changes(body) else {
             return;
         };
         let changes: Vec<(Binding, TypeId)> = changes
@@ -276,13 +272,13 @@ impl Inference<'_> {
             let Some((node, current)) = self.binding_argument(callee, binding, site) else {
                 continue;
             };
-            // Without a call context, an `any` in a change stands for the call's arguments, which weren't bound.
-            let unbound = body == callee
+            // Without a call context, `any` in a binding change represents the unbound call arguments.
+            let has_unbound_any = body == callee
                 && self
                     .types
                     .contains(container_type, &|shape| matches!(shape, Type::Any));
 
-            if !unbound && self.has_shape_of(current, container_type) {
+            if !has_unbound_any && self.has_shape_of(current, container_type) {
                 self.widen_targets(node, container_type);
             }
         }
@@ -315,9 +311,9 @@ impl Inference<'_> {
         match ast.kind(node) {
             NodeKind::Parenthesis(parenthesis) => self.target_slots(parenthesis.expression),
             NodeKind::Identifier(_) => {
-                let slots = self.references.slots(self.site(node)).to_vec();
+                let slots = self.references.slots(self.position.site(node)).to_vec();
 
-                match self.current_scope {
+                match self.position.scope {
                     ScopeId::Function(function)
                         if slots.is_empty() && self.identifier_name(node) == Some(SELF) =>
                     {
@@ -326,13 +322,11 @@ impl Inference<'_> {
                     _ => slots,
                 }
             }
-            NodeKind::Member(member) => {
-                self.references.slots(self.site(member.identifier)).to_vec()
-            }
+            NodeKind::Member(member) => self
+                .references
+                .slots(self.position.site(member.identifier))
+                .to_vec(),
             NodeKind::Index(index) => {
-                let Some(key) = self.literal_key(index.index) else {
-                    return Vec::new();
-                };
                 let base_slots = self.target_slots(index.base);
                 let base = self.types.union_all(
                     base_slots
@@ -341,10 +335,28 @@ impl Inference<'_> {
                         .collect::<Vec<_>>(),
                 );
 
-                self.lookup().entry_slots(base, key.as_key_ref()).to_vec()
+                match self.constant_key(index.index) {
+                    Some(key) => self.lookup().entry_slots(base, key.as_key_ref()).to_vec(),
+                    None => self.collect_entry_slots(base),
+                }
             }
             _ => Vec::new(),
         }
+    }
+
+    fn collect_entry_slots(&self, base: TypeId) -> Vec<SlotId> {
+        self.types
+            .object_maps(base)
+            .flat_map(|map| {
+                let data = self.model.map(map);
+
+                data.entries
+                    .values()
+                    .copied()
+                    .chain(std::iter::once(data.dynamic_value))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
     }
 
     pub(super) fn assign_into_containers(

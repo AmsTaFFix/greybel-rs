@@ -1,5 +1,3 @@
-//! Random files and mails of generated computers (`Router.GenerateRandomContent`).
-
 pub(crate) mod content;
 pub(crate) mod content_file;
 pub(crate) mod conversation_mail;

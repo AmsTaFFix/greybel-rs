@@ -3,8 +3,8 @@ pub(super) struct Context {
     pub(super) buffer2: [u8; 4],
     pub(super) prev_code: i32,
     pub(super) prev_sort_key: bool,
-    pub(super) always_match: Option<[u8; 16]>,
-    pub(super) never_match: Option<[u8; 16]>,
+    pub(super) always_match_flags: Option<[u8; 16]>,
+    pub(super) never_match_flags: Option<[u8; 16]>,
 }
 
 impl Context {
@@ -14,8 +14,8 @@ impl Context {
             buffer2: [0; 4],
             prev_code: -1,
             prev_sort_key: false,
-            always_match: match_flags.then_some([0; 16]),
-            never_match: match_flags.then_some([0; 16]),
+            always_match_flags: match_flags.then_some([0; 16]),
+            never_match_flags: match_flags.then_some([0; 16]),
         }
     }
 }
@@ -26,7 +26,7 @@ pub(super) struct Escape<'s> {
     pub(super) index: isize,
     pub(super) start: isize,
     pub(super) end: isize,
-    pub(super) optional: isize,
+    pub(super) checked_index: isize,
 }
 
 impl Escape<'_> {
@@ -35,20 +35,20 @@ impl Escape<'_> {
         index: 0,
         start: 0,
         end: 0,
-        optional: 0,
+        checked_index: 0,
     };
 }
 
 pub(super) struct Comparison {
     pub(super) difference: i32,
-    pub(super) target_consumed: bool,
+    pub(super) is_target_consumed: bool,
 }
 
 impl Comparison {
-    pub(super) fn early(difference: i32) -> Self {
+    pub(super) fn from_difference(difference: i32) -> Self {
         Self {
             difference,
-            target_consumed: false,
+            is_target_consumed: false,
         }
     }
 }

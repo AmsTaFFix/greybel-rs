@@ -7,7 +7,7 @@ use crate::ide::TextEdit;
 pub(super) struct UnreachableRemoval;
 
 impl QuickFix for UnreachableRemoval {
-    fn applies(&self, kind: DiagnosticKind) -> bool {
+    fn is_applicable(&self, kind: DiagnosticKind) -> bool {
         kind == DiagnosticKind::DeadCodeAfterTerminator
     }
 

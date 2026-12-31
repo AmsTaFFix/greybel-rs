@@ -1,11 +1,9 @@
-//! Computer-object intrinsics (`ComputerIntrinsics`), one file per method.
-
 use std::time::Duration;
 
 use greybel_interpreter::{Native, Value, Vm};
 
 use crate::game::client::object::Access;
-use crate::game::client::receiver::receiver_for;
+use crate::game::client::receiver::find_method_receiver;
 use crate::game::client::{receiver, stopwatch};
 
 mod active_net_card;
@@ -64,21 +62,17 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ),
 ];
 
-/// Methods available on FTP computer objects (`FtpComputerType`, `GreyInterpreter.FtpComputerType`).
 pub(crate) const FTP_METHODS: &[(&str, &Native)] = &[
     ("File", &file::file::NATIVE),
     ("create_folder", &create_folder::create_folder::NATIVE),
     ("get_name", &get_name::get_name::NATIVE),
 ];
 
-/// Returns computer object `this` when its type provides `method`.
-pub(crate) fn computer(vm: &Vm, this: &Value, method: &str) -> Option<Access> {
-    receiver_for::<receiver::Computer>(vm, this, method).cloned()
+pub(crate) fn find_computer(vm: &Vm, this: &Value, method: &str) -> Option<Access> {
+    find_method_receiver::<receiver::Computer>(vm, this, method).cloned()
 }
 
-/// Returns computer object `this` and two string arguments, or `None` when an argument is not a string or `this` lacks `method`.
-/// Checks the arguments before the receiver, as `ComputerIntrinsics` does.
-fn computer_with_strings<'a>(
+fn find_computer_with_strings<'a>(
     vm: &Vm,
     this: &Value,
     method: &str,
@@ -87,26 +81,22 @@ fn computer_with_strings<'a>(
 ) -> Option<(Access, &'a str, &'a str)> {
     let (first, second) = (first.as_str()?, second.as_str()?);
 
-    Some((computer(vm, this, method)?, first, second))
+    Some((find_computer(vm, this, method)?, first, second))
 }
 
-/// Stopwatch tracking the program's last `connect_wifi` or `connect_ethernet` network switch (`HelperScript.GetSwitchConnWatch`).
 struct SwitchConnectionWatch;
 
-/// Time within which a second network switch must wait (`ComputerIntrinsics.connect_wifi`, `connect_ethernet`).
 const SWITCH_COOLDOWN: Duration = Duration::from_secs(1);
 
-/// Returns the VM time and whether the previous network switch is recent enough that this one must wait.
-fn switch_wait(vm: &Vm) -> (Duration, bool) {
+fn read_switch_wait(vm: &Vm) -> (Duration, bool) {
     let wait = stopwatch::elapsed_ms::<SwitchConnectionWatch>(vm)
         .is_some_and(|elapsed| elapsed < SWITCH_COOLDOWN.as_millis());
 
     (vm.clock().now(), wait)
 }
 
-/// Restarts the switch stopwatch at `now` once the server reports the switch started its wait.
-fn restart_switch_watch(vm: &mut Vm, now: Duration, starts_wait: bool) {
-    if starts_wait {
+fn restart_switch_watch(vm: &mut Vm, now: Duration, cooldown_start: bool) {
+    if cooldown_start {
         stopwatch::restart_at::<SwitchConnectionWatch>(vm, now);
     }
 }

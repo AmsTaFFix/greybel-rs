@@ -1,0 +1,2 @@
+#import greybel from "greybel:util"
+print("available " + greybel.init)

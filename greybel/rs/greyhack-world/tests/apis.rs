@@ -14,7 +14,7 @@ async fn should_install_a_network_card_and_persist_it() {
         .core
         .networks
         .net_cards
-        .net_cards(player)
+        .list_net_cards(player)
         .await
         .unwrap()
         .len();
@@ -36,7 +36,7 @@ async fn should_install_a_network_card_and_persist_it() {
         .core
         .networks
         .net_cards
-        .net_cards(player)
+        .list_net_cards(player)
         .await
         .unwrap();
 
@@ -44,15 +44,15 @@ async fn should_install_a_network_card_and_persist_it() {
     assert_eq!(cards.last(), Some(&card));
 
     let database = save_copy(&mut world).await;
-    let restored = World::load(&database).await.unwrap();
+    let restored_world = World::load(&database).await.unwrap();
 
     assert_eq!(
-        restored
+        restored_world
             .modules
             .core
             .networks
             .net_cards
-            .net_cards(player)
+            .list_net_cards(player)
             .await
             .unwrap()
             .last(),
@@ -69,7 +69,7 @@ async fn should_change_library_file_and_port_versions() {
         .core
         .files
         .lookup
-        .file(player, "/lib/libssh.so", false)
+        .find_file(player, "/lib/libssh.so", false)
         .await
         .unwrap()
         .unwrap();
@@ -91,7 +91,7 @@ async fn should_change_library_file_and_port_versions() {
     world
         .modules
         .services
-        .installs
+        .installer
         .install_service(player, greyhack_behaviour::ServiceId::Ssh, "1.0.0")
         .await
         .unwrap();
@@ -122,7 +122,7 @@ async fn should_change_library_file_and_port_versions() {
         .core
         .files
         .lookup
-        .file(player, "/lib/libssh.so", false)
+        .find_file(player, "/lib/libssh.so", false)
         .await
         .unwrap()
         .unwrap();
@@ -144,7 +144,7 @@ async fn should_change_library_file_and_port_versions() {
             .core
             .computers
             .hardware
-            .port(player, 22)
+            .find_port(player, 22)
             .await
             .unwrap()
             .map(|port| port.version),
@@ -191,22 +191,22 @@ async fn should_register_a_password_without_an_account() {
             .core
             .computers
             .users
-            .password_of_hash(&hash)
+            .find_password_of_hash(&hash)
             .await
             .unwrap(),
         Some("standalone".to_owned())
     );
 
     let database = save_copy(&mut world).await;
-    let restored = World::load(&database).await.unwrap();
+    let restored_world = World::load(&database).await.unwrap();
 
     assert_eq!(
-        restored
+        restored_world
             .modules
             .core
             .computers
             .users
-            .password_of_hash(&hash)
+            .find_password_of_hash(&hash)
             .await
             .unwrap(),
         Some("standalone".to_owned())

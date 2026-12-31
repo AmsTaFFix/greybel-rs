@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace GreyHackUtil.Contracts;
@@ -58,6 +59,8 @@ public sealed class MessageContract
 
     public List<string>? Senders { get; set; }
 
+    public string? Doc { get; set; }
+
     public List<FieldContract>? Fields { get; set; }
 }
 
@@ -68,4 +71,8 @@ public sealed class FieldContract
     public string FieldType { get; set; } = "";
 
     public bool Optional { get; set; }
+
+    public string? Doc { get; set; }
+
+    public JsonElement? Default { get; set; }
 }

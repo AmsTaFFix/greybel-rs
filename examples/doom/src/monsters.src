@@ -1,0 +1,285 @@
+// Monsters stand until they see or hear the player, then walk toward their
+// target in one of eight directions, attack when it is in range, flinch from
+// pain and die. Each kind of monster is a class that sets its numbers, its
+// animations and its attack.
+
+#include_once "lib/math.src"
+#include type "interfaces.src"
+#import {Actor, ImpBall, parse_sequences} from "actors.src"
+
+const DIRECTIONS = [0, 45, 90, 135, 180, 225, 270, 315]
+const MELEE_RANGE = 64
+const HEARING_RANGE = 1200
+
+export class Monster extends Actor
+	static radius = 20
+	static height = 56
+	static is_solid = 1
+	static is_shootable = 1
+	static is_monster = 1
+	static speed = 8
+	// The chance in 256 that a hit makes the monster flinch.
+	static pain_chance = 200
+	static mass = 100
+	static has_melee = 0
+	static has_missile = 1
+	// The thing type a monster drops when it dies, such as a clip.
+	static drops = 0
+
+	// Deaf monsters react to sight but not gunshot noise.
+	constructor(game: World, x: number, y: number, angle: number, is_deaf: number)
+		super.constructor(game, x, y, null, angle)
+		self.is_deaf = is_deaf
+		self.direction = -1
+		self.move_count = 0
+		self.reaction_time = 8
+		self.is_attack_recovery = 0
+		self.set_sequence("stand")
+	end function
+
+	act(action: string)
+		if action == "chase" then
+			self.chase
+		else if action == "look" then
+			self.look
+		else if action == "face" then
+			self.face_target
+		else if action == "attack" then
+			self.face_target
+			self.attack
+		else if action == "fall" then
+			self.is_solid = 0
+		end if
+	end function
+
+	// Wakes up when the player is in sight in front of it, close behind it,
+	// or fired a shot within earshot.
+	look()
+		player = self.game.player
+		if player == null or player.health <= 0 then return
+		gap = distance(self.x, self.y, player.x, player.y)
+		hears_shot = self.game.noise and not self.is_deaf and gap < HEARING_RANGE
+		if not hears_shot and gap > MELEE_RANGE and abs(angle_difference(angle_to(self.x, self.y, player.x, player.y), self.angle)) > 90 then return
+		if not self.sees(player) then return
+		self.target = player
+		self.reaction_time = 8
+		self.set_sequence("walk")
+	end function
+
+	sees(other: Actor): number
+		if not self.game.map.may_see(self.sector, other.sector) then return false
+		return self.game.map.check_sight(self.x, self.y, self.z + self.height * 0.75, other.x, other.y, other.z, other.z + other.height)
+	end function
+
+	face_target()
+		if self.target != null then self.angle = angle_to(self.x, self.y, self.target.x, self.target.y)
+	end function
+
+	// One step of the hunt: turn toward the walking direction, attack when
+	// the target is in range, else walk on or choose a new direction.
+	chase()
+		if self.reaction_time > 0 then self.reaction_time -= 1
+		target = self.target
+		if target == null or target.health <= 0 then
+			self.target = null
+			self.set_sequence("stand")
+			return
+		end if
+		if self.direction >= 0 then
+			turn = angle_difference(DIRECTIONS[self.direction], self.angle)
+			if abs(turn) <= 45 then
+				self.angle = DIRECTIONS[self.direction]
+			else
+				self.angle = (self.angle + sign(turn) * 45 + 360) % 360
+			end if
+		end if
+		// Doom monsters take one walk step between ranged attacks.
+		if self.is_attack_recovery then
+			self.is_attack_recovery = 0
+			self.choose_direction
+			return
+		end if
+		if self.has_melee and self.in_melee_range then
+			self.set_sequence("melee")
+			return
+		end if
+		if self.has_missile and self.move_count <= 0 and self.wants_to_shoot then
+			self.set_sequence("attack")
+			self.is_attack_recovery = 1
+			return
+		end if
+		self.move_count -= 1
+		if self.move_count < 0 or not self.step then self.choose_direction
+	end function
+
+	in_melee_range(): number
+		target = self.target
+		if target == null then return false
+		if distance(self.x, self.y, target.x, target.y) >= MELEE_RANGE - 20 + target.radius then return false
+		return self.sees(target)
+	end function
+
+	// Whether to shoot now: never before its reaction time ran out, and the
+	// farther the target, the less likely.
+	wants_to_shoot(): number
+		if self.reaction_time > 0 or not self.sees(self.target) then return false
+		gap = distance(self.x, self.y, self.target.x, self.target.y) - 64
+		if not self.has_melee then gap -= 128
+		return random_byte >= min(gap, 200)
+	end function
+
+	// Walks `speed` units in its direction; a monster that walks into a
+	// door opens it.
+	step(): number
+		if self.direction < 0 then return false
+		angle = DIRECTIONS[self.direction] * DEG
+		if self.try_move(self.x + cos(angle) * self.speed, self.y + sin(angle) * self.speed) then
+			self.z = self.floor_z
+			return true
+		end if
+		self.game.open_doors_near(self)
+		return false
+	end function
+
+	// Heads toward the target in the nearest of eight directions, trying
+	// the neighbouring ones, nearest first, when that is blocked.
+	choose_direction()
+		best = round(angle_to(self.x, self.y, self.target.x, self.target.y) / 45) % 8
+		if best < 0 then best += 8
+		turn = 1
+		if random_byte > 128 then turn = 7
+		tries = [best, (best + turn) % 8, (best + 8 - turn) % 8, (best + turn * 2) % 8, (best + 8 - turn * 2) % 8, (best + turn * 3) % 8, (best + 8 - turn * 3) % 8]
+		for direction in tries
+			self.direction = direction
+			if self.step then
+				self.move_count = random_byte % 16
+				return
+			end if
+		end for
+		self.direction = -1
+	end function
+
+	damage(amount: number, source: Actor|null)
+		if self.health <= 0 then return
+		if source != null then self.thrust_from(source.x, source.y, amount * 12.5 / self.mass)
+		self.health -= amount
+		if self.health <= 0 then
+			self.die(source)
+			return
+		end if
+		self.reaction_time = 0
+		if random_byte < self.pain_chance then self.set_sequence("pain")
+		if source != null and source != self and source.is_shootable then
+			is_dormant = self.target == null
+			self.target = source
+			if is_dormant and self.sequence == self.sequences.stand then self.set_sequence("walk")
+		end if
+	end function
+
+	die(_source: Actor|null)
+		self.is_shootable = 0
+		self.game.kills += 1
+		if self.health < -self.spawn_health and self.sequences.hasIndex("gib") then self.set_sequence("gib") else self.set_sequence("death")
+		if self.tics > 0 then self.tics = max(1, self.tics - random_byte % 4)
+		if self.drops then self.game.spawn_thing(self.drops, self.x, self.y, 0)
+	end function
+
+	// A hitscan attack of `count` bullets, each `damage` times a roll from 1
+	// to 5; a bullet hits when its spread keeps it within the target's width.
+	fire_bullets(count: number, damage: number)
+		target = self.target
+		if target == null or not self.sees(target) then return
+		gap = distance(self.x, self.y, target.x, target.y)
+		for i in range(1, count)
+			spread = (random_byte - random_byte) * 22.4 / 255
+			if abs(spread) * DEG * gap <= target.radius * 1.5 then target.damage((random_byte % 5 + 1) * damage, self)
+		end for
+	end function
+
+	attack()
+	end function
+end class
+
+export class Zombieman extends Monster
+	static sprite = "POSS"
+	static spawn_health = 20
+	static drops = 2007
+	static sequences = parse_sequences({
+		"stand": "A10:look B10:look >stand",
+		"walk": "A4:chase A4:chase B4:chase B4:chase C4:chase C4:chase D4:chase D4:chase >walk",
+		"attack": "E10:face F8*:attack E8 >walk",
+		"pain": "G6 >walk",
+		"death": "H5 I5 J5:fall K5 L-1",
+		"gib": "M5 N5 O5:fall P5 Q5 R5 S5 T5 U-1"})
+
+	attack()
+		self.fire_bullets(1, 3)
+	end function
+end class
+
+export class ShotgunGuy extends Monster
+	static sprite = "SPOS"
+	static spawn_health = 30
+	static pain_chance = 170
+	static drops = 2001
+	static sequences = parse_sequences({
+		"stand": "A10:look B10:look >stand",
+		"walk": "A3:chase A3:chase B3:chase B3:chase C3:chase C3:chase D3:chase D3:chase >walk",
+		"attack": "E10:face F10*:attack E10 >walk",
+		"pain": "G6 >walk",
+		"death": "H5 I5 J5:fall K5 L-1",
+		"gib": "M5 N5 O5:fall P5 Q5 R5 S5 T5 U-1"})
+
+	attack()
+		self.fire_bullets(3, 3)
+	end function
+end class
+
+// The imp claws a target in reach and throws a fireball at one farther away.
+export class Imp extends Monster
+	static sprite = "TROO"
+	static spawn_health = 60
+	static has_melee = 1
+	static sequences = parse_sequences({
+		"stand": "A10:look B10:look >stand",
+		"walk": "A3:chase A3:chase B3:chase B3:chase C3:chase C3:chase D3:chase D3:chase >walk",
+		"attack": "E8:face F8:face G6:attack >walk",
+		"melee": "E8:face F8:face G6:attack >walk",
+		"pain": "H4 >walk",
+		"death": "I8 J8 K6 L6:fall M-1",
+		"gib": "N5 O5 P5:fall Q5 R5 S5 T5 U-1"})
+
+	attack()
+		if self.in_melee_range then
+			self.target.damage((random_byte % 8 + 1) * 3, self)
+		else
+			self.shoot_missile(ImpBall, self.target)
+		end if
+	end function
+end class
+
+export class Demon extends Monster
+	static sprite = "SARG"
+	static spawn_health = 150
+	static radius = 30
+	static speed = 10
+	static pain_chance = 180
+	static mass = 400
+	static has_melee = 1
+	static has_missile = 0
+	static sequences = parse_sequences({
+		"stand": "A10:look B10:look >stand",
+		"walk": "A2:chase A2:chase B2:chase B2:chase C2:chase C2:chase D2:chase D2:chase >walk",
+		"melee": "E8:face F8:face G8:attack >walk",
+		"pain": "H4 >walk",
+		"death": "I8 J8 K4 L4:fall M4 N-1"})
+
+	attack()
+		if self.in_melee_range then self.target.damage((random_byte % 10 + 1) * 4, self)
+	end function
+end class
+
+// The spectre is a demon that is hard to see.
+export class Spectre extends Demon
+	static is_ghost = 1
+end class

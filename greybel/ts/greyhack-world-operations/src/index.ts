@@ -1,1 +1,1 @@
-export { World, WorldPeer } from './protocol.generated.js';
+export { World, WorldPeer } from './world.provider.generated.js';

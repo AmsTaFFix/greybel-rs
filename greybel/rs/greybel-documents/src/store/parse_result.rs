@@ -12,8 +12,8 @@ pub struct ParseResult {
 
 impl ParseResult {
     #[must_use]
-    pub fn new(filename: &str, text: &str, options: &DocumentOptions) -> Self {
-        let parser = Parser::new(text, options.parser_options(filename));
+    pub fn new(filename: &str, text: &Arc<str>, options: &DocumentOptions) -> Self {
+        let parser = Parser::with_shared_source(text, options.parser_options(filename));
 
         if options.unsafe_mode {
             let output = parser.parse_unsafe();

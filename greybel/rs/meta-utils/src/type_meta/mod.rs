@@ -20,11 +20,12 @@ pub enum TypeMeta {
         key: Box<TypeMeta>,
         value: Box<TypeMeta>,
     },
+    Union(Vec<TypeMeta>),
 }
 
 impl TypeMeta {
     #[must_use]
-    pub fn any() -> Self {
+    pub fn new_any() -> Self {
         Self::Name(BaseType::Any.as_str().to_owned())
     }
 
@@ -33,27 +34,36 @@ impl TypeMeta {
         let name = name.into();
 
         match BaseType::from_name(&name) {
-            Some(BaseType::List) => Self::List(Box::new(Self::any())),
+            Some(BaseType::List) => Self::List(Box::new(Self::new_any())),
             Some(BaseType::Map) => Self::Map {
-                key: Box::new(Self::any()),
-                value: Box::new(Self::any()),
+                key: Box::new(Self::new_any()),
+                value: Box::new(Self::new_any()),
             },
             _ => Self::Name(name),
         }
     }
 
     #[must_use]
-    pub fn name(&self) -> &str {
+    pub fn name(&self) -> Option<&str> {
         match self {
-            Self::Name(name) => name,
-            Self::List(_) => BaseType::List.as_str(),
-            Self::Map { .. } => BaseType::Map.as_str(),
+            Self::Name(name) => Some(name),
+            Self::List(_) => Some(BaseType::List.as_str()),
+            Self::Map { .. } => Some(BaseType::Map.as_str()),
+            Self::Union(_) => None,
         }
     }
 
     #[must_use]
     pub fn is(&self, base: BaseType) -> bool {
-        self.name() == base.as_str()
+        self.name() == Some(base.as_str())
+    }
+
+    #[must_use]
+    pub fn variants(&self) -> &[Self] {
+        match self {
+            Self::Union(variants) => variants,
+            _ => std::slice::from_ref(self),
+        }
     }
 
     #[must_use]
@@ -68,7 +78,7 @@ impl TypeMeta {
     pub fn value_type(&self) -> Option<&Self> {
         match self {
             Self::List(value) | Self::Map { value, .. } => Some(value),
-            Self::Name(_) => None,
+            Self::Name(_) | Self::Union(_) => None,
         }
     }
 }
@@ -87,6 +97,17 @@ impl fmt::Display for TypeMeta {
             Self::Name(name) => f.write_str(name),
             Self::List(value) => write!(f, "list<{value}>"),
             Self::Map { key, value } => write!(f, "map<{key},{value}>"),
+            Self::Union(variants) => {
+                for (position, variant) in variants.iter().enumerate() {
+                    if position > 0 {
+                        f.write_str("|")?;
+                    }
+
+                    write!(f, "{variant}")?;
+                }
+
+                Ok(())
+            }
         }
     }
 }

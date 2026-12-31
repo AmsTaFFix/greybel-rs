@@ -30,37 +30,38 @@ impl UglifyEmitter {
     }
 
     fn resolved_name<'a>(&'a self, name: &'a str) -> &'a str {
-        let index = (!self.loop_index_names.is_empty() && name.starts_with("__"))
+        let index_name = (!self.loop_index_names.is_empty() && name.starts_with("__"))
             .then(|| self.loop_index_names.get(name))
             .flatten();
 
-        index.map_or_else(|| self.minification.rename(name), String::as_str)
+        index_name.map_or_else(|| self.minification.rename(name), String::as_str)
     }
 
-    fn rename_loop_index(&mut self, original: &str, index: String) {
+    fn rename_loop_index(&mut self, original_name: &str, index_name: String) {
         self.loop_index_names.insert(
-            format!("{LOOP_INDEX_PREFIX}{original}{LOOP_INDEX_SUFFIX}"),
-            index,
+            format!("{LOOP_INDEX_PREFIX}{original_name}{LOOP_INDEX_SUFFIX}"),
+            index_name,
         );
     }
 
-    fn in_parameters(
+    fn with_parameters(
         &mut self,
-        s: &mut EmitState<'_>,
+        state: &mut EmitState<'_>,
         f: impl FnOnce(&mut Self, &mut EmitState<'_>) -> Result<()>,
     ) -> Result<()> {
         self.in_parameters = true;
 
-        let result = f(self, s);
+        let result = f(self, state);
 
         self.in_parameters = false;
 
         result
     }
 
-    fn preamble_lines(&self, s: &EmitState<'_>) -> Vec<String> {
+    fn preamble_lines(&self, state: &EmitState<'_>) -> Vec<String> {
         let globals = self.minification.rename(GLOBALS);
-        let line_breaks = s.line_breaks(self.runtime_name(multiline_string_helper(s.options())));
+        let line_breaks =
+            state.line_breaks(self.runtime_name(multiline_string_helper(state.options())));
         let literals: Vec<_> = self.minification.hoisted_literals(line_breaks).collect();
         let mut lines = Vec::new();
 
@@ -87,10 +88,10 @@ impl UglifyEmitter {
     }
 }
 
-fn member_flags(s: &EmitState<'_>, base: greybel_core::NodeId) -> EmitFlags {
+fn member_flags(state: &EmitState<'_>, base: greybel_core::NodeId) -> EmitFlags {
     EmitFlags {
         is_member: true,
-        base_is_scope: s.is_scope_name(base),
+        has_scope_base: state.is_scope_name(base),
         ..EmitFlags::default()
     }
 }

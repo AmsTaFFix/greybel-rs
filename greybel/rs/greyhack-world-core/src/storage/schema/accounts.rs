@@ -1,10 +1,8 @@
-//! Passwords and persons.
-
 use greyhack_world_storage::TableSet;
 
 pub(super) const PASSWORD: TableSet = TableSet::new(
     "
--- every hash the world ever set, as the game's `Passwords` table; never deleted
+-- the game's `Passwords` table; rows are never deleted
 CREATE TABLE IF NOT EXISTS passwords (
     hash  TEXT PRIMARY KEY,
     plain TEXT NOT NULL
@@ -15,7 +13,7 @@ CREATE TABLE IF NOT EXISTS passwords (
 
 pub(super) const PERSON: TableSet = TableSet::new(
     "
--- who a user account belongs to (`Persona`)
+-- the game's `Persona`
 CREATE TABLE IF NOT EXISTS persons (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     name         TEXT NOT NULL,

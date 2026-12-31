@@ -1,5 +1,3 @@
-//! Shared hardware-part rows and per-computer installation rows built by `parts_query`.
-
 use greyhack_behaviour::HardwareKind;
 use greyhack_world_storage::sql::{FromRow, RowView, execute, fetch_all, fetch_value, insert};
 use turso::{Value, params};
@@ -9,13 +7,11 @@ use crate::{
     ComputerId, Cpu, Gpu, HardDisk, Hardware, Motherboard, NetCard, Part, PowerSupply, Ram, Result,
 };
 
-/// Values built by `params!` for statements executed twice.
-fn values<const N: usize>(params: [turso::Result<Value>; N]) -> turso::Result<Vec<Value>> {
+fn collect_values<const N: usize>(params: [turso::Result<Value>; N]) -> turso::Result<Vec<Value>> {
     params.into_iter().collect()
 }
 
-/// Returns installed parts of `kind` with installation health, in installation order.
-fn parts_query(table: &str, columns: &str, kind: HardwareKind) -> String {
+fn build_parts_query(table: &str, columns: &str, kind: HardwareKind) -> String {
     format!(
         "SELECT {table}.name, {table}.quality, {columns}, computer_hardware.health FROM computer_hardware \
          JOIN {table} ON {table}.id = computer_hardware.hardware_id \
@@ -24,7 +20,7 @@ fn parts_query(table: &str, columns: &str, kind: HardwareKind) -> String {
     )
 }
 
-fn part(row: &RowView<'_>) -> turso::Result<Part> {
+fn read_part(row: &RowView<'_>) -> turso::Result<Part> {
     Ok(Part {
         name: row.get("name")?,
         quality: row.get("quality")?,
@@ -36,7 +32,7 @@ fn part(row: &RowView<'_>) -> turso::Result<Part> {
 impl FromRow for HardDisk {
     fn from_row(row: &RowView<'_>) -> turso::Result<Self> {
         Ok(Self {
-            part: part(row)?,
+            part: read_part(row)?,
             speed: row.get("speed")?,
             size_mb: row.get("size_mb")?,
         })
@@ -46,7 +42,7 @@ impl FromRow for HardDisk {
 impl FromRow for Cpu {
     fn from_row(row: &RowView<'_>) -> turso::Result<Self> {
         Ok(Self {
-            part: part(row)?,
+            part: read_part(row)?,
             speed: row.get("speed")?,
             cores: row.get("cores")?,
             socket: row.get("socket")?,
@@ -57,7 +53,7 @@ impl FromRow for Cpu {
 impl FromRow for PowerSupply {
     fn from_row(row: &RowView<'_>) -> turso::Result<Self> {
         Ok(Self {
-            part: part(row)?,
+            part: read_part(row)?,
             power: row.get("power")?,
         })
     }
@@ -66,7 +62,7 @@ impl FromRow for PowerSupply {
 impl FromRow for Motherboard {
     fn from_row(row: &RowView<'_>) -> turso::Result<Self> {
         Ok(Self {
-            part: part(row)?,
+            part: read_part(row)?,
             cpu_slots: row.get("cpu_slots")?,
             cpu_socket: row.get("cpu_socket")?,
             ram_model: row.get("ram_model")?,
@@ -80,7 +76,7 @@ impl FromRow for Motherboard {
 impl FromRow for Ram {
     fn from_row(row: &RowView<'_>) -> turso::Result<Self> {
         Ok(Self {
-            part: part(row)?,
+            part: read_part(row)?,
             memory_mb: row.get("memory_mb")?,
             model: row.get("model")?,
         })
@@ -90,10 +86,10 @@ impl FromRow for Ram {
 impl FromRow for NetCard {
     fn from_row(row: &RowView<'_>) -> turso::Result<Self> {
         Ok(Self {
-            part: part(row)?,
+            part: read_part(row)?,
             wifi: row.get("wifi")?,
             monitor_support: row.get("monitor_support")?,
-            monitor_enabled: row.get("monitor_enabled")?,
+            monitor_active: row.get("monitor_enabled")?,
             active: row.get("active")?,
         })
     }
@@ -102,13 +98,12 @@ impl FromRow for NetCard {
 impl FromRow for Gpu {
     fn from_row(row: &RowView<'_>) -> turso::Result<Self> {
         Ok(Self {
-            part: part(row)?,
+            part: read_part(row)?,
             hashrate: row.get("hashrate")?,
         })
     }
 }
 
-/// Queries of the tables owned by this area.
 pub(crate) struct HardwareRepository {
     db: Database,
 }
@@ -118,11 +113,10 @@ impl HardwareRepository {
         Self { db }
     }
 
-    /// Returns every part installed in `computer`.
-    pub async fn hardware(&self, computer: ComputerId) -> Result<Hardware> {
+    pub async fn read_hardware(&self, computer: ComputerId) -> Result<Hardware> {
         let hard_disks = fetch_all(
             &self.db.connection(),
-            &parts_query(
+            &build_parts_query(
                 "hard_disks",
                 "hard_disks.required_power, hard_disks.speed, hard_disks.size_mb",
                 HardwareKind::HardDisk,
@@ -132,7 +126,7 @@ impl HardwareRepository {
         .await?;
         let cpus = fetch_all(
             &self.db.connection(),
-            &parts_query(
+            &build_parts_query(
                 "cpus",
                 "cpus.required_power, cpus.speed, cpus.cores, cpus.socket",
                 HardwareKind::Cpu,
@@ -142,7 +136,7 @@ impl HardwareRepository {
         .await?;
         let power_supplies: Vec<PowerSupply> = fetch_all(
             &self.db.connection(),
-            &parts_query(
+            &build_parts_query(
                 "power_supplies",
                 "NULL AS required_power, power_supplies.power",
                 HardwareKind::PowerSupply,
@@ -152,7 +146,7 @@ impl HardwareRepository {
         .await?;
         let motherboards: Vec<Motherboard> = fetch_all(
             &self.db.connection(),
-            &parts_query(
+            &build_parts_query(
                 "motherboards",
                 "motherboards.required_power, motherboards.cpu_slots, motherboards.cpu_socket, \
                  motherboards.ram_model, motherboards.ram_slots, motherboards.max_ram_mb, motherboards.pci_slots",
@@ -163,7 +157,7 @@ impl HardwareRepository {
         .await?;
         let rams = fetch_all(
             &self.db.connection(),
-            &parts_query(
+            &build_parts_query(
                 "rams",
                 "rams.required_power, rams.memory_mb, rams.model",
                 HardwareKind::Ram,
@@ -173,7 +167,7 @@ impl HardwareRepository {
         .await?;
         let gpus = fetch_all(
             &self.db.connection(),
-            &parts_query(
+            &build_parts_query(
                 "gpus",
                 "gpus.required_power, gpus.hashrate",
                 HardwareKind::Gpu,
@@ -189,12 +183,12 @@ impl HardwareRepository {
             rams,
             gpus,
             hard_disks,
-            net_cards: self.net_cards(computer).await?,
+            net_cards: self.list_net_cards(computer).await?,
         })
     }
 
-    /// Returns network cards in installation order, which determines interface names.
-    pub async fn net_cards(&self, computer: ComputerId) -> Result<Vec<NetCard>> {
+    /// Installation order determines interface names.
+    pub async fn list_net_cards(&self, computer: ComputerId) -> Result<Vec<NetCard>> {
         Ok(fetch_all(
             &self.db.connection(),
             &format!(
@@ -211,7 +205,6 @@ impl HardwareRepository {
         .await?)
     }
 
-    /// Updates active and monitor-mode flags for `computer` network card `index`.
     pub async fn save_net_card(
         &self,
         computer: ComputerId,
@@ -226,7 +219,7 @@ impl HardwareRepository {
                 computer.0,
                 i64::try_from(index).unwrap_or(i64::MAX),
                 card.active,
-                card.monitor_enabled,
+                card.monitor_active,
                 HardwareKind::NetCard.code(),
             ],
         )
@@ -235,13 +228,12 @@ impl HardwareRepository {
         Ok(())
     }
 
-    /// Installs `card` after existing network cards (`HardwareHelperServer.InstallHardware`).
     pub async fn insert_net_card(&self, computer: ComputerId, card: &NetCard) -> Result<()> {
         let id = self
-            .part_row(
+            .resolve_part_row(
                 "net_cards",
                 "name, quality, required_power, wifi, monitor_support",
-                values(params![
+                collect_values(params![
                     card.part.name.as_str(),
                     card.part.quality,
                     card.part.required_power,
@@ -257,21 +249,20 @@ impl HardwareRepository {
         execute(
             &self.db.connection(),
             "INSERT INTO computer_net_cards (computer_hardware_id, active, monitor_enabled) VALUES (?1, ?2, ?3)",
-            params![installation, card.active, card.monitor_enabled],
+            params![installation, card.active, card.monitor_active],
         )
         .await?;
 
         Ok(())
     }
 
-    /// Installs all `hardware` parts in `computer`.
     async fn insert_compute_parts(&self, computer: ComputerId, hardware: &Hardware) -> Result<()> {
         for disk in &hardware.hard_disks {
             let id = self
-                .part_row(
+                .resolve_part_row(
                     "hard_disks",
                     "name, quality, required_power, speed, size_mb",
-                    values(params![
+                    collect_values(params![
                         disk.part.name.as_str(),
                         disk.part.quality,
                         disk.part.required_power,
@@ -287,10 +278,10 @@ impl HardwareRepository {
 
         for cpu in &hardware.cpus {
             let id = self
-                .part_row(
+                .resolve_part_row(
                     "cpus",
                     "name, quality, required_power, speed, cores, socket",
-                    values(params![
+                    collect_values(params![
                         cpu.part.name.as_str(),
                         cpu.part.quality,
                         cpu.part.required_power,
@@ -311,10 +302,10 @@ impl HardwareRepository {
     async fn insert_platform_parts(&self, computer: ComputerId, hardware: &Hardware) -> Result<()> {
         if let Some(supply) = &hardware.power_supply {
             let id = self
-                .part_row(
+                .resolve_part_row(
                     "power_supplies",
                     "name, quality, power",
-                    values(params![
+                    collect_values(params![
                         supply.part.name.as_str(),
                         supply.part.quality,
                         supply.power
@@ -328,11 +319,11 @@ impl HardwareRepository {
 
         if let Some(board) = &hardware.motherboard {
             let id = self
-                .part_row(
+                .resolve_part_row(
                     "motherboards",
                     "name, quality, required_power, cpu_slots, cpu_socket, ram_model, ram_slots, max_ram_mb, \
                      pci_slots",
-                    values(params![
+                    collect_values(params![
                         board.part.name.as_str(),
                         board.part.quality,
                         board.part.required_power,
@@ -352,10 +343,10 @@ impl HardwareRepository {
 
         for ram in &hardware.rams {
             let id = self
-                .part_row(
+                .resolve_part_row(
                     "rams",
                     "name, quality, required_power, memory_mb, model",
-                    values(params![
+                    collect_values(params![
                         ram.part.name.as_str(),
                         ram.part.quality,
                         ram.part.required_power,
@@ -379,10 +370,10 @@ impl HardwareRepository {
 
         for gpu in &hardware.gpus {
             let id = self
-                .part_row(
+                .resolve_part_row(
                     "gpus",
                     "name, quality, required_power, hashrate",
-                    values(params![
+                    collect_values(params![
                         gpu.part.name.as_str(),
                         gpu.part.quality,
                         gpu.part.required_power,
@@ -406,8 +397,12 @@ impl HardwareRepository {
         Ok(())
     }
 
-    /// Returns the row ID in `table` matching `columns` and `values`, inserting the row if absent.
-    async fn part_row(&self, table: &str, columns: &str, values: Vec<Value>) -> Result<i64> {
+    async fn resolve_part_row(
+        &self,
+        table: &str,
+        columns: &str,
+        values: Vec<Value>,
+    ) -> Result<i64> {
         let count = columns.split(',').count();
         let marks = (1..=count)
             .map(|index| format!("?{index}"))
@@ -436,8 +431,6 @@ impl HardwareRepository {
         .expect("the part row was just inserted"))
     }
 
-    /// Installs shared part row `hardware` of `kind` with `part` health and returns the
-    /// installation ID.
     async fn install(
         &self,
         computer: ComputerId,

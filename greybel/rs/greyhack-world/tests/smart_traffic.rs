@@ -1,13 +1,12 @@
-use greyhack_behaviour::{JobRole, NetworkKind, license_plate};
+use greyhack_behaviour::{JobRole, NetworkKind, generate_license_plate};
 use greyhack_world_smart_devices::TrafficFailure;
 
-use crate::support::npcs_jobs::{public_ip, world_with};
-use crate::support::smart_traffic::commute;
+use crate::support::npcs_jobs::{create_world_with_network, public_ip};
+use crate::support::smart_traffic::find_commute_time;
 
 #[tokio::test]
 async fn should_locate_a_driving_npcs_car_and_kill_them_in_an_accident() {
-    // Arrange
-    let (world, police) = world_with(NetworkKind::Police).await;
+    let (world, police) = create_world_with_network(NetworkKind::Police).await;
     let credentials = world
         .modules
         .smart_devices
@@ -20,7 +19,7 @@ async fn should_locate_a_driving_npcs_car_and_kill_them_in_an_accident() {
         .modules
         .core
         .computers
-        .user(credentials.computer, &credentials.user)
+        .find_user(credentials.computer, &credentials.user)
         .await
         .unwrap()
         .unwrap()
@@ -35,7 +34,7 @@ async fn should_locate_a_driving_npcs_car_and_kill_them_in_an_accident() {
         .remove(0);
     let secret = world.handle.world_seed().clone();
     let address = public_ip(&world, police).await;
-    let plate = license_plate(&secret, &address, &driver.user).unwrap();
+    let plate = generate_license_plate(&secret, &address, &driver.user).unwrap();
 
     world
         .modules
@@ -61,7 +60,7 @@ async fn should_locate_a_driving_npcs_car_and_kill_them_in_an_accident() {
         .await
         .unwrap();
 
-    traffic.override_enabled = true;
+    traffic.override_enabled_flag = true;
     world
         .modules
         .smart_devices
@@ -70,24 +69,23 @@ async fn should_locate_a_driving_npcs_car_and_kill_them_in_an_accident() {
         .await
         .unwrap();
 
-    // Act
-    world.handle.world_mut().time_seconds = commute(&world, &driver, false);
+    world.handle.world_mut().time_seconds = find_commute_time(&world, &driver, false);
 
-    let parked = world
+    let parked_result = world
         .modules
         .smart_devices
         .traffic
         .locate_vehicle(police, &plate, &password, true)
         .await
         .unwrap();
-    let wrong = world
+    let wrong_password_result = world
         .modules
         .smart_devices
         .traffic
         .locate_vehicle(police, &plate, "wrong", true)
         .await
         .unwrap();
-    let invalid = world
+    let invalid_plate_result = world
         .modules
         .smart_devices
         .traffic
@@ -95,19 +93,19 @@ async fn should_locate_a_driving_npcs_car_and_kill_them_in_an_accident() {
         .await
         .unwrap();
     let secret = world.handle.world_seed().clone();
-    let unknown = world
+    let unknown_plate_result = world
         .modules
         .smart_devices
         .traffic
         .locate_vehicle(
             police,
-            &license_plate(&secret, "1.2.3.4", "nobody").unwrap(),
+            &generate_license_plate(&secret, "1.2.3.4", "nobody").unwrap(),
             &password,
             true,
         )
         .await
         .unwrap();
-    let no_car = world
+    let has_accident_while_parked = world
         .modules
         .smart_devices
         .traffic
@@ -115,30 +113,30 @@ async fn should_locate_a_driving_npcs_car_and_kill_them_in_an_accident() {
         .await
         .unwrap();
 
-    world.handle.world_mut().time_seconds = commute(&world, &driver, true);
+    world.handle.world_mut().time_seconds = find_commute_time(&world, &driver, true);
 
-    let driving = world
+    let driving_result = world
         .modules
         .smart_devices
         .traffic
         .locate_vehicle(police, &plate, &password, true)
         .await
         .unwrap();
-    let accident = world
+    let has_accident = world
         .modules
         .smart_devices
         .traffic
         .traffic_accident()
         .await
         .unwrap();
-    let cooldown = world
+    let cooldown_result = world
         .modules
         .smart_devices
         .traffic
         .locate_vehicle(police, &plate, &password, true)
         .await
         .unwrap();
-    let dead = world
+    let npc_after_death = world
         .modules
         .npcs
         .npcs
@@ -147,16 +145,18 @@ async fn should_locate_a_driving_npcs_car_and_kill_them_in_an_accident() {
         .unwrap()
         .unwrap();
 
-    // Assert
-    assert_eq!(parked, Err(TrafficFailure::OutOfSight));
-    assert_eq!(wrong, Err(TrafficFailure::IncorrectPassword));
-    assert_eq!(invalid, Err(TrafficFailure::InvalidPlate));
-    assert_eq!(unknown, Err(TrafficFailure::UnknownPlate));
-    assert!(!no_car);
-    assert_eq!(driving, Ok(()));
-    assert!(accident);
-    assert_eq!(cooldown, Err(TrafficFailure::Cooldown));
-    assert!(dead.is_dead(world.handle.time_seconds() + 6 * 60));
+    assert_eq!(parked_result, Err(TrafficFailure::UnavailableDriver));
+    assert_eq!(
+        wrong_password_result,
+        Err(TrafficFailure::IncorrectPassword)
+    );
+    assert_eq!(invalid_plate_result, Err(TrafficFailure::InvalidPlate));
+    assert_eq!(unknown_plate_result, Err(TrafficFailure::UnknownPlate));
+    assert!(!has_accident_while_parked);
+    assert_eq!(driving_result, Ok(()));
+    assert!(has_accident);
+    assert_eq!(cooldown_result, Err(TrafficFailure::Cooldown));
+    assert!(npc_after_death.is_dead(world.handle.time_seconds() + 6 * 60));
     assert!(
         world
             .modules
@@ -165,7 +165,7 @@ async fn should_locate_a_driving_npcs_car_and_kill_them_in_an_accident() {
             .traffic(police)
             .await
             .unwrap()
-            .override_used
+            .override_used_flag
     );
     assert_ne!(credentials.job_role, JobRole::None);
 }

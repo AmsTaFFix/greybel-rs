@@ -6,23 +6,20 @@ use crate::error::{SetupError, SetupResult};
 use crate::game::GameLayout;
 use crate::hook::{HookConfig, HookInstaller, HookRelease};
 use crate::platform::Platform;
-use crate::status::GameStatus;
+use crate::status::{Feature, GameStatus};
 
-/// Where BepInEx comes from: the pinned release of a major, downloaded, or a zip file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BepInExSource {
     Download(BepInExMajor),
     Archive(PathBuf),
 }
 
-/// Where the message hook comes from: a GitHub release, or an assembly file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HookSource {
     Release(HookRelease),
     Assembly(PathBuf),
 }
 
-/// The setup steps for one game. Each step reports what it did through `progress`, one sentence at a time.
 pub struct Setup<'a> {
     game: GameLayout,
     platform: Platform,
@@ -49,13 +46,11 @@ impl<'a> Setup<'a> {
         GameStatus::read(&self.game, self.platform)
     }
 
-    /// The BepInEx `major` archive for this platform.
     #[must_use]
     pub fn bepinex_release(&self, major: BepInExMajor) -> BepInExRelease {
-        BepInExRelease::of(major, self.platform)
+        BepInExRelease::select(major, self.platform)
     }
 
-    /// The installed BepInEx's major.
     pub fn current_bepinex_major(&self) -> SetupResult<BepInExMajor> {
         BepInExInstallation::detect(&self.game)
             .map(|installation| installation.major)
@@ -105,7 +100,6 @@ impl<'a> Setup<'a> {
         Ok(())
     }
 
-    /// Installs the hook for `major`, by default the installed BepInEx's.
     pub fn install_hook(
         &self,
         major: Option<BepInExMajor>,
@@ -133,7 +127,7 @@ impl<'a> Setup<'a> {
 
         progress(format!(
             "Installed {} in {}",
-            Self::file_name(&target),
+            Self::extract_file_name(&target),
             self.game.plugins_folder().display()
         ));
 
@@ -166,17 +160,33 @@ impl<'a> Setup<'a> {
         Ok(())
     }
 
-    /// Removes the `libsteam_api.dylib` [`GameStatus::duplicate_steam_api`] names.
+    pub fn configure_features(
+        &self,
+        features: &[Feature],
+        progress: &mut dyn FnMut(String),
+    ) -> SetupResult<()> {
+        let config = HookConfig::new(&self.game);
+
+        config.set_features(features)?;
+        progress(format!(
+            "Set features to '{}' in {}",
+            Feature::describe(features),
+            config.path().display()
+        ));
+
+        Ok(())
+    }
+
     pub fn remove_duplicate_steam_api(&self, progress: &mut dyn FnMut(String)) -> SetupResult<()> {
         if let Some(path) = self.status().duplicate_steam_api {
-            std::fs::remove_file(&path).map_err(SetupError::io(&path))?;
-            progress(format!("Removed {}", path.display()));
+            std::fs::remove_file(&path).map_err(SetupError::map_io(Path::new(&path)))?;
+            progress(format!("Removed {path}"));
         }
 
         Ok(())
     }
 
-    fn file_name(path: &Path) -> String {
+    fn extract_file_name(path: &Path) -> String {
         path.file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default()

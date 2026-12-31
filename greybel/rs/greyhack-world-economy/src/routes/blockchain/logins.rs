@@ -1,5 +1,3 @@
-//! Coin and wallet logins, creation, and deletion (`BlockchainIntrinsics`).
-
 use greyhack_world_core::{Access, CoinId, ComputerId};
 
 use super::{Login, require_online};
@@ -7,8 +5,7 @@ use crate::WalletId;
 use crate::routes::Result;
 use crate::routes::protocol::{CoinName, EconomyFailure, Failure, IntoProtocol as _, Outcome};
 
-/// Authenticates coin `name` with its creator `user` and `password`.
-pub(super) async fn get_coin(
+pub(super) async fn login_coin(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     blockchain: &Access,
     terminal_computers: &[ComputerId],
@@ -29,13 +26,12 @@ pub(super) async fn get_coin(
         .coins
         .login_coin(name, user, password)
         .await?
-        .map_or_else(
-            || Login::Failure(Failure::Economy(EconomyFailure::IncorrectCredentials)),
+        .map_or(
+            Login::Failure(Failure::Economy(EconomyFailure::IncorrectCredentials)),
             Login::Object,
         ))
 }
 
-/// Authenticates a wallet using `user` and `password`.
 pub(super) async fn login_wallet(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     blockchain: &Access,
@@ -56,14 +52,12 @@ pub(super) async fn login_wallet(
         .wallets
         .login_wallet(user, password)
         .await?
-        .map_or_else(
-            || Login::Failure(Failure::Economy(EconomyFailure::IncorrectCredentials)),
+        .map_or(
+            Login::Failure(Failure::Economy(EconomyFailure::IncorrectCredentials)),
             Login::Object,
         ))
 }
 
-/// Creates a wallet for `user` and `password`, charging the bank account associated with the script's
-/// `host` computer.
 pub(super) async fn create_wallet(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     blockchain: &Access,
@@ -93,7 +87,6 @@ pub(super) async fn create_wallet(
     )
 }
 
-/// Deletes coin `name` after validating creator credentials.
 pub(super) async fn delete_coin(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     blockchain: &Access,
@@ -123,8 +116,7 @@ pub(super) async fn delete_coin(
     )
 }
 
-/// Returns the name of `session_user`'s coin after validating `user`/`password`, or the failure.
-pub(super) async fn get_coin_name(
+pub(super) async fn resolve_coin_name(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     blockchain: &Access,
     terminal_computers: &[ComputerId],
@@ -144,7 +136,7 @@ pub(super) async fn get_coin_name(
         match world
             .module::<crate::EconomyModule>()
             .coins
-            .creator_coin_name(session_user, user, password)
+            .resolve_creator_coin_name(session_user, user, password)
             .await?
         {
             Ok(name) => CoinName::Name(name),

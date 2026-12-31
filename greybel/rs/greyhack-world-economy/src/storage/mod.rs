@@ -1,5 +1,3 @@
-//! Economy repositories and the tables they own.
-
 mod banks;
 mod coins;
 mod mine_jobs;

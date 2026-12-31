@@ -1,10 +1,10 @@
-use greybel_test_support::world::{computers, world_options};
+use greybel_test_support::world::{create_world_options, read_computers};
 use greyhack_behaviour::{FileData, ServiceId};
 use greyhack_world::World;
 use greyhack_world_core::{Computer, ComputerId};
 
-pub async fn world() -> World {
-    World::generate(&world_options(42, 2))
+pub async fn generate_world() -> World {
+    World::generate(&create_world_options(42, 2))
         .await
         .expect("the world generates")
 }
@@ -15,7 +15,7 @@ pub async fn names(world: &World, computer: ComputerId, path: &str) -> Vec<Strin
         .core
         .files
         .lookup
-        .folder(computer, path, false)
+        .find_folder(computer, path, false)
         .await
         .expect("the world reads")
         .expect("the folder exists");
@@ -25,7 +25,7 @@ pub async fn names(world: &World, computer: ComputerId, path: &str) -> Vec<Strin
         .core
         .files
         .lookup
-        .children(&folder)
+        .list_children(&folder)
         .await
         .expect("the world reads")
         .into_iter()
@@ -39,7 +39,7 @@ pub async fn data(world: &World, computer: ComputerId, path: &str) -> FileData {
         .core
         .files
         .lookup
-        .file(computer, path, false)
+        .find_file(computer, path, false)
         .await
         .expect("the world reads")
         .unwrap_or_else(|| panic!("{path} exists"));
@@ -48,28 +48,27 @@ pub async fn data(world: &World, computer: ComputerId, path: &str) -> FileData {
 }
 
 pub async fn npc(world: &World) -> Computer {
-    computers(world)
+    read_computers(world)
         .await
         .into_iter()
         .find(|computer| !world.is_player(computer.id))
         .expect("an NPC computer")
 }
 
-/// An NPC computer that runs no service whose records root's home has a viewer for.
 pub async fn npc_without_record_viewer(world: &World) -> Computer {
-    for computer in computers(world).await {
+    for computer in read_computers(world).await {
         if world.is_player(computer.id) {
             continue;
         }
 
-        let mut viewer = false;
+        let mut has_record_viewer = false;
 
         for service in [
             ServiceId::Criminals,
             ServiceId::Employees,
             ServiceId::Students,
         ] {
-            viewer |= world
+            has_record_viewer |= world
                 .modules
                 .core
                 .computers
@@ -79,7 +78,7 @@ pub async fn npc_without_record_viewer(world: &World) -> Computer {
                 .expect("the world reads");
         }
 
-        if !viewer {
+        if !has_record_viewer {
             return computer;
         }
     }
@@ -97,7 +96,7 @@ async fn computer(world: &World, id: ComputerId) -> Computer {
         .core
         .networks
         .topology
-        .computer(id)
+        .find_computer(id)
         .await
         .expect("the world reads")
         .expect("the player")

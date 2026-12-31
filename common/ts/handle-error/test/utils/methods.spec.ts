@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Ctx } from "../../src/types.js";
+import type { ErrorHandlerContext } from "../../src/types.js";
 import { add, has, invoke, remove } from "../../src/utils/methods.js";
 import { primitives } from "../support/methods.js";
 
@@ -45,9 +45,9 @@ describe("add", () => {
   it.each(primitives)("should reject %s as target", (_label, target) => {
     const handler = (): boolean => true;
 
-    const act = (): void => add(target, handler);
+    const addHandler = (): void => add(target, handler);
 
-    expect(act).toThrow(TypeError);
+    expect(addHandler).toThrow(TypeError);
   });
 });
 
@@ -66,7 +66,7 @@ describe("invoke", () => {
   it("should call the handler with the target as this", () => {
     const target = {};
     let receiver: unknown;
-    add(target, function (this: Ctx): boolean {
+    add(target, function (this: ErrorHandlerContext): boolean {
       receiver = this;
       return true;
     });
@@ -80,17 +80,17 @@ describe("invoke", () => {
     const target = {};
     add(target, () => false);
 
-    const handled = invoke(target, new Error("boom"));
+    const acceptanceResult = invoke(target, new Error("boom"));
 
-    expect(handled).toBe(false);
+    expect(acceptanceResult).toBe(false);
   });
 
   it("should return false when no handler is registered", () => {
     const target = {};
 
-    const handled = invoke(target, new Error("boom"));
+    const acceptanceResult = invoke(target, new Error("boom"));
 
-    expect(handled).toBe(false);
+    expect(acceptanceResult).toBe(false);
   });
 
   it.each(
@@ -98,9 +98,9 @@ describe("invoke", () => {
   )("should return false for %s as target", (_label, target) => {
     const failure = new Error("boom");
 
-    const handled = invoke(target, failure);
+    const acceptanceResult = invoke(target, failure);
 
-    expect(handled).toBe(false);
+    expect(acceptanceResult).toBe(false);
   });
 
   it("should propagate an error thrown by the handler", () => {
@@ -110,9 +110,9 @@ describe("invoke", () => {
       throw handlerFailure;
     });
 
-    const act = (): boolean => invoke(target, new Error("boom"));
+    const invokeHandler = (): boolean => invoke(target, new Error("boom"));
 
-    expect(act).toThrow(handlerFailure);
+    expect(invokeHandler).toThrow(handlerFailure);
   });
 });
 
@@ -140,17 +140,17 @@ describe("remove", () => {
   it("should not throw when no handler is registered", () => {
     const target = {};
 
-    const act = (): void => remove(target);
+    const removeHandler = (): void => remove(target);
 
-    expect(act).not.toThrow();
+    expect(removeHandler).not.toThrow();
   });
 
   it.each(primitives)("should reject %s as target", (_label, target) => {
     const subject = target;
 
-    const act = (): void => remove(subject);
+    const removeHandler = (): void => remove(subject);
 
-    expect(act).toThrow(TypeError);
+    expect(removeHandler).toThrow(TypeError);
   });
 });
 
@@ -158,25 +158,25 @@ describe("has", () => {
   it("should be false before a handler is registered", () => {
     const target = {};
 
-    const registered = has(target);
+    const hasHandler = has(target);
 
-    expect(registered).toBe(false);
+    expect(hasHandler).toBe(false);
   });
 
   it("should be true once a handler is registered", () => {
     const target = {};
     add(target, () => true);
 
-    const registered = has(target);
+    const hasHandler = has(target);
 
-    expect(registered).toBe(true);
+    expect(hasHandler).toBe(true);
   });
 
   it.each(primitives)("should be false for %s as target", (_label, target) => {
     const subject = target;
 
-    const registered = has(subject);
+    const hasHandler = has(subject);
 
-    expect(registered).toBe(false);
+    expect(hasHandler).toBe(false);
   });
 });

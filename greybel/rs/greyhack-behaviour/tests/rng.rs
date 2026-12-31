@@ -1,4 +1,4 @@
-use greyhack_behaviour::{Rng, fnv1a_64};
+use greyhack_behaviour::{Rng, hash_fnv1a_64};
 
 #[test]
 fn should_keep_the_numbers_of_a_seed() {
@@ -19,18 +19,18 @@ fn should_keep_the_numbers_of_a_seed() {
 fn should_resume_from_its_state() {
     let mut rng = Rng::new(1_477_776_061_723_855_037);
     let _ = [rng.next_u64(), rng.next_u64(), rng.next_u64()];
-    let resumed = Rng::new(rng.state());
+    let resumed_rng = Rng::new(rng.state());
 
-    assert_eq!(resumed, rng);
+    assert_eq!(resumed_rng, rng);
 }
 
 #[test]
 fn should_fork_from_its_next_number() {
     let mut from_seed = Rng::new(7);
-    let expected = Rng::new(from_seed.next_u64() ^ 0x8594_4171_f739_67e8);
-    let forked = Rng::new(7).fork("foobar");
+    let expected_rng = Rng::new(from_seed.next_u64() ^ 0x8594_4171_f739_67e8);
+    let forked_rng = Rng::new(7).fork("foobar");
 
-    assert_eq!(forked, expected);
+    assert_eq!(forked_rng, expected_rng);
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn should_fork_differently_by_name() {
 fn should_draw_ranges_and_public_ips_within_bounds() {
     let mut rng = Rng::new(1);
     let draws: Vec<_> = (0..1000)
-        .map(|_| (rng.range(3, 5), rng.public_ip()))
+        .map(|_| (rng.draw_in_range(3, 5), rng.draw_public_ip()))
         .collect();
 
     for (number, ip) in draws {
@@ -78,12 +78,18 @@ fn should_draw_ranges_and_public_ips_within_bounds() {
 
 #[test]
 fn should_hash_text_with_fnv1a() {
-    assert_eq!(fnv1a_64(""), 0xcbf2_9ce4_8422_2325);
-    assert_eq!(fnv1a_64("a"), 0xaf63_dc4c_8601_ec8c);
+    assert_eq!(hash_fnv1a_64(""), 0xcbf2_9ce4_8422_2325);
+    assert_eq!(hash_fnv1a_64("a"), 0xaf63_dc4c_8601_ec8c);
 }
 
 #[test]
 fn should_separate_the_parts_of_a_stable_key() {
-    assert_ne!(Rng::stable(1, &["ab", "c"]), Rng::stable(1, &["a", "bc"]));
-    assert_eq!(Rng::stable(1, &["a", "b"]), Rng::stable(1, &["a", "b"]));
+    assert_ne!(
+        Rng::from_parts(1, &["ab", "c"]),
+        Rng::from_parts(1, &["a", "bc"])
+    );
+    assert_eq!(
+        Rng::from_parts(1, &["a", "b"]),
+        Rng::from_parts(1, &["a", "b"])
+    );
 }

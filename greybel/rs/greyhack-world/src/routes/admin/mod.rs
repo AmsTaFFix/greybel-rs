@@ -1,5 +1,3 @@
-//! Global `get_greybel_util()` operations for clocks, random seeds, and snapshots.
-
 use greyhack_world_programs::protocol::{AdminSeed, AdminSetDate, AdminSnapshot, AdminTick};
 use greyhack_world_router::RouteTable;
 
@@ -33,14 +31,13 @@ pub(crate) fn register(routes: &RouteTable) {
                 .await?;
             let budget = cycles.routine_budget();
 
-            // Advance each cycle to the next due routine or the target, then run due routines.
             while !cycles
-                .world(async |world| world.advance_step(target, budget).await)
+                .run_world(async |world| world.advance_step(target, budget).await)
                 .await?
             {}
 
             Ok(cycles
-                .world(async |world| world.handle.time_seconds())
+                .run_world(async |world| world.handle.time_seconds())
                 .await)
         },
     );

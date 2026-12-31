@@ -1,9 +1,26 @@
-//! In-memory MCP client for server tests.
-
 pub mod code;
+pub mod current_directory;
+pub mod example;
+#[cfg(feature = "game-tests")]
+pub mod game;
+pub mod import;
+pub mod project;
+pub mod run;
+pub mod session;
+pub mod setup;
+pub mod skills;
 
-use greybel_mcp::{Server, ServerOptions};
-use greybel_runtime_world::WorldSource;
+use std::collections::VecDeque;
+use std::path::Path;
+
+use current_directory::CurrentDirectory;
+use greybel_doctor::{DoctorOptions, HookPort};
+use greybel_mcp::{RuntimeEnvironment, Server, ServerOptions, ToolSelection};
+use greybel_runtime_client::{RuntimeWorld, WorldServerCommand, WorldService};
+use greybel_test_support::daemon::programs::TestProgramFolder;
+use greybel_test_support::port::PortProbe;
+use greybel_toolchain::ReleaseFeed;
+use greyhack_setup::Platform;
 use rmcp::ServiceExt as _;
 use serde_json::{Value, json};
 use tokio::io::{
@@ -11,25 +28,65 @@ use tokio::io::{
 };
 use tokio::task::LocalSet;
 
-/// Server options with game integration disabled, running programs in worlds of their own.
-pub fn options() -> ServerOptions {
+/// Lists every toolset, as most tests call run and session tools.
+pub fn create_options() -> ServerOptions {
+    let programs = TestProgramFolder::instance();
+    let launcher = programs.launcher();
+    let worlds = programs
+        .folder()
+        .join(format!("worlds-{}", launcher.access().port));
+    let world = WorldService::new(
+        launcher.access().clone(),
+        launcher.command().clone(),
+        WorldServerCommand::new(Vec::<String>::new()).with_worlds(Some(worlds)),
+        TestProgramFolder::IDLE_TIMEOUT,
+    );
+
+    let doctor_folder = programs
+        .folder()
+        .join(format!("doctor-{}", launcher.access().port));
+    let doctor = DoctorOptions {
+        toolchain_folder: doctor_folder.join("toolchains"),
+        feed: ReleaseFeed::from_url(&format!("http://127.0.0.1:{}", PortProbe::find())),
+        daemon_port: launcher.access().port,
+        game: Some(doctor_folder.join("no-game")),
+        hook_port: Some(HookPort {
+            port: PortProbe::find(),
+            origin: "the test's port".to_owned(),
+        }),
+        cache_folder: doctor_folder.join("cache"),
+        ..DoctorOptions::new(Some("test-version"), Platform::MacOS)
+    };
+
     ServerOptions {
+        tools: ToolSelection::all(),
         allow_game: false,
         port: 7777,
-        world: WorldSource::Own,
+        version: "test-version",
+        runtime: RuntimeEnvironment {
+            launcher,
+            world: RuntimeWorld::Service(world),
+        },
+        doctor,
     }
 }
 
-/// Line-delimited JSON-RPC client for an in-memory MCP server.
 pub struct Client {
     writer: WriteHalf<DuplexStream>,
     lines: Lines<BufReader<ReadHalf<DuplexStream>>>,
     next_id: u64,
+    pub server_info: Value,
+    pub instructions: String,
+    elicitation_results: VecDeque<Value>,
+    pub elicitation_messages: Vec<String>,
 }
 
 impl Client {
-    /// Starts a server with `options`, connects an in-memory transport, and performs the initialize handshake.
     pub async fn connect(options: ServerOptions) -> Self {
+        Self::connect_with_elicitation(options, Vec::new()).await
+    }
+
+    pub async fn connect_with_elicitation(options: ServerOptions, results: Vec<Value>) -> Self {
         let (client, server) = tokio::io::duplex(1 << 20);
 
         tokio::task::spawn_local(async move {
@@ -45,20 +102,35 @@ impl Client {
             writer,
             lines: BufReader::new(reader).lines(),
             next_id: 1,
+            server_info: Value::Null,
+            instructions: String::new(),
+            elicitation_results: results.into(),
+            elicitation_messages: Vec::new(),
+        };
+        let capabilities = if client.elicitation_results.is_empty() {
+            json!({})
+        } else {
+            json!({ "elicitation": { "form": {} } })
         };
 
-        client
+        let initialization = client
             .request(
                 "initialize",
                 json!({
                     "protocolVersion": "2025-06-18",
-                    "capabilities": {},
+                    "capabilities": capabilities,
                     "clientInfo": { "name": "test", "version": "0" }
                 }),
             )
             .await;
+
+        client.server_info = initialization["serverInfo"].clone();
+        client.instructions = initialization["instructions"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         client
-            .send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
+            .send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialization" }))
             .await;
 
         client
@@ -74,8 +146,11 @@ impl Client {
             .expect("the server reads");
     }
 
-    /// Sends `method` with `params` and waits for its matching result.
-    async fn request(&mut self, method: &str, params: Value) -> Value {
+    pub async fn request(&mut self, method: &str, params: Value) -> Value {
+        self.exchange(method, params).await["result"].clone()
+    }
+
+    pub async fn exchange(&mut self, method: &str, params: Value) -> Value {
         let id = self.next_id;
 
         self.next_id += 1;
@@ -91,20 +166,58 @@ impl Client {
                 .expect("a response");
             let message: Value = serde_json::from_str(&line).expect("JSON");
 
-            if message["id"] == id {
-                return message["result"].clone();
+            if message["method"] == "elicitation/create" {
+                self.elicitation_messages.push(
+                    message["params"]["message"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                );
+
+                let result = self
+                    .elicitation_results
+                    .pop_front()
+                    .unwrap_or_else(|| json!({ "action": "decline" }));
+
+                self.send(&json!({ "jsonrpc": "2.0", "id": message["id"], "result": result }))
+                    .await;
+            } else if message["id"] == id {
+                return message;
             }
         }
     }
 
-    /// Calls tool `name` with `arguments` and returns its first text content and `isError` flag.
+    pub async fn call_for_result(&mut self, name: &str, arguments: Value) -> Value {
+        self.request(
+            "tools/call",
+            json!({ "name": name, "arguments": arguments }),
+        )
+        .await
+    }
+
     pub async fn call(&mut self, name: &str, arguments: Value) -> (String, bool) {
+        let result = self.call_for_result(name, arguments).await;
+
+        Self::extract_text(&result)
+    }
+
+    pub async fn call_with_progress(
+        &mut self,
+        name: &str,
+        arguments: Value,
+        token: u64,
+    ) -> (String, bool) {
         let result = self
             .request(
                 "tools/call",
-                json!({ "name": name, "arguments": arguments }),
+                json!({ "name": name, "arguments": arguments, "_meta": { "progressToken": token } }),
             )
             .await;
+
+        Self::extract_text(&result)
+    }
+
+    fn extract_text(result: &Value) -> (String, bool) {
         let text = result["content"][0]["text"]
             .as_str()
             .unwrap_or_default()
@@ -113,21 +226,34 @@ impl Client {
         (text, result["isError"] == true)
     }
 
-    /// Returns tool names from `tools/list`.
-    pub async fn tool_names(&mut self) -> Vec<String> {
+    pub async fn list_tools(&mut self) -> Vec<Value> {
         let result = self.request("tools/list", json!({})).await;
 
-        result["tools"]
-            .as_array()
-            .expect("tools")
+        result["tools"].as_array().expect("tools").clone()
+    }
+
+    pub async fn list_tool_names(&mut self) -> Vec<String> {
+        self.list_tools()
+            .await
             .iter()
             .map(|tool| tool["name"].as_str().expect("a name").to_owned())
             .collect()
     }
 }
 
-/// Runs `future` on a current-thread Tokio runtime and `LocalSet`.
 pub fn run<F: Future>(future: F) -> F::Output {
+    let _current_directory = CurrentDirectory::share();
+
+    block_on(future)
+}
+
+pub fn run_in_current_directory<F: Future>(folder: &Path, future: F) -> F::Output {
+    let _current_directory = CurrentDirectory::enter(folder);
+
+    block_on(future)
+}
+
+fn block_on<F: Future>(future: F) -> F::Output {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

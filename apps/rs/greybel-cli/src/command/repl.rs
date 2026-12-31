@@ -1,24 +1,24 @@
 use std::collections::BTreeMap;
-use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::pin::pin;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use clap::Args;
 use greybel_core::{Dialect, ErrorCode, ParserOptions};
 use greybel_documents_fs_provider::FsProvider;
-use greybel_project::Place;
-use greybel_runtime::protocol::Exit;
+use greybel_project::LaunchTarget;
+use greybel_runtime::protocol::{Exit, LaunchFailure};
 
-use super::block_on;
-use super::options::{ProjectOptions, Simulation, SourceOptions, WorldOptions, current_folder};
-use crate::report::{self, Failure};
-use crate::terminal::{RichTextScreen, TerminalHost};
+use super::CommandRuntime;
+use super::options::{GuiModeOptions, ProjectOptions, Simulation, SourceOptions, WorldOptions};
+use crate::report::Failure;
+use crate::terminal::{RichTextScreen, TerminalLine, TerminalRuntime};
 
-/// Virtual REPL filename; relative imports use the current directory.
+/// Relative imports resolve from the current directory.
 const REPL_FILE: &str = "repl.src";
 
-/// Startup REPL program that hits `debugger` so entered code resumes the same program state.
+/// Stops at `debugger`, so entered code runs in the same program state.
 const REPL_PROGRAM: &str = "debugger";
 
 const PROMPT: &str = "> ";
@@ -34,36 +34,49 @@ pub struct ReplCommand {
     sources: SourceOptions,
     #[command(flatten)]
     world: WorldOptions,
+    #[command(flatten)]
+    gui: GuiModeOptions,
 }
 
 impl ReplCommand {
-    /// Evaluates input in a persistent program until stdin EOF, `exit`, or program termination.
-    pub fn run(self) -> Result<(), Failure> {
-        let entry = FsProvider::uri(Path::new(REPL_FILE));
+    pub fn run(self, runtime: &CommandRuntime) -> Result<(), Failure> {
+        let entry = FsProvider::create_uri(Path::new(REPL_FILE));
         let memory = Arc::new(BTreeMap::from([(entry.clone(), REPL_PROGRAM.to_owned())]));
         let mut project = self.project.current_project()?;
 
         self.sources.apply(&mut project.manifest);
         self.simulation.apply(&mut project.manifest);
 
-        let variables = project.read_variables(
-            &current_folder(),
-            &project.manifest.run.variables,
-            FsProvider::text,
-        );
-        let launch = project.launch(&entry, Place::Simulation, variables, true);
-        let split_rule = RichTextScreen::split_rule_of(project.manifest.run.line_limits.as_ref());
-        let parser = ParserOptions {
-            strict_mode: project.manifest.strict_mode,
-            syntax_features: project.manifest.syntax.features(),
+        let launch = project.launch(&entry, LaunchTarget::Simulation, true);
+        let split_rule =
+            RichTextScreen::create_split_rule(project.manifest.run.line_limits.as_ref());
+        let input = ReplInput::new(ParserOptions {
+            strict_mode: project.manifest.source.strict_mode,
+            syntax_features: project.manifest.source.syntax_settings().features(),
             ..ParserOptions::new(Dialect::GreyScript)
+        });
+
+        let windows = self.gui.create_windows();
+        let terminal = TerminalRuntime {
+            launcher: self.world.launcher()?,
+            world: self.world.runtime_world()?,
+            memory,
+            root: FsProvider::read_current_folder(),
+            split_rule,
+            capture: None,
+            feed: None,
+            is_extension_active: launch.has_terminal_extension(),
+            windows: Rc::clone(&windows),
         };
 
-        let world = self.world.source()?;
-
-        report::exit(block_on(async move {
-            let (controller, mut stops) = TerminalHost::start(memory, world, split_rule);
-            let mut exit = pin!(controller.launch(launch));
+        let exit = runtime.block_on(async move {
+            let (controller, mut stops, _) =
+                terminal.start(&launch.environment).await.map_err(|error| {
+                    LaunchFailure::Unreachable {
+                        message: error.to_string(),
+                    }
+                })?;
+            let mut exit = pin!(controller.launch(&launch));
 
             tokio::select! {
                 exit = &mut exit => return exit,
@@ -72,7 +85,7 @@ impl ReplCommand {
 
             println!("GreyScript REPL: enter code to run it, `exit` to end.");
 
-            while let Some(code) = read_code(&parser) {
+            while let Some(code) = input.read().await {
                 if code == "exit" {
                     break;
                 }
@@ -95,69 +108,71 @@ impl ReplCommand {
                 Ok(Exit::Termination) => Ok(Exit::Completion),
                 exit => exit,
             }
-        }))
+        });
+
+        runtime.block_on(windows.finish());
+
+        Failure::check_exit(exit)
     }
 }
 
-/// Reads complete code across lines or until an empty line. Returns `None` for EOF before code;
-/// otherwise, EOF yields the accumulated code.
-fn read_code(parser: &ParserOptions) -> Option<String> {
-    let mut code = String::new();
+struct ReplInput {
+    parser: ParserOptions,
+}
 
-    loop {
-        print!(
-            "{}",
-            if code.is_empty() {
+impl ReplInput {
+    const fn new(parser: ParserOptions) -> Self {
+        Self { parser }
+    }
+
+    async fn read(&self) -> Option<String> {
+        let mut code = String::new();
+
+        loop {
+            let prompt = if code.is_empty() {
                 PROMPT
             } else {
                 CONTINUATION_PROMPT
-            }
-        );
+            };
+            let Some(line) = TerminalLine::new(prompt).read().await else {
+                return (!code.is_empty()).then_some(code);
+            };
 
-        let _ = io::stdout().flush();
-        let mut line = String::new();
+            let line = line.trim_end_matches(['\n', '\r']);
 
-        match io::stdin().lock().read_line(&mut line) {
-            Ok(0) | Err(_) if code.is_empty() => return None,
-            Ok(0) | Err(_) => return Some(code),
-            Ok(_) => {}
-        }
+            if line.trim().is_empty() {
+                if code.is_empty() {
+                    continue;
+                }
 
-        let line = line.trim_end_matches(['\n', '\r']);
-
-        if line.trim().is_empty() {
-            if code.is_empty() {
-                continue;
+                return Some(code);
             }
 
-            return Some(code);
-        }
+            if !code.is_empty() {
+                code.push('\n');
+            }
 
-        if !code.is_empty() {
-            code.push('\n');
-        }
+            code.push_str(line);
 
-        code.push_str(line);
-
-        if !is_unfinished(&code, parser) {
-            return Some(code);
+            if !self.is_incomplete(&code) {
+                return Some(code);
+            }
         }
     }
-}
 
-/// Checks whether an unclosed block or comment, or an end-of-input parser error, requires another line for `code`.
-fn is_unfinished(code: &str, parser: &ParserOptions) -> bool {
-    let Err(error) = greybel_core::parse(code, parser.clone()) else {
-        return false;
-    };
+    fn is_incomplete(&self, code: &str) -> bool {
+        let Err(error) = greybel_core::Ast::parse(code, self.parser.clone()) else {
+            return false;
+        };
 
-    match error.code() {
-        ErrorCode::UnclosedBlock | ErrorCode::UnclosedBlockComment => true,
-        ErrorCode::ExpectedToken
-        | ErrorCode::ExpectedExpression
-        | ErrorCode::ExpectedCondition
-        | ErrorCode::UnexpectedToken => error.span.start as usize >= code.trim_end().len(),
-        _ => false,
+        match error.code() {
+            ErrorCode::UnclosedBlock | ErrorCode::UnclosedBlockComment => true,
+            ErrorCode::ExpectedToken
+            | ErrorCode::ExpectedExpression
+            | ErrorCode::ExpectedCondition
+            | ErrorCode::UnexpectedToken => error.span.start as usize >= code.trim_end().len(),
+            _ => false,
+        }
     }
 }
 

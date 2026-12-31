@@ -3,7 +3,7 @@ use greybel_symbols::names::SELF;
 
 use crate::diagnostic::DiagnosticKind;
 use crate::infer::Inference;
-use crate::model::DocumentIndex;
+use crate::model::{DocumentIndex, Site};
 use crate::types::TypeId;
 
 impl Inference<'_> {
@@ -13,7 +13,7 @@ impl Inference<'_> {
         for id in self.model.functions() {
             let data = self.model.function(id);
             let (document, node) = (data.site.document, data.site.node);
-            let ast = self.documents[document as usize].ast;
+            let ast = self.program.ast(document);
 
             if !matches!(ast.kind(node), NodeKind::Function(_)) {
                 continue;
@@ -52,7 +52,7 @@ impl Inference<'_> {
             }
         }
 
-        for (index, source) in self.documents.iter().enumerate() {
+        for (index, source) in self.program.documents.iter().enumerate() {
             let ast = source.ast;
             let document =
                 DocumentIndex::try_from(index).expect("value fits the target integer type");
@@ -61,10 +61,10 @@ impl Inference<'_> {
                 let NodeKind::Assignment(assignment) = &node.kind else {
                     continue;
                 };
-                let value = self.node_types[index]
-                    .get(assignment.init.index())
-                    .copied()
-                    .flatten();
+                let value = self.node_types.get(Site {
+                    document,
+                    node: assignment.init,
+                });
 
                 if !matches!(value, Some(TypeId::ANY | TypeId::UNKNOWN))
                     || !matches!(ast.kind(assignment.variable), NodeKind::Identifier(_))

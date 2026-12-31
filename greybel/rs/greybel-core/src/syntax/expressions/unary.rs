@@ -56,7 +56,7 @@ pub struct UnaryRule {
     pub trigger: Trigger,
     pub operator: UnaryOp,
     pub precedence: Precedence,
-    pub operand_is_lvalue: bool,
+    pub lvalue_operand: bool,
 }
 
 impl UnaryRule {
@@ -64,25 +64,25 @@ impl UnaryRule {
         trigger: Trigger::Punct(Punct::At),
         operator: UnaryOp::AddressOf,
         precedence: Precedence::AddressOf,
-        operand_is_lvalue: true,
+        lvalue_operand: true,
     };
     pub const NEGATE: UnaryRule = UnaryRule {
         trigger: Trigger::Punct(Punct::Minus),
         operator: UnaryOp::Negate,
         precedence: Precedence::UnaryMinus,
-        operand_is_lvalue: false,
+        lvalue_operand: false,
     };
     pub const NEW: UnaryRule = UnaryRule {
         trigger: Trigger::Keyword(Keyword::New),
         operator: UnaryOp::New,
         precedence: Precedence::New,
-        operand_is_lvalue: false,
+        lvalue_operand: false,
     };
     pub const NOT: UnaryRule = UnaryRule {
         trigger: Trigger::Keyword(Keyword::Not),
         operator: UnaryOp::Not,
         precedence: Precedence::Not,
-        operand_is_lvalue: false,
+        lvalue_operand: false,
     };
 }
 
@@ -102,8 +102,8 @@ impl PrefixRule for UnaryRule {
         parser.consume_noop()?;
 
         let operand_context = ExprContext {
-            as_lval: self.operand_is_lvalue,
-            statement_start: self.operand_is_lvalue && context.statement_start,
+            is_lvalue: self.lvalue_operand,
+            statement_start: self.lvalue_operand && context.statement_start,
         };
         let operand = parser.rank(self.precedence) + 1;
         let argument = parser.parse_expr_precedence(operand, operand_context)?;
@@ -115,7 +115,7 @@ impl PrefixRule for UnaryRule {
                 LiteralValue::Number(_) | LiteralValue::Boolean(_)
             )
         {
-            literal.negated = true;
+            literal.has_negation = true;
 
             return Ok(argument);
         }

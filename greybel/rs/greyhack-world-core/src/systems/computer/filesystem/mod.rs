@@ -1,6 +1,3 @@
-//! Grey Hack-compatible file operations: symlink-aware paths, replacement, tree copies and moves,
-//! sizes, and permissions. All operations access node rows.
-
 use std::rc::Rc;
 
 use greyhack_behaviour::LibraryKind;
@@ -24,7 +21,6 @@ pub mod script;
 pub mod sizes;
 pub mod write;
 
-/// File-system services.
 pub struct FileSystemService {
     pub(crate) node_rows: Rc<NodeRepository>,
     pub library_rows: Rc<LibraryIdentityRepository>,
@@ -45,28 +41,25 @@ impl FileSystemService {
         Self {
             node_rows,
             library_rows,
-            changes: registry.get(),
-            lookup: registry.get(),
-            permissions: registry.get(),
-            sizes: registry.get(),
-            libraries: registry.get(),
-            scripts: registry.get(),
+            changes: registry.request(),
+            lookup: registry.request(),
+            permissions: registry.request(),
+            sizes: registry.request(),
+            libraries: registry.request(),
+            scripts: registry.request(),
         }
     }
 }
 
 impl FileSystemService {
-    /// Returns the node at `path` on `computer`, if one exists.
-    pub async fn node_at(&self, computer: ComputerId, path: &str) -> Result<Option<Node>> {
-        self.node_rows.node_at(computer, path).await
+    pub async fn find_node_at(&self, computer: ComputerId, path: &str) -> Result<Option<Node>> {
+        self.node_rows.find_node_at(computer, path).await
     }
 
-    /// Returns the direct children of `folder` on `computer`.
-    pub async fn children(&self, computer: ComputerId, folder: NodeId) -> Result<Vec<Node>> {
-        self.node_rows.children(computer, folder).await
+    pub async fn list_children(&self, computer: ComputerId, folder: NodeId) -> Result<Vec<Node>> {
+        self.node_rows.list_children(computer, folder).await
     }
 
-    /// Inserts a node with `fields` below `parent` and returns its ID.
     pub async fn insert_node(
         &self,
         computer: ComputerId,
@@ -79,12 +72,10 @@ impl FileSystemService {
             .await
     }
 
-    /// Removes node `id` from `computer`.
     pub async fn remove_node(&self, computer: ComputerId, id: NodeId) -> Result<()> {
         self.node_rows.remove_node(computer, id).await
     }
 
-    /// Stores `draft` on `computer`, resolving library IDs with `library_id`.
     pub async fn insert_filesystem_with<L>(
         &self,
         computer: ComputerId,
@@ -96,27 +87,26 @@ impl FileSystemService {
             .await
     }
 
-    /// Returns the ID of `kind` at `version`, if it is registered.
-    pub async fn library_of(&self, kind: LibraryKind, version: &str) -> Result<Option<LibraryId>> {
-        self.library_rows.library_of(kind, version).await
+    pub async fn find_library_of(
+        &self,
+        kind: LibraryKind,
+        version: &str,
+    ) -> Result<Option<LibraryId>> {
+        self.library_rows.find_library_of(kind, version).await
     }
 
-    /// Returns the newest registered library ID of `kind`, if any.
-    pub async fn latest_library(&self, kind: LibraryKind) -> Result<Option<LibraryId>> {
-        self.library_rows.latest_library(kind).await
+    pub async fn find_latest_library(&self, kind: LibraryKind) -> Result<Option<LibraryId>> {
+        self.library_rows.find_latest_library(kind).await
     }
 
-    /// Returns or creates the library identity of `kind` at `version`.
-    pub async fn library_row(&self, kind: LibraryKind, version: &str) -> Result<LibraryId> {
-        self.library_rows.library_row(kind, version).await
+    pub async fn resolve_library_row(&self, kind: LibraryKind, version: &str) -> Result<LibraryId> {
+        self.library_rows.resolve_library_row(kind, version).await
     }
 
-    /// Returns the library identity linked to `node`, if any.
-    pub async fn node_library(&self, node: NodeId) -> Result<Option<LibraryId>> {
-        self.node_rows.node_library(node).await
+    pub async fn find_node_library(&self, node: NodeId) -> Result<Option<LibraryId>> {
+        self.node_rows.find_node_library(node).await
     }
 
-    /// Links `node` to `library`, or clears that link when `library` is `None`.
     pub async fn set_node_library(&self, node: NodeId, library: Option<LibraryId>) -> Result<()> {
         self.node_rows.set_node_library(node, library).await
     }

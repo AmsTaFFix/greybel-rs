@@ -12,7 +12,7 @@ impl SemanticTokens {
     /// The modifier of API function names, bit 0.
     const DEFAULT_LIBRARY: &str = "defaultLibrary";
 
-    pub(crate) fn legend() -> lsp::SemanticTokensLegend {
+    pub(crate) fn create_legend() -> lsp::SemanticTokensLegend {
         lsp::SemanticTokensLegend {
             token_types: HighlightKind::ALL
                 .map(|kind| kind.name().to_owned())
@@ -21,7 +21,7 @@ impl SemanticTokens {
         }
     }
 
-    pub(crate) fn of(ast: &Ast, dialect: Dialect) -> Vec<lsp::SemanticToken> {
+    pub(crate) fn encode(ast: &Ast, dialect: Dialect) -> Vec<lsp::SemanticToken> {
         let mut encoder = TokenEncoder::new(ast);
 
         let is_library = |name: &str| greyscript_meta::is_api_function(name);

@@ -1,34 +1,37 @@
-//! System logs: what connections, logins, deletions, net sessions and exploits write to `/var/system.log` on the
-//! computers they reach, and the date of the log, in the game and in the simulated network.
+use greybel_test_support::game::headless::Game;
+use greyhack_behaviour::{LogAction, Reward};
 
-use greybel_test_support::game::Game;
-use greyhack_behaviour::Reward;
-
-use crate::support::game::{join_fixture, setup_player, ssh_network, test_client};
-use crate::support::metaxploit::{
-    computer_library, fixture_reply_weakness, fixture_weakness, overflow_script,
+use crate::support::game::{
+    connect_test_client, create_ssh_network, create_two_computer_network, join_fixture,
+    setup_player,
 };
-use crate::support::parity_logs::{LOG_DATE, compare_logs, compare_typed_logs, connect};
-use crate::support::remote::fixture_account;
+use crate::support::metaxploit::{
+    build_fixture_weakness, build_overflow_script, find_computer_library,
+    resolve_fixture_reply_weakness,
+};
+use crate::support::parity::collect_game_outcomes;
+use crate::support::parity_logs::{
+    LOG_DATE, build_connect_script, collect_game_interactive_outcomes, collect_log_entries,
+    compare_logs, compare_typed_logs,
+};
+use crate::support::remote::{ServiceAccount, build_fixture_account};
 
-/// Logins by LAN address and by the public address, with the right and a wrong password, for root and another user:
-/// `open` and `shell` on the target and `bounce` on the player's computer and router; a refused login leaves nothing.
 #[tokio::test]
 async fn should_match_intrinsics_for_connection_logs() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = ssh_network(&client).await;
-    let account = fixture_account(&network, "ssh", "ssh", false);
-    let public = fixture_account(&network, "ssh", "ssh", true);
-    let port = public.port;
-    let forwarded_password = public.root_password;
+    let network = create_ssh_network(&client).await;
+    let account = build_fixture_account(&network, "ssh", "ssh", false);
+    let public_account = build_fixture_account(&network, "ssh", "ssh", true);
+    let port = public_account.port;
+    let forwarded_password = public_account.root_password;
     let snapshot = join_fixture(&client, &network).await;
     let public_ip = snapshot.public_ip.clone();
     let scripts = [
         format!(
             "{}\nprint typeof(shell)\n{LOG_DATE}",
-            connect(
+            build_connect_script(
                 &account.address,
                 account.port,
                 "root",
@@ -41,7 +44,7 @@ async fn should_match_intrinsics_for_connection_logs() {
         ),
         format!(
             "{}\nprint typeof(shell)\n{LOG_DATE}",
-            connect(
+            build_connect_script(
                 &account.address,
                 account.port,
                 &account.user,
@@ -50,7 +53,7 @@ async fn should_match_intrinsics_for_connection_logs() {
         ),
         format!(
             "{}\nprint typeof(shell)\n{LOG_DATE}",
-            connect(&public_ip, port, "root", &forwarded_password)
+            build_connect_script(&public_ip, port, "root", &forwarded_password)
         ),
     ];
 
@@ -58,23 +61,20 @@ async fn should_match_intrinsics_for_connection_logs() {
         compare_logs(&client, &user, script).await;
     }
 
-    // A day later the log's date is the new entry's.
     client.advance_clock(86_400).await.unwrap();
     compare_logs(&client, &user, &scripts[0]).await;
     client.shutdown();
 }
 
-/// Deleting files and folders on the player's computer and through a remote shell: `remove` with the path and the
-/// address the player came from, nothing for a refused deletion, and a new log when the log itself is deleted.
 #[tokio::test]
 async fn should_match_intrinsics_for_delete_logs() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = ssh_network(&client).await;
-    let account = fixture_account(&network, "ssh", "ssh", false);
+    let network = create_ssh_network(&client).await;
+    let account = build_fixture_account(&network, "ssh", "ssh", false);
     let _snapshot = join_fixture(&client, &network).await;
-    let remote = connect(
+    let connect_script = build_connect_script(
         &account.address,
         account.port,
         "root",
@@ -85,10 +85,10 @@ async fn should_match_intrinsics_for_delete_logs() {
         "pc = get_shell.host_computer\npc.create_folder(home_dir, \"dir\")\npc.touch(home_dir + \"/dir\", \"inner.txt\")\nprint pc.File(home_dir + \"/dir\").delete".to_owned(),
         "pc = get_shell.host_computer\nprint pc.File(\"/etc/passwd\").delete".to_owned(),
         format!(
-            "{remote}\npc = shell.host_computer\npc.touch(\"/home/guest\", \"missing.txt\")\nprint pc.File(\"/home/guest/missing.txt\").delete\n{LOG_DATE}"
+            "{connect_script}\npc = shell.host_computer\npc.touch(\"/home/guest\", \"missing.txt\")\nprint pc.File(\"/home/guest/missing.txt\").delete\n{LOG_DATE}"
         ),
         format!(
-            "{remote}\npc = shell.host_computer\nprint pc.File(\"/var/system.log\").delete\nprint pc.File(\"/var/system.log\") == null\n{LOG_DATE}"
+            "{connect_script}\npc = shell.host_computer\nprint pc.File(\"/var/system.log\").delete\nprint pc.File(\"/var/system.log\") == null\n{LOG_DATE}"
         ),
     ];
 
@@ -99,19 +99,17 @@ async fn should_match_intrinsics_for_delete_logs() {
     client.shutdown();
 }
 
-/// `net_use` on a service port, on a router, by LAN address and by the public address: `open` with the metaxploit
-/// computer's address and the port, nothing for a router.
 #[tokio::test]
 async fn should_match_intrinsics_for_net_use_logs() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = ssh_network(&client).await;
-    let local = fixture_account(&network, "ssh", "ssh", false);
-    let public = fixture_account(&network, "ssh", "ssh", true);
-    let ssh_ip = local.address;
-    let ssh_port = local.port;
-    let public_port = public.port;
+    let network = create_ssh_network(&client).await;
+    let local_account = build_fixture_account(&network, "ssh", "ssh", false);
+    let public_account = build_fixture_account(&network, "ssh", "ssh", true);
+    let ssh_ip = local_account.address;
+    let ssh_port = local_account.port;
+    let public_port = public_account.port;
     let snapshot = join_fixture(&client, &network).await;
     let public_ip = snapshot.public_ip.clone();
     let scripts = [
@@ -136,73 +134,73 @@ async fn should_match_intrinsics_for_net_use_logs() {
     client.shutdown();
 }
 
-/// An overflow that gives a shell: `shell` on the target and `bounce` on the metaxploit computer and its router.
-/// Overflows that give nothing leave nothing.
 #[tokio::test]
 async fn should_match_intrinsics_for_exploit_logs() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = ssh_network(&client).await;
-    let account = fixture_account(&network, "ssh", "ssh", false);
+    let network = create_ssh_network(&client).await;
+    let account = build_fixture_account(&network, "ssh", "ssh", false);
     let ssh_ip = account.address;
     let ssh_port = account.port;
 
     join_fixture(&client, &network).await;
 
-    let installed = client
+    let install_reply = client
         .install_fixture_library(
             &ssh_ip,
             "libssh.so",
-            vec![fixture_weakness(Reward::Shell, &[], "guest", "")],
+            vec![build_fixture_weakness(Reward::Shell, &[], "guest", "")],
             false,
         )
         .await
         .unwrap();
     let snapshot = client.network_state().await.unwrap();
-    let library = computer_library(&snapshot, &ssh_ip, "libssh.so");
-    let (address, shell_weakness) = fixture_reply_weakness(&library, &installed.weaknesses[0]);
-    let shell = overflow_script("", Some((&ssh_ip, ssh_port)), address, shell_weakness, "");
-    let wrong = overflow_script("", Some((&ssh_ip, ssh_port)), "0xBAD", shell_weakness, "");
+    let library = find_computer_library(&snapshot, &ssh_ip, "libssh.so");
+    let (address, shell_weakness) =
+        resolve_fixture_reply_weakness(&library, &install_reply.weaknesses[0]);
+    let shell = build_overflow_script("", Some((&ssh_ip, ssh_port)), address, shell_weakness, "");
+    let bad_address_script =
+        build_overflow_script("", Some((&ssh_ip, ssh_port)), "0xBAD", shell_weakness, "");
 
-    compare_logs(&client, &user, &wrong).await;
+    compare_logs(&client, &user, &bad_address_script).await;
     compare_logs(&client, &user, &shell).await;
     client.shutdown();
 }
 
-/// A terminal started on a remote shell and left with `exit` logs `close` on that computer with the address of the
-/// computer it came from, once for each terminal; a terminal on the player's own computer, and one whose bash runs out
-/// of code instead of `exit`, log nothing (`MainClass`, `HelperScript.CloseRemotePrograms`).
 #[tokio::test]
 async fn should_match_intrinsics_for_terminal_close_logs() {
     let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
-    let client = test_client(&game).await;
+    let client = connect_test_client(&game).await;
     let user = setup_player(&client).await;
-    let network = ssh_network(&client).await;
-    let account = fixture_account(&network, "ssh", "ssh", false);
+    let network = create_ssh_network(&client).await;
+    let account = build_fixture_account(&network, "ssh", "ssh", false);
     let _snapshot = join_fixture(&client, &network).await;
-    let remote = connect(
+    let connect_script = build_connect_script(
         &account.address,
         account.port,
         "root",
         &account.root_password,
     );
-    let exit = ["exit".to_owned()];
+    let exit_commands = ["exit".to_owned()];
     let custom_bash = format!(
-        "{remote}\npc = shell.host_computer\npc.touch(\"/root\", \"bash.src\")\npc.File(\"/root/bash.src\").set_content(\"print 1\")\nprint shell.build(\"/root/bash.src\", \"/bin\")\nprint shell.start_terminal\n{LOG_DATE}"
+        "{connect_script}\npc = shell.host_computer\npc.touch(\"/root\", \"bash.src\")\npc.File(\"/root/bash.src\").set_content(\"print 1\")\nprint shell.build(\"/root/bash.src\", \"/bin\")\nprint shell.start_terminal\n{LOG_DATE}"
     );
     let cases = [
         (
-            format!("{remote}\nprint shell.start_terminal\nprint \"back\"\n{LOG_DATE}"),
+            format!("{connect_script}\nprint shell.start_terminal\nprint \"back\"\n{LOG_DATE}"),
             vec!["whoami".to_owned(), "exit".to_owned()],
         ),
         (
             format!(
-                "{remote}\nprint shell.start_terminal\nprint shell.start_terminal\nprint \"back\""
+                "{connect_script}\nprint shell.start_terminal\nprint shell.start_terminal\nprint \"back\""
             ),
             vec!["exit".to_owned(), "exit".to_owned()],
         ),
-        ("print get_shell.start_terminal".to_owned(), exit.to_vec()),
+        (
+            "print get_shell.start_terminal".to_owned(),
+            exit_commands.to_vec(),
+        ),
         (custom_bash, Vec::new()),
     ];
 
@@ -210,5 +208,83 @@ async fn should_match_intrinsics_for_terminal_close_logs() {
         compare_typed_logs(&client, &user, script, inputs).await;
     }
 
+    client.shutdown();
+}
+
+#[tokio::test]
+async fn should_log_the_address_before_the_last_hop() {
+    let game = Game::start(env!("CARGO_TARGET_TMPDIR"));
+    let client = connect_test_client(&game).await;
+
+    setup_player(&client).await;
+
+    let player_ip = client
+        .network_state()
+        .await
+        .expect("the network is read")
+        .public_ip;
+    let network = create_two_computer_network(&client).await;
+    let entry = build_fixture_account(&network, "first", "ssh", true);
+    let first = build_fixture_account(&network, "first", "ssh", false);
+    let second = build_fixture_account(&network, "second", "ssh", false);
+    let public_second = build_fixture_account(&network, "second", "ssh", true);
+    let connect_script =
+        build_connect_script(&entry.address, entry.port, "root", &entry.root_password);
+    let format_login = |target: &ServiceAccount| {
+        format!(
+            "connect_service(\"{}\", {}, \"root\", \"{}\", \"ssh\")",
+            target.address, target.port, target.root_password
+        )
+    };
+
+    for (name, target) in [
+        ("same", &first),
+        ("local", &second),
+        ("public", &public_second),
+    ] {
+        let login = format_login(target);
+        let script = format!(
+            "{connect_script}\npc = shell.{login}.host_computer\npc.touch(\"/root\", \"{name}.txt\")\nprint pc.File(\"/root/{name}.txt\").delete"
+        );
+        let outcomes = collect_game_outcomes(&client, &[&script]).await;
+
+        assert!(!outcomes[0].is_failure, "{outcomes:?}");
+    }
+
+    let login = format_login(&first).replace('"', "\"\"");
+    let script = format!(
+        "{connect_script}\npc = shell.host_computer\npc.touch(\"/root\", \"connect.src\")\npc.File(\"/root/connect.src\").set_content(\"get_shell.{login}.start_terminal\")\nshell.build(\"/root/connect.src\", \"/root\")\nshell.start_terminal\nprint \"back\""
+    );
+    let inputs = ["/root/connect", "exit", "exit"].map(str::to_owned);
+    let outcomes = collect_game_interactive_outcomes(&client, &script, &inputs).await;
+
+    assert!(!outcomes[0].is_failure, "{outcomes:?}");
+
+    let public_ip = &network.public_ip;
+    let entries = collect_log_entries(&join_fixture(&client, &network).await);
+    let find_addresses = |target: &ServiceAccount, action: LogAction| -> Vec<(&str, &str)> {
+        entries[&target.address]
+            .iter()
+            .filter(|entry| entry.action == action)
+            .map(|entry| (&*entry.file, &*entry.ip))
+            .collect()
+    };
+
+    assert_ne!(&*player_ip, &**public_ip);
+    assert_eq!(
+        find_addresses(&first, LogAction::Remove),
+        [("/root/same.txt", &*player_ip)]
+    );
+    assert_eq!(
+        find_addresses(&second, LogAction::Remove),
+        [
+            ("/root/local.txt", &**public_ip),
+            ("/root/public.txt", &**public_ip)
+        ]
+    );
+    assert_eq!(
+        find_addresses(&first, LogAction::Close),
+        [("", &*player_ip), ("", &*player_ip)]
+    );
     client.shutdown();
 }

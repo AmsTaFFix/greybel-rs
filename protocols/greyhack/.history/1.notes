@@ -1,0 +1,19 @@
+# 1.0
+
++ core core
++ protocol protocol
++ protocol settings protocol
++ peer provider
++ peer client
++ tag game_param_type
++ tag game_param_optional
++ tag game_message_id
++ tag plugin_message_id
++ tag pid
++ tag game_field_name
++ enum TypeWebSearch
++ enum ServicioID
++ enum MailType
++ enum Roles
++ struct Vector2
++ enum WorkStatus

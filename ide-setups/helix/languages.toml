@@ -1,0 +1,17 @@
+# greybel-lsp for Helix 25.07 or later. Add to ~/.config/helix/languages.toml.
+
+[[language]]
+name = "greyscript"
+scope = "source.greyscript"
+file-types = ["src"]
+roots = ["greybel.json"]
+comment-token = "//"
+indent = { tab-width = 4, unit = "\t" }
+language-servers = ["greybel-lsp"]
+
+# Helix sends `config` as the initialization options and answers `workspace/configuration` from it. Set
+# `config.greybel` to the server settings, for example, `greybel = { features = { formatting = false } }`.
+[language-server.greybel-lsp]
+command = "greybel-lsp"
+args = ["--stdio"]
+config = { dialect = "greyscript", greybel = {} }

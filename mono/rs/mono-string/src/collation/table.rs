@@ -1,14 +1,14 @@
 use std::sync::LazyLock;
 
-use super::contraction::{Contraction, contractions};
-use super::indexer::{CATEGORY, IGNORABLE, LEVEL1, LEVEL2, LEVEL3};
+use super::contraction::{Contraction, parse_contractions};
+use super::indexer::{CATEGORY, IGNORABLE_FLAGS, LEVEL1, LEVEL2, LEVEL3};
 
 const CORE: &[u8] = include_bytes!("core.bin");
 const TAILORING: &[u8] = include_bytes!("tailoring.bin");
 const UNASSIGNED_BITMAP: &[u8; 0x10000 / 8] = include_bytes!("unassigned.bin");
 
 const RESOURCE_VERSION: u8 = 3;
-const INVARIANT: u32 = 127;
+const INVARIANT_LCID: u32 = 127;
 const UNSAFE_FLAG_LENGTH: usize = 96;
 
 pub(super) struct CollationData {
@@ -24,12 +24,12 @@ pub(super) struct CollationData {
 
 pub(super) static TABLES: LazyLock<CollationData> = LazyLock::new(CollationData::load);
 
-fn u32_at(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"))
+fn read_u32(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(bytes[offset..offset + 4].try_into().expect("four bytes"))
 }
 
-fn usize_at(bytes: &[u8], at: usize) -> usize {
-    usize::try_from(u32_at(bytes, at)).expect("a table offset")
+fn read_usize(bytes: &[u8], offset: usize) -> usize {
+    usize::try_from(read_u32(bytes, offset)).expect("a table offset")
 }
 
 impl CollationData {
@@ -40,61 +40,65 @@ impl CollationData {
             "collation.tailoring.bin version"
         );
 
-        let mut at = 1;
-        let mut section = || {
-            let len = usize_at(CORE, at);
+        let mut offset = 1;
+        let mut read_section = || {
+            let length = read_usize(CORE, offset);
 
-            at += 4;
+            offset += 4;
 
-            let bytes = &CORE[at..at + len];
+            let bytes = &CORE[offset..offset + length];
 
-            at += len;
+            offset += length;
 
             bytes
         };
-        let ignorable_flags = section();
-        let categories = section();
-        let level1 = section();
-        let level2 = section();
-        let level3 = section();
+        let ignorable_flags = read_section();
+        let categories = read_section();
+        let level1 = read_section();
+        let level2 = read_section();
+        let level3 = read_section();
 
-        let mut at = 1;
-        let count = usize_at(TAILORING, at);
+        let mut offset = 1;
+        let count = read_usize(TAILORING, offset);
 
-        at += 4;
+        offset += 4;
 
-        let mut invariant = None;
+        let mut invariant_entry = None;
 
         for _ in 0..count {
-            let lcid = u32_at(TAILORING, at);
-            let index = usize_at(TAILORING, at + 4);
-            let len = usize_at(TAILORING, at + 8);
-            let french_sort = TAILORING[at + 12] != 0;
+            let lcid = read_u32(TAILORING, offset);
+            let index = read_usize(TAILORING, offset + 4);
+            let length = read_usize(TAILORING, offset + 8);
+            let french_sort = TAILORING[offset + 12] != 0;
 
-            at += 13;
-            if lcid == INVARIANT {
-                invariant = Some((index, len, french_sort));
+            offset += 13;
+            if lcid == INVARIANT_LCID {
+                invariant_entry = Some((index, length, french_sort));
             }
         }
 
-        at += 2;
+        offset += 2;
 
-        let units = usize_at(TAILORING, at);
+        let unit_count = read_usize(TAILORING, offset);
 
-        at += 4;
+        offset += 4;
 
-        let tailoring: Vec<u16> = TAILORING[at..at + units * 2]
+        let tailoring: Vec<u16> = TAILORING[offset..offset + unit_count * 2]
             .as_chunks::<2>()
             .0
             .iter()
             .map(|pair| u16::from_le_bytes(*pair))
             .collect();
-        let (index, len, french_sort) = invariant.expect("the invariant culture's tailoring");
-        let contractions = contractions(&tailoring[index..], len);
+        let (index, length, french_sort) =
+            invariant_entry.expect("the invariant culture's tailoring");
+        let contractions = parse_contractions(&tailoring[index..], length);
 
         let mut unsafe_flags = [0; UNSAFE_FLAG_LENGTH];
 
-        for contraction in contractions.iter().filter(|c| c.source.len() > 1) {
+        for contraction in contractions
+            .iter()
+            .filter(|contraction| contraction.source.len() > 1)
+        {
             for &unit in &contraction.source {
                 unsafe_flags[usize::from(unit / 8)] |= 1 << (unit & 7);
             }
@@ -112,65 +116,66 @@ impl CollationData {
         }
     }
 
-    pub(super) fn category(&self, cp: i32) -> u8 {
-        self.categories[table_index(CATEGORY.index(cp))]
+    pub(super) fn category(&self, code_point: i32) -> u8 {
+        self.categories[to_table_index(CATEGORY.index(code_point))]
     }
 
-    pub(super) fn level1(&self, cp: i32) -> u8 {
-        self.level1[table_index(LEVEL1.index(cp))]
+    pub(super) fn level1(&self, code_point: i32) -> u8 {
+        self.level1[to_table_index(LEVEL1.index(code_point))]
     }
 
-    pub(super) fn level2(&self, cp: i32) -> u8 {
-        self.level2[table_index(LEVEL2.index(cp))]
+    pub(super) fn level2(&self, code_point: i32) -> u8 {
+        self.level2[to_table_index(LEVEL2.index(code_point))]
     }
 
-    pub(super) fn level3(&self, cp: i32) -> u8 {
-        self.level3[table_index(LEVEL3.index(cp))]
+    pub(super) fn level3(&self, code_point: i32) -> u8 {
+        self.level3[to_table_index(LEVEL3.index(code_point))]
     }
 
-    fn is_ignorable_with(&self, cp: i32, flag: u8) -> bool {
-        if cp == 0 {
+    fn is_ignorable_with(&self, code_point: i32, flag: u8) -> bool {
+        if code_point == 0 {
             return true;
         }
 
         if flag & 1 != 0 {
-            if is_unassigned(cp) {
+            if is_unassigned(code_point) {
                 return true;
             }
 
-            if (55424..56192).contains(&cp) {
+            if (55424..56192).contains(&code_point) {
                 return true;
             }
         }
 
-        let index = IGNORABLE.index(cp);
+        let index = IGNORABLE_FLAGS.index(code_point);
 
-        index >= 0 && self.ignorable_flags[table_index(index)] & flag != 0
+        index >= 0 && self.ignorable_flags[to_table_index(index)] & flag != 0
     }
 
-    pub(super) fn is_ignorable(&self, cp: i32) -> bool {
-        self.is_ignorable_with(cp, 1)
+    pub(super) fn is_ignorable(&self, code_point: i32) -> bool {
+        self.is_ignorable_with(code_point, 1)
     }
 
-    pub(super) fn is_ignorable_non_spacing(&self, cp: i32) -> bool {
-        self.is_ignorable_with(cp, 4)
+    pub(super) fn is_ignorable_non_spacing(&self, code_point: i32) -> bool {
+        self.is_ignorable_with(code_point, 4)
     }
 
-    pub(super) fn is_safe(&self, cp: i32) -> bool {
-        let Ok(cp) = usize::try_from(cp) else {
+    pub(super) fn is_safe(&self, code_point: i32) -> bool {
+        let Ok(code_point) = usize::try_from(code_point) else {
             return true;
         };
 
-        cp / 8 >= UNSAFE_FLAG_LENGTH || self.unsafe_flags[cp / 8] & (1 << (cp % 8)) == 0
+        code_point / 8 >= UNSAFE_FLAG_LENGTH
+            || self.unsafe_flags[code_point / 8] & (1 << (code_point % 8)) == 0
     }
 }
 
-fn table_index(index: i32) -> usize {
+fn to_table_index(index: i32) -> usize {
     usize::try_from(index).expect("an index the table covers")
 }
 
-fn is_unassigned(cp: i32) -> bool {
-    let unit = usize::from(cp as u16);
+fn is_unassigned(code_point: i32) -> bool {
+    let unit = usize::from(code_point as u16);
 
     UNASSIGNED_BITMAP[unit / 8] & (1 << (unit % 8)) != 0
 }

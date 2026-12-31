@@ -1,32 +1,26 @@
-//! Remote-computer fixtures for scripts that connect, copy files, build and launch through shells.
-
 use greyhack_behaviour::Reward;
 use greyhack_test_support_client::TestClient;
 use greyhack_test_support_client::protocol::test_support::{
     FixtureNetworkReply, LanNodeKind, NetworkSnapshot,
 };
 
-use super::game::{fixture_target, join_network};
-use super::parity::game_outcomes;
+use super::game::{find_fixture_target, join_network};
+use super::parity::collect_game_outcomes;
 
-/// A script that logs in to `address:port` as root, writes `source` to a program called `name` there, builds it and
-/// launches it, printing the launch result; what the program prints is part of the output. The program runs on that
-/// computer, so `include_lib` there reads its own `/lib`.
-pub fn program_on_computer(
+pub fn build_program_on_computer_script(
     address: &str,
     port: u16,
     root_password: &str,
     name: &str,
     source: &str,
 ) -> String {
-    let source = script_string(source);
+    let source = format_script_string(source);
 
     format!(
         "remote = get_shell.connect_service(\"{address}\", {port}, \"root\", \"{root_password}\"); pc = remote.host_computer; pc.touch(\"/root\", \"{name}.src\"); pc.File(\"/root/{name}.src\").set_content({source}); remote.build(\"/root/{name}.src\", \"/root\"); print remote.launch(\"/root/{name}\")"
     )
 }
 
-/// Credentials and address of the first computer running `service` in the mirrored network.
 pub struct ServiceAccount {
     pub address: String,
     pub port: u16,
@@ -35,14 +29,13 @@ pub struct ServiceAccount {
     pub password: String,
 }
 
-/// Credentials and ports of a named fixture target, using its public address when `public` is set.
-pub fn fixture_account(
+pub fn build_fixture_account(
     network: &FixtureNetworkReply,
     target: &str,
     service: &str,
     public: bool,
 ) -> ServiceAccount {
-    let target = fixture_target(network, target);
+    let target = find_fixture_target(network, target);
     let service = target
         .services
         .iter()
@@ -66,8 +59,7 @@ pub fn fixture_account(
     }
 }
 
-/// The main router's public port forwarding to `service`, when the network exposes it.
-pub fn forwarded_service(snapshot: &NetworkSnapshot, service: &str) -> Option<u16> {
+pub fn find_forwarded_service(snapshot: &NetworkSnapshot, service: &str) -> Option<u16> {
     snapshot.nodes.iter().find_map(|node| {
         let LanNodeKind::Router(router) = &node.node else {
             return None;
@@ -79,15 +71,14 @@ pub fn forwarded_service(snapshot: &NetworkSnapshot, service: &str) -> Option<u1
                 router
                     .ports
                     .iter()
-                    .find(|port| port.service == service && !port.closed)
+                    .find(|port| port.service == service && !port.is_closed)
                     .map(|port| port.number)
             })
             .flatten()
     })
 }
 
-/// `source` as a GreyScript expression of one string: a literal per line, whose quote escape is a doubled quote.
-pub fn script_string(source: &str) -> String {
+pub fn format_script_string(source: &str) -> String {
     let lines: Vec<String> = source
         .split('\n')
         .map(|line| format!("\"{}\"", line.replace('"', "\"\"")))
@@ -97,16 +88,16 @@ pub fn script_string(source: &str) -> String {
     format!("({})", lines.join(" + char(10) + "))
 }
 
-/// A rented server network the player joined, with the player's computer running an rshell server whose port its
-/// router forwards; the network as the game has it then.
-pub async fn rshell_server_network(client: &TestClient, kind: &str) -> NetworkSnapshot {
+pub async fn create_rshell_server_network(client: &TestClient, kind: &str) -> NetworkSnapshot {
     let network = client.spawn_network(kind).await.unwrap();
 
-    rshell_server_network_at(client, &network.public_ip).await
+    create_rshell_server_network_at(client, &network.public_ip).await
 }
 
-/// The existing network `public_ip`, joined by the player and prepared for an rshell server.
-pub async fn rshell_server_network_at(client: &TestClient, public_ip: &str) -> NetworkSnapshot {
+pub async fn create_rshell_server_network_at(
+    client: &TestClient,
+    public_ip: &str,
+) -> NetworkSnapshot {
     join_network(client, public_ip).await;
     client
         .install_library(
@@ -117,22 +108,22 @@ pub async fn rshell_server_network_at(client: &TestClient, public_ip: &str) -> N
         .await
         .unwrap();
 
-    let before = client.network_state().await.unwrap();
+    let pre_install_snapshot = client.network_state().await.unwrap();
 
     client
-        .allow_firewall(&before.nodes[0].local_ip)
+        .allow_firewall(&pre_install_snapshot.nodes[0].local_ip)
         .await
         .unwrap();
 
-    let install = format!(
+    let install_script = format!(
         "root = get_shell(\"root\", \"test\"); pc = root.host_computer; pc.touch(\"/root\", \"rshell-install.src\"); pc.File(\"/root/rshell-install.src\").set_content({}); root.build(\"/root/rshell-install.src\", \"/root\"); root.launch(\"/root/rshell-install\")",
-        script_string("rshell = include_lib(\"/lib/librshell.so\"); rshell.install_service")
+        format_script_string("rshell = include_lib(\"/lib/librshell.so\"); rshell.install_service")
     );
 
-    game_outcomes(client, &[install.as_str()]).await;
+    collect_game_outcomes(client, &[install_script.as_str()]).await;
 
-    let installed = client.network_state().await.unwrap();
-    let local_ip = installed
+    let installed_state = client.network_state().await.unwrap();
+    let local_ip = installed_state
         .nodes
         .iter()
         .find_map(|node| match &node.node {

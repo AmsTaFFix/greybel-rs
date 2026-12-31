@@ -1,5 +1,4 @@
-# The game tests (greyhack-message-hook-client's feature `game`) each run the game itself: one at a time, as their
-# harness (greybel-test-support's `game`) runs one game at a time anyway.
+# The game harness runs one game at a time.
 [test-groups]
 game = { max-threads = 4 }
 
@@ -9,19 +8,28 @@ test-group = 'game'
 slow-timeout = { period = "60s", terminate-after = 4 }
 
 [[profile.default.overrides]]
+filter = 'package(greybel-mcp) and test(/^game::/)'
+test-group = 'game'
+slow-timeout = { period = "60s", terminate-after = 4 }
+
+[[profile.default.overrides]]
 filter = 'package(greybel-runtime) and test(/^game::/)'
 test-group = 'game'
 slow-timeout = { period = "60s", terminate-after = 4 }
 
-# Build 26 missions of every kind, generate eleven missions' networks, or copy the player's whole network, in the game
-# and in Greybel: 30–180 s on an idle machine.
+# Starts its game twice and waits for the player to enter it again in between.
+[[profile.default.overrides]]
+filter = 'package(greyhack-game-watch) and test(/^game::/)'
+test-group = 'game'
+slow-timeout = { period = "60s", terminate-after = 6 }
+
+# These parity tests take 30–180 s on an idle machine.
 [[profile.default.overrides]]
 filter = 'package(greyhack-test-support-client) and (test(=parity_missions::should_give_the_mission_networks_the_files_the_game_does) | test(=parity_missions::should_build_the_missions_the_game_builds) | test(=parity_network::should_match_intrinsics_for_the_players_network))'
 test-group = 'game'
 slow-timeout = { period = "60s", terminate-after = 6 }
 
-# Generate and inspect thirty networks in the game and thirty in Greybel. This is mostly game fixture construction and
-# can exceed four minutes when four game copies share the machine.
+# This test can exceed four minutes when four game copies share the machine.
 [[profile.default.overrides]]
 filter = 'package(greyhack-test-support-client) and test(=parity_lan_devices::should_match_the_rules_of_the_random_devices_of_generated_networks)'
 test-group = 'game'

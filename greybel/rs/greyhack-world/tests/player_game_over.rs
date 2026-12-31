@@ -1,13 +1,12 @@
-use greyhack_behaviour::{SubscriptionKind, exp_after_member_exit};
+use greyhack_behaviour::{SubscriptionKind, calculate_exp_after_member_exit};
 use greyhack_world_core::TraceKind;
 use greyhack_world_guilds::GuildDraft;
 
-use crate::support::traces_active::{BANK_SHARES, LEVEL_FIVE, bank};
+use crate::support::traces_active::{BANK_SHARES, LEVEL_FIVE, create_bank_world};
 
 #[tokio::test]
 async fn should_end_the_game_on_the_third_strike() {
-    // Arrange
-    let (world, network, address, _, company) = bank().await;
+    let (world, network, address, _, company) = create_bank_world().await;
     let player = world.handle.player();
 
     world
@@ -20,8 +19,8 @@ async fn should_end_the_game_on_the_third_strike() {
             total_exp: LEVEL_FIVE,
             investment_perks: 1,
             admin_restore_perks: 0,
-            player_member: true,
-            player_owner: false,
+            is_player_member: true,
+            is_player_owner: false,
         })
         .await
         .unwrap()
@@ -59,7 +58,6 @@ async fn should_end_the_game_on_the_third_strike() {
     world.dispatch_events();
     world.take_changed_computers();
 
-    // Act
     world
         .modules
         .traces
@@ -68,11 +66,9 @@ async fn should_end_the_game_on_the_third_strike() {
         .await
         .unwrap();
 
-    // Assert
-
     let strikes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
 
-    world.assembly.events.on({
+    world.assembly.events.subscribe({
         let strikes = strikes.clone();
 
         move |event: &greyhack_world_traces::StrikeEvent| strikes.borrow_mut().push(*event)
@@ -108,15 +104,15 @@ async fn should_end_the_game_on_the_third_strike() {
             .core
             .networks
             .topology
-            .computer(player)
+            .find_computer(player)
             .await
             .unwrap()
             .is_none()
     );
     assert!(world.take_changed_computers().contains(&player));
     assert_eq!(world.modules.traces.traces.strikes().await.unwrap(), 0);
-    assert_eq!(guild.total_exp, exp_after_member_exit(LEVEL_FIVE));
-    assert!(!guild.player_member);
+    assert_eq!(guild.total_exp, calculate_exp_after_member_exit(LEVEL_FIVE));
+    assert!(!guild.is_player_member);
     assert!(
         world
             .modules
@@ -135,13 +131,13 @@ async fn should_end_the_game_on_the_third_strike() {
             .core
             .networks
             .settings
-            .is_disabled(
+            .is_inactive(
                 world
                     .modules
                     .core
                     .networks
                     .routers
-                    .router_at(&address)
+                    .find_router_at(&address)
                     .await
                     .unwrap()
                     .unwrap()
@@ -163,7 +159,7 @@ async fn should_end_the_game_on_the_third_strike() {
                     .core
                     .networks
                     .routers
-                    .router_at(&address)
+                    .find_router_at(&address)
                     .await
                     .unwrap()
                     .unwrap()
@@ -178,7 +174,7 @@ async fn should_end_the_game_on_the_third_strike() {
 
 #[tokio::test]
 async fn should_keep_the_guild_owner_as_a_member_after_game_over() {
-    let (world, _, _, _, _) = bank().await;
+    let (world, _, _, _, _) = create_bank_world().await;
 
     world
         .modules
@@ -190,8 +186,8 @@ async fn should_keep_the_guild_owner_as_a_member_after_game_over() {
             total_exp: LEVEL_FIVE,
             investment_perks: 1,
             admin_restore_perks: 0,
-            player_member: true,
-            player_owner: true,
+            is_player_member: true,
+            is_player_owner: true,
         })
         .await
         .unwrap()
@@ -200,19 +196,21 @@ async fn should_keep_the_guild_owner_as_a_member_after_game_over() {
     world.modules.player.game_over.end_game().await.unwrap();
 
     let guilds = world.modules.guilds.guilds.guilds().await.unwrap();
+
     assert_eq!(guilds.len(), 1, "the guild itself is not deleted");
-    assert!(guilds[0].player_member);
-    assert!(guilds[0].player_owner);
-    assert_eq!(guilds[0].total_exp, exp_after_member_exit(LEVEL_FIVE));
+    assert!(guilds[0].is_player_member);
+    assert!(guilds[0].is_player_owner);
+    assert_eq!(
+        guilds[0].total_exp,
+        calculate_exp_after_member_exit(LEVEL_FIVE)
+    );
 }
 
 #[tokio::test]
 async fn should_keep_the_player_for_the_first_two_strikes() {
-    // Arrange
-    let (world, _, _, _, company) = bank().await;
+    let (world, _, _, _, company) = create_bank_world().await;
     let player = world.handle.player();
 
-    // Act
     world
         .modules
         .traces
@@ -228,7 +226,6 @@ async fn should_keep_the_player_for_the_first_two_strikes() {
         .await
         .unwrap();
 
-    // Assert
     assert_eq!(world.modules.traces.traces.strikes().await.unwrap(), 2);
     assert!(world.has_player());
     assert!(
@@ -237,7 +234,7 @@ async fn should_keep_the_player_for_the_first_two_strikes() {
             .core
             .networks
             .topology
-            .computer(player)
+            .find_computer(player)
             .await
             .unwrap()
             .is_some()
@@ -246,8 +243,7 @@ async fn should_keep_the_player_for_the_first_two_strikes() {
 
 #[tokio::test]
 async fn should_stop_every_trace_when_the_game_ends() {
-    // Arrange
-    let (world, _, _, _, company) = bank().await;
+    let (world, _, _, _, company) = create_bank_world().await;
 
     world
         .modules
@@ -265,7 +261,6 @@ async fn should_stop_every_trace_when_the_game_ends() {
         .unwrap();
     world.modules.traces.traces.set_strikes(2).await.unwrap();
 
-    // Act
     world
         .modules
         .traces
@@ -275,7 +270,6 @@ async fn should_stop_every_trace_when_the_game_ends() {
         .unwrap();
     world.assembly.events.dispatch_async().await.unwrap();
 
-    // Assert
     assert!(
         world
             .modules

@@ -1,5 +1,3 @@
-//! Driver-independent route registration.
-
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -7,25 +5,21 @@ use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
 
-use duplex_core::{Message, ValidatedDecode, ValidatedEncode};
+use duplex_channel::{Exchange, ResponderOf};
+use duplex_core::Message;
 use greyhack_world_programs::RouteResult;
 use greyhack_world_programs::protocol::{GameServer, ProgramId, ScriptFailure};
 
 use crate::operation::Operation;
-use crate::{Call, OperationResponse, ResponderOf, RouteContext, WorldContext};
+use crate::{Call, OperationResponse, RouteContext, WorldContext};
 
-/// How the server executes a route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RouteKind {
-    /// One cycle whose transaction rolls back.
     Read,
-    /// One committed cycle.
     Change,
-    /// A route that can wait across cycles.
     Wait,
 }
 
-/// Future returned by a type-erased route handler.
 pub type RouteFuture<'a, T, E> = Pin<Box<dyn Future<Output = RouteResult<T, E>> + 'a>>;
 
 trait TypedHandler<M, R, W: WorldContext, E> {
@@ -55,8 +49,7 @@ where
     }
 }
 
-/// A typed route stored in a [`RouteTable`].
-pub struct Route<M: Message, R, W: WorldContext, E> {
+pub struct Route<M: Message<Exchange: Exchange>, R, W: WorldContext, E> {
     kind: RouteKind,
     handler: Rc<dyn TypedHandler<M, R, W, E>>,
     respond: fn(ResponderOf<M>, R),
@@ -64,29 +57,24 @@ pub struct Route<M: Message, R, W: WorldContext, E> {
     program: fn(&M) -> Option<ProgramId>,
 }
 
-impl<M: Message, R, W: WorldContext, E> Route<M, R, W, E> {
-    /// Returns how the server executes this route.
+impl<M: Message<Exchange: Exchange>, R, W: WorldContext, E> Route<M, R, W, E> {
     #[must_use]
     pub const fn kind(&self) -> RouteKind {
         self.kind
     }
 
-    /// Sends a successful response.
     pub fn respond(&self, responder: ResponderOf<M>, value: R) {
         (self.respond)(responder, value);
     }
 
-    /// Sends a script failure.
     pub fn fail(&self, responder: ResponderOf<M>, failure: ScriptFailure) {
         (self.fail)(responder, failure);
     }
 
-    /// Returns the source program ID.
     pub fn program(&self, message: &M) -> Option<ProgramId> {
         (self.program)(message)
     }
 
-    /// Runs this route with its concrete message and response types.
     pub async fn run(
         &self,
         context: &RouteContext<'_, W>,
@@ -97,21 +85,16 @@ impl<M: Message, R, W: WorldContext, E> Route<M, R, W, E> {
     }
 }
 
-/// A typed route packaged for the server's driver-independent cycle dispatcher.
 #[doc(hidden)]
 pub trait RouteCall<W: WorldContext, E> {
-    /// Returns the route's execution kind.
     fn kind(&self) -> RouteKind;
-    /// Returns the source program ID.
     fn program(&self) -> Option<ProgramId>;
-    /// Runs the packaged message through its typed handler.
     fn run<'a>(
         &'a self,
         context: &'a RouteContext<'a, W>,
         call: Call,
     ) -> RouteFuture<'a, Box<dyn Any>, E>;
 
-    /// Sends a successful value or script failure through the typed responder.
     fn respond(&self, result: Result<Box<dyn Any>, ScriptFailure>);
 }
 
@@ -120,7 +103,7 @@ trait ErasedRouteFactory<W: WorldContext, E>: Any {
     fn call(&self, message: Box<dyn Any>, responder: Box<dyn Any>) -> Box<dyn RouteCall<W, E>>;
 }
 
-struct CallPackage<M: Message, R, W: WorldContext, E> {
+struct CallPackage<M: Message<Exchange: Exchange>, R, W: WorldContext, E> {
     route: Rc<Route<M, R, W, E>>,
     message: RefCell<Option<M>>,
     responder: RefCell<Option<ResponderOf<M>>>,
@@ -128,7 +111,7 @@ struct CallPackage<M: Message, R, W: WorldContext, E> {
 
 impl<M, R, W, E> RouteCall<W, E> for CallPackage<M, R, W, E>
 where
-    M: Message + 'static,
+    M: Message<Exchange: Exchange> + 'static,
     R: 'static,
     W: WorldContext + 'static,
     E: 'static,
@@ -177,7 +160,7 @@ where
 
 impl<M, R, W, E> ErasedRouteFactory<W, E> for Route<M, R, W, E>
 where
-    M: Message + Operation + 'static,
+    M: Message<Exchange: Exchange> + Operation + 'static,
     R: 'static,
     W: WorldContext + 'static,
     E: 'static,
@@ -203,7 +186,6 @@ where
     }
 }
 
-/// Routes keyed by their protocol message type.
 pub struct RouteTable {
     handlers: RefCell<HashMap<TypeId, Rc<dyn Any>>>,
 }
@@ -217,13 +199,11 @@ impl Default for RouteTable {
 }
 
 impl RouteTable {
-    /// Creates an empty route table.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Registers a read-only route.
     pub fn read<M, R, W, E>(
         &self,
         handler: impl AsyncFn(&RouteContext<'_, W>, Call, M) -> RouteResult<R, E> + 'static,
@@ -232,16 +212,14 @@ impl RouteTable {
                 Sender = <GameServer as duplex_core::Peer>::Remote,
                 Exchange = OperationResponse<R>,
             > + Operation
-            + ValidatedDecode
             + 'static,
-        R: ValidatedEncode + ValidatedDecode + 'static,
+        R: 'static,
         W: WorldContext + 'static,
         E: 'static,
     {
         self.insert(RouteKind::Read, handler);
     }
 
-    /// Registers a route that changes the world in one cycle.
     pub fn change<M, R, W, E>(
         &self,
         handler: impl AsyncFn(&RouteContext<'_, W>, Call, M) -> RouteResult<R, E> + 'static,
@@ -250,16 +228,14 @@ impl RouteTable {
                 Sender = <GameServer as duplex_core::Peer>::Remote,
                 Exchange = OperationResponse<R>,
             > + Operation
-            + ValidatedDecode
             + 'static,
-        R: ValidatedEncode + ValidatedDecode + 'static,
+        R: 'static,
         W: WorldContext + 'static,
         E: 'static,
     {
         self.insert(RouteKind::Change, handler);
     }
 
-    /// Registers a route that can wait across world cycles.
     pub fn wait<M, R, W, E>(
         &self,
         handler: impl AsyncFn(&RouteContext<'_, W>, Call, M) -> RouteResult<R, E> + 'static,
@@ -268,16 +244,14 @@ impl RouteTable {
                 Sender = <GameServer as duplex_core::Peer>::Remote,
                 Exchange = OperationResponse<R>,
             > + Operation
-            + ValidatedDecode
             + 'static,
-        R: ValidatedEncode + ValidatedDecode + 'static,
+        R: 'static,
         W: WorldContext + 'static,
         E: 'static,
     {
         self.insert(RouteKind::Wait, handler);
     }
 
-    /// Packages message and responder for their registered route.
     #[must_use]
     pub fn call<M, W, E>(
         &self,
@@ -285,7 +259,7 @@ impl RouteTable {
         responder: ResponderOf<M>,
     ) -> Option<Box<dyn RouteCall<W, E>>>
     where
-        M: Message + ValidatedDecode + 'static,
+        M: Message<Exchange: Exchange> + 'static,
         W: WorldContext + 'static,
         E: 'static,
     {
@@ -300,7 +274,6 @@ impl RouteTable {
         Some(factory.call(Box::new(message), Box::new(responder)))
     }
 
-    /// Removes the route of message `M`, returning whether one was registered.
     #[must_use]
     pub fn remove<M: 'static>(&self) -> bool {
         self.handlers
@@ -309,19 +282,16 @@ impl RouteTable {
             .is_some()
     }
 
-    /// Returns whether message `M` has a route.
     #[must_use]
     pub fn contains<M: 'static>(&self) -> bool {
         self.handlers.borrow().contains_key(&TypeId::of::<M>())
     }
 
-    /// Returns the number of registered routes.
     #[must_use]
     pub fn len(&self) -> usize {
         self.handlers.borrow().len()
     }
 
-    /// Returns whether no routes are registered.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.handlers.borrow().is_empty()
@@ -336,9 +306,8 @@ impl RouteTable {
                 Sender = <GameServer as duplex_core::Peer>::Remote,
                 Exchange = OperationResponse<R>,
             > + Operation
-            + ValidatedDecode
             + 'static,
-        R: ValidatedEncode + ValidatedDecode + 'static,
+        R: 'static,
         W: WorldContext + 'static,
         E: 'static,
     {

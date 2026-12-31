@@ -1,9 +1,9 @@
 [project]
 kind = "app"
-# The programs scripts/build-binaries.cjs (BINARIES) builds into dist/bin.
-uses = ["rs/greybel-lsp-stdio", "rs/greybel-runtime-stdio", "rs/greyhack-world-server", "rs/greybel-builder-stdio"]
+# rs/greyhack-setup and rs/greybel-toolchain generate src/setup/setup.generated.ts and
+# src/daemon/toolchain/release.generated.ts.
+uses = ["rs/greybel-cli", "rs/greyhack-setup", "rs/greybel-toolchain"]
 
-# The extension in VS Code, desktop and web.
 [tasks.desktop]
 suite = "integration"
 run = "pnpm test:desktop"
@@ -11,3 +11,4 @@ run = "pnpm test:desktop"
 [tasks.web]
 suite = "integration"
 run = "pnpm test:web"
+after = ["browsers"]

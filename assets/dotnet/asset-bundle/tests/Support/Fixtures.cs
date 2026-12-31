@@ -25,7 +25,7 @@ public static class Fixtures
 
     public static byte[] Read(string name) => File.ReadAllBytes(Path.Combine(Folder, name));
 
-    public static IReadOnlyList<(string Name, string Contents)> AsHex(
+    public static IReadOnlyList<(string Name, string Contents)> ToHex(
         IEnumerable<(string Name, byte[] Contents)> files
     ) => files.Select(file => (file.Name, Convert.ToHexString(file.Contents))).ToList();
 }

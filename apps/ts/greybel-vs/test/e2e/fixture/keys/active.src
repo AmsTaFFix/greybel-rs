@@ -1,0 +1,11 @@
+#import greybel from "greybel:util"
+greybel.init
+print("watching")
+states = [""]
+t0 = time
+while time - t0 < 7
+	keys = greybel.active_keys.join("+")
+	if states[-1] != keys then states.push(keys)
+	wait(0.05)
+end while
+print("states [" + states.join("|") + "]")

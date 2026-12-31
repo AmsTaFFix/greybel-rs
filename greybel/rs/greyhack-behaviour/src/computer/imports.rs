@@ -1,33 +1,22 @@
-//! `import_code` expansion used by Grey Hack builds (`PlayerUtils.ImportCode`).
-
 use greybel_source_map::SourceMap;
 
 const TAG: &str = "import_code(";
 
-/// Missing `)` after `import_code(`, which causes an unhandled build exception in the game.
+/// In the game this causes an unhandled build exception.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnclosedImport;
 
-/// Expanded code exceeded the configured size limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImportedCodeTooLarge;
 
-/// Source file substituted for its import calls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Import {
     pub path: String,
     pub code: String,
-    /// Source locations for the lines in [`Self::code`].
     pub source_map: SourceMap,
 }
 
-/// Returns import paths in source order. Each path is the unquoted text before the next `)` after
-/// `import_code(`, unless the call directly follows `//`.
-///
-/// # Errors
-///
-/// Returns [`UnclosedImport`] when `import_code(` has no following `)`.
-pub fn import_paths(code: &str) -> Result<Vec<String>, UnclosedImport> {
+pub fn parse_import_paths(code: &str) -> Result<Vec<String>, UnclosedImport> {
     code.match_indices(TAG)
         .filter(|(start, _)| !code[..*start].ends_with("//"))
         .map(|(start, _)| {
@@ -39,13 +28,7 @@ pub fn import_paths(code: &str) -> Result<Vec<String>, UnclosedImport> {
         .collect()
 }
 
-/// Replaces every import call in `code` with its file contents and updates `source_map` accordingly.
-/// Imported lines replace the source-map entry for the call's line in `code`.
-///
-/// # Errors
-///
-/// Returns [`ImportedCodeTooLarge`] if an import makes the UTF-16 code length exceed `limit`.
-pub fn put_imports(
+pub fn inline_imports(
     mut code: String,
     mut source_map: SourceMap,
     imports: &[Import],

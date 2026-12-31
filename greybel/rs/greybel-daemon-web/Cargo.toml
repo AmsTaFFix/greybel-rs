@@ -1,0 +1,23 @@
+[package]
+name = "greybel-daemon-web"
+description = "The Greybel daemon as a browser worker, whose host starts its programs as web workers (wasm-bindgen)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+duplex-provider-driver-worker = { workspace = true, features = ["worker"] }
+duplex-transport.workspace = true
+futures-util.workspace = true
+greybel-daemon-server = { workspace = true, features = ["web"] }
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+
+[lints]
+workspace = true

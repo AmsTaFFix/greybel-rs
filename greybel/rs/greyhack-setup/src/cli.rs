@@ -1,18 +1,15 @@
-//! The `setup` command line of greyhack-setup and `greybel setup`. `--json` writes one JSON object per line instead
-//! of text: `progress` events while a step runs, then a `status` or `done` event, or an `error` event.
-
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
-use serde_json::{Value, json};
 
-use crate::bepinex::{BepInExMajor, BepInExRelease};
+use crate::bepinex::BepInExMajor;
 use crate::game::GameLocator;
 use crate::hook::{HookRelease, MessageHook};
 use crate::{
-    BepInExSource, Downloader, GameStatus, HookSource, Platform, Setup, SetupError, SetupResult,
+    BepInExSource, Downloader, Feature, GameStatus, HookSource, Platform, Setup, SetupError,
+    SetupEvent, SetupResult,
 };
 
 #[derive(Debug, Args)]
@@ -44,11 +41,14 @@ pub enum SetupCommand {
     /// Install or remove the message hook plugin
     #[command(subcommand)]
     Hook(HookCommand),
-    /// Set the port the message hook listens on
+    /// Set message hook options
     Configure {
         /// The port (the hook's default is 7777)
-        #[arg(long)]
-        port: u32,
+        #[arg(long, required_unless_present = "features")]
+        port: Option<u32>,
+        /// Enabled features, separated by commas; `--features` with no value enables none
+        #[arg(long, value_name = "LIST", required_unless_present = "port", num_args = 0.., value_delimiter = ',')]
+        features: Option<Vec<Feature>>,
     },
     /// Remove the libsteam_api.dylib in the game's folder that crashes Grey Hack under BepInEx on macOS
     RemoveDuplicateSteamApi,
@@ -57,10 +57,11 @@ pub enum SetupCommand {
 #[derive(Debug, Subcommand)]
 pub enum BepInExCommand {
     /// Install BepInEx, replacing any installed version; plugins and settings stay
+    #[group(required = true, multiple = false, args = ["bepinex", "zip"])]
     Install {
-        /// BepInEx version: 5 (stable, recommended) or 6 (beta)
-        #[arg(long)]
-        bepinex: BepInExMajor,
+        /// BepInEx version to download: 5 (stable, recommended) or 6 (beta)
+        #[arg(long, value_parser = BepInExMajor::parse_number)]
+        bepinex: Option<BepInExMajor>,
         /// Install from this BepInEx zip file instead of downloading
         #[arg(long, value_name = "FILE")]
         zip: Option<PathBuf>,
@@ -80,7 +81,7 @@ pub enum HookCommand {
         #[arg(long, value_name = "TAG")]
         release: Option<String>,
         /// Install the build for this BepInEx version (default: the installed one)
-        #[arg(long)]
+        #[arg(long, value_parser = BepInExMajor::parse_number)]
         bepinex: Option<BepInExMajor>,
         /// GitHub repository to download releases from
         #[arg(long, value_name = "OWNER/REPO", default_value = MessageHook::DEFAULT_REPOSITORY)]
@@ -91,15 +92,13 @@ pub enum HookCommand {
 }
 
 impl SetupCli {
-    /// Runs the command, writing to stdout; errors are written as a line too.
-    #[must_use]
     pub fn run(self) -> ExitCode {
         let output = Output { json: self.json };
 
         match self.execute(&output) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
-                output.error(&error.to_string());
+                output.write_error(&error.to_string());
 
                 ExitCode::FAILURE
             }
@@ -107,26 +106,27 @@ impl SetupCli {
     }
 
     fn execute(&self, output: &Output) -> SetupResult<()> {
-        let platform = Platform::current()?;
+        let platform = Platform::detect()?;
         let game = GameLocator::new(platform).require(self.game.as_deref())?;
         let downloader = Downloader::new(
             self.cache
                 .clone()
-                .unwrap_or_else(|| Downloader::default_cache_folder(platform)),
+                .unwrap_or_else(|| Downloader::resolve_default_cache_folder(platform)),
         );
         let setup = Setup::new(game, platform, &downloader);
-        let mut progress = |message: String| output.progress(&message);
+        let mut progress = |message: String| output.write_progress(&message);
 
         match &self.command {
             SetupCommand::Status => {
-                output.status(&setup.status(), platform);
+                output.write_status(&setup.status(), platform);
 
                 return Ok(());
             }
             SetupCommand::Bepinex(BepInExCommand::Install { bepinex, zip }) => {
-                let source = match zip {
-                    Some(zip) => BepInExSource::Archive(zip.clone()),
-                    None => {
+                let source = match (zip, bepinex) {
+                    (Some(zip), _) => BepInExSource::Archive(zip.clone()),
+                    (None, None) => unreachable!("clap requires --bepinex or --zip"),
+                    (None, Some(bepinex)) => {
                         let release = setup.bepinex_release(*bepinex);
 
                         self.consent(
@@ -182,7 +182,15 @@ impl SetupCli {
                 setup.install_hook(*bepinex, &source, &mut progress)?;
             }
             SetupCommand::Hook(HookCommand::Remove) => setup.remove_hook(&mut progress)?,
-            SetupCommand::Configure { port } => setup.configure_port(*port, &mut progress)?,
+            SetupCommand::Configure { port, features } => {
+                if let Some(port) = port {
+                    setup.configure_port(*port, &mut progress)?;
+                }
+
+                if let Some(features) = features {
+                    setup.configure_features(features, &mut progress)?;
+                }
+            }
             SetupCommand::RemoveDuplicateSteamApi => {
                 setup.remove_duplicate_steam_api(&mut progress)?
             }
@@ -193,7 +201,6 @@ impl SetupCli {
         Ok(())
     }
 
-    /// Requests confirmation before a download unless `--yes` is given; without a terminal, nothing is downloaded.
     fn consent(&self, output: &Output, question: &str, refusal_text: &str) -> SetupResult<()> {
         if self.yes {
             return Ok(());
@@ -215,84 +222,73 @@ impl SetupCli {
         }
 
         Err(SetupError::Refusal(format!(
-            "{refusal_text} Pass --yes to download without asking."
+            "{refusal_text} Pass --yes to download without confirmation."
         )))
     }
 }
 
-/// Writes the command's results as text or JSON lines.
 struct Output {
     json: bool,
 }
 
 impl Output {
-    fn progress(&self, message: &str) {
-        self.write(&json!({ "type": "progress", "message": message }), message);
+    fn write_progress(&self, message: &str) {
+        let event = SetupEvent::Progress {
+            message: message.to_owned(),
+        };
+
+        self.write(&event, message);
     }
 
-    fn error(&self, message: &str) {
+    fn write_error(&self, message: &str) {
         if self.json {
-            println!("{}", json!({ "type": "error", "message": message }));
+            let event = SetupEvent::Error {
+                message: message.to_owned(),
+            };
+
+            println!("{}", event.to_line());
         } else {
             eprintln!("Error: {message}");
         }
     }
 
-    fn status(&self, status: &GameStatus, platform: Platform) {
+    fn write_status(&self, status: &GameStatus, platform: Platform) {
         self.write(
-            &Self::status_event("status", status, platform),
-            &Self::status_text(status),
+            &SetupEvent::Status(status.create_report(platform)),
+            &Self::format_status(status),
         );
     }
 
     fn finish(&self, status: &GameStatus, platform: Platform) {
-        if self.json {
-            println!("{}", Self::status_event("done", status, platform));
-        } else {
-            println!("{}", status.readiness_text());
-        }
+        self.write(
+            &SetupEvent::Done(status.create_report(platform)),
+            &status.readiness_text(),
+        );
     }
 
-    fn write(&self, event: &Value, text: &str) {
+    fn write(&self, event: &SetupEvent, text: &str) {
         if self.json {
-            println!("{event}");
+            println!("{}", event.to_line());
         } else {
             println!("{text}");
         }
     }
 
-    /// The status, with what a download would fetch: the BepInEx archives for this platform and the hook's tag.
-    fn status_event(kind: &str, status: &GameStatus, platform: Platform) -> Value {
-        let releases: Vec<Value> = BepInExMajor::ALL
-            .into_iter()
-            .map(|major| {
-                let release = BepInExRelease::of(major, platform);
-
-                json!({ "major": major, "version": release.version, "url": release.url })
-            })
-            .collect();
-
-        json!({
-            "type": kind,
-            "status": status,
-            "readinessText": status.readiness_text(),
-            "bepinexReleases": releases,
-            "hookRelease": MessageHook::release_tag(),
-        })
-    }
-
-    fn status_text(status: &GameStatus) -> String {
-        let absent = || "not installed".to_owned();
+    fn format_status(status: &GameStatus) -> String {
+        let format_absence = || "not installed".to_owned();
         let mut lines = vec![
-            format!("Game:    {}", status.folder.display()),
+            format!("Game:    {}", status.folder),
             format!(
                 "BepInEx: {}",
                 status
                     .bepinex
                     .as_ref()
-                    .map_or_else(absent, |installation| installation.description())
+                    .map_or_else(format_absence, |installation| installation.description())
             ),
-            format!("Hook:    {}", status.hook.clone().unwrap_or_else(absent)),
+            format!(
+                "Hook:    {}",
+                status.hook.clone().unwrap_or_else(format_absence)
+            ),
             format!(
                 "Port:    {}",
                 status.port.map_or_else(
@@ -300,6 +296,7 @@ impl Output {
                     |port| port.to_string()
                 )
             ),
+            format!("Features: {}", Feature::describe(&status.features)),
             format!(
                 "Plugins: {}",
                 if status.plugins.is_empty() {
@@ -318,8 +315,7 @@ impl Output {
 
         if let Some(path) = &status.duplicate_steam_api {
             lines.push(format!(
-                "{} crashes Grey Hack under BepInEx; remove it with remove-duplicate-steam-api.",
-                path.display()
+                "{path} crashes Grey Hack under BepInEx; remove it with remove-duplicate-steam-api."
             ));
         }
 

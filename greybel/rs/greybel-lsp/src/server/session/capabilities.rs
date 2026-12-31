@@ -8,10 +8,12 @@ pub(in crate::server) struct ClientSupport {
     pub configuration: bool,
     pub markdown: bool,
     pub definition_links: bool,
+    pub watcher_registration: bool,
+    pub change_annotations: bool,
 }
 
 impl ClientSupport {
-    pub(in crate::server) fn of(capabilities: &lsp::ClientCapabilities) -> Self {
+    pub(in crate::server) fn from_capabilities(capabilities: &lsp::ClientCapabilities) -> Self {
         Self {
             configuration: capabilities
                 .workspace
@@ -30,13 +32,26 @@ impl ClientSupport {
                 .and_then(|text_document| text_document.definition.as_ref())
                 .and_then(|definition| definition.link_support)
                 .unwrap_or(false),
+            watcher_registration: capabilities
+                .workspace
+                .as_ref()
+                .and_then(|workspace| workspace.did_change_watched_files)
+                .and_then(|watched_files| watched_files.dynamic_registration)
+                .unwrap_or(false),
+            change_annotations: capabilities
+                .workspace
+                .as_ref()
+                .and_then(|workspace| workspace.workspace_edit.as_ref())
+                .is_some_and(|edit| {
+                    edit.document_changes == Some(true) && edit.change_annotation_support.is_some()
+                }),
         }
     }
 }
 
 impl Server {
-    pub(in crate::server) fn capabilities() -> lsp::ServerCapabilities {
-        let triggers =
+    pub(in crate::server) fn create_capabilities() -> lsp::ServerCapabilities {
+        let create_triggers =
             |characters: &[&str]| Some(characters.iter().map(|&c| c.to_owned()).collect());
 
         lsp::ServerCapabilities {
@@ -49,13 +64,13 @@ impl Server {
                 },
             )),
             completion_provider: Some(lsp::CompletionOptions {
-                trigger_characters: triggers(&[".", "\"", "/", "@"]),
+                trigger_characters: create_triggers(&[".", "\"", "/", "@"]),
                 resolve_provider: Some(true),
                 ..lsp::CompletionOptions::default()
             }),
             hover_provider: Some(lsp::HoverProvider::Bool(true)),
             signature_help_provider: Some(lsp::SignatureHelpOptions {
-                trigger_characters: triggers(&["(", ","]),
+                trigger_characters: create_triggers(&["(", ","]),
                 ..lsp::SignatureHelpOptions::default()
             }),
             definition_provider: Some(lsp::DefinitionProvider::Bool(true)),
@@ -77,7 +92,7 @@ impl Server {
             })),
             semantic_tokens_provider: Some(lsp::SemanticTokensProvider::SemanticTokensOptions(
                 lsp::SemanticTokensOptions {
-                    legend: SemanticTokens::legend(),
+                    legend: SemanticTokens::create_legend(),
                     range: None,
                     full: Some(lsp::Full::Bool(true)),
                     work_done_progress_options: lsp::WorkDoneProgressOptions::default(),

@@ -1,0 +1,65 @@
+# 1.0
+
++ core core
++ protocol protocol
++ protocol settings protocol
++ peer provider
++ peer client
++ struct Viewport
++ struct TextureSet
++ union TextureFailure
++ struct Atlas
++ struct Image
++ struct Scene
++ struct Frame
++ struct Mesh
++ union Material
++ struct DistanceField
++ struct Vector2
++ struct Vector4
++ struct Color
++ struct LineLimits
+
+# 1.1
+
++ message provider.SetRegionCollapse
++ message settings provider.SetRegionCollapse
++ field provider.SetRegionCollapse.is_collapsed
++ message provider.SetTerminalSize
++ message settings provider.SetTerminalSize
++ field provider.SetTerminalSize.size
++ message provider.Paint
++ message settings provider.Paint
++ field provider.Paint.viewport
++ message client.ScreenText
++ message settings client.ScreenText
++ field client.ScreenText.text
++ struct TerminalSize
++ field TerminalSize.width
++ field TerminalSize.height
++ field Image.placements
++ field Image.region
++ struct ScenePlacement
++ field ScenePlacement.id
++ field ScenePlacement.version
++ field ScenePlacement.x
++ field ScenePlacement.y
++ field ScenePlacement.width
++ field ScenePlacement.height
++ field ScenePlacement.scale
++ field ScenePlacement.rgba
++ struct Region
++ field Region.x
++ field Region.y
++ field Region.width
++ field Region.height
++ field Region.text_y
++ field Region.text_height
++ field Scene.placements
++ field Scene.region
+
+migration
+up
+  fill Image.placements constant []
+  fill Scene.placements constant []
+down

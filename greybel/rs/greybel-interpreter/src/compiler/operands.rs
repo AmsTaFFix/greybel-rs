@@ -44,7 +44,7 @@ impl CodeBuilder {
         if replacement.requires_fallback() {
             let FoldLog { starts, ops } = &mut self.fold_log;
 
-            starts.push((Self::index(at), ops.len()));
+            starts.push((Self::to_instruction_index(at), ops.len()));
             ops.extend(self.code.ops.drain(at..).zip(self.code.sources.drain(at..)));
             ops.push((op, source));
         } else {
@@ -104,7 +104,7 @@ impl CodeBuilder {
 
         for (&(index, start), end) in starts.iter().zip(ends.chain([originals.len()])) {
             let target = self.code.ops[index as usize].target();
-            let fallback = Self::index(self.code.ops.len());
+            let fallback = Self::to_instruction_index(self.code.ops.len());
 
             self.code.fallbacks.push((index, fallback));
             for (mut op, source) in originals.by_ref().take(end - start) {
@@ -119,7 +119,7 @@ impl CodeBuilder {
         }
     }
 
-    fn index(len: usize) -> u32 {
+    fn to_instruction_index(len: usize) -> u32 {
         u32::try_from(len).expect("fewer than 2^32 instructions")
     }
 }
@@ -131,7 +131,7 @@ enum Load {
 }
 
 impl Load {
-    fn slot_operand(self) -> Option<Operand> {
+    fn into_slot_operand(self) -> Option<Operand> {
         match self {
             Self::Value(value) => Some(Operand::Value(value)),
             Self::Slot(slot) => Some(Operand::Slot(slot)),
@@ -139,7 +139,7 @@ impl Load {
         }
     }
 
-    fn variable_operand(self) -> Option<VariableOperand> {
+    fn into_variable_operand(self) -> Option<VariableOperand> {
         match self {
             Self::Value(value) => Some(VariableOperand::Value(value)),
             Self::Variable(variable) => Some(VariableOperand::Variable(variable)),
@@ -230,18 +230,18 @@ impl Op {
 
         if slots {
             let below = match below {
-                Some(below) => Some(below.slot_operand()?),
+                Some(below) => Some(below.into_slot_operand()?),
                 None => None,
             };
 
-            self.with_slot_operands(below, top.slot_operand()?)
+            self.with_slot_operands(below, top.into_slot_operand()?)
         } else if variables {
             let below = match below {
-                Some(below) => Some(below.variable_operand()?),
+                Some(below) => Some(below.into_variable_operand()?),
                 None => None,
             };
 
-            self.with_variable_operands(below, top.variable_operand()?)
+            self.with_variable_operands(below, top.into_variable_operand()?)
         } else {
             None
         }

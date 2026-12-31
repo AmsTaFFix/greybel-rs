@@ -1,4 +1,3 @@
-/// A source file and one of its 1-based lines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Location<'m> {
     pub source: &'m str,

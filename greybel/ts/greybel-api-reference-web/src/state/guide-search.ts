@@ -1,6 +1,5 @@
 import type { ChapterStructure } from '../components/chapter.js';
 
-/** Guide chapters and sections hidden by search, keyed by anchor. */
 export interface GuideVisibility {
   readonly hiddenChapters: ReadonlySet<string>;
   readonly hiddenParts: ReadonlySet<string>;
@@ -8,7 +7,6 @@ export interface GuideVisibility {
 
 export const GUIDE_VISIBLE: GuideVisibility = { hiddenChapters: new Set(), hiddenParts: new Set() };
 
-/** Chapter structures whose visibility depends on a guide search query. */
 export class GuideSearch {
   readonly #structures: readonly ChapterStructure[];
 
@@ -16,10 +14,6 @@ export class GuideSearch {
     this.#structures = structures;
   }
 
-  /**
-   * A section matches when its text or chapter title contains every query word case-insensitively. A chapter is fully
-   * visible when its title and introduction match; otherwise only matching sections remain visible.
-   */
   getVisibility(query: string): GuideVisibility {
     const words = query
       .toLowerCase()

@@ -7,7 +7,7 @@ use crate::position::Span;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Eof {
     pub(super) span: Span,
-    pub(super) after_space: bool,
+    pub(super) has_whitespace_before: bool,
 }
 
 impl Eof {
@@ -17,7 +17,7 @@ impl Eof {
     pub(crate) fn new(span: Span) -> Self {
         Self {
             span,
-            after_space: false,
+            has_whitespace_before: false,
         }
     }
 }
@@ -32,7 +32,7 @@ impl Token for Eof {
     }
 
     fn has_whitespace_before(&self) -> bool {
-        self.after_space
+        self.has_whitespace_before
     }
 
     fn value<'s>(&self, _source: &'s str) -> Cow<'s, str> {
@@ -46,6 +46,9 @@ impl Token for Eof {
 
 impl<'src> Lexer<'src> {
     pub(crate) fn scan_eof(stream: &TokenStream, token_start: PendingToken) -> AnyToken {
-        token_start.finish(stream, |span, after_space| Eof { span, after_space })
+        token_start.finish(stream, |span, has_whitespace_before| Eof {
+            span,
+            has_whitespace_before,
+        })
     }
 }

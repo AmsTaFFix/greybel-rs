@@ -1,10 +1,8 @@
-//! `metaxploit` library loading, scanning, session, reverse-shell, and sniffing intrinsics (`MetaExploitIntrinsics`), one file per method.
-
 use greybel_interpreter::{Native, Value, Vm};
 
 use crate::error::IntrinsicError;
 use crate::game::client::receiver;
-use crate::game::client::receiver::{receiver, receiver_for, receiver_or_crash};
+use crate::game::client::receiver::{find_method_receiver, find_receiver, resolve_receiver};
 use crate::protocol::ObjectId;
 
 mod load;
@@ -27,18 +25,18 @@ pub(crate) const METHODS: &[(&str, &Native)] = &[
     ("sniffer", &sniffer::sniffer::NATIVE),
 ];
 
-/// Returns the server identity of metaxploit object `this`.
-fn metaxploit(vm: &Vm, this: &Value) -> Option<ObjectId> {
-    receiver::<receiver::Metaxploit>(vm, this).map(|metaxploit| metaxploit.reference())
+fn find_metaxploit(vm: &Vm, this: &Value) -> Option<ObjectId> {
+    find_receiver::<receiver::Metaxploit>(vm, this).map(|metaxploit| metaxploit.reference())
 }
 
-/// Returns the metaxploit helper, crashing where Grey Hack dereferences it without a null check.
-fn metaxploit_or_crash(vm: &Vm, this: &Value) -> Result<Option<ObjectId>, IntrinsicError> {
-    Ok(receiver_or_crash::<receiver::Metaxploit>(vm, this)?
-        .map(|metaxploit| metaxploit.reference()))
+fn resolve_metaxploit(vm: &Vm, this: &Value) -> Result<Option<ObjectId>, IntrinsicError> {
+    Ok(
+        resolve_receiver::<receiver::Metaxploit>(vm, this)?
+            .map(|metaxploit| metaxploit.reference()),
+    )
 }
 
-/// Returns the server identity of `metaLib` `meta_lib`.
-fn library(vm: &Vm, meta_lib: &Value) -> Option<ObjectId> {
-    receiver_for::<receiver::MetaLib>(vm, meta_lib, "lib_name").map(|library| library.reference())
+fn find_library(vm: &Vm, meta_lib: &Value) -> Option<ObjectId> {
+    find_method_receiver::<receiver::MetaLib>(vm, meta_lib, "lib_name")
+        .map(|library| library.reference())
 }

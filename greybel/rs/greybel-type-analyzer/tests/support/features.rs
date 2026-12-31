@@ -1,5 +1,3 @@
-//! Helpers for completion, signature help, definitions, and references.
-
 use greybel_core::Position;
 use greybel_documents_memory_provider::MemoryProvider;
 use greybel_type_analyzer::{
@@ -7,9 +5,8 @@ use greybel_type_analyzer::{
 };
 
 use super::workspace::load;
-use super::{PATH, marked, uri, with_document};
+use super::{PATH, parse_markers, uri, with_document};
 
-/// Returns `(label, kind, detail)` for completions at `position`.
 pub fn completions(
     workspace: &Workspace<Database>,
     position: Position,
@@ -21,7 +18,6 @@ pub fn completions(
         .collect()
 }
 
-/// Returns completion labels at `position` in the file at `path`.
 pub fn completion_labels(
     workspace: &Workspace<Database>,
     path: &str,
@@ -34,7 +30,6 @@ pub fn completion_labels(
         .collect()
 }
 
-/// Returns `(kind, detail)` for the completion named `name`.
 pub fn find(
     items: &[(String, CompletionItemKind, String)],
     name: &str,
@@ -45,7 +40,6 @@ pub fn find(
         .map(|(_, kind, detail)| (*kind, detail.clone()))
 }
 
-/// Returns the starting `(line, column)` of each location.
 pub fn starts(locations: Vec<Location>) -> Vec<(u32, u32)> {
     locations
         .into_iter()
@@ -53,7 +47,6 @@ pub fn starts(locations: Vec<Location>) -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// Returns `(path, line, column)` for each edit's starting position.
 pub fn edited_places(edit: &WorkspaceEdit) -> Vec<(&str, u32, u32)> {
     edit.changes
         .iter()
@@ -77,9 +70,8 @@ pub fn definition_lines(workspace: &Workspace<Database>, at: Position) -> Vec<u3
         .collect()
 }
 
-/// Variables, a parameter, and a property marked at their definitions and uses.
-pub fn definitions_and_references() -> (Workspace<Database>, Vec<Position>) {
-    let (source, at) = marked(
+pub fn with_definitions_and_references() -> (Workspace<Database>, Vec<Position>) {
+    let (source, at) = parse_markers(
         "|count = 1
         |count = count + 1
         f = function(|value)
@@ -93,7 +85,6 @@ pub fn definitions_and_references() -> (Workspace<Database>, Vec<Position>) {
     (with_document(Dialect::MiniScript, &source), at)
 }
 
-/// Main and library documents with markers at rename targets.
 pub struct RenameProject {
     pub workspace: Workspace<Database>,
     pub main: Vec<Position>,
@@ -101,10 +92,11 @@ pub struct RenameProject {
 }
 
 pub fn rename_project() -> RenameProject {
-    let (lib, lib_positions) = marked(
+    let (lib, lib_positions) = parse_markers(
         "helper = function(value)\n  return value\nend function\nobj = {}\nobj.|count = 1\n",
     );
-    let (main, positions) = marked("#include \"lib.src\"\nx = |helper(obj.count)\nhelper = 2\n");
+    let (main, positions) =
+        parse_markers("#include \"lib.src\"\nx = |helper(obj.count)\nhelper = 2\n");
     let provider = MemoryProvider::from_iter([("/lib.src", lib.as_str()), (PATH, main.as_str())]);
 
     RenameProject {
@@ -114,16 +106,14 @@ pub fn rename_project() -> RenameProject {
     }
 }
 
-/// Source containing a marked native and a marked keyword.
-pub fn native_and_keyword() -> (Workspace<Database>, Vec<Position>) {
-    let (source, positions) = marked("x = |print\n|if true then\nend if");
+pub fn with_native_and_keyword() -> (Workspace<Database>, Vec<Position>) {
+    let (source, positions) = parse_markers("x = |print\n|if true then\nend if");
 
     (with_document(Dialect::MiniScript, &source), positions)
 }
 
-/// Names from nested scopes and maps marked at their read sites.
-pub fn scoped_definitions() -> (Workspace<Database>, Vec<Position>) {
-    let (source, at) = marked(
+pub fn with_scoped_definitions() -> (Workspace<Database>, Vec<Position>) {
+    let (source, at) = parse_markers(
         "tri = \"12345\"
         bar = function
           tri = 123
@@ -150,9 +140,8 @@ pub fn scoped_definitions() -> (Workspace<Database>, Vec<Position>) {
     (with_document(Dialect::MiniScript, &source), at)
 }
 
-/// Map members and native-result members marked after their access dots.
-pub fn members_after_a_dot() -> (Workspace<Database>, Vec<Position>) {
-    let (source, at) = marked(
+pub fn with_members_after_dot() -> (Workspace<Database>, Vec<Position>) {
+    let (source, at) = parse_markers(
         "Animal = {\"name\": \"cat\"}
         Animal.speak = function
           return \"meow\"
@@ -165,9 +154,8 @@ pub fn members_after_a_dot() -> (Workspace<Database>, Vec<Position>) {
     (with_document(Dialect::GreyScript, &source), at)
 }
 
-/// Top-level source after a method with a local and an unknown-typed value, marked at completion positions.
-pub fn in_scope_and_unknown_members() -> (Workspace<Database>, Vec<Position>) {
-    let (source, at) = marked(
+pub fn with_in_scope_and_unknown_members() -> (Workspace<Database>, Vec<Position>) {
+    let (source, at) = parse_markers(
         "map.test = function
           foo = \"test\"
         end function

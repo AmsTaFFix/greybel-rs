@@ -11,9 +11,9 @@ pub struct Ternary {
     #[child]
     pub condition: NodeId,
     #[child]
-    pub if_true: NodeId,
+    pub then_branch: NodeId,
     #[child]
-    pub if_false: NodeId,
+    pub else_branch: NodeId,
 }
 
 impl AstNode for Ternary {
@@ -28,8 +28,8 @@ impl AstNode for Ternary {
             "{type_name}[{}][{} ? {} : {}]",
             ctx.location(),
             ctx.child(self.condition),
-            ctx.child(self.if_true),
-            ctx.child(self.if_false)
+            ctx.child(self.then_branch),
+            ctx.child(self.else_branch)
         )
     }
 }
@@ -85,31 +85,31 @@ impl InfixRule for TernaryRule {
         parser.advance()?;
         parser.consume_noop()?;
 
-        let if_true = parser.parse_expr(None)?;
+        let then_branch = parser.parse_expr(None)?;
 
         parser.consume_noop()?;
 
         if parser.token().kind() != TokenKind::SliceOperator {
-            let span = start.to(&parser.token().span());
+            let span = start.extend_to(&parser.token().span());
 
             parser.raise_at(GreybelDiagnostic::MissingTernaryElse, span)?;
 
-            return Ok(if_true);
+            return Ok(then_branch);
         }
 
         parser.advance()?;
         parser.consume_noop()?;
 
         let min = parser.rank(Precedence::Ternary);
-        let if_false = parser.parse_expr_precedence(min, ExprContext::default())?;
+        let else_branch = parser.parse_expr_precedence(min, ExprContext::default())?;
 
-        parser.stream.expands_values = true;
+        parser.stream.has_value_expansions = true;
 
         Ok(parser.alloc(
             Ternary {
                 condition,
-                if_true,
-                if_false,
+                then_branch,
+                else_branch,
             },
             parser.span_from(&start),
         ))
@@ -141,7 +141,7 @@ impl InfixRule for CoalesceRule {
     ) -> ParseResult<NodeId> {
         let right = parser.parse_right_operand(Precedence::Coalesce)?;
 
-        parser.stream.expands_values = true;
+        parser.stream.has_value_expansions = true;
 
         Ok(parser.alloc(Coalesce { left, right }, parser.span_from(&start)))
     }
@@ -171,7 +171,7 @@ impl InfixRule for OptionalChainRule {
         context: ExprContext,
     ) -> ParseResult<NodeId> {
         parser.advance()?;
-        parser.stream.expands_values = true;
+        parser.stream.has_value_expansions = true;
 
         if parser.token().is_punct(Punct::LBracket) && !parser.token().has_whitespace_before() {
             return Index::parse_brackets(parser, base, start, context, true);

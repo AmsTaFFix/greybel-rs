@@ -3,13 +3,10 @@ use text_mesh_ansi::AnsiRenderer;
 use text_mesh_core::{LineSplitRule, TerminalOutput};
 use text_mesh_layout::TextLayout;
 
-/// Renders rich `text` as ANSI matching Grey Hack's terminal, with long lines split by `split_rule`. Positive
-/// `columns` wraps lines to that many font cells; zero retains each line on one row. Non-default foreground colors
-/// blend over the terminal background.
 #[must_use]
-pub fn ansi_text(text: &str, columns: u16, split_rule: LineSplitRule) -> String {
+pub fn render_ansi_text(text: &str, columns: u16, split_rule: LineSplitRule) -> String {
     let theme = &*TERMINAL_THEME;
-    let renderer = AnsiRenderer::new(theme.component(&TEXT_ASSETS), theme.background)
+    let renderer = AnsiRenderer::new(theme.create_component(&TEXT_ASSETS), theme.background)
         .with_cells(theme.cells)
         .with_split_rule(split_rule);
 
@@ -24,20 +21,19 @@ pub fn ansi_text(text: &str, columns: u16, split_rule: LineSplitRule) -> String 
     );
 
     renderer
-        .laid_out(layout, columns.into())
+        .with_layout(layout, columns.into())
         .render_terminal(text)
 }
 
-/// Removes rich-text markup and joins the visible lines, split by `split_rule`, with `\n`.
 #[must_use]
-pub fn plain_text(text: &str, split_rule: LineSplitRule) -> String {
-    let component = TERMINAL_THEME.component(&TEXT_ASSETS);
+pub fn render_plain_text(text: &str, split_rule: LineSplitRule) -> String {
+    let component = TERMINAL_THEME.create_component(&TEXT_ASSETS);
 
     TerminalOutput::new(text)
         .with_split_rule(split_rule)
         .lines()
         .iter()
-        .map(|line| component.parse(line).plain())
+        .map(|line| component.parse(line).to_plain_text())
         .collect::<Vec<_>>()
         .join("\n")
 }

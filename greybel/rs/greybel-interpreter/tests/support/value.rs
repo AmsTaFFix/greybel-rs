@@ -1,14 +1,13 @@
 use greybel_interpreter::{Heap, Map, Value};
 
-pub fn map(heap: &mut Heap, entries: Vec<(Value, Value)>) -> Value {
+pub fn create_map(heap: &mut Heap, entries: Vec<(Value, Value)>) -> Value {
     Value::Map(heap.add_map_from(entries))
 }
 
-pub fn list(heap: &mut Heap, items: Vec<Value>) -> Value {
+pub fn create_list(heap: &mut Heap, items: Vec<Value>) -> Value {
     Value::List(heap.add_list(items))
 }
 
-/// Heap fixture with equal and unequal lists and maps; `table` maps `list_a` to `"test"`.
 pub struct Equality {
     pub heap: Heap,
     pub list_a: Value,
@@ -22,15 +21,15 @@ pub struct Equality {
 impl Default for Equality {
     fn default() -> Self {
         let mut heap = Heap::default();
-        let list_a = list(&mut heap, vec![0.0.into(), 0.0.into(), 1.0.into()]);
-        let list_b = list(&mut heap, vec![0.0.into(), 0.0.into(), 1.0.into()]);
-        let list_c = list(&mut heap, vec![0.0.into(), 1.0.into(), 0.0.into()]);
+        let list_a = create_list(&mut heap, vec![0.0.into(), 0.0.into(), 1.0.into()]);
+        let list_b = create_list(&mut heap, vec![0.0.into(), 0.0.into(), 1.0.into()]);
+        let list_c = create_list(&mut heap, vec![0.0.into(), 1.0.into(), 0.0.into()]);
         let table = heap.add_map_from(vec![(list_a.clone(), "test".into())]);
-        let map_x = map(
+        let map_x = create_map(
             &mut heap,
             vec![("was".into(), 1.0.into()), ("second".into(), 2.0.into())],
         );
-        let map_y = map(
+        let map_y = create_map(
             &mut heap,
             vec![("second".into(), 2.0.into()), ("was".into(), 1.0.into())],
         );
@@ -47,8 +46,7 @@ impl Default for Equality {
     }
 }
 
-/// Creates two maps that each contain a self-reference under `"self"`.
-pub fn cyclic_maps() -> (Heap, Map, Map) {
+pub fn create_cyclic_maps() -> (Heap, Map, Map) {
     let mut heap = Heap::default();
     let a = heap.add_map();
     let b = heap.add_map();
@@ -59,7 +57,6 @@ pub fn cyclic_maps() -> (Heap, Map, Map) {
     (heap, a, b)
 }
 
-/// Returns rendered keys of `map` in iteration order.
 pub fn keys(heap: &Heap, map: Map) -> Vec<String> {
     map.entries(heap)
         .keys()
@@ -67,8 +64,7 @@ pub fn keys(heap: &Heap, map: Map) -> Vec<String> {
         .collect()
 }
 
-/// Creates a map with `"a"`, `"b"`, and `"c"` each set to 1.
-pub fn abc() -> (Heap, Map) {
+pub fn create_abc_map() -> (Heap, Map) {
     let mut heap = Heap::default();
     let map = heap.add_map_from(["a", "b", "c"].map(|key| (key.into(), 1.0.into())));
 

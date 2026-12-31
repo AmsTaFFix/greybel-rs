@@ -40,10 +40,10 @@ impl Inference<'_> {
     }
 
     fn isa_cycles(&self) -> Vec<Vec<MapId>> {
-        const UNSEEN: u8 = 0;
+        const FRESH: u8 = 0;
         const ON_PATH: u8 = 1;
         const COMPLETE: u8 = 2;
-        let mut state = vec![UNSEEN; self.model.map_count()];
+        let mut state = vec![FRESH; self.model.map_count()];
         let mut cycles = Vec::new();
         let mut path = Vec::new();
 
@@ -52,7 +52,7 @@ impl Inference<'_> {
 
             loop {
                 match state[current.index()] {
-                    UNSEEN => {
+                    FRESH => {
                         state[current.index()] = ON_PATH;
                         path.push(current);
 
@@ -85,7 +85,7 @@ impl Inference<'_> {
     fn report_cycle(&mut self, cycle: &[MapId]) {
         let custom = cycle
             .iter()
-            .all(|&map| matches!(self.model.map(map).origin, MapOrigin::Custom(_)));
+            .all(|&map| matches!(self.model.map(map).origin, MapOrigin::Custom { .. }));
         let Some((document, span)) = cycle.iter().find_map(|&map| self.isa_span(map)) else {
             return;
         };
@@ -112,9 +112,10 @@ impl Inference<'_> {
     }
 
     fn isa_span(&self, map: MapId) -> Option<(DocumentIndex, Span)> {
-        if let MapOrigin::Custom(_) = self.model.map(map).origin {
+        if let MapOrigin::Custom { .. } = self.model.map(map).origin {
             return self
-                .type_declarations
+                .declarations
+                .custom_types
                 .iter()
                 .filter(|declaration| declaration.map == map)
                 .min_by_key(|declaration| declaration.document)
@@ -126,7 +127,7 @@ impl Inference<'_> {
             .definition_sites(self.model.map(map).isa)
             .iter()
             .min_by_key(|site| site.document)?;
-        let ast = self.documents[site.document as usize].ast;
+        let ast = self.program.ast(site.document);
 
         Some((site.document, ast.span(site.node)))
     }

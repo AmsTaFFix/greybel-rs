@@ -7,13 +7,13 @@ internal sealed class SplitMix(ulong seed)
     public ulong Next()
     {
         _state += 0x9E3779B97F4A7C15;
-        ulong z = _state;
-        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9;
-        z = (z ^ (z >> 27)) * 0x94D049BB133111EB;
-        return z ^ (z >> 31);
+        ulong mixedValue = _state;
+        mixedValue = (mixedValue ^ (mixedValue >> 30)) * 0xBF58476D1CE4E5B9;
+        mixedValue = (mixedValue ^ (mixedValue >> 27)) * 0x94D049BB133111EB;
+        return mixedValue ^ (mixedValue >> 31);
     }
 
-    public int NextInt(int max) => (int)(Next() % (ulong)max);
+    public int NextInt(int upperBound) => (int)(Next() % (ulong)upperBound);
 
     public double NextDigits(int count)
     {

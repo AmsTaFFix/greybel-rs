@@ -1,5 +1,3 @@
-//! Analysis benchmarks; run with `cargo bench -p greybel-type-analyzer`.
-
 use std::fmt::Write;
 use std::hint::black_box;
 use std::path::Path;
@@ -22,7 +20,6 @@ const CORPUS: &[&str] = &[
     "acey-deucey.ms",
 ];
 
-/// Byte interval between IDE query positions in each benchmark file.
 const QUERY_STRIDE: usize = 97;
 
 fn corpus() -> Vec<(String, String)> {
@@ -38,7 +35,7 @@ fn corpus() -> Vec<(String, String)> {
         .collect()
 }
 
-fn loaded(dialect: Dialect, files: &[(String, String)]) -> Workspace<Database> {
+fn load_workspace(dialect: Dialect, files: &[(String, String)]) -> Workspace<Database> {
     let mut workspace =
         Workspace::with_database(Database::default(), Analyzer::document_options(dialect));
 
@@ -49,9 +46,7 @@ fn loaded(dialect: Dialect, files: &[(String, String)]) -> Workspace<Database> {
     workspace
 }
 
-/// Generates `count` inheritance-chained custom types with properties, declared functions, a generic box, and
-/// generic calls.
-fn annotated(count: usize) -> String {
+fn annotated_source(count: usize) -> String {
     let mut source = String::from(
         "// @type Box<T>\n// @property {T} value\n// @property {list<T>} items\nBox = {}\n\n\
          // @template T\n// @param {T} value\n// @returns {T}\nidentity = function(value)\n  return value\nend function\n\n",
@@ -77,9 +72,7 @@ fn annotated(count: usize) -> String {
     source
 }
 
-/// Generates `count` list and map mutation chains using API mutators, index assignment, and `@mutates`, followed by
-/// reads.
-fn mutating(count: usize) -> String {
+fn mutating_source(count: usize) -> String {
     let mut source = String::new();
 
     for index in 0..count {
@@ -96,8 +89,7 @@ fn mutating(count: usize) -> String {
     source
 }
 
-/// Generates unannotated functions invoked with varied argument and receiver types.
-fn calling(count: usize) -> String {
+fn calling_source(count: usize) -> String {
     let mut source = String::new();
 
     for index in 0..count {
@@ -125,7 +117,7 @@ fn bench_corpus(c: &mut Criterion) {
     group.throughput(Throughput::Bytes(total as u64));
     group.bench_function("analyze", |b| {
         b.iter_batched(
-            || loaded(Dialect::MiniScript, &files),
+            || load_workspace(Dialect::MiniScript, &files),
             |workspace| {
                 for (path, _) in &files {
                     black_box(Analyzer::new(&workspace).analysis(&uri(path)));
@@ -138,7 +130,7 @@ fn bench_corpus(c: &mut Criterion) {
     });
     group.bench_function("diagnostics", |b| {
         b.iter_batched(
-            || loaded(Dialect::MiniScript, &files),
+            || load_workspace(Dialect::MiniScript, &files),
             |workspace| {
                 for (path, _) in &files {
                     black_box(Analyzer::new(&workspace).diagnostics(&uri(path)));
@@ -152,7 +144,7 @@ fn bench_corpus(c: &mut Criterion) {
     group.finish();
 
     let mut group = c.benchmark_group("incremental");
-    let mut workspace = loaded(Dialect::MiniScript, &files);
+    let mut workspace = load_workspace(Dialect::MiniScript, &files);
 
     for (path, _) in &files {
         black_box(Analyzer::new(&workspace).analysis(&uri(path)));
@@ -167,14 +159,21 @@ fn bench_corpus(c: &mut Criterion) {
     });
 
     let (path, source) = &files[1];
-    let edited = format!("{source}\nedited = 1\n");
+    let edited_source = format!("{source}\nedited = 1\n");
     let mut toggle = false;
 
     group.throughput(Throughput::Bytes(source.len() as u64));
     group.bench_function("edit", |b| {
         b.iter(|| {
             toggle = !toggle;
-            workspace.set_file(&uri(path), if toggle { edited.as_str() } else { source });
+            workspace.set_file(
+                &uri(path),
+                if toggle {
+                    edited_source.as_str()
+                } else {
+                    source
+                },
+            );
             black_box(Analyzer::new(&workspace).analysis(&uri(path)));
         });
     });
@@ -184,7 +183,7 @@ fn bench_corpus(c: &mut Criterion) {
 fn bench_queries(c: &mut Criterion) {
     let files = corpus();
     let (path, source) = &files[1];
-    let workspace = loaded(Dialect::MiniScript, &files[1..2]);
+    let workspace = load_workspace(Dialect::MiniScript, &files[1..2]);
 
     Analyzer::new(&workspace)
         .analysis(&uri(path))
@@ -206,43 +205,45 @@ fn bench_queries(c: &mut Criterion) {
     group.throughput(Throughput::Elements(positions.len() as u64));
     group.bench_function("hover", |b| {
         b.iter(|| {
-            for &at in &positions {
-                drop(black_box(Analyzer::new(&workspace).hover(&uri(path), at)));
+            for &position in &positions {
+                drop(black_box(
+                    Analyzer::new(&workspace).hover(&uri(path), position),
+                ));
             }
         });
     });
     group.bench_function("completions", |b| {
         b.iter(|| {
-            for &at in &positions {
+            for &position in &positions {
                 drop(black_box(
-                    Analyzer::new(&workspace).completions(&uri(path), at),
+                    Analyzer::new(&workspace).completions(&uri(path), position),
                 ))
             }
         });
     });
     group.bench_function("signature_help", |b| {
         b.iter(|| {
-            for &at in &positions {
+            for &position in &positions {
                 drop(black_box(
-                    Analyzer::new(&workspace).signature_help(&uri(path), at),
+                    Analyzer::new(&workspace).signature_help(&uri(path), position),
                 ))
             }
         });
     });
     group.bench_function("definition", |b| {
         b.iter(|| {
-            for &at in &positions {
+            for &position in &positions {
                 drop(black_box(
-                    Analyzer::new(&workspace).definition(&uri(path), at),
+                    Analyzer::new(&workspace).definition(&uri(path), position),
                 ))
             }
         });
     });
     group.bench_function("references", |b| {
         b.iter(|| {
-            for &at in &positions {
+            for &position in &positions {
                 drop(black_box(
-                    Analyzer::new(&workspace).references(&uri(path), at),
+                    Analyzer::new(&workspace).references(&uri(path), position),
                 ))
             }
         });
@@ -254,12 +255,12 @@ fn bench_queries(c: &mut Criterion) {
 }
 
 fn bench_annotations(c: &mut Criterion) {
-    let source = annotated(200);
+    let source = annotated_source(200);
     let mut group = c.benchmark_group("annotations");
 
     group.throughput(Throughput::Bytes(source.len() as u64));
 
-    let check = loaded(
+    let check = load_workspace(
         Dialect::MiniScript,
         &[("/main.src".to_owned(), source.clone())],
     );
@@ -282,7 +283,7 @@ fn bench_annotations(c: &mut Criterion) {
     group.bench_function("custom_types", |b| {
         b.iter_batched(
             || {
-                loaded(
+                load_workspace(
                     Dialect::MiniScript,
                     &[("/main.src".to_owned(), source.clone())],
                 )
@@ -299,12 +300,12 @@ fn bench_annotations(c: &mut Criterion) {
 }
 
 fn bench_mutations(c: &mut Criterion) {
-    let source = mutating(200);
+    let source = mutating_source(200);
     let mut group = c.benchmark_group("mutations");
 
     group.throughput(Throughput::Bytes(source.len() as u64));
 
-    let check = loaded(
+    let check = load_workspace(
         Dialect::MiniScript,
         &[("/main.src".to_owned(), source.clone())],
     );
@@ -327,7 +328,7 @@ fn bench_mutations(c: &mut Criterion) {
     group.bench_function("containers", |b| {
         b.iter_batched(
             || {
-                loaded(
+                load_workspace(
                     Dialect::MiniScript,
                     &[("/main.src".to_owned(), source.clone())],
                 )
@@ -344,12 +345,12 @@ fn bench_mutations(c: &mut Criterion) {
 }
 
 fn bench_calls(c: &mut Criterion) {
-    let source = calling(200);
+    let source = calling_source(200);
     let mut group = c.benchmark_group("calls");
 
     group.throughput(Throughput::Bytes(source.len() as u64));
 
-    let check = loaded(
+    let check = load_workspace(
         Dialect::MiniScript,
         &[("/main.src".to_owned(), source.clone())],
     );
@@ -364,20 +365,20 @@ fn bench_calls(c: &mut Criterion) {
         "the generated program is clean"
     );
 
-    let shown = |name: &str| {
+    let display_global = |name: &str| {
         analysis
             .display(analysis.global_type(name).expect("assigned"))
             .to_string()
     };
 
     assert_eq!(
-        ["a199", "b199", "d199", "e199"].map(shown),
+        ["a199", "b199", "d199", "e199"].map(display_global),
         ["number", "string", "string", "number"]
     );
     group.bench_function("contexts", |b| {
         b.iter_batched(
             || {
-                loaded(
+                load_workspace(
                     Dialect::MiniScript,
                     &[("/main.src".to_owned(), source.clone())],
                 )

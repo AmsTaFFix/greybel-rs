@@ -2,7 +2,7 @@ use greyhack_behaviour::{DeviceKind, ROOT_USER, SmartApplianceSettings};
 use greyhack_world::{World, WorldOptions};
 use greyhack_world_core::ComputerId;
 
-pub async fn appliance_and_camera() -> (World, ComputerId, ComputerId) {
+pub async fn create_appliance_and_camera() -> (World, ComputerId, ComputerId) {
     let world = World::generate(&WorldOptions {
         networks: 1,
         ..WorldOptions::default()
@@ -16,7 +16,7 @@ pub async fn appliance_and_camera() -> (World, ComputerId, ComputerId) {
         .core
         .networks
         .routers
-        .public_addresses()
+        .list_public_addresses()
         .await
         .unwrap()
     {
@@ -25,7 +25,7 @@ pub async fn appliance_and_camera() -> (World, ComputerId, ComputerId) {
             .core
             .networks
             .routers
-            .router_at(&address)
+            .find_router_at(&address)
             .await
             .unwrap()
             .unwrap();
@@ -34,7 +34,7 @@ pub async fn appliance_and_camera() -> (World, ComputerId, ComputerId) {
             .core
             .networks
             .topology
-            .devices(router.id)
+            .list_devices(router.id)
             .await
             .unwrap();
 
@@ -51,7 +51,7 @@ pub async fn appliance_and_camera() -> (World, ComputerId, ComputerId) {
         .core
         .networks
         .topology
-        .computer(camera)
+        .find_computer(camera)
         .await
         .unwrap()
         .unwrap();
@@ -77,7 +77,7 @@ pub async fn appliance_and_camera() -> (World, ComputerId, ComputerId) {
         .modules
         .smart_devices
         .appliances
-        .save_smart(
+        .save_smart_settings(
             appliance,
             Some(&SmartApplianceSettings {
                 override_enabled: true,

@@ -1,12 +1,11 @@
-//! Coin prices, trades, and offers (`BlockchainSystem.UpdateAllPrices`, `Coin.UpdateMoneyValue`).
-
-use greyhack_behaviour::{PRICE_HISTORY_LIMIT, Side, order_book_price, pending_trade_price};
+use greyhack_behaviour::{
+    PRICE_HISTORY_LIMIT, Side, calculate_order_book_price, calculate_pending_trade_price,
+};
 use greyhack_world_core::{CoinId, Result};
 
 use crate::services::Market;
 use crate::{Offer, PriceRecord, WalletId};
 
-/// Methods of [`World`] for economy prices.
 impl Market {
     pub async fn price_history(&self, coin: CoinId) -> Result<Vec<PriceRecord>> {
         self.coin_rows.price_history(coin).await
@@ -29,7 +28,7 @@ impl Market {
             return Ok(None);
         };
         let (value, amount) = self.coin_rows.pending_trades(coin).await?;
-        let trade_price = pending_trade_price(value, amount);
+        let trade_price = calculate_pending_trade_price(value, amount);
 
         if trade_price > 0 {
             return Ok(Some(trade_price as f64));
@@ -42,7 +41,7 @@ impl Market {
         Ok(Some(self.order_book_price(coin).await?))
     }
 
-    pub async fn daily_upkeep(&self) -> Result<()> {
+    pub async fn run_daily_upkeep(&self) -> Result<()> {
         self.update_prices().await
     }
 
@@ -62,7 +61,7 @@ impl Market {
                 continue;
             }
 
-            let new_price = pending_trade_price(trades.0, trades.1);
+            let new_price = calculate_pending_trade_price(trades.0, trades.1);
 
             if coin.price != new_price as f64 {
                 coin.price = new_price as f64;
@@ -103,8 +102,8 @@ impl Market {
         self.offers.offers(coin, side).await
     }
 
-    pub async fn offers_of_wallet(&self, wallet: WalletId) -> Result<Vec<Offer>> {
-        self.offers.offers_of_wallet(wallet).await
+    pub async fn wallet_offers(&self, wallet: WalletId) -> Result<Vec<Offer>> {
+        self.offers.wallet_offers(wallet).await
     }
 }
 
@@ -134,6 +133,6 @@ impl Market {
             .min()
             .unwrap_or(0);
 
-        Ok(order_book_price(best_buy, best_sell))
+        Ok(calculate_order_book_price(best_buy, best_sell))
     }
 }

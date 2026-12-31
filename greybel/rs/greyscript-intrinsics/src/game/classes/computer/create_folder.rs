@@ -1,14 +1,13 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 use greyhack_behaviour::{check_folder_name, path};
 
-use super::computer;
+use super::find_computer;
 use crate::error::IntrinsicError;
 use crate::game::client::login_encryption::LoginEncryption;
 use crate::game::client::server::{program, refuse, respond, server};
 use crate::game::game;
 use crate::protocol::ComputerCreateFolder;
 
-/// Creates a folder, resolving relative paths from the current folder.
 #[native(method)]
 pub fn create_folder(
     vm: &mut Vm,
@@ -28,7 +27,7 @@ pub fn create_folder(
         return refuse("create_folder", &refusal);
     }
 
-    let Some(access) = computer(vm, this, "create_folder") else {
+    let Some(access) = find_computer(vm, this, "create_folder") else {
         return Ok(NativeOutput::ready(Value::Null));
     };
 
@@ -51,6 +50,6 @@ pub fn create_folder(
     Ok(respond(
         vm,
         server(vm)?.send_computer_create_folder(&message),
-        |_, outcome| outcome.response("create_folder"),
+        |_, outcome| outcome.into_value("create_folder"),
     ))
 }

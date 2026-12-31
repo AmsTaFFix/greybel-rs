@@ -21,7 +21,7 @@ impl ToLsp for CompletionItem {
                 .is_some()
                 .then_some(lsp::InsertTextFormat::Snippet),
             tags: self
-                .deprecated
+                .has_deprecation
                 .then(|| vec![lsp::CompletionItemTag::Deprecated]),
             ..lsp::CompletionItem::default()
         }

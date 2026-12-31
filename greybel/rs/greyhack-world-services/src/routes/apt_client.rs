@@ -1,5 +1,3 @@
-//! Repository and package-installation operations (`AptClientIntrinsics`).
-
 use greyhack_world_programs::protocol::{
     AptClientAddRepo, AptClientCheckUpgrade, AptClientDelRepo, AptClientInstall, AptClientSearch,
     AptClientShow, AptClientUpdate, AptUpdate, Failure, Outcome, PackageEntry, PackageList,
@@ -34,7 +32,7 @@ fn register_apt_client_repositories<
                 .objects(call.tree)
                 .apt_client(message.apt_client)?;
 
-            Ok(apt_outcome(
+            Ok(to_apt_outcome(
                 world
                     .module::<crate::ServicesModule>()
                     .apt
@@ -53,7 +51,7 @@ fn register_apt_client_repositories<
                 .objects(call.tree)
                 .apt_client(message.apt_client)?;
 
-            Ok(apt_outcome(
+            Ok(to_apt_outcome(
                 world
                     .module::<crate::ServicesModule>()
                     .apt
@@ -73,7 +71,7 @@ fn register_apt_client_repositories<
                 .apt_client(message.apt_client)?;
             let terminal_computers = &ctx.terminal_computers(call);
 
-            Ok(apt_outcome(
+            Ok(to_apt_outcome(
                 world
                     .module::<crate::ServicesModule>()
                     .apt
@@ -106,7 +104,7 @@ fn register_apt_client_queries<
                 .apt_client(message.apt_client)?;
             let terminal_computers = &ctx.terminal_computers(call);
 
-            Ok(package_list(
+            Ok(to_package_list(
                 world
                     .module::<crate::ServicesModule>()
                     .apt
@@ -126,7 +124,7 @@ fn register_apt_client_queries<
                 .apt_client(message.apt_client)?;
             let terminal_computers = &ctx.terminal_computers(call);
 
-            Ok(package_list(
+            Ok(to_package_list(
                 world
                     .module::<crate::ServicesModule>()
                     .apt
@@ -172,7 +170,6 @@ fn register_apt_client_queries<
             Ok(AptUpdate { result })
         },
     );
-    // A HackShop's libraries are brought up to date on the way (`PlayerUtils.UpdateHackshopLibs`), which changes it.
     routes.change::<_, _, W, greyhack_world_core::WorldError>(
         async move |ctx: &greyhack_world_router::RouteContext<'_, W>,
                     call,
@@ -198,23 +195,21 @@ fn register_apt_client_queries<
             }
 
             Ok(match report.result {
-                Ok(newer) => newer.into_protocol(),
+                Ok(has_newer_version) => has_newer_version.into_protocol(),
                 Err(failure) => Outcome::Failure(Failure::Apt(failure.into_protocol())),
             })
         },
     );
 }
 
-/// Converts `result` to `true` on success or its apt failure.
-fn apt_outcome(result: Result<(), crate::AptFailure>) -> Outcome {
+fn to_apt_outcome(result: Result<(), crate::AptFailure>) -> Outcome {
     result.map_or_else(
         |failure| Outcome::Failure(Failure::Apt(failure.into_protocol())),
         |()| Outcome::True,
     )
 }
 
-/// Converts package `result` to a list or apt failure.
-fn package_list(result: Result<Vec<crate::PackageEntry>, crate::AptFailure>) -> PackageList {
+fn to_package_list(result: Result<Vec<crate::PackageEntry>, crate::AptFailure>) -> PackageList {
     match result {
         Ok(packages) => PackageList::Packages(
             packages

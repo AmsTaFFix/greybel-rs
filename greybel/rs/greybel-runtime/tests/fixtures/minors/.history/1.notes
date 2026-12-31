@@ -1,0 +1,31 @@
+# 1.0
+
++ enum Side
++ struct Point
++ struct Note
++ union Shape
++ union Report
++ struct Sample
+
+# 1.1 (open)
+
++ member Side.Left
++ field Point.z
++ field Note.heading
++ field Note.rank
++ field Note.count
++ field Note.tags
++ field Note.limit
++ field Shape.Dot.size
++ variant Shape.Ring
++ field Shape.Ring.at
++ field Shape.Ring.radius
++ field Report.Status.level
++ variant Report.Alert
++ field Report.Alert.message
+
+migration
+up
+  fill Note.heading copy title
+  fill Note.rank map is_wide true=2,false=1
+down

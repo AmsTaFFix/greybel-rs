@@ -21,8 +21,8 @@ impl Build {
     const PARAMS: &str = "params";
 
     #[must_use]
-    pub fn new(options: BuildOptions, rng: &mut fastrand::Rng) -> Self {
-        let destination = Destination::new(&options.ingame_directory, rng);
+    pub fn new(options: BuildOptions, rng: &mut fastrand::Rng, entries: &[Uri]) -> Self {
+        let destination = Destination::new(&options.ingame_directory, rng, entries);
 
         Self {
             options,
@@ -80,7 +80,14 @@ impl Build {
             .iter()
             .map(|entry| workspace.module_graph(entry))
             .collect::<Result<Vec<_>, _>>()?;
-        let root = CommonFolder::of(graphs.iter().flat_map(Self::output_modules))?;
+        let mut modules = graphs.iter().flat_map(Self::output_modules);
+        let mut folder = CommonFolder::new(modules.next().ok_or(BuildError::NoEntries)?);
+
+        for module in modules {
+            folder.include(module)?;
+        }
+
+        let root = folder.into_uri()?;
         let mapping = PathMapping {
             local_root: root.clone(),
             ingame_directory: if self.options.auto_compile.is_some() {
@@ -98,9 +105,9 @@ impl Build {
             let outputs = transpiler.transpile_graph(graph)?;
 
             for (index, output) in outputs.into_iter().enumerate() {
-                let mut path = mapping
-                    .relative(&output.target)
-                    .unwrap_or_else(|| output.target.label());
+                let mut path = mapping.relative_path(&output.target).ok_or_else(|| {
+                    BuildError::NoCommonFolder(root.clone(), output.target.clone())
+                })?;
 
                 if index == 0 {
                     if let Some(name) = &self.options.output_name {
@@ -114,6 +121,7 @@ impl Build {
                     source: output.target,
                     path,
                     code: output.code,
+                    source_map: output.source_map,
                 };
 
                 match files.iter_mut().find(|entry| entry.path == file.path) {
@@ -123,13 +131,20 @@ impl Build {
             }
         }
 
-        Ok(BuildOutput {
+        let mut output = BuildOutput {
             root,
             files,
             entries: entry_paths,
             destination: self.destination.clone(),
             auto_compile: self.options.auto_compile,
-        })
+            split_parts: 0,
+        };
+
+        if let Some(split) = self.options.split {
+            crate::split::OutputSplitter::new(split, output.upload_directory()).run(&mut output)?;
+        }
+
+        Ok(output)
     }
 
     fn output_modules(graph: &ModuleGraph) -> impl Iterator<Item = &Uri> {
@@ -150,7 +165,6 @@ impl Build {
         }
     }
 
-    /// `options.excluded_names` and `params`, which renaming preserves.
     pub(crate) fn excluded_names(options: &TranspileOptions) -> Vec<String> {
         let mut excluded_names = options.excluded_names.clone();
 
@@ -159,7 +173,6 @@ impl Build {
         excluded_names
     }
 
-    /// The dialect's general API functions, which renaming preserves and uglify may call through aliases.
     pub(crate) fn native_functions(options: &TranspileOptions) -> Vec<String> {
         let api = match options.dialect {
             Dialect::MiniScript => miniscript_meta::container(),
@@ -180,49 +193,70 @@ impl Build {
     }
 }
 
-struct CommonFolder;
+struct CommonFolder<'a> {
+    first: &'a Uri,
+    segments: Vec<String>,
+}
 
-impl CommonFolder {
-    fn of<'a>(mut uris: impl Iterator<Item = &'a Uri>) -> Result<Uri> {
-        let Some(first) = uris.next() else {
-            return Err(BuildError::NoEntries);
-        };
-        let mut segments: Vec<&str> = Self::folder_segments(first);
+impl<'a> CommonFolder<'a> {
+    fn new(first: &'a Uri) -> Self {
+        Self {
+            first,
+            segments: Self::split_folder(first),
+        }
+    }
 
-        for uri in uris {
-            if uri.scheme() != first.scheme() || uri.authority() != first.authority() {
-                return Err(BuildError::NoCommonFolder(first.clone(), uri.clone()));
-            }
-
-            let other = Self::folder_segments(uri);
-            let common = segments
-                .iter()
-                .zip(&other)
-                .take_while(|(left, right)| left == right)
-                .count();
-
-            segments.truncate(common);
+    fn include(&mut self, uri: &'a Uri) -> Result<()> {
+        if uri.scheme() != self.first.scheme() || uri.authority() != self.first.authority() {
+            return Err(BuildError::NoCommonFolder(self.first.clone(), uri.clone()));
         }
 
-        let path = format!("/{}", segments.join("/"));
+        let other = Self::split_folder(uri);
+        let common = self
+            .segments
+            .iter()
+            .zip(&other)
+            .take_while(|(left, right)| left == right)
+            .count();
 
-        first
+        // Without a shared drive the output paths would start with a drive letter, and joining such a path onto the
+        // output folder replaces the folder on Windows.
+        if common == 0 && (Self::has_drive(&self.segments) || Self::has_drive(&other)) {
+            return Err(BuildError::NoCommonFolder(self.first.clone(), uri.clone()));
+        }
+
+        self.segments.truncate(common);
+
+        Ok(())
+    }
+
+    fn into_uri(self) -> Result<Uri> {
+        let path = format!("/{}", self.segments.join("/"));
+
+        self.first
             .with(UriChange {
                 path: Some(path),
                 query: Some(String::new()),
                 fragment: Some(String::new()),
                 ..UriChange::default()
             })
-            .map_err(|_| BuildError::NoCommonFolder(first.clone(), first.clone()))
+            .map_err(|_| BuildError::NoCommonFolder(self.first.clone(), self.first.clone()))
     }
 
-    fn folder_segments(uri: &Uri) -> Vec<&str> {
-        let path = uri.path();
+    fn has_drive(segments: &[String]) -> bool {
+        segments.first().is_some_and(
+            |segment| matches!(segment.as_bytes(), [letter, b':'] if letter.is_ascii_alphabetic()),
+        )
+    }
+
+    fn split_folder(uri: &Uri) -> Vec<String> {
+        let path = uri.comparable_path();
         let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
 
         folder
             .split('/')
             .filter(|segment| !segment.is_empty())
+            .map(str::to_owned)
             .collect()
     }
 }

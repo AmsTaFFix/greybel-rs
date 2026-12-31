@@ -1,4 +1,4 @@
-/// `MissionConfig.PreGenNpc`: an NPC a mission needs on its computers.
+/// Grey Hack `MissionConfig.PreGenNpc`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PreGenNpc {
     pub name: String,

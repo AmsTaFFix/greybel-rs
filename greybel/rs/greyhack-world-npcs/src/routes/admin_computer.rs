@@ -1,5 +1,3 @@
-//! NPC operations of the single-computer `get_greybel_util()` object.
-
 use greyhack_world_programs::protocol::{AdminAddNpc, AdminNpcLogin};
 use greyhack_world_router::RouteTable;
 
@@ -29,14 +27,13 @@ pub(crate) fn register<
         async move |ctx: &greyhack_world_router::RouteContext<'_, W>,
                     _call,
                     message: AdminNpcLogin<'static>| {
-            // Apply social engineering (`Persona.ProcesaIngenieraSocial`): the NPC logs in through SSH/FTP,
-            // exposing credentials to sniffers along the path.
+            // Grey Hack `Persona.ProcesaIngenieraSocial`.
             let Some(computer) = ctx
                 .modules
                 .module::<greyhack_world_core::CoreModule>()
                 .networks
                 .routers
-                .computer_at(&message.address, &message.lan_ip)
+                .find_computer_at(&message.address, &message.lan_ip)
                 .await?
             else {
                 return Ok(false);
@@ -45,7 +42,7 @@ pub(crate) fn register<
             ctx.modules
                 .module::<crate::NpcModule>()
                 .schedules
-                .npc_social_login(computer, &message.user)
+                .process_social_engineering_attempt(computer, &message.user)
                 .await?;
 
             Ok(true)
@@ -53,7 +50,6 @@ pub(crate) fn register<
     );
 }
 
-/// Creates an offline NPC scheduled to log in after `delay` seconds and returns its ID.
 async fn add_npc(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     public_ip: &str,
@@ -72,7 +68,7 @@ async fn add_npc(
         .module::<greyhack_world_core::CoreModule>()
         .networks
         .routers
-        .computer_at(public_ip, lan_ip)
+        .find_computer_at(public_ip, lan_ip)
         .await?
     else {
         return Ok(None);

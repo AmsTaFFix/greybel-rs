@@ -2,6 +2,7 @@
 source: greyscript-meta/tests/dump.rs
 expression: part
 ---
+classID: ctfEvent
 definitionOrder:
   - get_description
   - get_template
@@ -130,7 +131,7 @@ descriptionOrder:
   - get_mail_content
 descriptions:
   $meta:
-    description: "A `ctfEvent` object can be obtained by using [get_ctf](#GENERAL_GET_CTF). The `classID` used for this object is `\"ctfEvent\"`."
+    description: "A `ctfEvent` object can be obtained by using [get_ctf](#GENERAL_GET_CTF)."
     example: ~
   get_creator_name:
     description: "Returns `string` with the name of the CTF event creator."

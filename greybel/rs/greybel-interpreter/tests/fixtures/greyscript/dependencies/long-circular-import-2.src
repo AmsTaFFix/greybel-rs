@@ -1,3 +1,0 @@
-import_code("./long-circular-import-3")
-
-print("long circular 2")

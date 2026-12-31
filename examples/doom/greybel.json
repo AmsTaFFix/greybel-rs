@@ -1,0 +1,31 @@
+{
+  "entries": ["src/main.src"],
+  "extensions": ["src"],
+  "run": {
+    "seed": "doom",
+    "user": "Root",
+    "variables": { "values": { "WAD": "0" } }
+  },
+  "build": {
+    "mode": "Uglify",
+    "split": { "active": true },
+    "ingameDirectory": "/root/",
+    "assets": { "files": ["assets/**"], "ingameFolder": "doom" },
+    "pack": [
+      { "files": ["art/**/*.png"], "palette": "art/palette.txt", "output": "doom.pak", "module": "src/art/pack.src", "level": 9 }
+    ],
+    "variables": { "values": { "WAD": "0" } }
+  },
+  "profiles": {
+    "wad": {
+      "build": {
+        "assets": { "files": ["assets-wad/**"], "ingameFolder": "doom-wad" },
+        "pack": [
+          { "files": ["art-wad/**/*.png"], "palette": "art-wad/palette.txt", "output": "doom.pak", "module": "src/art-wad/pack.src", "level": 9 }
+        ],
+        "variables": { "values": { "WAD": "1" } }
+      },
+      "run": { "variables": { "values": { "WAD": "1" } } }
+    }
+  }
+}

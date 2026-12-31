@@ -1,11 +1,5 @@
 #![deny(clippy::await_holding_refcell_ref)]
 
-//! The Grey Hack traces domain: active and passive administrator traces and player strikes.
-//!
-//! [`TracesModule`] registers the domain schema, services, routine kinds, and event subscriber.
-//! Public entities and services are re-exported at the crate root; repositories remain private to
-//! the domain.
-
 pub mod model;
 pub mod routines;
 pub mod services;
@@ -18,19 +12,15 @@ use greyhack_world_effects::{BoxFuture, Routine};
 use greyhack_world_modules::{Module, Registry};
 use greyhack_world_storage::DomainSchema;
 pub use model::{PassiveState, TraceId};
-pub use routines::{ActiveTrace, PassiveTrace};
+pub use routines::{ActiveTraceRoutine, PassiveTraceRoutine};
 pub use services::{StrikeEvent, TraceService};
 use storage::TraceRepository;
 
-/// Services and repositories of the traces domain.
 #[derive(Clone)]
 pub struct TracesModule {
-    /// Active and passive traces and player strikes.
     pub traces: Rc<TraceService>,
-    /// Active-trace expiry routine.
-    pub active: Rc<ActiveTrace>,
-    /// Passive-trace stepping routine.
-    pub passive: Rc<PassiveTrace>,
+    pub active: Rc<ActiveTraceRoutine>,
+    pub passive: Rc<PassiveTraceRoutine>,
 }
 
 impl TracesModule {
@@ -42,20 +32,27 @@ impl TracesModule {
 
         Self {
             traces,
-            active: Rc::new(ActiveTrace::new(world, registry.get(), scheduler.clone())),
-            passive: Rc::new(PassiveTrace::new(world, registry.get(), scheduler)),
+            active: Rc::new(ActiveTraceRoutine::new(
+                world,
+                registry.request(),
+                scheduler.clone(),
+            )),
+            passive: Rc::new(PassiveTraceRoutine::new(
+                world,
+                registry.request(),
+                scheduler,
+            )),
         }
     }
 
-    /// Returns the traces schema in creation order.
     #[must_use]
     pub fn schema() -> DomainSchema {
         DomainSchema::new(
             <Self as Module>::NAME,
             [
                 storage::schema::GROUP,
-                ActiveTrace::tables(),
-                PassiveTrace::tables(),
+                ActiveTraceRoutine::tables(),
+                PassiveTraceRoutine::tables(),
                 storage::schema::VOLATILE,
             ],
         )
@@ -98,7 +95,7 @@ impl Module for TracesModule {
 }
 
 impl PlayerTraceService for TraceService {
-    fn player_token_trace<'a>(&'a self, _: &'a WorldRef) -> BoxFuture<'a, Result<String>> {
+    fn read_player_token_trace<'a>(&'a self, _: &'a WorldRef) -> BoxFuture<'a, Result<String>> {
         Box::pin(async move { self.player_token_trace().await })
     }
 }

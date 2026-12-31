@@ -1,8 +1,7 @@
-//! Client-side program bindings for the I/O protocol.
+pub mod client {
+    pub use crate::bindings::io_client::*;
+}
 
-duplex_core::include_protocol!(
-    "$PROTOCOLS/io",
-    major = 1,
-    role = client,
-    types = greybel_io
-);
+pub mod provider {
+    pub use crate::bindings::io_provider::*;
+}

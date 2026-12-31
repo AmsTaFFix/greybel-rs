@@ -1,0 +1,2060 @@
+use core 2.0;
+
+/// Operations run one at a time and never interleave with world ticks; unknown or wrong-class handles drop the message.
+protocol World = "greyhack-world" {
+    // The game allows code up to 4 MB.
+    limit 16MiB;
+
+    provider GameServer {
+        /// Programs launched by other programs use [`ShellLaunch`].
+        message StartProgram {
+            user: string,
+            /// Defaults to `script` in the user home when the program has no world file.
+            path?: string,
+            /// Safe-mode terminal flag, shared by programs the program launches; no effect without a safe-mode
+            /// terminal.
+            safe_terminal: bool,
+        } -> Result<ProgramSession, ScriptFailure>
+        /// Idempotent. For the last `program`, waits for the world save and returns its success; otherwise false.
+        message EndProgram {
+            program: ProgramId,
+            reason: ClientEnd,
+        } -> Result<bool, ScriptFailure>
+        message ReleaseObjects {
+            objects: list<ObjectId>,
+        }
+
+        /// With `original`, the symlink target.
+        message FilePath { program: ProgramId, file: ObjectId, original: bool } -> Result<string?, ScriptFailure>
+        message FileParent { program: ProgramId, file: ObjectId } -> Result<ObjectId?, ScriptFailure>
+        message FileName { program: ProgramId, file: ObjectId } -> Result<string?, ScriptFailure>
+        message FileIsFolder { program: ProgramId, file: ObjectId } -> Result<bool?, ScriptFailure>
+        message FileIsSymlink { program: ProgramId, file: ObjectId } -> Result<bool?, ScriptFailure>
+        /// Size in bytes, as a string.
+        message FileSize { program: ProgramId, file: ObjectId } -> Result<string?, ScriptFailure>
+        /// Timestamp as `dd/MMM/yyyy HH:mm`, not following a symlink.
+        message FileDate { program: ProgramId, file: ObjectId } -> Result<string?, ScriptFailure>
+        message FileGetFolders { program: ProgramId, file: ObjectId } -> Result<FileEntries, ScriptFailure>
+        message FileGetFiles { program: ProgramId, file: ObjectId } -> Result<FileEntries, ScriptFailure>
+        message FileGetContent { program: ProgramId, file: ObjectId } -> Result<FileContent, ScriptFailure>
+        /// Content up to 160,000 UTF-16 units, at most three UTF-8 bytes each.
+        message FileSetContent { program: ProgramId, file: ObjectId, content: string } -> Result<Outcome, ScriptFailure> limit 512KiB
+        message FileIsBinary { program: ProgramId, file: ObjectId } -> Result<bool?, ScriptFailure>
+        message FileAllowImport { program: ProgramId, file: ObjectId } -> Result<bool, ScriptFailure>
+        message FileCopy { program: ProgramId, file: ObjectId, folder: string, name: string } -> Result<Outcome, ScriptFailure>
+        /// Also updates the file object's path.
+        message FileMove { program: ProgramId, file: ObjectId, folder: string, name: string } -> Result<Outcome, ScriptFailure>
+        message FileSymlink { program: ProgramId, file: ObjectId, folder: string, name: string } -> Result<Outcome, ScriptFailure>
+        /// Also updates the file object's path.
+        message FileRename { program: ProgramId, file: ObjectId, name: string } -> Result<FileChange, ScriptFailure>
+        message FileDelete { program: ProgramId, file: ObjectId } -> Result<FileChange, ScriptFailure>
+        message FileChmod { program: ProgramId, file: ObjectId, change: string, recursive: bool } -> Result<FileChange, ScriptFailure>
+        message FilePermissions { program: ProgramId, file: ObjectId } -> Result<string?, ScriptFailure>
+        message FileOwner { program: ProgramId, file: ObjectId } -> Result<string?, ScriptFailure>
+        message FileGroup { program: ProgramId, file: ObjectId } -> Result<string?, ScriptFailure>
+        message FileSetOwner { program: ProgramId, file: ObjectId, owner: string, recursive: bool } -> Result<FileChange, ScriptFailure>
+        message FileSetGroup { program: ProgramId, file: ObjectId, group: string, recursive: bool } -> Result<FileChange, ScriptFailure>
+        /// Null for any mode letter other than read, write, execute.
+        message FileHasPermission { program: ProgramId, file: ObjectId, permission: string } -> Result<bool?, ScriptFailure>
+
+        message ComputerGetPorts { program: ProgramId, computer: ObjectId } -> Result<list<Port>?, ScriptFailure>
+        /// Does not follow the final symlink.
+        message ComputerFile { program: ProgramId, computer: ObjectId, path: string } -> Result<ObjectId?, ScriptFailure>
+        message ComputerTouch { program: ProgramId, computer: ObjectId, folder: string, name: string } -> Result<Outcome, ScriptFailure>
+        message ComputerCreateFolder { program: ProgramId, computer: ObjectId, folder: string, name: string } -> Result<Outcome, ScriptFailure>
+        message ComputerIsNetworkActive { program: ProgramId, computer: ObjectId } -> Result<bool, ScriptFailure>
+        message ComputerGetName { program: ProgramId, computer: ObjectId } -> Result<string?, ScriptFailure>
+        message ComputerActiveNetCard { program: ProgramId, computer: ObjectId } -> Result<ActiveCard?, ScriptFailure>
+        message ComputerNetworkGateway { program: ProgramId, computer: ObjectId } -> Result<string?, ScriptFailure>
+        message ComputerLocalIp { program: ProgramId, computer: ObjectId } -> Result<string?, ScriptFailure>
+        message ComputerPublicIp { program: ProgramId, computer: ObjectId } -> Result<string, ScriptFailure>
+        message ComputerNetworkDevices { program: ProgramId, computer: ObjectId } -> Result<list<NetworkDevice>?, ScriptFailure>
+        /// Processes in `ps` format.
+        message ComputerShowProcs { program: ProgramId, computer: ObjectId } -> Result<list<ProcessUsage>?, ScriptFailure>
+        /// Terminates as the object's user.
+        message ComputerCloseProgram { program: ProgramId, computer: ObjectId, pid: i32 } -> Result<ProgramClose, ScriptFailure>
+        message ComputerChangePassword { program: ProgramId, computer: ObjectId, user: string, password: string } -> Result<Outcome, ScriptFailure>
+        message ComputerGroups { program: ProgramId, computer: ObjectId, user: string } -> Result<UserGroups, ScriptFailure>
+        message ComputerCreateGroup { program: ProgramId, computer: ObjectId, user: string, group: string } -> Result<Outcome, ScriptFailure>
+        message ComputerDeleteGroup { program: ProgramId, computer: ObjectId, user: string, group: string } -> Result<Outcome, ScriptFailure>
+        message ComputerCreateUser { program: ProgramId, computer: ObjectId, user: string, password: string } -> Result<Outcome, ScriptFailure>
+        message ComputerDeleteUser { program: ProgramId, computer: ObjectId, user: string, remove_home: bool } -> Result<Outcome, ScriptFailure>
+        /// Safe mode permits only the player's computer.
+        message ComputerReboot { program: ProgramId, computer: ObjectId, safe_mode: bool } -> Result<Outcome, ScriptFailure>
+        message ComputerWifiNetworks {
+            program: ProgramId,
+            computer: ObjectId,
+            device: string,
+        } -> Result<WifiScan?, ScriptFailure>
+        /// Rejects guests; null for non-string arguments after user validation. `wait` means another switch is not yet
+        /// allowed.
+        message ComputerConnectWifi {
+            program: ProgramId,
+            computer: ObjectId,
+            device: string?,
+            bssid: string?,
+            essid: string?,
+            password: string?,
+            wait: bool,
+        } -> Result<NetworkSwitch, ScriptFailure>
+        /// Null `settings` represent non-string arguments. `wait` means another switch is not yet allowed.
+        message ComputerConnectEthernet {
+            program: ProgramId,
+            computer: ObjectId,
+            settings: EthernetSettings?,
+            wait: bool,
+        } -> Result<NetworkSwitch, ScriptFailure>
+
+        message RouterPublicIp { program: ProgramId, router: ObjectId } -> Result<string?, ScriptFailure>
+        message RouterLocalIp { program: ProgramId, router: ObjectId } -> Result<string?, ScriptFailure>
+        message RouterEssidName { program: ProgramId, router: ObjectId } -> Result<string?, ScriptFailure>
+        message RouterBssidName { program: ProgramId, router: ObjectId } -> Result<string?, ScriptFailure>
+        message RouterKernelVersion { program: ProgramId, router: ObjectId } -> Result<string?, ScriptFailure>
+        message RouterNetSpeed { program: ProgramId, router: ObjectId } -> Result<u8?, ScriptFailure>
+        message RouterPortInfo {
+            program: ProgramId,
+            router: ObjectId,
+            lan_ip: string,
+            internal_port: u16,
+        } -> Result<PortService?, ScriptFailure>
+        /// In the order the router applies them.
+        message RouterFirewallRules { program: ProgramId, router: ObjectId } -> Result<list<FirewallEntry>?, ScriptFailure>
+        message RouterDevicesLanIp { program: ProgramId, router: ObjectId } -> Result<list<string>?, ScriptFailure>
+        message RouterUsedPorts { program: ProgramId, router: ObjectId } -> Result<list<Port>?, ScriptFailure>
+        message RouterPingPort { program: ProgramId, router: ObjectId, port: i32 } -> Result<Port?, ScriptFailure>
+        message RouterDevicePorts { program: ProgramId, router: ObjectId, address: string } -> Result<DevicePortList, ScriptFailure>
+
+        /// Installs at its client library version.
+        message ServiceInstallService { program: ProgramId, service: ObjectId } -> Result<Outcome, ScriptFailure>
+        /// At the client library version. Root only.
+        message ServiceStartService { program: ProgramId, service: ObjectId } -> Result<Outcome, ScriptFailure>
+        /// Root only.
+        message ServiceStopService { program: ProgramId, service: ObjectId } -> Result<Outcome, ScriptFailure>
+
+        message NetSessionDumpLib { program: ProgramId, net_session: ObjectId } -> Result<ObjectId?, ScriptFailure>
+        message NetSessionGetNumUsers { program: ProgramId, net_session: ObjectId } -> Result<u32?, ScriptFailure>
+        message NetSessionGetNumPortforward { program: ProgramId, net_session: ObjectId } -> Result<u32?, ScriptFailure>
+        message NetSessionGetNumConnGateway { program: ProgramId, net_session: ObjectId } -> Result<u32?, ScriptFailure>
+        message NetSessionIsAnyActiveUser { program: ProgramId, net_session: ObjectId } -> Result<bool?, ScriptFailure>
+        message NetSessionIsRootActiveUser { program: ProgramId, net_session: ObjectId } -> Result<bool?, ScriptFailure>
+        /// Enough concurrent source addresses reboot the computer; otherwise flooding continues until the program
+        /// stops.
+        message NetSessionFloodConnection { program: ProgramId, net_session: ObjectId } -> Result<FloodResult, ScriptFailure>
+
+        /// Follows a final symlink; null for non-library files.
+        message MetaxploitLoad { program: ProgramId, metaxploit: ObjectId, path: string } -> Result<ObjectId?, ScriptFailure>
+        message MetaxploitScan { program: ProgramId, metaxploit: ObjectId, library: ObjectId } -> Result<LibraryScan?, ScriptFailure>
+        /// `metaxploit` is absent when `self` is another class; the game reads it only for an `address` with
+        /// weaknesses, then crashes the script.
+        message MetaxploitScanAddress {
+            program: ProgramId,
+            metaxploit?: ObjectId,
+            library: ObjectId,
+            address: string,
+        } -> Result<ZoneScan?, ScriptFailure>
+        /// Port 0 targets the router. `metaxploit` is absent when `self` is another class; the game reads it only after
+        /// connection and `address` checks, then crashes the script.
+        message MetaxploitNetUse {
+            program: ProgramId,
+            metaxploit?: ObjectId,
+            address: string,
+            port: u16,
+        } -> Result<NetUseTarget, ScriptFailure>
+        message MetaxploitRshellClient {
+            program: ProgramId,
+            metaxploit: ObjectId,
+            address: string,
+            port: u16,
+            process_name: string,
+        } -> Result<RshellClientOutcome, ScriptFailure>
+        message MetaxploitRshellServer { program: ProgramId, metaxploit: ObjectId } -> Result<RshellServerResponse, ScriptFailure>
+        /// With `encode_source`, writes the encoder as `encode.src` beside `program_path` as the script user.
+        message MetaxploitSniffer {
+            program: ProgramId,
+            metaxploit: ObjectId,
+            encode_source: bool,
+            program_path: string,
+        } -> Result<SniffedPacket?, ScriptFailure>
+        message MetaxploitRshellRemove {
+            program: ProgramId,
+            metaxploit: ObjectId,
+            shells: RshellRemoveSelection,
+        } -> Result<Outcome, ScriptFailure>
+
+        message MetaLibLibName { program: ProgramId, library: ObjectId } -> Result<string?, ScriptFailure>
+        message MetaLibVersion { program: ProgramId, library: ObjectId } -> Result<string?, ScriptFailure>
+        message MetaLibDebugTools { program: ProgramId, library: ObjectId, user: string, password: string } -> Result<ObjectOutcome, ScriptFailure>
+        /// With `date`, the self-patch date; false without a date.
+        message MetaLibIsPatched { program: ProgramId, library: ObjectId, date: bool } -> Result<PatchState, ScriptFailure>
+        /// `args` is a new password or null for non-string input; null is invalid for file libraries but accepted for
+        /// routers.
+        message MetaLibOverflow {
+            program: ProgramId,
+            library: ObjectId,
+            address: string,
+            unsec_value: string,
+            args: string?,
+        } -> Result<Exploit, ScriptFailure>
+
+        message DebugLibraryScanDebuglib { program: ProgramId, library: ObjectId } -> Result<DebugScan, ScriptFailure>
+        message DebugLibraryApplyPatch { program: ProgramId, library: ObjectId, path: string } -> Result<bool, ScriptFailure>
+        message DebugLibraryUnitTesting { program: ProgramId, library: ObjectId, error_lines: list<i64> } -> Result<UnitTestReport, ScriptFailure>
+        /// `path` defaults to the library itself when empty.
+        message DebugLibraryPayload {
+            program: ProgramId,
+            library: ObjectId,
+            mem_zone: string,
+            path: string,
+        } -> Result<ZeroDayPayload, ScriptFailure>
+
+        message MetaMailFetch { program: ProgramId, mail: ObjectId } -> Result<InboxContent, ScriptFailure>
+        /// In ID order; `mail_ids` is none when an ID is not text, which reads null.
+        message MetaMailRead { program: ProgramId, mail: ObjectId, mail_ids?: list<string> } -> Result<MailReads, ScriptFailure>
+        message MetaMailSend { program: ProgramId, mail: ObjectId, draft: MailDraft } -> Result<Outcome, ScriptFailure>
+        /// True when one existed; `mail_ids` is none when an ID is not text, which returns null.
+        message MetaMailDelete { program: ProgramId, mail: ObjectId, mail_ids?: list<string> } -> Result<Outcome, ScriptFailure>
+        message MetaMailDeleteAll { program: ProgramId, mail: ObjectId } -> Result<Outcome, ScriptFailure>
+
+        message CryptoDecipher { program: ProgramId, hash: string } -> Result<string?, ScriptFailure>
+        message CryptoEncrypt { program: ProgramId, crypto: ObjectId, path: string, password: string } -> Result<Outcome, ScriptFailure>
+        message CryptoDecrypt { program: ProgramId, crypto: ObjectId, path: string, password: string } -> Result<Outcome, ScriptFailure>
+        message CryptoIsEncrypted { program: ProgramId, crypto: ObjectId, path: string } -> Result<Outcome, ScriptFailure>
+        message CryptoSmtpUserList { program: ProgramId, crypto: ObjectId, address: string, port: u16 } -> Result<SmtpUserList, ScriptFailure>
+        message CryptoAirmon { program: ProgramId, crypto: ObjectId, start: bool, device: string } -> Result<Outcome, ScriptFailure>
+        /// A negative `max_acks` captures the number required for cracking.
+        message CryptoAireplay {
+            program: ProgramId,
+            crypto: ObjectId,
+            bssid: string,
+            essid: string,
+            max_acks: i32,
+            folder: string,
+        } -> Result<Capture, ScriptFailure>
+        message CryptoAircrack { program: ProgramId, crypto: ObjectId, path: string } -> Result<KeyRecovery, ScriptFailure>
+
+        message AptClientAddRepo { program: ProgramId, apt_client: ObjectId, repository: string, port: u16 } -> Result<Outcome, ScriptFailure>
+        message AptClientDelRepo { program: ProgramId, apt_client: ObjectId, repository: string } -> Result<Outcome, ScriptFailure>
+        /// `folder` defaults to the `package`'s default folder when empty.
+        message AptClientInstall { program: ProgramId, apt_client: ObjectId, package: string, folder: string } -> Result<Outcome, ScriptFailure>
+        message AptClientSearch { program: ProgramId, apt_client: ObjectId, term: string } -> Result<PackageList, ScriptFailure>
+        message AptClientShow { program: ProgramId, apt_client: ObjectId, repository: string } -> Result<PackageList, ScriptFailure>
+        /// Prints one line per source; returns an empty string.
+        message AptClientUpdate { program: ProgramId, apt_client: ObjectId } -> Result<AptUpdate, ScriptFailure>
+        message AptClientCheckUpgrade { program: ProgramId, apt_client: ObjectId, path: string } -> Result<Outcome, ScriptFailure>
+
+        message SmartApplianceModel { program: ProgramId, appliance: ObjectId } -> Result<ApplianceModel, ScriptFailure>
+        /// Overwriting power and temperature breaks the appliance.
+        message SmartApplianceOverrideSettings { program: ProgramId, appliance: ObjectId, power: f64, temperature: f64 } -> Result<Outcome, ScriptFailure>
+        message SmartApplianceSetAlarm { program: ProgramId, appliance: ObjectId, enable: bool } -> Result<Outcome, ScriptFailure>
+
+        message TrafficNetCameraLinkSystem { program: ProgramId, traffic: ObjectId } -> Result<Outcome, ScriptFailure>
+        /// In `get_credentials_info` format.
+        message TrafficNetGetCredentialsInfo { program: ProgramId, traffic: ObjectId } -> Result<CredentialsInfo, ScriptFailure>
+        /// A car found while not `throttled` (the intrinsic call rate) becomes the accident target.
+        message TrafficNetLocateVehicle {
+            program: ProgramId,
+            traffic: ObjectId,
+            license_plate: string,
+            password: string,
+            throttled: bool,
+        } -> Result<Outcome, ScriptFailure>
+
+        message CtfGetDescription { program: ProgramId, ctf: ObjectId } -> Result<string?, ScriptFailure>
+        message CtfGetTemplate { program: ProgramId, ctf: ObjectId } -> Result<string?, ScriptFailure>
+        /// Returns whether it was previously incomplete.
+        message CtfPlayerSuccess { program: ProgramId, ctf: ObjectId } -> Result<bool, ScriptFailure>
+        message CtfGetCreatorName { program: ProgramId, ctf: ObjectId } -> Result<string?, ScriptFailure>
+        message CtfGetMailContent { program: ProgramId, ctf: ObjectId } -> Result<string?, ScriptFailure>
+
+        /// Requires the library computer to be online.
+        message BlockchainCoinPrice { program: ProgramId, blockchain: ObjectId, coin: string } -> Result<Figure, ScriptFailure>
+        /// Oldest first.
+        message BlockchainShowHistory { program: ProgramId, blockchain: ObjectId, coin: string } -> Result<PriceHistory, ScriptFailure>
+        message BlockchainAmountMined { program: ProgramId, blockchain: ObjectId, coin: string } -> Result<Figure, ScriptFailure>
+        /// Non-string arguments become null after the online check.
+        message BlockchainGetCoin {
+            program: ProgramId,
+            blockchain: ObjectId,
+            user: string?,
+            password: string?,
+            coin: string?,
+        } -> Result<CoinLogin, ScriptFailure>
+        message BlockchainCreateWallet {
+            program: ProgramId,
+            blockchain: ObjectId,
+            user: string?,
+            password: string?,
+        } -> Result<WalletLogin, ScriptFailure>
+        message BlockchainLoginWallet {
+            program: ProgramId,
+            blockchain: ObjectId,
+            user: string?,
+            password: string?,
+        } -> Result<WalletLogin, ScriptFailure>
+        message BlockchainDeleteCoin {
+            program: ProgramId,
+            blockchain: ObjectId,
+            coin: string?,
+            user: string?,
+            password: string?,
+        } -> Result<Outcome, ScriptFailure>
+        message BlockchainGetCoinName {
+            program: ProgramId,
+            blockchain: ObjectId,
+            user: string?,
+            password: string?,
+        } -> Result<CoinName, ScriptFailure>
+
+        message CoinGetAddress { program: ProgramId, coin: ObjectId } -> Result<string?, ScriptFailure>
+        message CoinSetAddress { program: ProgramId, coin: ObjectId, address: string } -> Result<bool?, ScriptFailure>
+        message CoinGetMinedCoins { program: ProgramId, coin: ObjectId } -> Result<f64?, ScriptFailure>
+        message CoinGetReward { program: ProgramId, coin: ObjectId } -> Result<f64?, ScriptFailure>
+        message CoinSetReward { program: ProgramId, coin: ObjectId, reward: f64 } -> Result<bool?, ScriptFailure>
+        message CoinGetCycleMining { program: ProgramId, coin: ObjectId } -> Result<f64?, ScriptFailure>
+        message CoinSetCycleMining { program: ProgramId, coin: ObjectId, cycle_mining: f64 } -> Result<bool?, ScriptFailure>
+        message CoinCreateSubwallet {
+            program: ProgramId,
+            coin: ObjectId,
+            wallet: string,
+            pin: string,
+            user: string,
+            password: string,
+        } -> Result<Outcome, ScriptFailure>
+        message CoinGetSubwallet { program: ProgramId, coin: ObjectId, user: string } -> Result<ObjectId?, ScriptFailure>
+        message CoinGetSubwallets { program: ProgramId, coin: ObjectId } -> Result<list<ObjectId>, ScriptFailure>
+        message CoinTransaction { program: ProgramId, coin: ObjectId, origin: string, destination: string, amount: i64 } -> Result<Outcome, ScriptFailure>
+        /// Only when the script user is the creator.
+        message CoinResetPasswordCoin { program: ProgramId, coin: ObjectId, password: string } -> Result<Outcome, ScriptFailure>
+
+        message SubWalletGetBalance { program: ProgramId, sub_wallet: ObjectId } -> Result<Figure, ScriptFailure>
+        message SubWalletGetUser { program: ProgramId, sub_wallet: ObjectId } -> Result<string?, ScriptFailure>
+        message SubWalletCheckPassword { program: ProgramId, sub_wallet: ObjectId, password: string } -> Result<bool?, ScriptFailure>
+        message SubWalletGetInfo { program: ProgramId, sub_wallet: ObjectId } -> Result<string?, ScriptFailure>
+        message SubWalletSetInfo { program: ProgramId, sub_wallet: ObjectId, info: string } -> Result<bool?, ScriptFailure>
+        message SubWalletWalletUsername { program: ProgramId, sub_wallet: ObjectId } -> Result<string?, ScriptFailure>
+        message SubWalletLastTransaction { program: ProgramId, sub_wallet: ObjectId } -> Result<Transaction?, ScriptFailure>
+        /// Completes when it wins a mining round; stopping the program or closing its connection cancels the job.
+        message SubWalletMining { program: ProgramId, sub_wallet: ObjectId } -> Result<Outcome, ScriptFailure>
+        message SubWalletDeleteSubwallet { program: ProgramId, sub_wallet: ObjectId } -> Result<bool, ScriptFailure>
+
+        message WalletListCoins { program: ProgramId, wallet: ObjectId } -> Result<list<string>, ScriptFailure>
+        /// The total across coins when `coin` is empty.
+        message WalletGetBalance { program: ProgramId, wallet: ObjectId, coin: string } -> Result<Figure, ScriptFailure>
+        message WalletListGlobalCoins { program: ProgramId, wallet: ObjectId } -> Result<list<string>, ScriptFailure>
+        message WalletShowNodes { program: ProgramId, wallet: ObjectId, coin: string } -> Result<Figure, ScriptFailure>
+        message WalletGetPin { program: ProgramId, wallet: ObjectId } -> Result<string?, ScriptFailure>
+        message WalletBuyCoin { program: ProgramId, wallet: ObjectId, amount: f64, coin: string, price: f64, subwallet: string } -> Result<TradeOutcome, ScriptFailure>
+        message WalletSellCoin { program: ProgramId, wallet: ObjectId, amount: f64, coin: string, price: f64, subwallet: string } -> Result<TradeOutcome, ScriptFailure>
+        message WalletGetPendingTrade { program: ProgramId, wallet: ObjectId, coin: string } -> Result<PendingTrade, ScriptFailure>
+        message WalletCancelPendingTrade { program: ProgramId, wallet: ObjectId, coin: string } -> Result<CancelTrade, ScriptFailure>
+        /// Keyed by wallet user.
+        message WalletGetGlobalOffers { program: ProgramId, wallet: ObjectId, coin: string } -> Result<GlobalOffers, ScriptFailure>
+        /// Once per day; only when the script user owns the wallet.
+        message WalletResetPassword { program: ProgramId, wallet: ObjectId, password: string } -> Result<Outcome, ScriptFailure>
+
+        message ShellPing { program: ProgramId, shell: ObjectId, address: string } -> Result<bool, ScriptFailure>
+        /// Without `to`, uses the player computer as its first user.
+        message ShellScp {
+            program: ProgramId,
+            from: ObjectId,
+            to?: ObjectId,
+            source: string,
+            destination: string,
+            upload: bool,
+        } -> Result<Outcome, ScriptFailure>
+        /// Validates raw script arguments after checking the player connection.
+        message ShellConnectService {
+            program: ProgramId,
+            shell: ObjectId,
+            address?: string,
+            port?: i32,
+            user?: string,
+            password?: string,
+            service?: string,
+        } -> Result<ServiceConnection, ScriptFailure>
+        /// If `decoded_password` differs from `password`, rechecks the login with it; records non-empty
+        /// `encoded_password` even on failure.
+        message ShellCompleteEncryptedLogin {
+            program: ProgramId,
+            shell: ObjectId,
+            target: ObjectId,
+            address: string,
+            port: u16,
+            user: string,
+            password: string,
+            service: string,
+            failure: LoginFailure?,
+            encoded_password: string,
+            decoded_password: string,
+        } -> Result<ServiceLoginResult, ScriptFailure>
+        message ShellBuild {
+            program: ProgramId,
+            shell: ObjectId,
+            source: string,
+            folder: string,
+        } -> Result<BuildSource, ScriptFailure>
+        message ShellWriteBinary {
+            program: ProgramId,
+            shell: ObjectId,
+            folder: string,
+            name: string,
+            source: string,
+            allow_import: bool,
+            source_map: SourceMap,
+        } -> Result<Outcome, ScriptFailure>
+        /// At most 32 nested launches; the child ends through [`EndProgram`] or when its parent ends.
+        message ShellLaunch {
+            program: ProgramId,
+            shell: ObjectId,
+            path: string,
+            params: list<string>,
+            /// Retained for a launch on its own computer.
+            current: string,
+        } -> Result<LaunchOutcome, ScriptFailure>
+        /// Runs the shell computer's `/bin/bash` code when it is a `program`, otherwise the game bash, as the shell
+        /// user from their home folder without a separate process.
+        message ShellStartTerminal {
+            program: ProgramId,
+            shell: ObjectId,
+        } -> Result<LaunchOutcome, ScriptFailure>
+
+        /// The script computer's router when `address` is empty.
+        message PlayerGetRouter { program: ProgramId, address: string } -> Result<ObjectId?, ScriptFailure>
+        message PlayerGetSwitch { program: ProgramId, address: string } -> Result<ObjectId?, ScriptFailure>
+        message PlayerNslookup { program: ProgramId, address: string } -> Result<string?, ScriptFailure>
+        message PlayerWhois { program: ProgramId, address: string } -> Result<Whois, ScriptFailure>
+        /// Starts at root even for relative paths.
+        message PlayerCd { program: ProgramId, current: string, path: string } -> Result<FolderChange?, ScriptFailure>
+        /// In `current_date` format.
+        message PlayerCurrentDate { program: ProgramId } -> Result<string, ScriptFailure>
+        /// The class is implied by the filename; null for other files.
+        message PlayerIncludeLib { program: ProgramId, path: string } -> Result<IncludedLibrary, ScriptFailure>
+        message PlayerGetShell { program: ProgramId, user: string, password: string } -> Result<ShellLogin, ScriptFailure>
+        /// Only when running on the player computer.
+        message PlayerUserMailAddress { program: ProgramId } -> Result<string?, ScriptFailure>
+        /// Only when running on the player computer.
+        message PlayerUserBankNumber { program: ProgramId } -> Result<string?, ScriptFailure>
+        message PlayerMailLogin { program: ProgramId, address: string, password: string } -> Result<ObjectOutcome, ScriptFailure>
+        message PlayerGetCtf { program: ProgramId, event: string, user: string, password: string } -> Result<ObjectId?, ScriptFailure>
+        message PlayerResetCtfPassword { program: ProgramId, password: string } -> Result<Outcome, ScriptFailure>
+
+        message AdminSeed { program: ProgramId } -> Result<u64, ScriptFailure>
+        message AdminNetworks { program: ProgramId } -> Result<list<string>, ScriptFailure>
+        message AdminCreateNetwork { program: ProgramId, network: NetworkOptions } -> Result<NetworkCreation, ScriptFailure>
+        message AdminAddComputer { program: ProgramId, public_ip: string, computer: ComputerOptions } -> Result<ComputerCreation, ScriptFailure>
+        /// Uses the car last found by `locate_vehicle`; returns whether its driver died.
+        message AdminTrafficAccident { program: ProgramId } -> Result<bool, ScriptFailure>
+        message AdminFireNpc { program: ProgramId, public_ip: string, user: string } -> Result<Outcome, ScriptFailure>
+        message AdminHireNpc { program: ProgramId, public_ip: string, job_role: string } -> Result<Outcome, ScriptFailure>
+        message AdminHireRentalAdmin { program: ProgramId, public_ip: string } -> Result<Outcome, ScriptFailure>
+        message AdminFireRentalAdmin { program: ProgramId, public_ip: string } -> Result<Outcome, ScriptFailure>
+        message AdminAddSmartAppliance {
+            program: ProgramId,
+            public_ip: string,
+            lan_ip: string,
+            appliance: SmartApplianceOptions,
+        } -> Result<bool, ScriptFailure>
+        /// Schedules the NPC's first login after `delay` seconds.
+        message AdminAddNpc {
+            program: ProgramId,
+            public_ip: string,
+            lan_ip: string,
+            user: string,
+            delay: u64,
+            name: string,
+        } -> Result<u32?, ScriptFailure>
+        /// Excludes the player's network.
+        message AdminRemoveNetwork { program: ProgramId, public_ip: string } -> Result<bool, ScriptFailure>
+        /// For non-payment; false when no network exists there.
+        message AdminDisableNetwork { program: ProgramId, public_ip: string, disabled: bool } -> Result<bool, ScriptFailure>
+        /// One of the ISP packs; false when no network exists there.
+        message AdminSetNetSpeed { program: ProgramId, public_ip: string, net_speed: u8 } -> Result<bool, ScriptFailure>
+        message AdminSetPhoneAlarm {
+            program: ProgramId,
+            public_ip: string,
+            user: string,
+            hour: i64,
+            minute: i64,
+            delete: bool,
+        } -> Result<PhoneAlarmConfig?, ScriptFailure>
+        /// Also finalizes completed lateness.
+        message AdminPhoneAlarm { program: ProgramId, public_ip: string, user: string } -> Result<PhoneAlarmConfig?, ScriptFailure>
+        /// False without a database or after a failed write.
+        message AdminSnapshot { program: ProgramId } -> Result<bool, ScriptFailure>
+        message AdminTick { program: ProgramId, seconds: u64 } -> Result<u64, ScriptFailure>
+        message AdminSetDate { program: ProgramId, date: string } -> Result<bool, ScriptFailure>
+        message AdminShell { program: ProgramId, public_ip: string, lan_ip: string, user: string } -> Result<ObjectId?, ScriptFailure>
+        message AdminSudo { program: ProgramId } -> Result<ObjectId, ScriptFailure>
+        message AdminLogin { program: ProgramId, public_ip: string, lan_ip: string, user: string } -> Result<bool, ScriptFailure>
+        /// The NPC logs in to its SSH or FTP service and exposes its credentials to sniffers on the path.
+        message AdminNpcLogin {
+            program: ProgramId,
+            address: string,
+            lan_ip: string,
+            user: string,
+        } -> Result<bool, ScriptFailure>
+        /// Installs an inactive network card, as the game hardware UI does.
+        message AdminAddNetCard {
+            program: ProgramId,
+            public_ip: string,
+            lan_ip: string,
+            wifi: bool,
+            monitor_support: bool,
+        } -> Result<bool, ScriptFailure>
+        /// Preserves its kind and weaknesses.
+        message AdminSetLibraryVersion {
+            program: ProgramId,
+            public_ip: string,
+            lan_ip: string,
+            path: string,
+            version: string,
+        } -> Result<bool, ScriptFailure>
+        message AdminSetPortLibraryVersion {
+            program: ProgramId,
+            public_ip: string,
+            lan_ip: string,
+            port: u16,
+            version: string,
+        } -> Result<bool, ScriptFailure>
+        /// Independently of an account; returns its MD5 hash.
+        message AdminRegisterPassword { program: ProgramId, password: string } -> Result<string, ScriptFailure>
+        /// Uses game UI RPCs rather than script intrinsics.
+        message AdminServiceRecords {
+            program: ProgramId,
+            public_ip: string,
+            lan_ip: string,
+            service: string,
+        } -> Result<string?, ScriptFailure>
+        /// Overwrites the record with the same `person_id`.
+        message AdminUpdateServiceRecord {
+            program: ProgramId,
+            public_ip: string,
+            lan_ip: string,
+            service: string,
+            record: string,
+        } -> Result<Outcome, ScriptFailure>
+        /// Web access, not a script intrinsic; a null password requests the password prompt.
+        message AdminAccessCctv {
+            program: ProgramId,
+            public_ip: string,
+            lan_ip: string,
+            password: string?,
+        } -> Result<CctvAccess, ScriptFailure>
+        /// No direct ADB-install script intrinsic; returns whether the target is a smartphone.
+        message AdminInstallSmartphoneAdb {
+            program: ProgramId,
+            public_ip: string,
+            lan_ip: string,
+        } -> Result<bool, ScriptFailure>
+        message AdminCreateProgram { program: ProgramId, path: string, source: string } -> Result<bool, ScriptFailure> limit 16MiB
+        /// The game offers them only in the hack shop's browser.
+        message AdminExploitShop { program: ProgramId, library: string, version: string } -> Result<ExploitListing, ScriptFailure>
+        /// The file is a program when `compile` is set, otherwise source text named `<exploit>.src`.
+        message AdminBuyExploit {
+            program: ProgramId,
+            library: string,
+            version: string,
+            exploit: string,
+            folder: string,
+            compile: bool,
+        } -> Result<Outcome, ScriptFailure>
+        message AdminGrantCoins { program: ProgramId, wallet_user: string, coin: string, amount: f64 } -> Result<bool, ScriptFailure>
+        message AdminDeposit { program: ProgramId, number: string, amount: f64 } -> Result<bool, ScriptFailure>
+        message AdminCreateMailAccount { program: ProgramId, address: string, password: string } -> Result<bool, ScriptFailure>
+        message AdminCreateCtfAccount { program: ProgramId, user: string, password: string } -> Result<bool, ScriptFailure>
+        message AdminCreateCtfEvent { program: ProgramId, event: CtfEventOptions } -> Result<bool, ScriptFailure>
+        message AdminRateCtfEvent { program: ProgramId, name: string, quality: i64, difficulty: i64 } -> Result<CtfRating, ScriptFailure>
+        /// Retained only for wire compatibility; NPC credentials now come from `GetNpcPassword` instead.
+        message AdminCreateDebugAccount { program: ProgramId, user: string, password: string } -> Result<bool, ScriptFailure>
+        message AdminUnlockDebugLibrary {
+            program: ProgramId,
+            public_ip: string,
+            lan_ip: string,
+            path: string,
+        } -> Result<bool, ScriptFailure>
+        /// No credentials reads the best offer; credentials post an offer.
+        message AdminDebugOffer {
+            program: ProgramId,
+            user: string,
+            password: string,
+            price: i64,
+        } -> Result<ZeroDayOffer, ScriptFailure>
+        /// Binds its credentials to the first buyer.
+        message AdminBuyDebugOffer { program: ProgramId, seller: string, price: i64 } -> Result<ZeroDayOffer, ScriptFailure>
+        message AdminCreateZeroDayChain { program: ProgramId } -> Result<string?, ScriptFailure>
+        message AdminCreateProceduralMission { program: ProgramId, seed: u64 } -> Result<string?, ScriptFailure>
+        message AdminGetMailAccount { program: ProgramId, address: string } -> Result<MailAccountInfo?, ScriptFailure>
+        /// The network's older `library` files of that name take the update; null when no network exists there, false
+        /// when the world has no library of that name.
+        message AdminReportLibraryUpdate { program: ProgramId, public_ip: string, library: string } -> Result<Outcome, ScriptFailure>
+        /// Generates the first network of the mission and mails its contract to the player.
+        message AdminAcceptMission { program: ProgramId, shop_ip: string } -> Result<MissionAcceptance, ScriptFailure>
+        /// Guilds are made in the game's interface only.
+        message AdminCreateGuild {
+            program: ProgramId,
+            name: string,
+            bank_account: string,
+            join: bool,
+            total_exp: u32,
+            investment_perks: u32,
+            admin_restore_perks: u32,
+        } -> Result<Outcome, ScriptFailure>
+        /// False when no network exists there.
+        message AdminSetCompanyShares {
+            program: ProgramId,
+            public_ip: string,
+            bank_account: string,
+            shares: u32,
+        } -> Result<bool, ScriptFailure>
+        message AdminHireCrownShield { program: ProgramId, guild: string, public_ip: string } -> Result<Outcome, ScriptFailure>
+        message AdminSetAdminRestore { program: ProgramId, guild: string, public_ip: string, enabled: bool } -> Result<Outcome, ScriptFailure>
+        /// Every visible weakness counts as used up, and the version check patches them.
+        message AdminReleaseLibraryVersion { program: ProgramId, library: string } -> Result<LibraryRelease, ScriptFailure>
+        /// The next version check releases a version that patches it.
+        message AdminReportExploit { program: ProgramId, library: string, zone: string, unsec_value: string } -> Result<Outcome, ScriptFailure>
+        message AdminRequestZeroDayMission { program: ProgramId } -> Result<ZeroDayMission, ScriptFailure>
+        /// `answer` is GOOD or BAD.
+        message AdminAnswerZeroDay {
+            program: ProgramId,
+            public_ip: string,
+            user: string,
+            from_mail: string,
+            answer: string,
+        } -> Result<string?, ScriptFailure>
+        /// Returns whether it is a HackShop offering zero-day access.
+        message AdminVisitZeroDayHackShop { program: ProgramId, public_ip: string } -> Result<bool, ScriptFailure>
+    }
+
+    client Program {
+        /// The runtime stops the program and its children, then acknowledges with [`EndProgram`].
+        message ProgramEnd {
+            program: ProgramId,
+            reason: EndReason,
+        }
+        /// The runtime pauses the `program` tree for `milliseconds` at its next safe stopping point.
+        message ProgramThrottle {
+            program: ProgramId,
+            milliseconds: u32,
+        }
+        /// Lines of an operation arrive before its response.
+        message ProgramPrint {
+            program: ProgramId,
+            line: PrintLine,
+        }
+    }
+}
+
+const DEFAULT_IDLE_TIMEOUT_SECONDS: u32 = 600;
+
+/// Connection-scoped, valid until [`EndProgram`]; IDs are not reused within a connection.
+struct ProgramId {
+    id: u32,
+}
+
+/// Connection-local; valid until [`ReleaseObjects`] or disconnection.
+struct ObjectId {
+    id: u32,
+}
+
+/// Typed data rather than rendered text.
+union PrintLine {
+    AptUpdate(AptUpdateLine),
+    CaptureHandshake { bssid: string },
+    CaptureProgress { packets: i32, acks: i32 },
+    CaptureSaveFailure(Failure),
+    KeyRecoveryFailure(Failure),
+    PayloadFailure(Failure),
+    ExploitLog(ExploitLog),
+    NetUseFailure { failure: NetUseFailure, address: string },
+    HiddenZonesWarning,
+    FloodStart { address: string, warning: FloodWarning },
+    FloodInterrupted,
+    LoginFailure(LoginFailure),
+    EncryptionEnabled,
+    LaunchFailure(Failure),
+}
+
+struct ProgramSession {
+    program: ProgramId,
+    shell: ObjectId,
+    user: string,
+    /// Also the initial working directory.
+    home: string,
+    path: string,
+}
+
+struct DebugOfferInfo {
+    seller: string,
+    user: string,
+    password: string,
+    price: i64,
+    expires_at: u64,
+    purchased: bool,
+}
+
+/// Failures are browser-style text.
+union ZeroDayOffer {
+    Offer(DebugOfferInfo),
+    Failure(string),
+    Null,
+}
+
+struct ZeroDayMissionInfo {
+    public_ip: string,
+    lan_ip: string,
+    sender: string,
+    body: string,
+}
+
+/// Failure is the exact browser refusal text.
+union ZeroDayMission {
+    Rumor(ZeroDayMissionInfo),
+    Failure(string),
+}
+
+struct MailAccountInfo {
+    address: string,
+    password_hash: string,
+}
+
+union Outcome {
+    /// The mutation target is missing.
+    Null,
+    True,
+    False,
+    /// The intrinsic returns this text.
+    Failure(Failure),
+}
+
+union ProgramClose {
+    /// Any process but the caller's own.
+    Outcome(Outcome),
+    /// The caller stops, and its terminal goes on.
+    OwnProcess,
+}
+
+/// The runtime formats it as the intrinsic that encountered it does.
+union Failure {
+    Refusal(Refusal),
+    Market(MarketFailure),
+    Economy(EconomyFailure),
+    File(FileFailure),
+    Apt(AptFailure),
+    Computer(ComputerFailure),
+    Crypto(CryptoFailure),
+    Mail(MailFailure),
+    Ctf(CtfFailure),
+    Launch(LaunchFailure),
+    Login(LoginFailure),
+    Shell(ShellFailure),
+    Debug(DebugFailure),
+    Admin(AdminFailure),
+    Rshell(RshellFailure),
+    Metaxploit(MetaxploitFailure),
+    Device(DeviceFailure),
+    Job(JobFailure),
+    Alarm(AlarmFailure),
+    ServiceControl(ServiceControlFailure),
+    Shop(ShopFailure),
+    Mission(MissionFailure),
+    RshellRemove(RshellRemoveFailure),
+}
+
+union DeviceFailure {
+    ComputerUnavailable,
+    NoInternet,
+    Malfunction,
+    Locked,
+    /// Power or temperature is not the model's.
+    InvalidSettings,
+    /// The alarm is on, so the appliance stops before reaching the values.
+    AlarmWarning,
+    MissingPoliceNetwork,
+    /// Cannot use the camera system for another day.
+    Cooldown,
+    CamerasDisabled,
+    /// Contains the NPC's full name.
+    MissingWorkstation(string),
+    IncorrectPassword,
+    InvalidPlate,
+    UnknownPlate,
+    NotLocated,
+    CrownShield,
+}
+
+union JobFailure {
+    UnknownPerson,
+    /// The NPC is dead, dying or fired.
+    Unavailable,
+    /// Hired less than a month ago.
+    HiredRecently,
+    InvalidJob,
+    NoVacancy(string),
+    AdminExists,
+    NoAdmin,
+    NoBankAccount,
+    /// Contains the account number.
+    UnknownBankAccount(string),
+    /// Cannot pay the administrator's first month.
+    InsufficientFunds,
+    /// No monthly admin charge registered to offset the administrator's charge.
+    NoAdminPayment,
+}
+
+union ServiceControlFailure {
+    RootOnly,
+    /// HTTP is not installed, started or stopped on routers.
+    RouterHttp,
+}
+
+union Whois {
+    UnknownAddress,
+    NoInfo,
+    Contact { domain: string, name: string, mail: string, phone: string },
+}
+
+union ApplianceModel {
+    Null,
+    Model(string),
+    Failure(Failure),
+}
+
+union CredentialsInfo {
+    Null,
+    Info { role: string, name: string },
+    Failure(Failure),
+}
+
+union ActiveCard {
+    None,
+    Wifi,
+    Ethernet,
+}
+
+struct NetworkDevice {
+    /// `ethN` or `wlanN`.
+    name: string,
+    /// First word of the card description.
+    model: string,
+    monitor: bool,
+}
+
+struct WifiNetwork {
+    bssid: string,
+    /// In percent.
+    power: i32,
+    essid: string,
+}
+
+union WifiScan {
+    NoDevice,
+    NotWifi,
+    Networks(list<WifiNetwork>),
+}
+
+struct LibraryScan {
+    addresses: list<string>,
+}
+
+struct ZoneScan {
+    zone_exists: bool,
+    /// Only those the metaxploit version can see.
+    weaknesses: list<WeaknessInfo>,
+}
+
+struct WeaknessInfo {
+    details: string,
+    unsec_value: string,
+    requirements: list<WeaknessRequirement>,
+}
+
+union WeaknessRequirement {
+    /// Compiled at `version` or later.
+    Library { name: string, version: string },
+    /// Exactly `count` registered users.
+    RegisteredUsers(u32),
+    AnyActiveUser,
+    RootActiveUser,
+    GuestActiveUser,
+    PortForward(u32),
+    ConnGateway(u32),
+    LocalNetwork,
+    PathExist(string),
+}
+
+/// Missing values match everything.
+struct FirewallEntry {
+    allow: bool,
+    port: u16?,
+    source: string?,
+    destination: string?,
+}
+
+union MetaxploitFailure {
+    RshellNotRunning,
+    RshellForwardMissing,
+}
+
+union ShellFailure {
+    ComputerUnavailable,
+    InvalidPasswordCharacter(string),
+    MissingSource(string),
+    MissingFolder(string),
+    UnreadableSource(string),
+    BinarySource(string),
+    UnwritableFolder(string),
+    InvalidExtension(string),
+    EmptySource,
+    Import(ImportFailure),
+}
+
+union ImportFailure {
+    RelativePath(string),
+    MissingFile(string),
+    ImportedTwice(string),
+    /// Over the game's 4 MB limit.
+    TooLarge,
+    BinaryFile(string),
+    NoImportPermission(string),
+    Unreadable(string),
+}
+
+union LaunchFailure {
+    CommandNotFound(string),
+    NotExecutable(string),
+    NoPermission,
+    /// The safe-mode terminal has no desktop.
+    GuiUnavailable,
+    InvalidParameter(string),
+    TooManyStackCalls,
+    Process(ProcessFailure),
+    /// A binary that is neither a script nor a desktop program, such as a service daemon; the value is its command.
+    NotScript(string),
+}
+
+union CtfFailure {
+    NoAccount,
+    /// Not from 1 to 5.
+    InvalidScore,
+    UnknownEvent,
+    Incomplete,
+    RepeatScore,
+    OwnEvent,
+}
+
+union MailFailure {
+    NoInternet,
+    ComputerUnavailable,
+    WrongCredentials,
+    /// Password matches but the NPC account is dead or fired.
+    AccountInactive,
+    RefreshFailed,
+    NoAccount,
+    NotDelivered,
+    RecipientInBlacklist,
+    BlockedPlayers,
+    BlockedNpcs,
+}
+
+/// Capture output arrives separately as [`ProgramPrint`].
+union Capture {
+    /// The computer no longer exists, or the capture ran.
+    Null,
+    Failure(Failure),
+}
+
+union KeyRecovery {
+    /// The computer or file no longer exists, no router has the captured Wi-Fi, or recovery failed.
+    Null,
+    Password(string),
+}
+
+union CryptoFailure {
+    Encrypted,
+    NotEncrypted,
+    IncorrectPassword,
+    WifiOff,
+    NotWifiCard,
+    NoMonitorSupport,
+    OutOfRange,
+    UnknownRouter,
+    NoMonitorCard,
+    UnreadableCapture,
+    InvalidCapture,
+    EncryptedCapture,
+    CorruptedCapture,
+    MoreAcksNeeded,
+}
+
+union UserGroups {
+    Null,
+    Groups(list<string>),
+    Failure(Failure),
+}
+
+union ComputerFailure {
+    RootOnly,
+    /// Requires root or the root group.
+    NoRebootPermission,
+    /// Safe mode can reboot only the player computer.
+    RemoteSafeMode,
+    SystemProcess,
+    /// The program started by its terminal on the player computer.
+    ScriptProcess,
+    ForeignProcess { pid: i32, user: string },
+    UnknownUser(string),
+    UnknownGroup { group: string, user: string },
+    RootDeletion,
+    UndeletableUser,
+    User(UserFailure),
+    Process(ProcessFailure),
+    GuestUser,
+    /// Smartphones do not expose Wi-Fi configuration.
+    SmartphoneWifi,
+    MissingNetDevice,
+    WifiCardsOnly,
+    EthernetCardsOnly,
+    /// Switched networks less than a second ago.
+    ReconnectTooSoon,
+    /// Rented server's computer only joins its own network.
+    RentedComputer,
+    DisabledNetwork,
+    UnknownWifi { bssid: string, essid: string },
+    OutOfReach,
+    IncorrectWifiPassword,
+    InvalidAddress,
+    InvalidGateway,
+    DifferentSubnets,
+    NetCard(NetCardFailure),
+}
+
+union UserFailure {
+    RootExists,
+    ReservedGuest,
+    UserExists(string),
+    TooManyUsers,
+}
+
+union ProcessFailure {
+    ComputerUnavailable,
+    TooManyTerminals,
+    /// `remote` identifies a computer other than the player computer.
+    NoRam { remote: bool },
+}
+
+union NetCardFailure {
+    ComputerUnavailable,
+    UnknownRouter,
+    DisabledHomeNetwork,
+    NoRentalHome,
+    MissingIsp,
+    SelfGateway,
+    UnknownGateway(string),
+    AddressInUse(string),
+    NoWifiCard,
+    NoEthernetCard,
+}
+
+union FileEntries {
+    /// The folder or its shell user no longer exists or cannot be traversed.
+    Null,
+    Entries(list<ObjectId>),
+    Failure(Failure),
+}
+
+union FileContent {
+    Null,
+    Content(string),
+    Failure(Failure),
+}
+
+/// The intrinsic returns an empty string when complete.
+union FileChange {
+    Null,
+    Done,
+    Failure(Failure),
+}
+
+union FileFailure {
+    ComputerUnavailable,
+    MissingFile(string),
+    MissingFolder(string),
+    NotAFolder(string),
+    InvalidPath,
+    EmptyPath,
+    NoPermission,
+    NoCreatePermission { folder: string, name: string },
+    NoReadPermission(string),
+    SystemFile,
+    SystemFileTarget(string),
+    /// Contains its name.
+    Exists(string),
+    NameTaken,
+    TooManyFiles,
+    TooManyFolders,
+    FolderFull,
+    TooManySubfolders,
+    DiskFull,
+    RootMove,
+    RootDeletion,
+    KindMismatch,
+    SymlinkToItself,
+    Binary(string),
+    WrongFormat,
+    CannotAccess(string),
+    CannotRead(string),
+    CannotWrite(string),
+    /// Contains the first denied path.
+    CannotReplace(string),
+    OverwriteSelf,
+    PartialCopy,
+    PartialDelete,
+    /// Contains the requested path.
+    DeletePermission(string),
+    FolderReadPermission(string),
+}
+
+union AptFailure {
+    /// `/etc/apt/aptcache.bin` does not exist: `update` did not run yet.
+    NoCache,
+    /// The cache exists but its command is not `aptcache.bin`.
+    InvalidCache,
+    InvalidAddress(string),
+    ListedRepository(string),
+    UnlistedRepository(string),
+    UnknownRepository(string),
+    NoMatch(string),
+    UnknownPackage(string),
+    /// Repository lists the package, but its server has no file of it.
+    MissingPackageFile(string),
+    ComputerUnavailable,
+    MissingFolder(string),
+    NoSpace,
+    NoPermission,
+    Copy(FileFailure),
+    NoInternet,
+    EmptyPackageName,
+    MissingSources,
+    BinarySources,
+    MalformedSources,
+    MalformedCache,
+    MissingLocalFile(string),
+    Connection(ConnectionFailure),
+    Service(ServiceFailure),
+    MissingConfig,
+    MalformedConfig,
+    /// Contains the package.
+    MalformedConfigUpgrade(string),
+    MissingRepositoryFolder,
+}
+
+/// The intrinsic raises some as runtime errors and returns the others as text.
+union Refusal {
+    /// Raises `<intrinsic>: Invalid arguments`.
+    InvalidArguments,
+    /// Exceeds 15 characters; raised.
+    TooLong(Credential),
+    /// Exceeds 128 characters; raised.
+    NameTooLong,
+    /// Letters and digits only; raised.
+    FileOwnershipInvalidName(FileOwnership),
+    /// Exceeds 15 characters; raised.
+    FileOwnershipNameTooLong(FileOwnership),
+    /// Characters outside `[a-zA-Z0-9_.-]`.
+    InvalidName(NameKind),
+    /// Longer than 128 characters.
+    LongName,
+    /// Longer than 160,000 UTF-16 code units.
+    ContentTooLong,
+    /// Characters outside `[a-zA-Z0-9_.-]`.
+    InvalidProcessName,
+    /// Exceeds 24 characters.
+    ProcessNameTooLong,
+    /// Reserved by the game; contains the name.
+    ReservedProcessName(string),
+    EmptyOrder,
+    TooManyOrderCoins,
+    OrderPriceTooHigh,
+    InvalidMailAddress,
+    MailSubjectTooLong,
+    MailMessageTooLong,
+    InvalidPassword,
+    /// Longer than 15 characters.
+    PasswordTooLong,
+    InvalidUserCredentials,
+    InvalidGroupCredentials,
+    InvalidWalletPassword,
+    /// Longer than 16 characters.
+    WalletPasswordTooLong,
+    InvalidWalletCredentials,
+    /// Exceeds 16 characters.
+    WalletCredentialsTooLong,
+    /// Characters outside `[a-zA-Z0-9_.-]`.
+    InvalidSubwalletCredentials,
+    /// Exceeds 15 characters.
+    SubwalletCredentialsTooLong,
+    /// Longer than 32 characters.
+    CtfPasswordTooLong,
+    InvalidCtfPassword,
+}
+
+enum Credential {
+    UserName = 1,
+    Password = 2,
+    GroupName = 3,
+}
+
+enum FileOwnership {
+    Owner = 1,
+    Group = 2,
+}
+
+enum NameKind {
+    File = 1,
+    Folder = 2,
+    New = 3,
+}
+
+union ObjectOutcome {
+    Null,
+    False,
+    Object(ObjectId),
+    Failure(Failure),
+}
+
+/// The program prefixes the intrinsic name.
+union ScriptFailure {
+    /// More than 16 nested folders.
+    TooManyFolders,
+    /// Raises `<intrinsic>: No internet connection`.
+    NoConnection,
+    /// Raises `<intrinsic>: Invalid arguments`.
+    InvalidArguments,
+    /// Raises `<intrinsic>: No internet access.`
+    NoAccess,
+    WifiCardInactive,
+    /// Rebooted after handle creation; every operation raises `remote connection interrupted`.
+    ConnectionInterrupted,
+    ProgramEnded,
+    /// An unhandled .NET exception ends the script with the game script error.
+    GameCrash,
+    /// A precondition failed before the operation started; the game returns the failure text instead of the result.
+    Refused(Failure),
+}
+
+enum EndReason {
+    Closed = 1,
+    Reboot = 2,
+    ComputerRemoval = 3,
+    ParentEnd = 4,
+}
+
+enum ClientEnd {
+    Finished = 1,
+    Error = 2,
+    Stopped = 3,
+    Acknowledged = 4,
+    /// `exit` closes the connection the terminal ran on.
+    Exited = 5,
+}
+
+struct ProcessUsage {
+    user: string,
+    pid: u32,
+    /// In percent.
+    cpu: f32,
+    /// Memory percentage, before the unrounded C# float is formatted.
+    memory: f64,
+    name: string,
+}
+
+struct NetworkSwitch {
+    outcome: Outcome,
+    /// Card checks passed; the delay before another switch begins now.
+    starts_wait: bool,
+}
+
+struct EthernetSettings {
+    device: string,
+    address: string,
+    gateway: string,
+}
+
+union DevicePortList {
+    /// Router missing, or device absent and the program computer on another network.
+    Null,
+    /// Device missing behind the program computer's own router.
+    Unreachable,
+    Ports(list<Port>),
+}
+
+struct PortService {
+    service: string,
+    version: string,
+}
+
+struct Port {
+    number: u16,
+    /// `number` itself for a computer's own port.
+    internal_port: u16,
+    service: string,
+    version: string,
+    lan_ip: string,
+    closed: bool,
+    visible: bool,
+}
+
+union NetUseTarget {
+    /// Any printed failure arrives separately as [`ProgramPrint`].
+    Null,
+    Session(ObjectId),
+}
+
+union NetUseFailure {
+    InvalidAddress,
+    UnknownAddress,
+    MainRouterDown,
+    Lan(LanFailure),
+    UnknownComputer,
+    MissingPort,
+    ClosedPort,
+    InvalidLibrary(string),
+    /// The symlink-resolved file or its library is not named after the service library; contains that library name.
+    UnexpectedLibrary(string),
+}
+
+union RshellClientOutcome {
+    Null,
+    True,
+    Failure(Failure),
+}
+
+union RshellFailure {
+    UnknownAddress(string),
+    MissingServer(u16),
+    Service(ServiceFailure),
+    /// Already 16 reverse shells on this port.
+    Limit,
+}
+
+union RshellServerResponse {
+    Null,
+    Failure(Failure),
+    Clients(list<ReverseShellClient>),
+}
+
+/// The computer is accessed as the shell user, identical to any other computer object with that access.
+struct ReverseShellClient {
+    shell: ObjectId,
+    computer: ObjectId,
+}
+
+/// The argument error is deferred until after the service checks.
+union RshellRemoveSelection {
+    /// Null removes every reverse shell on the service port.
+    All,
+    InvalidType,
+    InvalidItem,
+    Shells(list<ObjectId>),
+}
+
+union RshellRemoveFailure {
+    NoService,
+    ForwardMissing,
+    CtfNetwork,
+    ExpectedList,
+    OnlyReverseShells,
+}
+
+union ExploitObject {
+    Null,
+    True,
+    False,
+    DisabledNetwork,
+    Shell(ObjectId),
+    Computer(ObjectId),
+    File(ObjectId),
+}
+
+/// The printed log arrives separately as [`ProgramPrint`].
+struct Exploit {
+    object: ExploitObject,
+}
+
+union ExploitLog {
+    Nothing,
+    OutsideLib,
+    MissingWeakness,
+    /// Unreachable or behind a firewall, leaving only the weakness that disables it.
+    ConnectionRefusal(LanFailure),
+    Attack { library: string?, result: AttackResult },
+    CrownShield,
+}
+
+union AttackResult {
+    Unmet(UnmetRequirement),
+    /// `intercepted` means the administrator forced the guest user.
+    Reward { intercepted: bool, reward: AttackReward },
+}
+
+union UnmetRequirement {
+    TargetMissing,
+    MissingLibrary(string),
+    OldLibrary { library: string, required: string, installed: string },
+    TooFewUsers,
+    TooFewPortForwards,
+    TooFewGatewayConnections,
+    RouterOnly,
+    NoActiveUser,
+    NoActiveRoot,
+    NoGuest,
+    MissingPath(string),
+    OtherSubnet,
+}
+
+union AttackReward {
+    NoUser,
+    Privileges(string),
+    MissingResource(string),
+    InvalidLanAddress,
+    MissingComputer(string),
+    Credentials(string),
+    NotAppliance,
+    OverrideAlreadyOn,
+    OverrideOn,
+    NotPolice,
+    TrafficOverride,
+    NotRouter,
+    FirewallOff,
+    GuestPassword,
+    InvalidPassword(string),
+    /// Longer than 15 characters.
+    LongPassword,
+    PasswordChange(string),
+}
+
+struct DebugScan {
+    description: string,
+    /// Empty when none.
+    additional_descriptions: string,
+    /// One source line per newline.
+    code: string,
+}
+
+struct UnitTestReport {
+    address: string,
+    objects: list<ZeroDayObjectInfo>,
+    vulnerability: WeaknessInfo,
+}
+
+struct ZeroDayObjectInfo {
+    kind: ZeroDayObjectKind,
+    /// The object's user access, or the kind of user that gets it.
+    access: string,
+    methods: list<string>,
+}
+
+enum ZeroDayObjectKind {
+    Computer = 1,
+    File = 2,
+}
+
+union ZeroDayPayload {
+    /// An outside-library failure arrives separately as [`ProgramPrint`].
+    Null,
+    Failure(Failure),
+    Objects(list<PartialObject>),
+}
+
+union PatchState {
+    /// The library does not belong to a file.
+    Null,
+    Unpatched,
+    Patched,
+    AutoPatchAt(string),
+}
+
+union DebugFailure {
+    IncorrectPassword,
+    CredentialsInUse,
+    LoginBlocked,
+    MissingFile,
+    OutsideLib,
+    Patched,
+    NoVulnerability,
+    UnreachableResource(string),
+    ScanPatchPresent,
+    TestPatchPresent,
+    InvalidPatchFile,
+    IncorrectPatch,
+    PatchAlreadyPresent,
+    UnitTestLockout,
+    IncorrectErrorLines,
+}
+
+/// Exposes only `methods`.
+union PartialObject {
+    Computer { computer: ObjectId, methods: list<string> },
+    File { file: ObjectId, methods: list<string> },
+    MetaLib { library: ObjectId, methods: list<string> },
+}
+
+/// A thread of one or more messages.
+struct Email {
+    id: string,
+    from: string,
+    subject: string,
+    /// The first message of the thread.
+    body: string,
+    /// Messages after the first, in the order added.
+    replies: list<string>,
+}
+
+union InboxContent {
+    Failure(Failure),
+    Emails(list<Email>),
+}
+
+union MailReads {
+    Null,
+    /// Ordered by the IDs.
+    Mails(list<MailRead>),
+    Failure(Failure),
+}
+
+union MailRead {
+    Found(Email),
+    NotFound,
+}
+
+union MailDraft {
+    Invalid,
+    /// `send` returns it after finding the account online.
+    Refusal(Refusal),
+    Email { to: string, subject: string, message: string },
+}
+
+union SmtpUserList {
+    /// In `name exists name@domain` format.
+    Users(list<string>),
+    Failure(SmtpFailure),
+}
+
+union SmtpFailure {
+    InvalidAddress,
+    HostDown,
+    UnknownHost,
+    UnknownAddress,
+    MissingPort(u16),
+    InvalidService,
+    MissingService,
+}
+
+/// Source lines arrive separately as [`ProgramPrint`].
+struct AptUpdate {
+    /// Empty on success, `0` when malformed sources abort the update.
+    result: string,
+}
+
+union AptUpdateLine {
+    MissingSources,
+    MalformedSources,
+    UnknownRepository(string),
+    Update(string),
+    Connection(ConnectionFailure),
+    Service(ServiceFailure),
+    MissingConfig,
+    InvalidConfig,
+    MalformedConfig,
+}
+
+union PackageList {
+    Packages(list<PackageEntry>),
+    Failure(Failure),
+}
+
+/// Description is absent on the official server.
+struct PackageEntry {
+    name: string,
+    description: string?,
+}
+
+union Figure {
+    Null,
+    Number(f64),
+    Failure(Failure),
+}
+
+/// Date in `dd/MMM/yyyy - HH:mm` format.
+struct CoinPrice {
+    price: f64,
+    date: string,
+}
+
+/// Oldest first.
+union PriceHistory {
+    Null,
+    Prices(list<CoinPrice>),
+    Failure(Failure),
+}
+
+union CoinLogin {
+    Null,
+    Coin(ObjectId),
+    Failure(Failure),
+}
+
+union CoinName {
+    Null,
+    Name(string),
+    Failure(Failure),
+}
+
+union EconomyFailure {
+    NoInternet,
+    ComputerUnavailable,
+    UnknownCoin(string),
+    IncorrectCredentials,
+    NoCoinCreated,
+    NoBankAccount,
+    WalletUserTaken,
+    OneWalletPerPlayer,
+    UnknownWallet,
+    NotOwner,
+    /// Reset less than a day ago.
+    PasswordResetTooSoon,
+    NoPendingTrades,
+    UnknownSubwallet,
+    NoCoinBalance,
+    SubwalletTaken,
+    IncorrectPin,
+    /// Already ten sub-wallets for the coin.
+    TooManySubwallets,
+    UnknownAddress(string),
+    /// Over 100,000,000 coins.
+    RewardTooHigh,
+    /// Under 1 coin.
+    RewardTooLow,
+    /// Over 2160 hours.
+    CycleTooLong,
+    /// Under 1 hour.
+    CycleTooShort,
+    Transfer(TransferFailure),
+    MineJob(MineJobFailure),
+}
+
+union TransferFailure {
+    UnknownCoin,
+    MissingSubwallet(string),
+    NoCoins(string),
+    InsufficientCoins,
+    /// Remaining coins would be fewer than the origin sub-wallet pending sale offers.
+    SaleOfferShortfall,
+}
+
+union MineJobFailure {
+    ComputerUnavailable,
+    CoinMissing,
+    AllMined(string),
+    SubwalletMissing,
+    SecondMineJob,
+    /// GPU health below 5.
+    DamagedGpu,
+    /// GPU health below 40 and the floating-point self-test failed.
+    CorruptedGpu,
+}
+
+union WalletLogin {
+    Null,
+    Wallet(ObjectId),
+    Failure(Failure),
+}
+
+struct Transaction {
+    dest_account: string,
+    amount: f64,
+    /// 0 for incoming, 1 for outgoing.
+    direction: u8,
+    date: string,
+}
+
+union TradeOutcome {
+    Null,
+    Complete,
+    Pending,
+    Partial,
+    Failure(Failure),
+}
+
+union MarketFailure {
+    UnknownCoin(string),
+    Refusal(Refusal),
+    MissingRegistration { coin: string, address: string },
+    MissingSubwallet(string),
+    NoBankAccount,
+    /// Contains the integer part of the purchase cost in dollars.
+    InsufficientMoney(i64),
+    InsufficientCoins,
+    /// Wallet has an open order on the `pending` side that the `placed` order would replace.
+    OpenOffer { offer: Side, order: Side },
+}
+
+enum Side {
+    Buy = 1,
+    Sell = 2,
+}
+
+union PendingTrade {
+    Null,
+    Failure(Failure),
+    Order { side: Side, amount: f64, price: f64 },
+}
+
+union CancelTrade {
+    Null,
+    /// The game returns empty text.
+    Success,
+    Failure(Failure),
+}
+
+/// Buys before sells, in game order.
+union GlobalOffers {
+    Failure(Failure),
+    Offers(list<GlobalOffer>),
+}
+
+struct GlobalOffer {
+    wallet_user: string,
+    side: Side,
+    amount: f64,
+    price: f64,
+}
+
+union ServiceConnection {
+    /// A login failure that reached a computer arrives separately as [`ProgramPrint`].
+    Null,
+    /// Fewer methods when connected through FTP.
+    Shell { shell: ObjectId, ftp: bool },
+    /// The client runs `encode` with the password, then `decode` with its result, both in `guest_shell`, before
+    /// [`ShellCompleteEncryptedLogin`] creates any user shell.
+    Encrypted {
+        user: string,
+        guest_shell: ObjectId,
+        failure: LoginFailure?,
+        encode: SourceFile,
+        decode: SourceFile,
+    },
+    /// Returned by the intrinsic when it does not print it.
+    Failure(Failure),
+}
+
+union ServiceLoginResult {
+    /// The login failure arrives separately as [`ProgramPrint`].
+    Null,
+    /// Fewer methods when connected through FTP.
+    Shell { shell: ObjectId, ftp: bool },
+}
+
+union LoginFailure {
+    InvalidService,
+    Connection(ConnectionFailure),
+    Service(ServiceFailure),
+    IncorrectPassword,
+    /// Password matches but the NPC account is dead or fired.
+    AccountInactive,
+}
+
+union ShellLogin {
+    Shell(ObjectId),
+    Null,
+    /// Password matches but the NPC account is dead or fired.
+    AccountInactive,
+}
+
+union ConnectionFailure {
+    UnknownAddress,
+    RouterUnavailable,
+    MissingPort(u16),
+    MissingComputerPort(u16),
+    ClosedPort,
+    NoMachineBehindPort(u16),
+    ServiceNotBehindPort(u16),
+    DisabledNetwork,
+    /// Contains the reasons in order.
+    Startup(list<StartupFailure>),
+    Lan(LanFailure),
+}
+
+/// Contains the file path.
+union StartupFailure {
+    MissingKernelFile(string),
+    MissingGraphicsFile(string),
+    MissingSystemFile(string),
+    /// Requires a library of its own name in `/lib`, text for `/etc/xorg.conf`, otherwise a binary.
+    InvalidFile(string),
+}
+
+union ServiceFailure {
+    NoInternet,
+    HostDown,
+    MissingService(string),
+    /// Service port differs from the directly connected or router-forwarded port.
+    InvalidServicePort,
+    MissingPortForward,
+    MissingLibrary(string),
+    InvalidLibrary(string),
+    MainRouterDown,
+    /// The symlink-resolved file or its library is not named after the service library; contains that library name.
+    UnexpectedLibrary(string),
+    Lan(LanFailure),
+    RemoteNetworkDown,
+}
+
+/// Flood output arrives separately as [`ProgramPrint`].
+union FloodResult {
+    Missing,
+    /// The computer reboots and the script continues.
+    Reboot,
+    /// The computer remains active and the script waits until stopped.
+    Active,
+}
+
+union FloodWarning {
+    None,
+    SuperAdmin,
+    CrownShield,
+}
+
+enum LanFailure {
+    Unreachable = 1,
+    Firewall = 2,
+}
+
+struct SourceFile {
+    path: string,
+    source: string,
+}
+
+union BuildSource {
+    Failure(Failure),
+    Code { source: string, name: string, source_map: SourceMap },
+}
+
+/// An uncovered line belongs to the built code itself; a game-built binary names its own lines with the empty source
+/// and an imported file by its name.
+struct SourceMap {
+    sources: list<string>,
+    mappings: list<SourceMapping>,
+}
+
+/// One-based: built lines `first..=last` correspond to lines `line..` of source `source`.
+struct SourceMapping {
+    first: u32,
+    last: u32,
+    source: u32,
+    line: u32,
+}
+
+union LaunchOutcome {
+    /// Any printed reason arrives separately as [`ProgramPrint`].
+    Refusal,
+    /// `start_terminal` returns the unavailable-computer failure instead of printing it.
+    Failure(Failure),
+    Program { session: ProgramSession, source: string, source_map: SourceMap },
+}
+
+struct FolderChange {
+    /// A missing folder makes `cd` start from root.
+    current_exists: bool,
+    target: FolderLookup,
+}
+
+union FolderLookup {
+    Found(string),
+    Missing,
+    Denial,
+}
+
+union IncludedLibrary {
+    Null,
+    Metaxploit(ObjectId),
+    Crypto(ObjectId),
+    AptClient(ObjectId),
+    Blockchain(ObjectId),
+    SmartAppliance(ObjectId),
+    TrafficNet(ObjectId),
+    Service(ObjectId),
+}
+
+union CctvAccess {
+    Prompt,
+    /// Camera feed JSON: the camera LAN address and the people on its network.
+    Data(string),
+    Failure(Failure),
+}
+
+struct PhoneAlarmConfig {
+    hour: u8,
+    minute: u8,
+    modified: bool,
+    deleted: bool,
+    late_strikes: u8,
+    fired: bool,
+}
+
+union AlarmFailure {
+    IncorrectTime,
+    IncompatibleDevice,
+}
+
+union ExploitListing {
+    Offers(list<ExploitOffer>),
+    Failure(Failure),
+}
+
+struct ExploitOffer {
+    name: string,
+    /// With the game's markup.
+    description: string,
+    price: i64,
+}
+
+union ShopFailure {
+    /// Not three integers.
+    InvalidVersion,
+    NoResults,
+    InvalidPath,
+    UnknownComputer,
+    NoInternet,
+    MissingFolder(string),
+    NoCreatePermission { folder: string, name: string },
+    UnknownExploit,
+    NoBankAccount,
+    UnknownBankAccount(string),
+    InsufficientFunds,
+    File(FileFailure),
+}
+
+union AdminFailure {
+    AddressTaken(string),
+    DomainTaken(string),
+    UnknownNetwork(string),
+    LanAddressTaken,
+    CorruptedRecords,
+    MissingRecord,
+    WrongCameraPassword,
+    CamerasDisabled,
+    GuildNameTaken(string),
+    GuildAccountTaken(string),
+    UnknownGuild(string),
+    InvalidPublicAddress,
+    NoCrown,
+    CrownShieldActive,
+    InvalidCompany,
+    UnknownCompany,
+    /// The guild's bank account is not the majority owner.
+    NotGuildCompany,
+    /// The guild already has Admin Restore off for as many companies as its perks allow.
+    AdminRestoreLimit,
+    /// The company's guild turned Admin Restore off, so its administrator does not update the libraries.
+    LibraryUpdateSkipped,
+    UnknownLibrary(string),
+    UnreportableLibrary,
+    UnknownReportedZone,
+    UnknownReportedValue { value: string, zone: string },
+    ReportPending,
+}
+
+union LibraryRelease {
+    Released(string),
+    Failure(Failure),
+}
+
+struct SniffedPacket {
+    source: string,
+    destination: string,
+    protocol: string,
+    user: string,
+    password: string,
+    encrypted: bool,
+    encoder_failure: FileFailure?,
+}
+
+/// Missing values use the world random state.
+struct NetworkOptions {
+    public_ip: string?,
+    essid: string?,
+    wifi_password: string?,
+    domain: string?,
+    computers: u32?,
+}
+
+union NetworkCreation {
+    Router(ObjectId),
+    Failure(Failure),
+}
+
+/// Missing values use the world random state.
+struct ComputerOptions {
+    name: string?,
+    lan_ip: string?,
+    root_password: string?,
+    /// Other than root.
+    users: list<ComputerUser>?,
+    services: list<string>?,
+    is_switch: bool,
+    mining_hardware: MiningHardware,
+}
+
+struct ComputerUser {
+    name: string,
+    password: string,
+}
+
+struct MiningHardware {
+    cpu_speed: f32,
+    cpu_cores: u32,
+    ram_model: u32,
+    gpu_hashrate: f32,
+}
+
+union ComputerCreation {
+    Computer(ObjectId),
+    Failure(Failure),
+}
+
+struct SmartApplianceOptions {
+    model: string,
+    power: i32,
+    temperature: i32,
+    override_enabled: bool,
+}
+
+/// The server hashes its password.
+struct CtfEventOptions {
+    name: string,
+    user: string,
+    password: string,
+    description: string,
+    public_address: string,
+    creator_name: string,
+    mail_content: string,
+}
+
+union CtfRating {
+    Rewards { participant: i64, creator: i64 },
+    Failure(Failure),
+}
+
+union MissionAcceptance {
+    Null,
+    /// The first network of the mission.
+    Accepted(string),
+    Failure(Failure),
+}
+
+union MissionFailure {
+    NotAMissionShop,
+    NoMailAccount,
+    NoMission,
+}

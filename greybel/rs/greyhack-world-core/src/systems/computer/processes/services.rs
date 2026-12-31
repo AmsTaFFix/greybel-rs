@@ -1,39 +1,21 @@
-//! Services of a computer and their ports.
-
 use greyhack_behaviour::{ROOT_USER, ServiceId};
 
-use crate::systems::ProcessService as ProcessesService;
+use crate::systems::ProcessService;
 use crate::{ComputerId, Port, Result};
 
-impl ProcessesService {
-    /// Returns `computer` ports in opening order.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn ports(&self, computer: ComputerId) -> Result<Vec<Port>> {
-        self.computer_rows.ports(computer).await
+impl ProcessService {
+    pub async fn list_ports(&self, computer: ComputerId) -> Result<Vec<Port>> {
+        self.computer_rows.list_ports(computer).await
     }
 
-    /// Returns whether `computer` runs service `id` with an open port.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
     pub async fn has_service(&self, computer: ComputerId, id: ServiceId) -> Result<bool> {
         Ok(self
             .computer_rows
-            .service_port(computer, id)
+            .find_service_port(computer, id)
             .await?
             .is_some())
     }
 
-    /// Starts service `id` at `version` by opening its port and spawning its daemon. Returns
-    /// whether it newly started.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
     pub async fn start_service(
         &self,
         computer: ComputerId,
@@ -46,7 +28,7 @@ impl ProcessesService {
 
         let library = self
             .library_rows
-            .library_row(id.library_kind(), version)
+            .resolve_library_row(id.library_kind(), version)
             .await?;
 
         self.computer_rows
@@ -69,14 +51,8 @@ impl ProcessesService {
         Ok(true)
     }
 
-    /// Stops service `id` by closing its port and killing its daemon. Returns whether it was
-    /// running.
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read or write error.
     pub async fn stop_service(&self, computer: ComputerId, id: ServiceId) -> Result<bool> {
-        let had = self.has_service(computer, id).await?;
+        let service_present = self.has_service(computer, id).await?;
 
         self.computer_rows
             .remove_service_ports(computer, id)
@@ -86,22 +62,17 @@ impl ProcessesService {
             .end_service_processes(computer, id)
             .await?;
 
-        Ok(had)
+        Ok(service_present)
     }
 
-    /// Returns the port of the service on `computer` that runs library `library_name`, or 0 when none does; the last
-    /// such service wins (`ScriptsUtil.GetPuertoServicio`).
-    ///
-    /// # Errors
-    ///
-    /// Returns any database read error.
-    pub async fn library_service_port(
+    /// 0 when none; the last matching service wins (`ScriptsUtil.GetPuertoServicio`).
+    pub async fn find_library_service_port(
         &self,
         computer: ComputerId,
         library_name: &str,
     ) -> Result<u16> {
         Ok(self
-            .ports(computer)
+            .list_ports(computer)
             .await?
             .into_iter()
             .rev()

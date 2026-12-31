@@ -1,5 +1,3 @@
-//! Packet sniffing through metaxploit (`MetaExploitIntrinsics.sniffer`).
-
 use greyhack_world_core::{Access, ObjectTableExt as _};
 use greyhack_world_programs::protocol::ScriptFailure;
 use greyhack_world_router::RouteTable;
@@ -22,7 +20,7 @@ pub(crate) fn register<
                     message: MetaxploitSniffer<'static>| {
             let cycles = ctx.cycles();
             let program = call.program;
-            let start = cycles
+            let sniffer_start = cycles
                 .change(
                     program,
                     false,
@@ -38,7 +36,7 @@ pub(crate) fn register<
                     },
                 )
                 .await?;
-            let Some((access, work)) = start else {
+            let Some((access, work)) = sniffer_start else {
                 return Ok(None);
             };
             let packet = cycles
@@ -77,8 +75,6 @@ pub(crate) fn register<
     );
 }
 
-/// Describes a captured `packet` (`HelperScript.GetPendingSniffers`). When `encode_source` is set, saves
-/// its encoder beside `program_path` as `user`.
 async fn capture(
     world: &impl greyhack_world_router::WorldContext<Computer = greyhack_world_core::ComputerId>,
     access: &Access,
@@ -111,7 +107,7 @@ async fn capture(
         protocol: packet.protocol,
         user: packet.user,
         password: packet.password,
-        encrypted: packet.encrypted,
+        encrypted: packet.has_encryption,
         encoder_failure,
     })
 }

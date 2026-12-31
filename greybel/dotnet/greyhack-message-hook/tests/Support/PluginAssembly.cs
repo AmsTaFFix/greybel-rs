@@ -7,7 +7,7 @@ internal static class PluginAssembly
 {
     private static readonly Assembly Assembly = typeof(Proxy).Assembly;
 
-    public static IEnumerable<Type> PatchClasses() =>
+    public static IEnumerable<Type> FindPatchClasses() =>
         Assembly
             .GetTypes()
             .Where(type =>

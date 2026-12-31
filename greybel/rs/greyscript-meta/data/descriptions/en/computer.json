@@ -1,6 +1,6 @@
 {
   "$meta": {
-    "description": "A `computer` object can be obtained by either using [host_computer](#SHELL_HOST_COMPUTER) or [overflow](#METALIB_OVERFLOW). The `classID` used for this object is `\"computer\"`."
+    "description": "A `computer` object can be obtained by either using [host_computer](#SHELL_HOST_COMPUTER) or [overflow](#METALIB_OVERFLOW)."
   },
   "get_ports": {
     "description": "Returns a `list` of `port`s on the `computer` that are active.",
@@ -59,7 +59,7 @@
     ]
   },
   "is_network_active": {
-    "description": "Returns a `number` with either the value one or zero. If the `computer` has internet access, the value will be one. If there is no internet access, it will return zero instead.",
+    "description": "Returns `1` when the `computer` has internet access, `0` otherwise.",
     "example": [
       "hostComputer = get_shell.host_computer",
       "if hostComputer.is_network_active then",
@@ -70,7 +70,7 @@
     ]
   },
   "touch": {
-    "description": "Creates an empty text `file` at the provided path. Certain limitations apply to file creation: the `file` name must be alphanumeric and below 128 characters. Creation will fail if there is already a `file` in place or if permissions are lacking. Additionally, there is a file limit of about 250 in each folder and 3125 files in the computer overall. In case of success, it returns a `number` with the value one. In case of failure, it returns a `string` with details. Using this method in an SSH encryption process will cause an error to be thrown, preventing any further script execution.",
+    "description": "Creates an empty text `file` at the provided path. File names can contain ASCII letters, digits, `_`, `.` and `-`, and can be at most 128 characters. Creation will fail if there is already a `file` in place or if permissions are lacking. Additionally, there is a file limit of about 250 in each folder and 3125 files in the computer overall. Returns `1` on success or an error `string` on failure. Using it in an SSH encryption process raises an error.",
     "example": [
       "path = home_dir + \"/Desktop\"",
       "hostComputer = get_shell.host_computer",
@@ -184,7 +184,7 @@
     ]
   },
   "close_program": {
-    "description": "Closes a program associated with the provided PID. You can see the `list` of active programs by either using `show_procs` or typing ps into your terminal. To close a program, you need to either be the owner of the running process or root. If closing the program fails, this method will return a `string` containing details. On success, it will return a `number` with the value one. If there is no process with the provided PID, this method will return a `number` with the value zero. If the provided PID is anything other than a `number`, this method will return `null`. On the player's own computer, the process of the script itself can't be closed. A program that a terminal runs as a command may close its own process: the program stops, and the terminal continues.",
+    "description": "Closes a program associated with the provided PID. List active programs with `show_procs` or the terminal's `ps`. Closing a program requires being its owner or root. If closing the program fails, this method will return a `string` containing details. On success, it will return a `number` with the value one. If there is no process with the provided PID, this method will return a `number` with the value zero. If the provided PID is anything other than a `number`, this method will return `null`. On the player's own computer, the process of the script itself can't be closed. A program that a terminal runs as a command may close its own process: the program stops, and the terminal continues.",
     "example": [
       "hostComputer = get_shell(\"root\", \"test\").host_computer",
       "processes = hostComputer.show_procs.split(char(10))[1:]",
@@ -259,7 +259,7 @@
     ]
   },
   "reboot": {
-    "description": "Reboots the computer. By default, it reboots in standard mode. If the optional safeMode parameter is provided and evaluates to a truthy value, the system will reboot in safe mode instead. On success, the method returns a `number` with the value one. If the reboot fails, a descriptive error message is returned as a `string`. If the argument type deviates from the expected signature, the method returns `null`. Calling this method in an SSH encryption process will trigger an error, halting further script execution.",
+    "description": "Reboots the computer, in safe mode when `safeMode` is truthy. Returns `1` on success, an error `string` on failure, or `null` for invalid argument types. Calling it in an SSH encryption process raises an error.",
     "example": [
       "hostComputer = get_shell.host_computer",
       "signal = hostComputer.reboot(true)",

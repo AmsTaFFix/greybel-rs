@@ -1,0 +1,75 @@
+// file header
+// second header line
+
+import_code "/lib/x.src" // after import_code
+
+// before assignment
+x = 1 // trailing on assignment
+empty = [] // after empty list
+single = { "a": 1 } // after single entry map
+
+/* multi-line
+block comment */
+f = function(a, b) // after function header
+	// first line in body
+	if a then // after then
+		// inside if
+		return 1 // trailing return
+	else if b then // after else if
+		return 2
+	else // after else
+		return 3
+		// last line before end if
+	end if // after end if
+	// last line in body
+end function // after end function
+
+m = { // after open brace
+	// before first entry
+	"a": 1, // after entry
+	// between entries
+	"b": [ // after nested open bracket
+		1, // nested entry
+		// before nested close
+	], // after nested close
+	"c": {
+		"d": 2, // inside nested map
+		"e": 3,
+	},
+	// before close brace
+} // after close brace
+
+l = [ // after open bracket
+	1, // after one
+	2,
+] // after close bracket
+
+only = [
+	// only a comment
+]
+[ // list statement
+	1,
+	2,
+] // after list statement
+{ "a": 1 } // after map statement
+
+while x < 3 // after while
+	x += 1 // trailing in loop
+	if x == 2 then
+		list = [
+			x, // nested in block
+			1,
+		] // after list in block
+	end if // after nested end if
+	// end of loop body
+end while // after end while
+
+for i in range(3) // after for
+	print i // trailing print
+end for // after end for
+
+if x then print "one-line" // after one-line if
+if x then print "one" else print "two" // after one-line if else
+
+s = "// not a comment"
+// final comment

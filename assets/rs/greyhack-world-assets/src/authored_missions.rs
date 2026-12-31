@@ -1,16 +1,9 @@
-/// A list of the missions the game authors (`MissionGen.missions`, one list for each `TypeMission` that is not
-/// procedural).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MissionList {
-    /// `MissionHidden`.
     Secret,
-    /// `MissionKarma`.
     Grey,
-    /// `MissionKarmaBlack`.
     Black,
-    /// `MissionKarmaWhite`.
     White,
-    /// `MissionZeroDay`.
     ZeroDay,
 }
 
@@ -23,7 +16,6 @@ impl MissionList {
         Self::ZeroDay,
     ];
 
-    /// The list as the game's JSON text.
     #[must_use]
     pub fn text(self) -> &'static str {
         crate::bundle::text(match self {

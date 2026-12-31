@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { GUIDE } from '../guide.js';
-import type { ReaderChannel } from '../reader.generated.js';
+import { Link, type Section } from '../api-reference.client.generated.js';
+import type { ReaderChannel } from '../api-reference.client.generated.js';
 import { useGuide } from '../state/use-guide.js';
 import { useReference, type ReferenceProgress } from '../state/use-reference.js';
 import { useSearch } from '../state/use-search.js';
@@ -12,6 +13,7 @@ import { ChapterStructure, ChapterView } from './chapter.js';
 import { ApiContents, GuideContents } from './contents.js';
 import { Description } from './description.js';
 import { Filter } from './filter.js';
+import { LibraryContents, LibraryPage, LibraryPageView } from './library.js';
 import { ReferenceContext, getLinkedId, type ReferenceContextValue } from './reference-context.js';
 import { SearchBox } from './search-box.js';
 import { SectionView } from './section.js';
@@ -19,7 +21,7 @@ import { ReferenceTab, TabChoices, Tabs } from './tabs.js';
 
 const NONE: ReadonlySet<string> = new Set();
 
-export interface AppConfiguration extends Pick<ReferenceContextValue, 'copyLink' | 'openExample'>, ReferenceProgress {
+export interface AppConfiguration extends Pick<ReferenceContextValue, 'openExample'>, ReferenceProgress {
   readonly reader: ReaderChannel;
 
   readonly query: string;
@@ -28,12 +30,13 @@ export interface AppConfiguration extends Pick<ReferenceContextValue, 'copyLink'
 
   readonly tab: ReferenceTab;
 
-  /** The id of what to show first, once it is rendered. */
   readonly anchor?: string;
 
   readonly onExcludedTagsChange?: (tags: readonly string[]) => void;
 
   readonly onTabChange?: (tab: ReferenceTab) => void;
+
+  readonly copyLink?: (link: Link, tab: ReferenceTab) => void;
 
   readonly repositoryUrl?: string;
 
@@ -52,18 +55,31 @@ export function App(props: AppConfiguration) {
   const [query, setQuery] = useState(props.query);
   const [guideQuery, setGuideQuery] = useState('');
   const [excludedTags, setExcludedTags] = useState(props.excludedTags);
-  /** The id of what a link leads to, scrolled to once its tab, search and tags show it. */
   const [pendingId, setPendingId] = useState(props.anchor);
-  /** Whether a narrow page shows its menu: the tabs and the selected tab's contents. */
   const [isMenuOpen, setMenuOpen] = useState(false);
   const result = useSearch(reader, query, excludedTags);
   const root = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const currentTab = useRef(tab);
-  /** Where the page was scrolled to in each tab, restored when the tab is selected again. */
   const scrollPositions = useRef(new Map<ReferenceTab, number>());
-  const sectionNames = useMemo(() => new Set(overview?.contents.map((entry) => entry.name)), [overview]);
+  const sectionNames = useMemo(
+    () => new Set([...(overview?.contents ?? []), ...(overview?.libraries ?? [])].map((entry) => entry.name)),
+    [overview]
+  );
+  const libraryNames = useMemo(() => new Set(overview?.libraries.map((entry) => entry.name)), [overview]);
+  const libraryPages = useMemo(() => LibraryPage.group(overview?.libraries ?? []), [overview]);
+  const apiSections = useMemo(
+    () => sections.filter((section) => !libraryNames.has(section.name)),
+    [sections, libraryNames]
+  );
+  const librarySections = useMemo(
+    () =>
+      new Map<string, Section>(
+        sections.filter((section) => libraryNames.has(section.name)).map((section) => [section.name, section])
+      ),
+    [sections, libraryNames]
+  );
   const apiSearch = useMemo(() => (overview === undefined ? undefined : new ApiSearch(overview)), [overview]);
   const visibility = useMemo(
     () => (apiSearch === undefined || result === undefined ? ALL_VISIBLE : apiSearch.getVisibility(result)),
@@ -72,7 +88,9 @@ export function App(props: AppConfiguration) {
 
   const guideSearch = useMemo(() => new GuideSearch(structures), [structures]);
   const guideVisibility = useMemo(() => guideSearch.getVisibility(guideQuery), [guideSearch, guideQuery]);
-  const isApiEmpty = overview !== undefined && visibility.hiddenTypes.size === overview.contents.length;
+  const isApiEmpty =
+    overview !== undefined && overview.contents.every((entry) => visibility.hiddenTypes.has(entry.name));
+  const isLibrariesEmpty = libraryPages.every((page) => page.isHidden(visibility));
   const isGuideEmpty = structures.length > 0 && guideVisibility.hiddenChapters.size === structures.length;
 
   currentTab.current = tab;
@@ -95,7 +113,14 @@ export function App(props: AppConfiguration) {
 
   const reference = useMemo<ReferenceContextValue>(
     () => ({
-      copyLink,
+      copyLink:
+        copyLink === undefined
+          ? undefined
+          : (link) =>
+              copyLink(
+                link,
+                getLinkedTab(link, (name) => libraryNames.has(name))
+              ),
       openExample,
       hasSection: (name) => sectionNames.has(name),
       reveal: (link) => {
@@ -105,10 +130,9 @@ export function App(props: AppConfiguration) {
         revealId(id);
       }
     }),
-    [sectionNames, copyLink, openExample]
+    [sectionNames, libraryNames, copyLink, openExample]
   );
 
-  /** Shows the element `id` names: selects its tab, clears the search and tags hiding it, and scrolls to it. */
   function revealId(id: string): void {
     const element = root.current?.ownerDocument.getElementById(id);
 
@@ -123,7 +147,7 @@ export function App(props: AppConfiguration) {
       return;
     }
 
-    if (isFiltered && elementTab === ReferenceTab.Api) {
+    if (isFiltered && elementTab !== ReferenceTab.Guide) {
       setQuery('');
       changeExcludedTags(NONE);
     } else if (isFiltered) {
@@ -241,9 +265,10 @@ export function App(props: AppConfiguration) {
             <span aria-hidden="true">☰</span>
           </button>
           <Tabs tab={tab} onSelect={selectTab} />
-          {tab === ReferenceTab.Api && (
+          {tab !== ReferenceTab.Guide && (
             <Filter
               query={query}
+              placeholder={tab === ReferenceTab.Api ? 'Search the API' : 'Search the libraries'}
               tags={overview.tags}
               excludedTags={excludedTags}
               onQuery={setQuery}
@@ -271,11 +296,9 @@ export function App(props: AppConfiguration) {
               }}
             >
               <TabChoices tab={tab} onSelect={selectTab} />
-              {tab === ReferenceTab.Api ? (
-                <ApiContents entries={overview.contents} visibility={visibility} />
-              ) : (
-                <GuideContents structures={structures} visibility={guideVisibility} />
-              )}
+              {tab === ReferenceTab.Api && <ApiContents entries={overview.contents} visibility={visibility} />}
+              {tab === ReferenceTab.Libraries && <LibraryContents pages={libraryPages} visibility={visibility} />}
+              {tab === ReferenceTab.Guide && <GuideContents structures={structures} visibility={guideVisibility} />}
             </div>
           )}
         </div>
@@ -289,13 +312,28 @@ export function App(props: AppConfiguration) {
           <ApiContents entries={overview.contents} visibility={visibility} />
           <div class="sections">
             {isApiEmpty && <p class="no-results">Nothing in the API matches the search.</p>}
-            {sections.map((section) => (
+            {apiSections.map((section) => (
               <SectionView
                 key={section.name}
                 section={section}
                 isHidden={visibility.hiddenTypes.has(section.name)}
                 hiddenMembers={visibility.hiddenMembers.get(section.name) ?? NONE}
               />
+            ))}
+          </div>
+        </div>
+        <div
+          class="layout tab-panel"
+          id={`panel-${ReferenceTab.Libraries}`}
+          role="tabpanel"
+          aria-labelledby={`tab-${ReferenceTab.Libraries}`}
+          hidden={tab !== ReferenceTab.Libraries}
+        >
+          <LibraryContents pages={libraryPages} visibility={visibility} />
+          <div class="sections">
+            {isLibrariesEmpty && <p class="no-results">Nothing in the libraries matches the search.</p>}
+            {libraryPages.map((page) => (
+              <LibraryPageView key={page.entry.name} page={page} sections={librarySections} visibility={visibility} />
             ))}
           </div>
         </div>
@@ -329,12 +367,20 @@ export function App(props: AppConfiguration) {
   );
 }
 
-/** The tab `element` is in. */
 function getTab(element: HTMLElement): ReferenceTab {
-  return element.closest(`#panel-${ReferenceTab.Guide}`) === null ? ReferenceTab.Api : ReferenceTab.Guide;
+  const panel = element.closest('.tab-panel');
+
+  return Object.values(ReferenceTab).find((tab) => panel?.id === `panel-${tab}`) ?? ReferenceTab.Api;
 }
 
-/** Whether the search or the tags hide `element`, rather than only the tab it is in. */
+function getLinkedTab(link: Link, isLibrary: (name: string) => boolean): ReferenceTab {
+  if (link instanceof Link.Page) return ReferenceTab.Guide;
+  if (link instanceof Link.Member && isLibrary(link.owner)) return ReferenceTab.Libraries;
+  if (link instanceof Link.Type && isLibrary(link.name)) return ReferenceTab.Libraries;
+
+  return ReferenceTab.Api;
+}
+
 function isFilteredOut(element: HTMLElement): boolean {
   return element.closest('[hidden]:not(.tab-panel)') !== null;
 }

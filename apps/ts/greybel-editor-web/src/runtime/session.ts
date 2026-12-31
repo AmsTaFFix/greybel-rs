@@ -1,26 +1,27 @@
-import { ChannelError } from 'duplex-core';
-import { WorkerHost } from 'duplex-driver-worker';
-import { EditorChannel as DocumentsChannel, MemoryEditor } from 'greybel-documents-host-provider';
-import { PageChannel } from 'greybel-io-web';
+import { ChannelError } from '@typeport/duplex-transport';
+import { ChannelRole, type DaemonSession, Program, RelayChannel, TaskKind } from 'greybel-daemon-client/web';
+import { Documents, EditorChannel as DocumentsChannel, MemoryEditor } from 'greybel-documents-host-provider';
+import { Io, PageChannel } from 'greybel-io-web';
 import {
   Continue,
   EditorChannel,
   EditorRouter,
-  Environment,
   Evaluate,
   EvaluationFailure,
   Exit,
-  Launch,
   LaunchFailure,
-  MultilineStringStyle,
   Pause,
-  RunUser,
+  ProfileReport,
+  ResizeTerminal,
+  Runtime,
   Scopes,
   SetBreakpoints,
   SetVariable,
   SourceBreakpoint,
+  PROFILE_FUNCTIONS,
   StackTrace,
   Step,
+  TerminalArea,
   Terminate,
   Variables,
   type Evaluation,
@@ -32,20 +33,20 @@ import {
   type StopNotice,
   type Variable
 } from 'greybel-runtime';
-import runtimeScript from 'greybel-runtime-web/dist/index.js?url';
-import runtimeWasm from 'greybel-runtime-web/dist/greybel-runtime-web.wasm?url';
-import { LineLimits, Render, RichText, TerminalChannel } from 'greyhack-terminal-text';
-import { World } from 'greyhack-world-operations';
+import type { Project } from 'greybel-project';
+import { LineLimits, Render, RichText, TerminalChannel, TerminalText } from 'greyhack-terminal-text';
+import { URI } from 'vscode-uri';
 
-import type { ResolvedSettings, TerminalLineLimits } from '../project/manifest.js';
+import type { PageDaemon } from '../daemon.js';
+import type { TerminalLineLimits } from '../project/manifest.js';
 import type { PathResolver } from '../project/paths.js';
-import type { WasmLoader } from '../wasm.js';
-import type { Terminal } from './terminal.js';
+import { Terminal } from './terminal.js';
+import type { WorldService } from './world.js';
 
 const ANSI_COLOR = /\x1b\[[\d;]*m/g;
 
 interface RuntimeConnection {
-  readonly host: WorkerHost<Record<string, never>>;
+  readonly session: DaemonSession;
   readonly runtime: EditorChannel;
   readonly text: TerminalChannel;
 }
@@ -53,14 +54,17 @@ interface RuntimeConnection {
 export interface RunOptions {
   readonly documents: ReadonlyMap<string, string>;
   readonly entry: string;
-  readonly settings: ResolvedSettings;
+  readonly project: Project;
   readonly seed: string;
-  readonly debug: boolean;
+  readonly isDebug: boolean;
+  readonly isProfileEnabled: boolean;
+  readonly isTerminalExtensionActive: boolean;
 }
 
 export interface SessionListener {
   onStop(notice: StopNotice): void;
   onLog(message: LogMessage): void;
+  onProfile(report: ProfileReport): void;
 }
 
 class ListenerRouter extends EditorRouter {
@@ -68,12 +72,16 @@ class ListenerRouter extends EditorRouter {
     super();
   }
 
-  override onStopNotice(message: StopNotice): void {
+  override handleStopNotice(message: StopNotice): void {
     this.listener.onStop(message);
   }
 
-  override onLogMessage(message: LogMessage): void {
+  override handleLogMessage(message: LogMessage): void {
     this.listener.onLog(message);
+  }
+
+  override handleProfileReport(message: ProfileReport): void {
+    this.listener.onProfile(message);
   }
 }
 
@@ -81,66 +89,83 @@ export class RuntimeSession {
   readonly #channels: Promise<RuntimeConnection>;
   readonly #documents = new MemoryEditor();
   readonly #paths: PathResolver;
+  readonly #terminal: Terminal;
 
   #lineLimits: TerminalLineLimits | undefined;
 
   constructor(
     terminal: Terminal,
     listener: SessionListener,
-    world: Promise<MessagePort>,
-    wasm: WasmLoader,
+    world: WorldService,
+    daemon: PageDaemon,
     paths: PathResolver
   ) {
     this.#paths = paths;
-    this.#channels = Promise.all([wasm.startWorker('runtime', runtimeScript, runtimeWasm), world]).then(
-      ([worker, port]) => {
-        const host = new WorkerHost<Record<string, never>>(worker, {}, { ports: [{ protocol: World, port }] });
+    this.#terminal = terminal;
+    this.#channels = daemon
+      .start({
+        program: Program.Runtime,
+        kind: TaskKind.Run,
+        title: 'Web editor terminal',
+        services: [world.createServiceUse()],
+        relays: [
+          new RelayChannel({ channel: Runtime.channelId, programRole: ChannelRole.Provider }),
+          new RelayChannel({ channel: TerminalText.channelId, programRole: ChannelRole.Provider }),
+          new RelayChannel({ channel: Io.channelId, programRole: ChannelRole.Client }),
+          new RelayChannel({ channel: Documents.channelId, programRole: ChannelRole.Client })
+        ]
+      })
+      .then((session) => {
+        const page = new PageChannel(session.transport);
 
-        new PageChannel(host.transport).use(terminal);
-        new DocumentsChannel(host.transport).use(this.#documents);
+        page.use(terminal, terminal.createGui(page));
+        new DocumentsChannel(session.transport, { routers: [this.#documents] });
 
         return {
-          host,
-          runtime: new EditorChannel(host.transport).use(new ListenerRouter(listener)),
-          text: new TerminalChannel(host.transport)
+          session,
+          runtime: new EditorChannel(session.transport, { routers: [new ListenerRouter(listener)] }),
+          text: new TerminalChannel(session.transport)
         };
-      }
-    );
+      });
   }
 
   async run(options: RunOptions): Promise<Exit> {
     const { runtime } = await this.#channels;
 
-    this.#lineLimits = options.settings.lineLimits;
+    this.#lineLimits = options.project.lineLimits;
 
     this.#documents.files.clear();
     for (const [uri, code] of options.documents) this.#documents.files.set(uri, code);
 
-    const { manifest, runVariables } = options.settings;
+    const { project } = options;
+    const canvasSize = this.#terminal.getSize();
+    // The terminal size must remain stable when the canvas is initially hidden.
+    const terminalSize = canvasSize ?? Terminal.DEFAULT_SIZE;
+    const removeResizeListener =
+      canvasSize === undefined
+        ? () => {}
+        : this.#terminal.onResize((size) => void runtime.send(new ResizeTerminal({ size: new TerminalArea(size) })));
 
-    return runtime.send(
-      new Launch({
-        entry: this.#paths.toUri(options.entry),
-        root: this.#paths.rootUri,
-        extensions: [...manifest.extensions],
-        environment: new Environment.Mock({
-          seed: options.seed,
-          memoryLimit: manifest.run.memoryLimit,
-          user: RunUser[manifest.run.user]
-        }),
-        debug: options.debug,
-        stopOnEntry: false,
-        params: [...manifest.run.params],
-        variables: { ...runVariables },
-        strictMode: manifest.strictMode,
-        programName: manifest.run.programName,
-        disabledSyntax: options.settings.disabledSyntax,
-        multilineStrings: MultilineStringStyle[manifest.build.multilineStrings]
-      })
-    );
+    this.#terminal.setTerminalSize(canvasSize === undefined ? terminalSize : undefined);
+
+    try {
+      return await runtime.send(
+        project.createLaunch(
+          URI.parse(this.#paths.resolveUri(options.entry)),
+          project.createEnvironment(undefined, options.seed),
+          {
+            debug: options.isDebug,
+            profileFlags: options.isProfileEnabled ? PROFILE_FUNCTIONS : undefined,
+            terminalSize,
+            features: options.isTerminalExtensionActive ? undefined : []
+          }
+        )
+      );
+    } finally {
+      removeResizeListener();
+    }
   }
 
-  /** Removes tags with the runtime's terminal-text renderer, without wrapping, then the ANSI color codes. */
   async renderPlainText(text: string): Promise<string> {
     const { text: renderer } = await this.#channels;
     const lineLimits = this.#lineLimits === undefined ? undefined : new LineLimits(this.#lineLimits);
@@ -189,32 +214,32 @@ export class RuntimeSession {
     return this.#channels.then(({ runtime }) => runtime.send(new Variables({ reference })));
   }
 
-  /** Evaluates `value` and assigns it to `name` in the scope, list or map `reference`. */
   setVariable(reference: number, name: string, value: string): Promise<Variable> {
     return this.#channels.then(({ runtime }) => runtime.send(new SetVariable({ reference, name, value })));
   }
 
-  /** Returns undefined for statements. */
+  /** `null` for statements. */
   evaluate(code: string): Promise<Evaluation | null> {
     return this.#channels.then(({ runtime }) => runtime.send(new Evaluate({ code })));
   }
 
   close(): void {
-    void this.#channels.then(({ host }) => host.close());
+    this.#channels.then(
+      ({ session }) => session.close(),
+      () => undefined
+    );
   }
 
   describeLocation(location: SourceLocation): string {
     return `${this.describeLine(location)}:${location.character}`;
   }
 
-  /** `file:line`, without the column. */
   describeLine(location: SourceLocation): string {
-    const file = this.#paths.toPath(location.uri) ?? location.uri;
+    const file = this.#paths.resolvePath(location.uri) ?? location.uri;
 
     return `${file}:${location.line}`;
   }
 
-  /** Undefined when the program completed. */
   describeExit(exit: Exit): string | undefined {
     if (exit instanceof Exit.Crash) {
       const stack = exit.stack.map((location) => `\n  at ${this.describeLocation(location)}`).join('');

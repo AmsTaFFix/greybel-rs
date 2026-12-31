@@ -65,9 +65,9 @@ fn should_pick_archetypes_of_the_source() {
 fn should_end_every_mission_with_the_closure_computer() {
     for seed in 0..100 {
         let (mission, archetype) = build(seed, Source::Hackshop);
-        let last = mission.computers.last().unwrap();
+        let closure_computer = mission.computers.last().unwrap();
 
-        assert_eq!(last.procedural_archetype, Some(archetype));
+        assert_eq!(closure_computer.procedural_archetype, Some(archetype));
         assert_eq!(
             mission
                 .computers
@@ -76,7 +76,7 @@ fn should_end_every_mission_with_the_closure_computer() {
                 .count(),
             1
         );
-        assert!(last.items.iter().any(|item| item.is_evidence));
+        assert!(closure_computer.items.iter().any(|item| item.is_evidence));
         assert!(mission.procedural_level >= 4 && mission.procedural_level <= 15);
         assert!(!mission.starter_text_id.is_empty());
     }
@@ -85,19 +85,19 @@ fn should_end_every_mission_with_the_closure_computer() {
 #[test]
 fn should_fit_the_networks_it_is_given() {
     for seed in 0..100 {
-        for networks in [1, 2, 5] {
-            let built = build_mission(
+        for network_count in [1, 2, 5] {
+            let build_result = build_mission(
                 ProcMissionsConfig::game(),
                 &mut Random::new(seed),
-                networks,
+                network_count,
                 Source::Police,
             );
 
-            if let Ok((mission, _)) = built {
+            if let Ok((mission, _)) = build_result {
                 assert!(mission.computers.iter().all(|computer| {
                     (usize::try_from(computer.computer_index_net)
                         .expect("network indexes are nonnegative"))
-                        < networks
+                        < network_count
                 }));
             }
         }
@@ -109,9 +109,9 @@ fn should_split_a_mission_by_network() {
     for seed in 0..100 {
         let (mission, _) = build(seed, Source::Hackshop);
         let parts = mission.split();
-        let computers: usize = parts.iter().map(|part| part.computers.len()).sum();
+        let computer_count: usize = parts.iter().map(|part| part.computers.len()).sum();
 
-        assert_eq!(computers, mission.computers.len());
+        assert_eq!(computer_count, mission.computers.len());
         assert!(parts.iter().all(|part| {
             let network = part.computers[0].computer_index_net;
 
@@ -165,8 +165,8 @@ fn should_name_every_item_it_builds() {
 
 #[test]
 fn should_seed_from_the_address_bytes_in_order() {
-    assert_eq!(super::seed_from_ip("1.2.3.4"), 0x0403_0201);
-    assert_eq!(super::seed_from_ip("not an address"), 0);
+    assert_eq!(super::derive_seed_from_ip("1.2.3.4"), 0x0403_0201);
+    assert_eq!(super::derive_seed_from_ip("not an address"), 0);
 }
 
 #[test]
@@ -174,7 +174,7 @@ fn should_draw_consistent_digit_checksums() {
     for seed in 0..50 {
         let mut tags = TagMap::new();
 
-        super::tags::digit_checksum(&mut tags, &mut Random::new(seed));
+        super::tags::add_digit_checksum_tags(&mut tags, &mut Random::new(seed));
 
         let code = &tags["$DIGIT_CODE"];
         let sum: u32 = code.bytes().map(|digit| u32::from(digit - b'0')).sum();
@@ -190,7 +190,7 @@ fn should_draw_consistent_digit_checksums() {
 fn should_draw_file_timelines_in_the_month_before_the_start() {
     let mut tags = TagMap::new();
 
-    super::tags::file_timeline(&mut tags, &mut Random::new(5));
+    super::tags::add_file_timeline_tags(&mut tags, &mut Random::new(5));
 
     assert!(
         tags["$FILE_TIMELINE_START_A"].contains("/Dec/1999")
@@ -203,7 +203,7 @@ fn should_draw_file_timelines_in_the_month_before_the_start() {
 #[test]
 fn should_keep_clock_offsets_apart() {
     for seed in 0..50 {
-        let tags = super::tags::clock_offset(&mut Random::new(seed));
+        let tags = super::tags::generate_clock_offset_tags(&mut Random::new(seed));
 
         assert_ne!(tags["$CLOCK_EVENT_LOCAL"], tags["$CLOCK_EVENT_SERVER"]);
         assert_eq!(tags["$CLOCK_EVENT_LOCAL"].len(), 5);

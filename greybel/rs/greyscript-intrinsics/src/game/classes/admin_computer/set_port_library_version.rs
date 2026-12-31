@@ -1,12 +1,11 @@
 use greybel_interpreter::{NativeFuture, NativeOutput, Value, Vm, native};
 
-use super::address;
+use super::find_address;
 use crate::error::IntrinsicError;
 use crate::game::client::object::ComputerAddress;
 use crate::game::client::server::{program, respond, server};
 use crate::protocol::AdminSetPortLibraryVersion;
 
-/// Sets the library version behind this computer's `port`.
 #[native(method)]
 pub fn set_port_library_version(
     vm: &mut Vm,
@@ -15,7 +14,7 @@ pub fn set_port_library_version(
     version: &Value,
 ) -> Result<NativeFuture, IntrinsicError> {
     const NAME: &str = "set_port_library_version";
-    let Some(ComputerAddress { public_ip, lan_ip }) = address(vm, this, NAME) else {
+    let Some(ComputerAddress { public_ip, lan_ip }) = find_address(vm, this, NAME) else {
         return Ok(NativeOutput::ready(Value::Null));
     };
     let (Some(port), Some(version)) = (port.as_int(), version.as_str()) else {

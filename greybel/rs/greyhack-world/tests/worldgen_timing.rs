@@ -1,9 +1,7 @@
-//! Opt-in timings for the expensive initial library history in world construction.
-
 use std::time::Instant;
 
 use greyhack_behaviour::{FIRST_VERSION, LibraryKind, Rng};
-use greyhack_world::{DatabaseOpen, PlayerOptions, World, WorldOptions};
+use greyhack_world::{PlayerOptions, World, WorldDatabase, WorldOptions};
 use greyhack_world_libraries::{Library, LibraryGeneration};
 
 #[test]
@@ -11,7 +9,7 @@ use greyhack_world_libraries::{Library, LibraryGeneration};
 fn world_generation_timing() {
     greybel_test_support::future::block_on(async {
         for run in 0..3 {
-            let started = Instant::now();
+            let start_time = Instant::now();
             let world = World::new(&PlayerOptions::default()).await.unwrap();
             let history = world
                 .modules
@@ -20,36 +18,46 @@ fn world_generation_timing() {
                 .saved_library_versions(greyhack_behaviour::LibraryKind::Metaxploit)
                 .await
                 .unwrap();
+
             println!(
                 "World::new run {run}: {:?} ({} metaxploit versions)",
-                started.elapsed(),
+                start_time.elapsed(),
                 history.len()
             );
         }
 
-        let started = Instant::now();
+        let start_time = Instant::now();
+
         for kind in LibraryKind::ALL.iter().copied() {
             let mut rng = Rng::new(
                 greyhack_behaviour::WorldSeed::new(Vec::new())
                     .derive_u64("library-history-v1", &[&kind.code().to_string()]),
             );
+
             std::hint::black_box(Library::generate(&mut rng, kind, FIRST_VERSION));
         }
+
         println!(
             "v1 library weakness/zone generation: {:?}",
-            started.elapsed()
+            start_time.elapsed()
         );
 
-        let started = Instant::now();
-        let db = greyhack_world_core::Database::in_memory().await.unwrap();
-        println!("database + schema: {:?}", started.elapsed());
+        let start_time = Instant::now();
+        let db = greyhack_world_core::Database::open_in_memory()
+            .await
+            .unwrap();
 
-        let started = Instant::now();
-        let world = World::on(db, 0, greyhack_world_core::ComputerId(0), 0);
-        println!("service assembly: {:?}", started.elapsed());
+        println!("database + schema: {:?}", start_time.elapsed());
+
+        let start_time = Instant::now();
+        let world = World::from_database(db, 0, greyhack_world_core::ComputerId(0), 0);
+
+        println!("service assembly: {:?}", start_time.elapsed());
 
         world.begin().await.unwrap();
-        let started = Instant::now();
+
+        let start_time = Instant::now();
+
         world
             .modules
             .libraries
@@ -57,13 +65,15 @@ fn world_generation_timing() {
             .prepare_initial_versions()
             .await
             .unwrap();
-        println!("initial library history: {:?}", started.elapsed());
+        println!("initial library history: {:?}", start_time.elapsed());
 
-        let started = Instant::now();
+        let start_time = Instant::now();
+
         world.database().commit().await.unwrap();
-        println!("commit: {:?}", started.elapsed());
+        println!("commit: {:?}", start_time.elapsed());
 
-        let started = Instant::now();
+        let start_time = Instant::now();
+
         World::generate(&WorldOptions {
             networks: 1,
             ..WorldOptions::default()
@@ -72,7 +82,7 @@ fn world_generation_timing() {
         .unwrap();
         println!(
             "World::generate with one extra network: {:?}",
-            started.elapsed()
+            start_time.elapsed()
         );
     });
 }

@@ -1,5 +1,3 @@
-//! Script-visible game objects: sealed maps with `__isa` method type maps and `classID`, backed by [`GameObject`].
-
 mod create;
 mod kind;
 mod library;
@@ -7,7 +5,7 @@ mod payload;
 mod prototype;
 
 pub(crate) use create::{
-    create, create_computer, create_file, create_of, create_partial, create_shell, handle,
+    create, create_computer, create_file, create_from_id, create_partial, create_shell, handle,
 };
 use greybel_interpreter::{Value, Vm};
 use greybel_symbols::names::ISA;
@@ -18,8 +16,6 @@ pub(crate) use payload::{Access, ComputerAddress, FileObject};
 use crate::protocol::{ObjectId, Port};
 use crate::runtime::Handle;
 
-/// Identity backing a game object.
-/// Most variants wrap server objects; ports store values, while `get_greybel_util()` objects identify sandbox state.
 #[derive(Debug)]
 pub(crate) enum GameObject {
     Shell(Access),
@@ -31,9 +27,7 @@ pub(crate) enum GameObject {
     Crypto(Handle),
     AptClient(Handle),
     Blockchain(Handle),
-    /// Authenticated wallet.
     Wallet(Handle),
-    /// Coin accessed with creator credentials.
     Coin(Handle),
     SubWallet(Handle),
     MetaMail(Handle),
@@ -44,15 +38,13 @@ pub(crate) enum GameObject {
     SmartAppliance(Handle),
     TrafficNet(Handle),
     DebugLibrary(Handle),
-    /// Sandbox-only `get_greybel_util()`, absent from Grey Hack.
     Admin,
-    /// Network at a public address accessed through `get_greybel_util()`.
     AdminNetwork(String),
-    /// Computer accessed through `get_greybel_util()`.
     AdminComputer(ComputerAddress),
+    /// Script object serial used by `GuiState`.
+    Gui(u64),
 }
 
-/// Defines identity within each object kind: server-object identity, port values (`Puerto.Equals`), or `get_greybel_util()` target identity.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum ObjectKey {
     Server(u32),
@@ -61,7 +53,7 @@ pub(crate) enum ObjectKey {
         internal_port: u16,
         service: String,
         lan_ip: String,
-        closed: bool,
+        close_status: bool,
         visible: bool,
     },
     Admin,
@@ -70,10 +62,10 @@ pub(crate) enum ObjectKey {
         public_ip: String,
         lan_ip: String,
     },
+    Gui(u64),
 }
 
 impl GameObject {
-    /// Returns the identity key used to compare objects of this kind.
     pub(crate) fn key(&self) -> ObjectKey {
         match (self.reference(), self) {
             (Some(id), _) => ObjectKey::Server(id.id),
@@ -82,10 +74,11 @@ impl GameObject {
                 internal_port: port.internal_port,
                 service: port.service.clone(),
                 lan_ip: port.lan_ip.clone(),
-                closed: port.closed,
+                close_status: port.closed,
                 visible: port.visible,
             },
             (None, Self::AdminNetwork(public_ip)) => ObjectKey::AdminNetwork(public_ip.clone()),
+            (None, Self::Gui(serial)) => ObjectKey::Gui(*serial),
             (None, Self::AdminComputer(address)) => ObjectKey::AdminComputer {
                 public_ip: address.public_ip.clone(),
                 lan_ip: address.lan_ip.clone(),
@@ -94,7 +87,6 @@ impl GameObject {
         }
     }
 
-    /// Returns the backing server object, if this kind has one.
     pub(crate) fn reference(&self) -> Option<ObjectId> {
         match self {
             Self::Shell(access) | Self::Computer(access) => Some(access.reference()),
@@ -115,14 +107,17 @@ impl GameObject {
             | Self::SmartAppliance(handle)
             | Self::TrafficNet(handle)
             | Self::DebugLibrary(handle) => Some(handle.reference()),
-            Self::Port(_) | Self::Admin | Self::AdminNetwork(_) | Self::AdminComputer(_) => None,
+            Self::Port(_)
+            | Self::Admin
+            | Self::AdminNetwork(_)
+            | Self::AdminComputer(_)
+            | Self::Gui(_) => None,
         }
     }
 }
 
-/// Tests whether `this` is a game-state object map or class type map.
 #[must_use]
-pub(crate) fn game_map(vm: &Vm, this: &Value) -> bool {
+pub(crate) fn is_game_map(vm: &Vm, this: &Value) -> bool {
     let Value::Map(id) = this else {
         return false;
     };
@@ -130,9 +125,8 @@ pub(crate) fn game_map(vm: &Vm, this: &Value) -> bool {
     id.handle::<GameObject>(vm.heap()).is_some() || prototype::is_type_map(vm, *id)
 }
 
-/// Extracts a sealed game-object map from `this` without checking a method.
 #[must_use]
-pub(crate) fn any<'v>(vm: &'v Vm, this: &Value) -> Option<&'v GameObject> {
+pub(crate) fn find_object<'v>(vm: &'v Vm, this: &Value) -> Option<&'v GameObject> {
     let Value::Map(id) = this else {
         return None;
     };
@@ -140,9 +134,12 @@ pub(crate) fn any<'v>(vm: &'v Vm, this: &Value) -> Option<&'v GameObject> {
     id.handle::<GameObject>(vm.heap())
 }
 
-/// Extracts a game object from `this` if its type provides `method`.
 #[must_use]
-pub(crate) fn this<'v>(vm: &'v Vm, this: &Value, method: &str) -> Option<&'v GameObject> {
+pub(crate) fn find_method_object<'v>(
+    vm: &'v Vm,
+    this: &Value,
+    method: &str,
+) -> Option<&'v GameObject> {
     let Value::Map(id) = this else {
         return None;
     };

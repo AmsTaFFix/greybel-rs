@@ -1,6 +1,7 @@
 {
   "type": "trafficNet",
   "extends": "map",
+  "classID": "TrafficNet",
   "definitions": {
     "camera_link_system": {
       "id": "camera_link_system",

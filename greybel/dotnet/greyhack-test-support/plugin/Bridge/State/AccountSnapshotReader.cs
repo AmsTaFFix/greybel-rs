@@ -1,13 +1,12 @@
 using System;
 using System.Linq;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 using MailConfig;
 using MiniscriptChallengeGenerator;
 using Newtonsoft.Json;
 
 namespace GreyHackTestSupport.Plugin.Bridge.State;
 
-/// <summary>Reads external player account state for mail, CTF events, and debug access.</summary>
 internal static class AccountSnapshotReader
 {
     public static MailAccountSnapshot ReadMail(HelperAccount account)
@@ -27,10 +26,6 @@ internal static class AccountSnapshotReader
         return ReadMailAccount(mail, password);
     }
 
-    /// <summary>
-    /// Reads an NPC's mail account as stored, without generating its mails
-    /// (<c>Database.GetMailAccount</c> with <c>generateMailContents: false</c>).
-    /// </summary>
     public static MailAccountSnapshot ReadNpcMail(Router router, NpcInfo npc)
     {
         UserMail mail = Database.Singleton.GetMailAccount(
@@ -70,7 +65,7 @@ internal static class AccountSnapshotReader
         }
         CTF_Event gameEvent = Database.Singleton.GetEvent(eventName);
         CTF_Event.CTF_Player participant;
-        bool completed =
+        bool isCtfComplete =
             gameEvent.players.TryGetValue(((PlayerComputer)player).GetPlayerID(), out participant)
             && participant.IsCompleted();
         return new CtfSnapshot(
@@ -81,11 +76,10 @@ internal static class AccountSnapshotReader
             gameEvent.GetPublicAddress(),
             gameEvent.GetCreatorName(),
             gameEvent.GetMailContent(),
-            completed
+            isCtfComplete
         );
     }
 
-    /// <summary>Gets challenge and patch state derived from the player library by debug intrinsics.</summary>
     public static DebugSnapshot ReadDebug(Computer player, string user, string password)
     {
         if (string.IsNullOrEmpty(user))

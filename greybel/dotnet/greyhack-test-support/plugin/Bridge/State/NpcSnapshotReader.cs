@@ -2,12 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using GreyHackTestSupport.Plugin.Bridge.Game;
-using GreyHackTestSupport.Protocol;
-using HarmonyLib;
+using GreyHackTestSupport.Protocol.Provider;
 
 namespace GreyHackTestSupport.Plugin.Bridge.State;
 
-/// <summary>Reads network NPCs, administrator state, and police traffic-camera state.</summary>
 internal static class NpcSnapshotReader
 {
     public static List<NpcSnapshot> ReadNpcs(Router router, NetworkLan lan)
@@ -18,8 +16,7 @@ internal static class NpcSnapshotReader
             {
                 Activity activity = npc.schedule.GetCurrentActivity(now.DayOfWeek, now.TimeOfDay);
                 AlarmConfig alarm = npc.GetAlarmConfig();
-                TimeSpan? wakeUpTime = Traverse.Create(npc).Field<TimeSpan?>("wakeUpTime").Value;
-                int dayAlarm = Traverse.Create(npc).Field<int>("dayAlarm").Value;
+                DateTime? lateUntil = (DateTime?)GameField.NpcLateUntil.GetValue(npc);
                 return new NpcSnapshot(
                     npc.GetLocalIP(),
                     npc.GetSurname(),
@@ -45,8 +42,7 @@ internal static class NpcSnapshotReader
                     (byte)alarm.minute,
                     alarm.isAlarmModified,
                     alarm.isAlarmDeleted,
-                    wakeUpTime.HasValue ? (ulong?)wakeUpTime.Value.TotalSeconds : null,
-                    (uint)dayAlarm,
+                    lateUntil?.GetFechaCompleta(),
                     (byte)npc.GetLateWorkStrikes(),
                     npc.IsFired(),
                     (byte)npc.GetWorkPerformance(),
@@ -87,10 +83,10 @@ internal static class NpcSnapshotReader
         {
             return null;
         }
-        // Read the stored camera-login account (NetworkLan.SelectCredentialsTrafficNpc) without generating one.
-        // Some police networks have none, causing NetworkLan.GetNpcInfoTrafficCrecentials and locate_vehicle to fail.
+        // Read the stored field, not GetNpcInfoTrafficCrecentials: some police networks have no camera account, which
+        // makes that getter and locate_vehicle fail.
         return new TrafficSnapshot(
-            Traverse.Create(lan).Field<string>("trafficCredentials").Value ?? "",
+            (string)GameField.NetworkTrafficCredentials.GetValue(lan) ?? "",
             router.GetConfigOS().IsOverrideSettingsEnabled(),
             router.GetConfigOS().IsOverrideUsed(),
             accidentAt,

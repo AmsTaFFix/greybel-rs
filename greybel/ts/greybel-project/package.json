@@ -1,0 +1,38 @@
+{
+  "name": "greybel-project",
+  "version": "0.2.2",
+  "description": "Reads a GreyScript project's greybel.json, as greybel-project in Rust: types and their JSON codec generated from schemas/greybel, profiles, #envar files, a new project's greybel.json, and the runtime's and builder's requests made from it",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@typeport/typecast-json": "^1.0.1",
+    "@typeport/typedef-core": "^1.0.1",
+    "greybel-builder": "workspace:^",
+    "greybel-runtime": "workspace:^",
+    "vscode-uri": "^3.2.0"
+  },
+  "devDependencies": {
+    "@typeport/duplex-client-driver-stream": "^1.0.1",
+    "@typeport/duplex-provider-driver-stream": "^1.0.1",
+    "@typeport/typecast-binary": "^1.0.1",
+    "@types/node": "^24.19.2",
+    "greybel-documents-host-provider": "workspace:*"
+  }
+}

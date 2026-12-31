@@ -3,20 +3,16 @@ using System.Globalization;
 using System.Reflection;
 using GreyHackTestSupport.Game;
 using GreyHackTestSupport.Platform;
+using GreyHackTestSupport.Setup;
 
 namespace GreyHackTestSupport.Session;
 
-/// <summary>
-/// Manages one detached game per work folder. The first <c>game start</c> launches it; subsequent calls from any
-/// test process reuse it until <c>game stop</c> or the idle timeout expires.
-/// </summary>
 internal static class GameSession
 {
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan HostStartGrace = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>Starts the host if necessary and prints the active session record.</summary>
     public static int Start(GameOptions options, TimeSpan idleTimeout, TextWriter output)
     {
         using WorkFolderLock sessionLock = options.WorkFolder.LockSession();
@@ -24,34 +20,62 @@ internal static class GameSession
         SessionRecord? record = session.ReadLive();
         if (record is null)
         {
+            ReportPreviousEnd(session);
+        }
+        if (record is not null && record.SourceHash != PluginBuildTable.ComputeSourceHash())
+        {
+            StopHost(session);
+            record = null;
+        }
+        if (record is null)
+        {
             session.Clear();
             record = StartHost(options, idleTimeout, session);
         }
         session.UpdateLastUse();
-        output.WriteLine(record.ToJson());
+        output.WriteLine(SchemaJson.Write(GameConnectionCodec.Write, record.Connection));
         return 0;
     }
 
-    /// <summary>Sends a host stop request and waits for termination.</summary>
     public static int Stop(WorkFolder folder)
     {
         using WorkFolderLock sessionLock = folder.LockSession();
-        var session = new SessionFile(folder);
+        StopHost(new SessionFile(folder));
+        return 0;
+    }
+
+    /// <summary>SIGKILL terminates the host without removing its session file.</summary>
+    private static void ReportPreviousEnd(SessionFile session)
+    {
+        if (session.Read() is { } stale && !SessionFile.IsProcessActive((int)stale.Pid))
+        {
+            session.WriteExit(
+                $"the session host (process {stale.Pid}) ended without cleanup, killed by a signal it can't handle",
+                null,
+                stale.Connection.Log
+            );
+        }
+        if (session.ReadExit() is { } exit)
+        {
+            Console.Error.WriteLine($"[greyhack-test-support] {SessionFile.DescribeExit(exit)}");
+        }
+    }
+
+    private static void StopHost(SessionFile session)
+    {
         session.RequestStop();
         if (session.Read() is { } record)
         {
             try
             {
-                using Process host = Process.GetProcessById(record.Pid);
+                using Process host = Process.GetProcessById((int)record.Pid);
                 host.WaitForExit(StopTimeout);
             }
             catch (ArgumentException) { }
         }
         session.Clear();
-        return 0;
     }
 
-    /// <summary>Launches a detached <c>game host</c> and waits for its session to become available.</summary>
     private static SessionRecord StartHost(
         GameOptions options,
         TimeSpan idleTimeout,
@@ -83,6 +107,7 @@ internal static class GameSession
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
+            RedirectStandardError = true,
         };
         if (
             Path.GetFileNameWithoutExtension(executable)
@@ -99,9 +124,18 @@ internal static class GameSession
         {
             start.ArgumentList.Add(argument);
         }
+        HandleInheritance.DisableForOutput();
         Process host =
             Process.Start(start) ?? throw new TestSupportException("the game host doesn't start");
+        host.ErrorDataReceived += (_, line) =>
+        {
+            if (line.Data is not null)
+            {
+                Console.Error.WriteLine(line.Data);
+            }
+        };
         host.BeginOutputReadLine();
+        host.BeginErrorReadLine();
         return host;
     }
 
@@ -124,5 +158,7 @@ internal static class GameSession
             options.Timeout.TotalSeconds.ToString(CultureInfo.InvariantCulture),
             "--idle-timeout",
             idleTimeout.TotalSeconds.ToString(CultureInfo.InvariantCulture),
+            "--display",
+            options.Display.ToString(),
         ];
 }

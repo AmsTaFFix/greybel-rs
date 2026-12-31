@@ -14,13 +14,9 @@ pub struct Capture {
 }
 
 impl Capture {
-    /// Serializes TMP layouts into text-mesh-layout fixture format.
-    ///
-    /// # Errors
-    /// Returns an error if `path` cannot be written.
     pub fn write_layout(&self, path: &Path) -> Result<(), ReferenceError> {
         write_json(
-            &self.cases(|case, capture| {
+            &self.create_cases(|case, capture| {
                 let items: Vec<Value> = items(capture)
                     .iter()
                     .map(|item| {
@@ -39,13 +35,9 @@ impl Capture {
         )
     }
 
-    /// Serializes TMP meshes and captures into text-mesh-webgl fixture format.
-    ///
-    /// # Errors
-    /// Returns an error if `path` cannot be written.
     pub fn write_meshes(&self, path: &Path) -> Result<(), ReferenceError> {
         write_json(
-            &self.cases(|case, capture| {
+            &self.create_cases(|case, capture| {
                 case.insert("image".to_owned(), capture["file"].clone());
 
                 let items: Vec<Value> = items(capture)
@@ -65,10 +57,6 @@ impl Capture {
         )
     }
 
-    /// Copies captured `line-NNN.png` images into an emptied `folder`.
-    ///
-    /// # Errors
-    /// Returns an error if an image copy fails.
     pub fn copy_images(&self, folder: &Path) -> Result<(), ReferenceError> {
         replace_folder(folder)?;
 
@@ -77,17 +65,13 @@ impl Capture {
         })
     }
 
-    /// Writes fingerprints for the assets used by the captured meshes.
-    ///
-    /// # Errors
-    /// When a record can't be read or `path` can't be written.
     pub fn write_asset_fingerprints(&self, path: &Path) -> Result<(), ReferenceError> {
         let fingerprints = fingerprints_of_records(&self.folder.join("assets"))?;
 
         write_json(&serde_json::to_value(fingerprints)?, path)
     }
 
-    fn cases(&self, add: impl Fn(&mut Map<String, Value>, &Value)) -> Value {
+    fn create_cases(&self, add: impl Fn(&mut Map<String, Value>, &Value)) -> Value {
         let cases: Vec<Value> = self.index["captures"]
             .as_array()
             .map(Vec::as_slice)

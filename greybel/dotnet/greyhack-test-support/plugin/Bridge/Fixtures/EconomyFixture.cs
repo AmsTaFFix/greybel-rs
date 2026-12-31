@@ -1,19 +1,14 @@
 using System;
 using GreyHackTestSupport.Plugin.Bridge.Game;
-using GreyHackTestSupport.Protocol;
+using GreyHackTestSupport.Protocol.Provider;
 using HarmonyLib;
 using Newtonsoft.Json;
 using OS = Util.OS;
 
 namespace GreyHackTestSupport.Plugin.Bridge.Fixtures;
 
-/// <summary>Sets up bank accounts, wallets, coins, and markets for the player and counterparties.</summary>
 internal sealed class EconomyFixture(Player player)
 {
-    /// <summary>
-    /// Creates a player bank account and the coin <c>request.CoinName</c>. Two NPC wallets, a seller and a buyer,
-    /// receive standing offers for the coin, whose first mining round is immediately due.
-    /// </summary>
     public Reply CreateBlockchain(SetupBlockchainRpc request)
     {
         PlayerServer server = player.Server;
@@ -144,7 +139,6 @@ internal sealed class EconomyFixture(Player player)
         return new Reply.BlockchainReady(new BlockchainReadyReply(bankNumber));
     }
 
-    /// <summary>Applies an exact stale-account, market, or mining boundary state.</summary>
     public Reply Configure(ConfigureEconomyRpc request)
     {
         switch (request.Fixture)
@@ -186,17 +180,17 @@ internal sealed class EconomyFixture(Player player)
                 Database.Singleton.SyncWallet(wallet);
                 break;
             case "unbanked_wallet":
-                BlockchainSystem.Wallet unbanked = new BlockchainSystem.Wallet(
+                BlockchainSystem.Wallet unbankedWallet = new BlockchainSystem.Wallet(
                     "fixture-" + Guid.NewGuid().ToString("N"),
                     request.Wallet,
                     "matrix1",
                     "missing-bank"
                 );
-                Database.Singleton.AddWallet(unbanked);
+                Database.Singleton.AddWallet(unbankedWallet);
                 string error = BlockchainSystem.AddSubWallet(
                     request.Coin,
                     request.Wallet,
-                    unbanked.GetPin(),
+                    unbankedWallet.GetPin(),
                     request.Subwallet,
                     "pass1"
                 );
@@ -206,9 +200,9 @@ internal sealed class EconomyFixture(Player player)
                 }
                 break;
             case "fully_mined":
-                BlockchainSystem.Coin mined = Database.Singleton.GetCoin(request.Coin);
-                mined.mined = BlockchainSystem.MAX_COINS;
-                Database.Singleton.SyncCoin(mined);
+                BlockchainSystem.Coin minedCoin = Database.Singleton.GetCoin(request.Coin);
+                minedCoin.mined = BlockchainSystem.MAX_COINS;
+                Database.Singleton.SyncCoin(minedCoin);
                 break;
             case "damaged_gpu":
                 Hardware hardware = player.Computer.GetHardware();
@@ -219,10 +213,9 @@ internal sealed class EconomyFixture(Player player)
             default:
                 throw new InvalidOperationException("Unknown economy fixture: " + request.Fixture);
         }
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 
-    /// <summary>Creates a player wallet with no password-reset cooldown.</summary>
     public Reply CreateWallet(SetupWalletRpc request)
     {
         PlayerServer server = player.Server;
@@ -245,10 +238,9 @@ internal sealed class EconomyFixture(Player player)
             ClockServer.Singleton.GetDateTime().AddDays(-1)
         );
         Database.Singleton.SyncWallet(wallet);
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 
-    /// <summary>Creates a counterparty-owned coin.</summary>
     public Reply CreateForeignCoin(SetupForeignCoinRpc request)
     {
         BlockchainSystem.Coin coin = new BlockchainSystem.Coin(
@@ -264,10 +256,9 @@ internal sealed class EconomyFixture(Player player)
             PasswordsEncrypter.Encrypt(request.Password),
             request.Password
         );
-        return new Reply.Applied();
+        return new Reply.Application();
     }
 
-    /// <summary>Finds an NPC bank account number under <paramref name="device"/>, excluding <paramref name="exclude"/>.</summary>
     private static string FindNpcBank(Router main, NetworkLan.Device device, string exclude)
     {
         foreach (LanPcInfo info in device.GetLanPcInfos())

@@ -1,12 +1,10 @@
-//! Creation's implementations of core and NPC upward calls.
-
 use greyhack_world_core::{ComputerId, NetworkGeneration, PersonId, Result, RouterId, WorldRef};
 use greyhack_world_effects::BoxFuture;
 
-use crate::{ComputerOptions, NetworkGeneration as NetworkCreator, NetworkOptions, RestoreService};
+use crate::{ComputerOptions, NetworkGenerationService, NetworkOptions, RestoreService};
 
-impl NetworkGeneration for NetworkCreator {
-    fn router_or_generate<'a>(
+impl NetworkGeneration for NetworkGenerationService {
+    fn find_or_generate_router<'a>(
         &'a self,
         _: &'a WorldRef,
         public_ip: &'a str,
@@ -15,10 +13,10 @@ impl NetworkGeneration for NetworkCreator {
     }
 }
 
-impl greyhack_world_npcs::NetworkCreation for NetworkCreator {
+impl greyhack_world_npcs::NetworkCreation for NetworkGenerationService {
     fn add_network<'a>(&'a self, public_ip: &'a str) -> BoxFuture<'a, Result<RouterId>> {
         Box::pin(async move {
-            NetworkCreator::add_network(
+            NetworkGenerationService::add_network(
                 self,
                 &NetworkOptions {
                     public_ip: Some(public_ip.to_owned()),
@@ -37,7 +35,7 @@ impl greyhack_world_npcs::NetworkCreation for NetworkCreator {
         password: &'a str,
     ) -> BoxFuture<'a, Result<Option<ComputerId>>> {
         Box::pin(async move {
-            NetworkCreator::add_phone(
+            NetworkGenerationService::add_phone(
                 self,
                 owner,
                 npc,
@@ -51,8 +49,12 @@ impl greyhack_world_npcs::NetworkCreation for NetworkCreator {
     }
 }
 
-impl greyhack_world_npcs::NetworkRestore for RestoreService {
+impl greyhack_world_npcs::NetworkRestoration for RestoreService {
     fn restore_admin_network(&self, admin_computer: ComputerId) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move { RestoreService::restore_admin_network(self, admin_computer).await })
+    }
+
+    fn rebuild_npc_computer(&self, computer: ComputerId) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async move { RestoreService::rebuild_npc_computer(self, computer).await })
     }
 }
