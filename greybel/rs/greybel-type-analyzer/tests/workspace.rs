@@ -478,6 +478,37 @@ fn should_analyze_every_file_on_the_first_query() {
 }
 
 #[test]
+fn should_find_references_without_analyzing_a_file_its_importers_cover() {
+    let (mut workspace, executions) = Executions::create_workspace();
+
+    load_entries(&mut workspace, &build_project());
+
+    let locations = Analyzer::new(&workspace).references(&uri(LOG), Position::new(3, 1));
+    let execution_log = executions.take(&workspace);
+
+    assert_eq!(locations.len(), 3);
+    assert_eq!(
+        execution_log.files("analysis"),
+        sort_files(vec![MAIN, TOOL, LOG])
+    );
+}
+
+#[test]
+fn should_find_references_in_a_file_another_program_only_reads_types_of() {
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "#include type \"tool.src\"\n"),
+        (TOOL, "#include \"shared/log.src\"\nnote(\"tool\")\n"),
+        (LOG, LOG_SOURCE),
+    ]);
+    let workspace = load(Dialect::Greybel, &provider, &[MAIN]);
+
+    let locations = Analyzer::new(&workspace).references(&uri(LOG), Position::new(3, 1));
+    let files: Vec<_> = locations.into_iter().map(|location| location.uri).collect();
+
+    assert_eq!(files, [uri(LOG), uri(TOOL)]);
+}
+
+#[test]
 fn should_rerun_nothing_without_an_edit() {
     let (workspace, executions) = with_single_analysis();
 

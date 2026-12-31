@@ -4,7 +4,8 @@ mod graph;
 
 pub use diagnostic_cache::DiagnosticCache;
 use greybel_core::{Ast, ColumnSettings, Dialect, ParserOptions, Position, Range, Span};
-use greybel_documents::{DocumentOptions, SourceFile, Uri, Workspace};
+use greybel_documents::{DocumentOptions, ImportKind, SourceFile, Uri, Workspace};
+use rustc_hash::FxHashSet;
 
 use crate::analysis::Analysis;
 use crate::database::{AnalysisSource, CommentSource, Database};
@@ -196,25 +197,68 @@ impl<'w> Analyzer<'w> {
             .collect()
     }
 
+    /// The analysis of `file` alone, then those of the programs it is part of. A dependent whose code runs in one of
+    /// them is skipped: its own analysis would only repeat a part of that program.
     pub(crate) fn analyses_of(self, file: SourceFile) -> Vec<(&'w Analysis, DocumentIndex)> {
-        let dependents = self.dependent_uris(file.uri(self.workspace.db()));
+        let mut covered: FxHashSet<SourceFile> = FxHashSet::default();
+        let mut analyses = Vec::new();
+        let dependents = self.dependent_files(file);
 
-        std::iter::once(file)
-            .chain(
-                dependents
-                    .iter()
-                    .filter_map(|dependent| self.workspace.file(dependent)),
-            )
-            .filter_map(|candidate_root| {
-                let analysis = self.file_analysis(candidate_root)?;
-                let document = analysis
-                    .documents()
-                    .iter()
-                    .position(|&candidate| candidate == file)?;
+        for candidate_root in std::iter::once(file).chain(dependents) {
+            if covered.contains(&candidate_root) {
+                continue;
+            }
 
-                Some((analysis, DocumentIndex::try_from(document).ok()?))
-            })
+            let Some(analysis) = self.file_analysis(candidate_root) else {
+                continue;
+            };
+            let Some(document) = analysis.document(file) else {
+                continue;
+            };
+
+            self.collect_running_files(candidate_root, analysis, &mut covered);
+            analyses.push((analysis, document));
+        }
+
+        analyses
+    }
+
+    /// Direct and indirect importers of `file`, those no file runs first: their programs cover most of the others.
+    fn dependent_files(self, file: SourceFile) -> Vec<SourceFile> {
+        let importers = self.importers(ImportKind::runs_code);
+        let (roots, others): (Vec<Uri>, Vec<Uri>) = self
+            .dependent_uris(file.uri(self.workspace.db()))
+            .into_iter()
+            .partition(|dependent| !importers.contains_key(dependent));
+
+        roots
+            .iter()
+            .chain(&others)
+            .filter_map(|dependent| self.workspace.file(dependent))
             .collect()
+    }
+
+    /// Adds the files whose code runs in the program of `root`. `analysis` also has files read only for their types.
+    fn collect_running_files(
+        self,
+        root: SourceFile,
+        analysis: &Analysis,
+        covered: &mut FxHashSet<SourceFile>,
+    ) {
+        let db = self.workspace.db();
+        let documents: FxHashSet<SourceFile> = analysis.documents().iter().copied().collect();
+        let mut running: FxHashSet<SourceFile> = FxHashSet::from_iter([root]);
+        let mut stack = vec![root];
+
+        while let Some(file) = stack.pop() {
+            for &(kind, target) in file.resolved_imports(db) {
+                if kind.runs_code() && documents.contains(&target) && running.insert(target) {
+                    stack.push(target);
+                }
+            }
+        }
+
+        covered.extend(running);
     }
 
     pub(crate) fn text_in(ast: &Ast, range: Range) -> Option<&str> {
