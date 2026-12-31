@@ -483,3 +483,77 @@ fn should_type_methods_of_an_instance_by_their_return_tags() {
 
     assert_eq!(abc, "number");
 }
+
+#[test]
+fn should_preserve_the_type_of_a_declared_property_when_unknown_values_are_written() {
+    let source = "type Line
+  front: number
+end type
+type World
+  size: number
+  changes: map<number, Line>
+  names: list<string>
+  box: Box<number>
+end type
+type Box<V>
+  items: list<V>
+end type
+f = function(world: World, box: Box<number>, unknown, unknown_box: Box<any>)
+  world.size = unknown
+  world.changes[unknown.index] = unknown.line
+  world.names.push unknown
+  box.items.push unknown
+  world.box = unknown_box
+end function
+g = function(world: World, box: Box<number>)
+  size = world.size
+  changes = world.changes
+  names = world.names
+  items = box.items
+  world_box = world.box
+  return [size, changes, names, items, world_box]
+end function";
+    let workspace = with_document(Dialect::Greybel, source);
+    let analysis = Analyzer::new(&workspace)
+        .analysis(&uri(PATH))
+        .expect("analyzed");
+
+    let types = locals(
+        analysis,
+        1,
+        &["size", "changes", "names", "items", "world_box"],
+    );
+
+    assert_eq!(
+        types,
+        [
+            "number",
+            "map<number,Line>",
+            "list<string>",
+            "list<number>",
+            "Box<number>"
+        ]
+    );
+}
+
+#[test]
+fn should_widen_a_declared_property_by_the_known_part_of_a_value() {
+    let source = "type World
+  names: list<string>
+end type
+f = function(world: World, items: list<any>, is_list)
+  value = 1
+  if is_list then value = items
+  world.names = value
+end function
+g = function(world: World)
+  names = world.names
+  return names
+end function";
+    let workspace = with_document(Dialect::Greybel, source);
+    let analysis = Analyzer::new(&workspace)
+        .analysis(&uri(PATH))
+        .expect("analyzed");
+
+    assert_eq!(locals(analysis, 1, &["names"]), ["list<string> or number"]);
+}

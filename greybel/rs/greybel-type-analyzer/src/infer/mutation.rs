@@ -184,13 +184,56 @@ impl Inference<'_> {
 
     fn widen_targets(&mut self, node: NodeId, container_type: TypeId) {
         for slot in self.target_slots(node) {
-            self.widen(slot, container_type);
+            self.widen_by_write(slot, container_type);
             self.widen_fact(slot, container_type);
             self.flow.add_mutation(&self.model, slot);
             self.add_binding_change(slot, container_type);
         }
 
         self.widen_member_fact(node, container_type);
+    }
+
+    /// Widens `slot` by the type of a value that the program writes. A declared property doesn't widen by `any`, nor
+    /// by a type of its own shape that contains `any`, such as `list<any>` for `list<string>`. Of a union, only these
+    /// variants are ignored.
+    pub(super) fn widen_by_write(&mut self, slot: SlotId, ty: TypeId) {
+        if !self.declarations.property_slots.contains(&slot) || !self.has_any(ty) {
+            self.widen(slot, ty);
+
+            return;
+        }
+
+        let current = self.model.slot_type(slot);
+        let known_variants: Vec<TypeId> = self
+            .types
+            .variants(ty)
+            .filter(|&variant| {
+                !self.has_any(variant)
+                    || (variant != TypeId::ANY && !self.has_shape_of(current, variant))
+            })
+            .collect();
+
+        if !known_variants.is_empty() {
+            let known_type = self.types.union_all(known_variants);
+
+            self.widen(slot, known_type);
+        }
+    }
+
+    fn has_any(&self, ty: TypeId) -> bool {
+        self.types.contains(ty, &|shape| match shape {
+            Type::Any => true,
+            Type::Object(map) => match self.model.map(*map).origin {
+                MapOrigin::GenericInstance(id) => self
+                    .model
+                    .generic_instance(id)
+                    .arguments
+                    .iter()
+                    .any(|&argument| self.has_any(argument)),
+                _ => false,
+            },
+            _ => false,
+        })
     }
 
     fn current_binding(&mut self, slot: SlotId) -> Option<(FunctionId, Binding)> {

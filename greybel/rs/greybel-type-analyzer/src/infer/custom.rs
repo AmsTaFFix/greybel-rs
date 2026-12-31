@@ -4,7 +4,7 @@ use super::Inference;
 use crate::annotation::{PropertyDoc, TypeDoc, TypeExpr};
 use crate::model::{
     CustomType, DeclaredFunction, DeclaredId, DeclaredParameter, DocumentIndex, GenericInstance,
-    GenericInstanceId, Key, KeyRef, MapId, MapOrigin, TypeNameKind,
+    GenericInstanceId, Key, KeyRef, MapId, MapOrigin, SlotId, TypeNameKind,
 };
 use crate::types::{FunctionRef, Type, TypeId};
 
@@ -208,6 +208,7 @@ impl Inference<'_> {
 
         let slot = self.model.insert_entry(owner, KeyRef::String(last));
 
+        self.declarations.property_slots.insert(slot);
         self.widen(slot, ty);
     }
 
@@ -256,16 +257,20 @@ impl Inference<'_> {
             })
             .collect();
         let data = self.model.map(generic);
-        let entries: Vec<(Key, TypeId)> = data
+        let entries: Vec<(Key, SlotId)> = data
             .entries
             .iter()
-            .map(|(key, &slot)| (key.clone(), self.model.slot_type(slot)))
+            .map(|(key, &slot)| (key.clone(), slot))
             .collect();
         let parent = self.model.slot_type(data.isa);
 
-        for (key, ty) in entries {
-            let ty = self.substitute(ty, &bindings);
+        for (key, generic_slot) in entries {
+            let ty = self.substitute(self.model.slot_type(generic_slot), &bindings);
             let slot = self.model.insert_entry(map, key.as_key_ref());
+
+            if self.declarations.property_slots.contains(&generic_slot) {
+                self.declarations.property_slots.insert(slot);
+            }
 
             self.widen(slot, ty);
         }

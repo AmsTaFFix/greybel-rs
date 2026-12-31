@@ -1,22 +1,23 @@
 mod group;
 mod links;
 mod location;
+mod reference_search;
 mod type_definition;
 mod unreachable;
 
 use greybel_core::{Ast, ColumnSettings, NodeId, NodeKind, Position, Range};
 use greybel_documents::{SourceFile, Uri};
-use group::SlotLink;
 pub use group::{BuiltinUse, GroupMember, MemberLink};
 pub(crate) use links::ImportFlow;
 pub use location::Location;
-use rustc_hash::FxHashSet;
+use reference_search::ReferenceSearch;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::analysis::Analysis;
 use crate::analyzer::Analyzer;
 use crate::annotation::{type_name_at, type_name_uses};
 use crate::ide::Context;
-use crate::model::{DocumentIndex, MapId, MapOrigin, Site, SlotId, TypeNameId, TypeNameKind};
+use crate::model::{DocumentIndex, MapId, Site, SlotId, TypeNameId, TypeNameKind};
 use crate::types::{Type, TypeId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +29,8 @@ pub(crate) enum LinkScope {
 #[derive(Debug, Default)]
 pub(crate) struct ReferenceSet {
     pub(crate) locations: Vec<Location>,
+    /// Uses through a computed key, as in `map[key]`: `references` lists them, `rename` doesn't edit them.
+    pub(crate) computed_keys: Vec<Location>,
     pub(crate) group: Vec<GroupMember>,
     pub(crate) builtin_uses: Vec<BuiltinUse>,
     pub(crate) sites: FxHashSet<(SourceFile, NodeId)>,
@@ -182,10 +185,11 @@ impl<'w> Analyzer<'w> {
 
     #[must_use]
     pub fn references(&self, uri: &Uri, position: Position) -> Vec<Location> {
-        Self::sort_locations(
-            self.reference_set(uri, position, ImportFlow::Value, LinkScope::Group)
-                .locations,
-        )
+        let mut set = self.reference_set(uri, position, ImportFlow::Value, LinkScope::Group);
+
+        set.locations.append(&mut set.computed_keys);
+
+        Self::sort_locations(set.locations)
     }
 
     #[must_use]
@@ -220,140 +224,29 @@ impl<'w> Analyzer<'w> {
         flow: ImportFlow,
         scope: LinkScope,
     ) -> ReferenceSet {
-        let mut set = ReferenceSet::default();
         let Some((file, _, offset)) = self.locate(uri, position) else {
-            return set;
+            return ReferenceSet::default();
         };
-        let db = self.workspace().db();
-        let mut places = vec![(file, offset)];
-        let mut analyses: Vec<&Analysis> = Vec::new();
-        let mut own_definitions: Vec<Location> = Vec::new();
-        let mut member_names: FxHashSet<&str> = FxHashSet::default();
-        let mut is_member_method = true;
-        let mut known_files: FxHashSet<SourceFile> = FxHashSet::default();
-        let mut next = 0;
 
-        while let Some(&(file, offset)) = places.get(next) {
-            next += 1;
-
-            let Some(ast) = file.parse(db).ast() else {
-                continue;
-            };
-
-            for (analysis, document) in self.analyses_of(file) {
-                if analyses
-                    .iter()
-                    .any(|&previous| std::ptr::eq(previous, analysis))
-                {
-                    continue;
-                }
-
-                let Some(slots) = self.start_slots(analysis, document, ast, offset) else {
-                    continue;
-                };
-
-                analyses.push(analysis);
-
-                let group = match scope {
-                    LinkScope::Group => {
-                        let start = Context::new(ast, analysis, document, offset)
-                            .referenced_slots()
-                            .map(|(node, _)| Site { document, node });
-
-                        self.group_slots(analysis, &slots, start)
-                    }
-                    LinkScope::Own => slots.iter().map(|&slot| (slot, SlotLink::Start)).collect(),
-                };
-
-                if analyses.len() == 1 {
-                    let references = analysis.references();
-                    let own = group
-                        .iter()
-                        .filter(|&&(_, link)| link == SlotLink::Start)
-                        .flat_map(|&(slot, _)| references.definition_sites(slot).iter().copied())
-                        .collect();
-
-                    own_definitions = self.locations(analysis, own);
-                }
-
-                set.group
-                    .extend(self.collect_group_members(analysis, &group));
-
-                if scope == LinkScope::Group {
-                    set.builtin_uses
-                        .extend(self.find_builtin_uses(analysis, &group));
-                }
-
-                let slots = group.into_iter().map(|(slot, _)| slot).collect();
-                let slots = self.link_slots(analysis, slots, flow);
-                let references = analysis.references();
-                let sites: Vec<Site> = references
-                    .find_reference_sites(&slots)
-                    .filter(|&site| !self.is_synthetic(analysis, site))
-                    .collect();
-
-                set.sites.extend(sites.iter().filter_map(|site| {
-                    Some((
-                        *analysis.documents().get(site.document as usize)?,
-                        site.node,
-                    ))
-                }));
-                set.locations.extend(self.locations(analysis, sites));
-                set.locations
-                    .extend(self.class_name_locations(analysis, &slots));
-
-                let (names, is_method) = Self::member_names(analysis, &slots);
-
-                set.possible_references
-                    .extend(self.possible_sites(analysis, &names, is_method));
-                member_names.extend(names);
-                is_member_method &= is_method;
-                known_files.extend(analysis.documents().iter().copied());
-
-                let definitions = slots
-                    .iter()
-                    .flat_map(|&slot| references.definition_sites(slot).iter().copied());
-
-                for place in definitions.filter_map(|site| self.site_location(analysis, site)) {
-                    if !places.contains(&place) {
-                        places.push(place);
-                    }
-                }
-            }
-        }
-
-        for analysis in self.unreachable_analyses(&known_files, &member_names) {
-            set.possible_references.extend(self.possible_sites(
-                analysis,
-                &member_names,
-                is_member_method,
-            ));
-        }
-
-        set.finish(&own_definitions);
-
-        set
+        ReferenceSearch::new(self, flow, scope).run(file, offset)
     }
 
     fn member_names<'a>(analysis: &'a Analysis, slots: &[SlotId]) -> (FxHashSet<&'a str>, bool) {
-        let model = analysis.model();
-        let mut names = FxHashSet::default();
-        let mut is_method = true;
-        let entries = model
-            .maps()
-            .map(|map| model.map(map))
-            .filter(|map| !matches!(map.origin, MapOrigin::Scope(_)))
-            .flat_map(|map| map.entries.iter())
-            .filter(|(_, slot)| slots.contains(slot));
+        let names = Self::entry_names(analysis, slots);
+        let is_method = names
+            .keys()
+            .all(|&slot| Self::is_function(analysis, analysis.model().slot_type(slot)));
 
-        for (key, &slot) in entries {
-            if let Some(name) = key.as_key_ref().as_str() {
-                names.insert(name);
-                is_method &= Self::is_function(analysis, model.slot_type(slot));
-            }
-        }
+        (names.into_values().collect(), is_method)
+    }
 
-        (names, is_method)
+    fn entry_names<'a>(analysis: &'a Analysis, slots: &[SlotId]) -> FxHashMap<SlotId, &'a str> {
+        analysis
+            .model()
+            .map_entries()
+            .filter(|(_, slot)| slots.contains(slot))
+            .filter_map(|(key, slot)| Some((slot, key.as_key_ref().as_str()?)))
+            .collect()
     }
 
     fn possible_sites(
@@ -549,13 +442,6 @@ impl<'w> Analyzer<'w> {
             .get(site.document as usize)
             .and_then(|file| file.parse(self.workspace().db()).ast())
             .is_some_and(|ast| ast.span(site.node).is_empty())
-    }
-
-    fn site_location(self, analysis: &Analysis, site: Site) -> Option<(SourceFile, u32)> {
-        let file = *analysis.documents().get(site.document as usize)?;
-        let ast = file.parse(self.workspace().db()).ast()?;
-
-        Some((file, ast.span(site.node).start))
     }
 
     fn locations(self, analysis: &Analysis, sites: Vec<Site>) -> Vec<Location> {

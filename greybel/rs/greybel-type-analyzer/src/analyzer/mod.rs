@@ -200,12 +200,12 @@ impl<'w> Analyzer<'w> {
     /// The analysis of `file` alone, then those of the programs it is part of. A dependent whose code runs in one of
     /// them is skipped: its own analysis would only repeat a part of that program.
     pub(crate) fn analyses_of(self, file: SourceFile) -> Vec<(&'w Analysis, DocumentIndex)> {
-        let mut covered: FxHashSet<SourceFile> = FxHashSet::default();
+        let mut program_files: FxHashSet<SourceFile> = FxHashSet::default();
         let mut analyses = Vec::new();
         let dependents = self.dependent_files(file);
 
         for candidate_root in std::iter::once(file).chain(dependents) {
-            if covered.contains(&candidate_root) {
+            if program_files.contains(&candidate_root) {
                 continue;
             }
 
@@ -216,7 +216,7 @@ impl<'w> Analyzer<'w> {
                 continue;
             };
 
-            self.collect_running_files(candidate_root, analysis, &mut covered);
+            self.collect_program_files(candidate_root, analysis, &mut program_files);
             analyses.push((analysis, document));
         }
 
@@ -239,26 +239,26 @@ impl<'w> Analyzer<'w> {
     }
 
     /// Adds the files whose code runs in the program of `root`. `analysis` also has files read only for their types.
-    fn collect_running_files(
+    fn collect_program_files(
         self,
         root: SourceFile,
         analysis: &Analysis,
-        covered: &mut FxHashSet<SourceFile>,
+        program_files: &mut FxHashSet<SourceFile>,
     ) {
         let db = self.workspace.db();
         let documents: FxHashSet<SourceFile> = analysis.documents().iter().copied().collect();
-        let mut running: FxHashSet<SourceFile> = FxHashSet::from_iter([root]);
+        let mut files: FxHashSet<SourceFile> = FxHashSet::from_iter([root]);
         let mut stack = vec![root];
 
         while let Some(file) = stack.pop() {
             for &(kind, target) in file.resolved_imports(db) {
-                if kind.runs_code() && documents.contains(&target) && running.insert(target) {
+                if kind.runs_code() && documents.contains(&target) && files.insert(target) {
                     stack.push(target);
                 }
             }
         }
 
-        covered.extend(running);
+        program_files.extend(files);
     }
 
     pub(crate) fn text_in(ast: &Ast, range: Range) -> Option<&str> {

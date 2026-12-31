@@ -7,7 +7,7 @@ use super::Inference;
 use super::call::CallSite;
 use crate::analysis::ReferenceTable;
 use crate::api::Api;
-use crate::model::{CallContext, CallContextId, FunctionId, Parameter, ScopeId};
+use crate::model::{CallContext, CallContextId, FunctionId, KeyRef, Parameter, ScopeId, Site};
 use crate::types::{FunctionRef, Type, TypeId};
 
 const MAX_CONTEXTS_PER_FUNCTION: usize = 8;
@@ -178,6 +178,24 @@ impl Visitor for BindingSearch<'_> {
     }
 }
 
+struct MemberReadSearch<'a> {
+    ast: &'a Ast,
+    parameters: &'a [Parameter],
+    reads: Vec<(NodeId, Binding)>,
+}
+
+impl Visitor for MemberReadSearch<'_> {
+    fn enter(&mut self, _id: NodeId, node: &Node) -> bool {
+        if let NodeKind::Member(member) = &node.kind
+            && let Some(binding) = Binding::from_node(self.ast, self.parameters, member.base)
+        {
+            self.reads.push((member.identifier, binding));
+        }
+
+        !matches!(node.kind, NodeKind::Function(_))
+    }
+}
+
 impl Inference<'_> {
     pub(super) fn context_call(
         &mut self,
@@ -202,7 +220,11 @@ impl Inference<'_> {
             {
                 self.add_call_context(key)
             }
-            None => return None,
+            None => {
+                self.add_member_references(&call);
+
+                return None;
+            }
         };
 
         self.bind_arguments(id, &call);
@@ -218,6 +240,58 @@ impl Inference<'_> {
             .slot_type(self.model.function(context_function).return_slot);
 
         Some((returns, Some(context_function)))
+    }
+
+    /// Adds the references of a call beyond the context limits, whose body isn't inferred for its types: the members
+    /// that the body reads on bindings (`self` or parameters) not reassigned in the body.
+    fn add_member_references(&mut self, call: &CallContext) {
+        let uses = self
+            .flow
+            .binding_use(&self.program, &self.model, call.function);
+        let data = self.model.function(call.function);
+        let site = data.site;
+        let ast = self.program.ast(site.document);
+        let NodeKind::Function(declaration) = ast.kind(site.node) else {
+            return;
+        };
+        let mut search = MemberReadSearch {
+            ast,
+            parameters: &data.parameters,
+            reads: Vec::new(),
+        };
+
+        for &statement in ast.list(declaration.body) {
+            ast.walk(statement, &mut search);
+        }
+
+        let reads: Vec<(NodeId, TypeId)> = search
+            .reads
+            .into_iter()
+            .filter(|&(_, binding)| !uses.assignments.contains(binding))
+            .filter_map(|(member, binding)| {
+                let ty = match binding {
+                    Binding::Receiver => call.receiver,
+                    Binding::Parameter(position) => call.arguments.get(position).copied()?,
+                };
+
+                Some((member, ty?))
+            })
+            .collect();
+
+        for (node, ty) in reads {
+            let Some(name) = ast.name(node) else {
+                continue;
+            };
+            let slots = self.lookup().entry_slots(ty, KeyRef::String(name));
+
+            self.references.add_reference(
+                Site {
+                    document: site.document,
+                    node,
+                },
+                &slots,
+            );
+        }
     }
 
     fn call_context_of(

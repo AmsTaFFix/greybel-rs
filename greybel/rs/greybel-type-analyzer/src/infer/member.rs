@@ -112,7 +112,7 @@ impl Inference<'_> {
                 self.model.insert_entry(map, key)
             };
 
-            self.widen(slot, value);
+            self.widen_by_write(slot, value);
         }
     }
 

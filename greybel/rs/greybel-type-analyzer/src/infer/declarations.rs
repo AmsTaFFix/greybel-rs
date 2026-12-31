@@ -4,7 +4,7 @@ use super::constant::ConstantTable;
 use super::custom::TypeDeclaration;
 use super::validation::{ClassTable, LiteralTable};
 use crate::annotation::TypeExpr;
-use crate::model::{MapId, SemanticModel, Site, TypeNameId};
+use crate::model::{MapId, SemanticModel, Site, SlotId, TypeNameId};
 use crate::types::{TypeId, TypeTable};
 
 #[derive(Default)]
@@ -14,6 +14,7 @@ pub(crate) struct DeclarationTable {
     alias_stack: Vec<TypeNameId>,
     readonly_members: FxHashSet<(MapId, Box<str>)>,
     optional_members: FxHashSet<(MapId, Box<str>)>,
+    pub property_slots: FxHashSet<SlotId>,
     pub enum_types: FxHashMap<TypeNameId, TypeId>,
     /// Statement type IDs by syntax site.
     pub statement_types: FxHashMap<Site, TypeNameId>,

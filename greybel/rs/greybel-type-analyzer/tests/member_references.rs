@@ -207,3 +207,272 @@ print menu.Menu.send(1)",
 
     assert_eq!(project.possible_references(), places([]));
 }
+
+const TOOL: &str = "Tool = {}
+Tool.|run = function()
+  return 1
+end function";
+const TOOL_REPLACEMENT: &str = "#include_once \"tool.src\"
+Tool = {}
+Tool.run = function()
+  return \"text\"
+end function
+#include_once \"part.src\"";
+
+#[test]
+fn should_find_uses_of_a_method_whose_object_a_program_replaces() {
+    let uses = [
+        ("print Tool.run", 2, 12),
+        ("print (new Tool).run", 2, 18),
+        ("tools = [Tool]\nprint tools[0].run", 3, 16),
+        ("for tool in [Tool]\n  print tool.run\nend for", 3, 14),
+        ("box = {\"tool\": Tool}\nprint box.tool.run", 3, 16),
+        (
+            "use = function(object)\n  return object.run\nend function\nuse(Tool)",
+            3,
+            17,
+        ),
+    ];
+
+    for (code, line, character) in uses {
+        let part = format!("#include_once \"tool.src\"\n{code}");
+        let project = MemberProject::load(&[
+            ("/tool.src", TOOL),
+            ("/part.src", &part),
+            ("/main.src", TOOL_REPLACEMENT),
+        ]);
+        let locations = places([("/part.src", line, character), ("/tool.src", 2, 6)]);
+
+        assert_eq!(project.references(), locations, "{code}");
+        assert_eq!(project.rename("start"), (locations, places([])), "{code}");
+    }
+}
+
+#[test]
+fn should_find_uses_through_a_value_a_program_replaces() {
+    let values = [
+        (
+            "tools = [new Tool]",
+            "tools = [{}]",
+            "print tools[0].run",
+            16,
+        ),
+        (
+            "box = {\"tool\": new Tool}",
+            "box = {\"tool\": {}}",
+            "print box[\"tool\"].run",
+            19,
+        ),
+        (
+            "box = {\"tools\": [new Tool]}",
+            "box = {\"tools\": [{}]}",
+            "print box.tools[0].run",
+            20,
+        ),
+        (
+            "create = function()\n  return new Tool\nend function",
+            "create = function()\n  return {}\nend function",
+            "print create.run",
+            14,
+        ),
+    ];
+
+    for (value, replacement, code, character) in values {
+        let tool = format!("{TOOL}\n{value}");
+        let part = format!("#include_once \"tool.src\"\n{code}");
+        let main = format!("#include_once \"tool.src\"\n{replacement}\n#include_once \"part.src\"");
+        let project = MemberProject::load(&[
+            ("/tool.src", &tool),
+            ("/part.src", &part),
+            ("/main.src", &main),
+        ]);
+        let locations = places([("/part.src", 2, character), ("/tool.src", 2, 6)]);
+
+        assert_eq!(project.references(), locations, "{code}");
+        assert_eq!(project.rename("start"), (locations, places([])), "{code}");
+    }
+}
+
+#[test]
+fn should_find_uses_in_a_function_called_with_an_object_a_program_replaces() {
+    let project = MemberProject::load(&[
+        ("/tool.src", TOOL),
+        (
+            "/use.src",
+            "use = function(object)\n  return object.run\nend function",
+        ),
+        (
+            "/part.src",
+            "#include_once \"tool.src\"\n#include_once \"use.src\"\nuse(Tool)",
+        ),
+        ("/main.src", TOOL_REPLACEMENT),
+    ]);
+
+    assert_eq!(
+        project.references(),
+        places([("/tool.src", 2, 6), ("/use.src", 2, 17)])
+    );
+}
+
+#[test]
+fn should_find_uses_in_a_function_a_program_calls_with_many_classes() {
+    let classes: Vec<String> = (0..8)
+        .map(|index| {
+            format!(
+                "Class{index} = {{}}
+Class{index}.run = function()
+  return {index}
+end function
+use(new Class{index})"
+            )
+        })
+        .collect();
+    let classes = classes.join("\n");
+    let main = format!("#include_once \"use.src\"\n{classes}\n#include_once \"part.src\"");
+    let project = MemberProject::load(&[
+        ("/tool.src", TOOL),
+        (
+            "/use.src",
+            "use = function(object)\n  return object.run\nend function",
+        ),
+        (
+            "/part.src",
+            "#include_once \"tool.src\"\n#include_once \"use.src\"\nuse(new Tool)",
+        ),
+        ("/main.src", &main),
+    ]);
+
+    let mut locations: Vec<(String, u32, u32)> = (0..8)
+        .map(|index| ("/main.src".to_owned(), 3 + 5 * index, 8))
+        .collect();
+
+    locations.extend(places([("/tool.src", 2, 6), ("/use.src", 2, 17)]));
+
+    assert_eq!(project.references(), locations);
+}
+
+#[test]
+fn should_list_but_not_rename_a_variable_used_as_a_member_key() {
+    let project = MemberProject::load(&[(
+        "/main.src",
+        "side = {}
+side.|upper = 1
+side.lower = 2
+for part in [\"upper\", \"lower\"]
+  side[part] = 3
+end for
+print side.upper",
+    )]);
+
+    assert_eq!(
+        project.references(),
+        places([
+            ("/main.src", 2, 6),
+            ("/main.src", 5, 8),
+            ("/main.src", 7, 12)
+        ])
+    );
+    assert_eq!(
+        project.rename("top"),
+        (
+            places([("/main.src", 2, 6), ("/main.src", 7, 12)]),
+            places([])
+        )
+    );
+}
+
+#[test]
+fn should_rename_a_variable_key_without_renaming_the_members() {
+    let project = MemberProject::load(&[(
+        "/main.src",
+        "side = {}
+side.upper = 1
+for |part in [\"upper\", \"lower\"]
+  side[part] = 3
+end for",
+    )]);
+    let locations = places([("/main.src", 3, 5), ("/main.src", 4, 8)]);
+
+    assert_eq!(project.references(), locations);
+    assert_eq!(project.rename("key"), (locations, places([])));
+}
+
+#[test]
+fn should_find_uses_of_a_member_of_an_object_that_a_call_creates() {
+    let project = MemberProject::load(&[
+        (
+            "/player.src",
+            "Player = {}
+Player.show = function(text)
+  self.message = text
+end function
+Player.create = function(name)
+  player = new Player
+  player.name = name
+  player.message = \"\"
+  return player
+end function",
+        ),
+        (
+            "/main.src",
+            "#include_once \"player.src\"
+print Player.create(\"neo\").|message",
+        ),
+    ]);
+
+    assert_eq!(
+        project.references(),
+        places([
+            ("/main.src", 2, 28),
+            ("/player.src", 3, 8),
+            ("/player.src", 8, 10)
+        ])
+    );
+}
+
+#[test]
+fn should_find_uses_through_a_declared_map_that_a_program_writes_unknown_values_to() {
+    let project = MemberProject::load(&[
+        (
+            "/map.src",
+            "type Line
+  front: number
+end type
+type World
+  changes: map<number, Line>
+end type
+read = function(line: Line)
+  return line.|front
+end function",
+        ),
+        (
+            "/view.src",
+            "#include type \"map.src\"
+draw = function(world: World)
+  for line in world.changes.values
+    print line.front
+  end for
+end function",
+        ),
+        (
+            "/switches.src",
+            "#include type \"map.src\"
+restore = function(world: World, switches: list<map>)
+  for switch in switches
+    world.changes[switch.index] = switch.line
+  end for
+end function",
+        ),
+        (
+            "/main.src",
+            "#include_once \"map.src\"
+#include_once \"switches.src\"
+#include_once \"view.src\"",
+        ),
+    ]);
+
+    assert_eq!(
+        project.references(),
+        places([("/map.src", 8, 15), ("/view.src", 4, 16)])
+    );
+}

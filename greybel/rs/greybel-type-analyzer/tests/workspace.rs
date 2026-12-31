@@ -1,8 +1,8 @@
 use greybel_core::Position;
-use greybel_documents::PathResolution;
+use greybel_documents::{PathResolution, Uri};
 use greybel_documents_memory_provider::MemoryProvider;
 use greybel_test_support::future::block_on;
-use greybel_type_analyzer::{Analyzer, CompletionItemKind, DiagnosticKind, Dialect};
+use greybel_type_analyzer::{Analyzer, CompletionItemKind, DiagnosticKind, Dialect, Location};
 
 use crate::support::features::completion_labels;
 use crate::support::workspace::{
@@ -491,6 +491,33 @@ fn should_find_references_without_analyzing_a_file_its_importers_cover() {
         execution_log.files("analysis"),
         sort_files(vec![MAIN, TOOL, LOG])
     );
+}
+
+#[test]
+fn should_find_references_without_analyzing_a_file_that_reads_the_member_on_an_unknown_type() {
+    let (mut workspace, executions) = Executions::create_workspace();
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "#include \"tool.src\"\n"),
+        (
+            TOOL,
+            "#include \"shared/log.src\"\nread = function(item)\n  return item.value\nend function\n",
+        ),
+        (LOG, "Box = {}\nBox.value = 1\n"),
+    ]);
+
+    load_entries(&mut workspace, &provider);
+
+    let analyzer = Analyzer::new(&workspace);
+    let locations = analyzer.references(&uri(LOG), Position::new(2, 5));
+    let possible_locations = analyzer.possible_references(&uri(LOG), Position::new(2, 5));
+    let execution_log = executions.take(&workspace);
+    let files = |locations: Vec<Location>| -> Vec<Uri> {
+        locations.into_iter().map(|location| location.uri).collect()
+    };
+
+    assert_eq!(files(locations), [uri(LOG)]);
+    assert_eq!(files(possible_locations), [uri(TOOL)]);
+    assert_eq!(execution_log.files("analysis"), sort_files(vec![MAIN, LOG]));
 }
 
 #[test]

@@ -28,6 +28,14 @@ impl SemanticModel {
             .filter(|&id| self.map(id).context.is_none())
     }
 
+    /// The entries of all maps except scopes, including the maps of a call context, which `maps` omits.
+    pub(crate) fn map_entries(&self) -> impl Iterator<Item = (&Key, SlotId)> {
+        self.maps
+            .iter()
+            .filter(|map| !matches!(map.origin, MapOrigin::Scope(_)))
+            .flat_map(|map| map.entries.iter().map(|(key, &slot)| (key, slot)))
+    }
+
     pub(crate) fn map_of(&self, origin: MapOrigin) -> Option<MapId> {
         self.map_ids.get(&(origin, None)).copied()
     }
