@@ -1,3 +1,5 @@
+use std::iter;
+
 use greybel_core::Ast;
 use greybel_documents::{DocumentError, Uri};
 use greybel_symbols::names::UNNAMED_SOURCE;
@@ -64,7 +66,7 @@ impl<'o> Transpiler<'o> {
     fn emit_standalone<E: Emitter>(&self, emitter: &mut E, ast: &Ast) -> Result<String> {
         let options = self.options;
         let multiline_string =
-            emit_multiline_string_function(emitter, std::iter::once(ast), options)?;
+            emit_multiline_string_function(emitter, iter::once(ast), iter::empty(), options)?;
         let constants = ConstantTable::from_asts([ast]);
         let mut state = EmitState::new(ast, options).with_constants(&constants);
 

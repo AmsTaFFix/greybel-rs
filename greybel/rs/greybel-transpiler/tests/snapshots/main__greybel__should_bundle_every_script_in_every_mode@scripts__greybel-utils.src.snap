@@ -171,10 +171,7 @@ print("sub-import.src")
 //debugger
 print(9)
 print("greybel-utils.src")
-print("print ""1..""
-print ""2..""
-print ""3..""
-print ""hello world""")
+print("print ""1..""¶print ""2..""¶print ""3..""¶print ""hello world""".replace("¶",char(10)))
 === uglify
 globals.I=globals
 I.Aa="||¯|| "
@@ -358,10 +355,7 @@ print("sub-import.src")
 //debugger
 print(9)
 print("greybel-utils.src")
-print("print ""1..""
-print ""2..""
-print ""3..""
-print ""hello world""")
+print("print ""1..""¶print ""2..""¶print ""3..""¶print ""hello world""".replace("¶",char(10)))
 === beautify
 MODULES = {}
 EXPORTED = {}
@@ -864,10 +858,7 @@ print 9
 print "greybel-utils.src"
 
 
-print "print ""1..""
-print ""2..""
-print ""3..""
-print ""hello world"""
+print "print ""1..""¶print ""2..""¶print ""3..""¶print ""hello world""".replace("¶", char(10))
 === beautify, dev mode, keep parentheses, 10 spaces
 MODULES = {}
 EXPORTED = {}

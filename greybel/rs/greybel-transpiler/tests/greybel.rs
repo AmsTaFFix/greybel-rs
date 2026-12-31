@@ -146,6 +146,73 @@ fn should_join_multiline_strings_when_asked() {
 }
 
 #[test]
+fn should_write_line_breaks_of_injected_files_in_the_multiline_string_style() {
+    let mut provider = MemoryProvider::new();
+
+    provider.insert(
+        "/project/main.src",
+        "a = #inject \"lines.txt\";\nb = \"x\" - #inject \"lines.txt\";",
+    );
+    provider.insert("/project/lines.txt", "say \"one\"\r\ntwo\n");
+
+    let build = |options: TranspileOptions| {
+        let outputs = Transpiler::new(&without_obfuscation(options))
+            .transpile_project(&MemoryProvider::create_uri("/project/main.src"), &provider)
+            .expect("a project build");
+
+        outputs[0].code.clone()
+    };
+    let build_in_style = |multiline_string_style| {
+        build(TranspileOptions {
+            multiline_string_style,
+            ..TranspileOptions::default()
+        })
+    };
+
+    assert_eq!(
+        build_in_style(MultilineStringStyle::Replace),
+        "a=\"say \"\"one\"\"¶two¶\".replace(\"¶\",char(10))\nb=\"x\"-\"say \"\"one\"\"¶two¶\".replace(\"¶\",char(10))"
+    );
+    assert_eq!(
+        build_in_style(MultilineStringStyle::Concatenation),
+        "__NL=char(10)\na=\"say \"\"one\"\"\"+__NL+\"two\"+__NL\nb=\"x\"-(\"say \"\"one\"\"\"+__NL+\"two\"+__NL)"
+    );
+    assert_eq!(
+        build_in_style(MultilineStringStyle::Join),
+        "__MSTR=function(lines)\nreturn lines.join(char(10))\nend function\na=__MSTR([\"say \"\"one\"\"\",\"two\",\"\"])\nb=\"x\"-__MSTR([\"say \"\"one\"\"\",\"two\",\"\"])"
+    );
+    assert_eq!(
+        build(TranspileOptions {
+            retain_multiline_strings: true,
+            ..TranspileOptions::default()
+        }),
+        "a=\"say \"\"one\"\"\r\ntwo\n\"\nb=\"x\"-\"say \"\"one\"\"\r\ntwo\n\""
+    );
+}
+
+#[test]
+fn should_omit_the_multiline_string_helper_for_injected_files_without_line_breaks() {
+    let mut provider = MemoryProvider::new();
+
+    provider.insert("/project/main.src", "a = #inject \"line.txt\";");
+    provider.insert("/project/line.txt", "one");
+
+    for multiline_string_style in [
+        MultilineStringStyle::Concatenation,
+        MultilineStringStyle::Join,
+    ] {
+        let outputs = Transpiler::new(&TranspileOptions {
+            multiline_string_style,
+            ..TranspileOptions::default()
+        })
+        .transpile_project(&MemoryProvider::create_uri("/project/main.src"), &provider)
+        .expect("a project build");
+
+        assert_eq!(outputs[0].code, "a=\"one\"");
+    }
+}
+
+#[test]
 fn should_refuse_export_outside_a_module() {
     let mut provider = MemoryProvider::new();
 

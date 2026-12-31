@@ -62,6 +62,13 @@ impl<'a, E: Emitter> Bundler<'a, E> {
         let multiline_string = emit_multiline_string_function(
             &mut self.emitter,
             graph.dependency_order(entry_module).into_iter(),
+            graph.ids().map(|id| graph.module(id)).flat_map(|module| {
+                module
+                    .ast
+                    .injects
+                    .iter()
+                    .filter_map(|&id| module.injection(id))
+            }),
             self.options,
         )?;
 

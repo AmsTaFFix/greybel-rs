@@ -6,9 +6,7 @@ use greybel_core::syntax::{
 };
 use greybel_core::{IfClauseKind, LiteralValue, NodeId, NodeKind};
 use greybel_symbols::contextual_keywords::SWITCH;
-use greybel_symbols::delimiters::{
-    ESCAPED_QUOTE, MAP_KEY_SEPARATOR, QUOTE, SLICE_SEPARATOR, STATEMENT_SEPARATOR,
-};
+use greybel_symbols::delimiters::{MAP_KEY_SEPARATOR, SLICE_SEPARATOR, STATEMENT_SEPARATOR};
 use greybel_symbols::literals::NULL;
 use greybel_symbols::{Keyword, Punct};
 
@@ -685,7 +683,11 @@ impl Emitter for BeautifyEmitter {
                 state.write_quoted_text(&text);
                 state.push(STATEMENT_SEPARATOR);
             }
-            Some(Some(content)) => state.write_quoted_text(&content.replace(QUOTE, ESCAPED_QUOTE)),
+            Some(Some(content)) => state.push_injection(
+                id,
+                content,
+                self.runtime_name(multiline_string_helper(state.options())),
+            ),
             Some(None) => state.push(NULL),
         }
 
