@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 
-import { Icon } from './icon';
+import { Icon, type IconName } from './icon';
 
 export interface SelectOption {
   readonly value: string;
@@ -16,7 +16,7 @@ export function SelectRow({
   actions,
   onSelect
 }: {
-  icon: string;
+  icon: IconName;
   label: string;
   value: string;
   options: readonly SelectOption[];

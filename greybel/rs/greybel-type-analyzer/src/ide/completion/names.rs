@@ -7,6 +7,7 @@ use rustc_hash::FxHashSet;
 use super::{CompletionItem, CompletionItemKind};
 use crate::analysis::Query;
 use crate::api::Api;
+use crate::database::Database;
 use crate::ide::{Context, TextEdit};
 use crate::lookup::Lookup;
 use crate::model::{ScopeId, SemanticModel};
@@ -81,7 +82,7 @@ impl CompletionItem {
 }
 
 impl Context<'_> {
-    pub(crate) fn completions(&self) -> Vec<CompletionItem> {
+    pub(crate) fn completions(&self, db: &Database) -> Vec<CompletionItem> {
         let start = self.source_text().name_start(self.offset as usize);
         let mut query = Query::new(self.analysis);
 
@@ -114,11 +115,15 @@ impl Context<'_> {
         let mut labels = FxHashSet::default();
         let mut items: Vec<CompletionItem> = Vec::new();
 
-        for (name, slot) in model
+        for (scope, name, slot) in model
             .visible_scopes(self.scope())
-            .flat_map(|scope: ScopeId| model.variables(scope))
+            .flat_map(|scope: ScopeId| {
+                model
+                    .variables(scope)
+                    .map(move |(name, slot)| (scope, name, slot))
+            })
         {
-            if !labels.insert(name) {
+            if self.analysis.is_synthetic_variable(db, scope, name) || !labels.insert(name) {
                 continue;
             }
 

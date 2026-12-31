@@ -488,11 +488,7 @@ impl<'w> Analyzer<'w> {
     }
 
     pub(crate) fn is_synthetic(self, analysis: &Analysis, site: Site) -> bool {
-        analysis
-            .documents()
-            .get(site.document as usize)
-            .and_then(|file| file.parse(self.workspace().db()).ast())
-            .is_some_and(|ast| ast.span(site.node).is_empty())
+        analysis.is_synthetic(self.workspace().db(), site)
     }
 
     fn locations(self, analysis: &Analysis, sites: Vec<Site>) -> Vec<Location> {

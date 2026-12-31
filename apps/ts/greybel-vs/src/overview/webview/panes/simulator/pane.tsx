@@ -1,12 +1,12 @@
 import type { WorldDescription } from '../../../../daemon/world';
-import { IconButton } from '../../../../webview/ui/icon';
+import { IconButton, type IconName } from '../../../../webview/ui/icon';
 import { ListRow } from '../../../../webview/ui/list-row';
 import { Pane } from '../../../../webview/ui/pane';
 import { DaemonRequirementRow } from '../../daemon-status';
 import type { PaneProps } from '../../panes';
 import { WorldSize } from './world-size';
 
-const WORLD_KINDS: Record<WorldDescription['kind'], { readonly label: string; readonly icon: string }> = {
+const WORLD_KINDS: Record<WorldDescription['kind'], { readonly label: string; readonly icon: IconName }> = {
   shared: { label: 'Daemon world server', icon: 'server-environment' },
   memory: { label: 'In-memory world', icon: 'circuit-board' }
 };

@@ -185,6 +185,7 @@ impl<'a> InlayHintCollector<'a> {
         let ast = self.ast;
 
         if !matches!(ast.kind(variable), NodeKind::Identifier(_))
+            || ast.span(variable).is_empty()
             || matches!(ast.kind(init), NodeKind::Literal(_) | NodeKind::Function(_))
             || ast.type_syntax.variable(variable).is_some()
         {

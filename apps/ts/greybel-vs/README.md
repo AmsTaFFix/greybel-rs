@@ -15,6 +15,8 @@ GreyScript editing, building, execution, and debugging for [Grey Hack](https://g
 - Integrated API documentation, comment-based type documentation, snippets, and sharing.
 - An Overview in the Greybel sidebar: entry, actions, jobs, profiles, Grey Hack setup, simulated world and checks.
 
+![The Overview after a profiled run, with the selected function's timings in the editor](assets/overview.png)
+
 ## Install
 
 Install from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=ayecue.greybel-vs) or [Open VSX](https://open-vsx.org/extension/ayecue/greybel-vs). Requires VS Code 1.90 or later.

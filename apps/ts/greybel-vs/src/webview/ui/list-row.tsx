@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 
-import { Icon } from './icon';
+import { Icon, type IconName } from './icon';
 
 export function ListRow({
   icon,
@@ -14,7 +14,7 @@ export function ListRow({
   onClick,
   isExpanded
 }: {
-  icon: string;
+  icon: IconName;
   iconClass?: string;
   hasSpinAnimation?: boolean;
   label: string;

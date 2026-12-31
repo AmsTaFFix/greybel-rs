@@ -8,7 +8,7 @@ use crate::support::features::{
     with_native_and_keyword, with_scoped_definitions,
 };
 use crate::support::workspace::load;
-use crate::support::{PATH, parse_markers, uri, with_document};
+use crate::support::{PATH, documents, parse_markers, uri, with_document};
 
 #[test]
 fn should_complete_members_after_a_dot() {
@@ -470,6 +470,51 @@ fn should_exclude_internal_globals_from_completion() {
         !labels.iter().any(|name| name == "__get_internal_greybel"),
         "{labels:?}"
     );
+}
+
+#[test]
+fn should_exclude_variables_the_parser_adds_from_completion() {
+    for (source, names) in [
+        ("[a, b] = [1, 2]\n", vec!["a", "b"]),
+        ("for [a, b] in [[1, 2]]\nend for\n", vec!["a", "b"]),
+        (
+            "x = 1\nswitch x + 1\ncase 1\n\ty = 1\nend switch\n",
+            vec!["x", "y"],
+        ),
+        (
+            "__data = 1\nfor item in [1]\nend for\n",
+            vec!["__data", "item", "__item_idx"],
+        ),
+    ] {
+        let workspace = with_document(Dialect::Greybel, source);
+        let line = u32::try_from(source.lines().count() + 1).unwrap();
+        let variables: Vec<String> = completions(&workspace, Position::new(line, 1))
+            .into_iter()
+            .filter(|(label, kind, _)| {
+                *kind == CompletionItemKind::Variable
+                    && (label.starts_with("__") || source.contains(label.as_str()))
+            })
+            .map(|(label, ..)| label)
+            .collect();
+
+        assert_eq!(variables, names, "{source}");
+    }
+}
+
+#[test]
+fn should_exclude_variables_the_parser_adds_to_an_included_file_from_completion() {
+    let workspace = documents::load(
+        Dialect::Greybel,
+        &[
+            ("/main.src", "#include \"lib.src\"\n"),
+            ("/lib.src", "[left, right] = [1, 2]"),
+        ],
+    );
+
+    let labels = completion_labels(&workspace, "/main.src", Position::new(2, 1));
+
+    assert!(labels.iter().any(|name| name == "left"), "{labels:?}");
+    assert!(!labels.iter().any(|name| name == "__d0"), "{labels:?}");
 }
 
 #[test]

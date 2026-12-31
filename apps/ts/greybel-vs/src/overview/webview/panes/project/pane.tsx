@@ -1,4 +1,4 @@
-import { Icon } from '../../../../webview/ui/icon';
+import { Icon, type IconName } from '../../../../webview/ui/icon';
 import { ListRow } from '../../../../webview/ui/list-row';
 import { Pane } from '../../../../webview/ui/pane';
 import type { ActionCommand, OverviewChannel, ProjectState } from '../../../messages';
@@ -10,7 +10,7 @@ import { ProfileSelect } from './profile-select';
 interface Action {
   readonly command: ActionCommand;
   readonly label: string;
-  readonly icon: string;
+  readonly icon: IconName;
 }
 
 const MAIN_ACTIONS: readonly Action[] = [
@@ -101,7 +101,7 @@ export function ProjectPane({ state: { project, actions }, channel, toggle }: Pa
         ))}
         {project === null || project.manifest === null ? null : (
           <ListRow
-            icon="debug-configure"
+            icon="rocket"
             label="Create launch configurations"
             title="Adds a launch configuration for each greybel.json entry to launch.json"
             onClick={() => channel.post({ type: 'createLaunchConfigurations' })}

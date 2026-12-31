@@ -3,13 +3,15 @@ mod references;
 
 use greybel_core::{Dialect, NodeId};
 use greybel_documents::SourceFile;
+use greybel_symbols::names::{LOOP_INDEX_PREFIX, LOOP_INDEX_SUFFIX};
 pub use query::Query;
 pub use references::ReferenceTable;
 use rustc_hash::FxHashMap;
 
 use crate::api::Api;
+use crate::database::Database;
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
-use crate::model::{DocumentIndex, Documentation, ScopeId, SemanticModel};
+use crate::model::{DocumentIndex, Documentation, ScopeId, SemanticModel, Site};
 use crate::types::{Type, TypeDisplay, TypeId, TypeNotation, TypeTable};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,6 +203,31 @@ impl Analysis {
     #[must_use]
     pub fn documentation(&self, ty: TypeId) -> Option<Documentation> {
         self.documentation_in(&self.types, ty)
+    }
+
+    pub(crate) fn is_synthetic(&self, db: &Database, site: Site) -> bool {
+        self.documents
+            .get(site.document as usize)
+            .and_then(|file| file.parse(db).ast())
+            .is_some_and(|ast| ast.span(site.node).is_empty())
+    }
+
+    /// Whether the parser added the variable, such as `__e` of a `for` loop over a pattern, or it is the loop counter
+    /// named after such a variable.
+    pub(crate) fn is_synthetic_variable(&self, db: &Database, scope: ScopeId, name: &str) -> bool {
+        let has_synthetic_definitions = |name: &str| {
+            self.model.variable(scope, name).is_some_and(|slot| {
+                let sites = self.references.definition_sites(slot);
+
+                !sites.is_empty() && sites.iter().all(|&site| self.is_synthetic(db, site))
+            })
+        };
+
+        has_synthetic_definitions(name)
+            || name
+                .strip_prefix(LOOP_INDEX_PREFIX)
+                .and_then(|name| name.strip_suffix(LOOP_INDEX_SUFFIX))
+                .is_some_and(has_synthetic_definitions)
     }
 
     pub(crate) fn notation_in<'a>(&'a self, types: &'a TypeTable) -> TypeNotation<'a> {

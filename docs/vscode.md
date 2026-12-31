@@ -57,6 +57,8 @@ The Greybel sidebar's **Overview** contains:
 
 Simulator and Health start collapsed. Health expands when it finds a problem, and pane expansion persists.
 
+![The Overview after a profiled run, with the selected function's timings in the editor](../apps/ts/greybel-vs/assets/overview.png)
+
 With native programs, a status row shows daemon startup, its running port, or a failure with **Retry**. The window connects to the daemon on activation and reconnects after a crash, stop, or replacement. Features needing the daemon show **Needs the daemon** while disconnected.
 
 ### Health
@@ -192,7 +194,7 @@ Transform commands use the active editor text without bundling dependencies. **T
 
 Enable `greybel.transpiler.watch` to rebuild when project sources change. Output files do not trigger another build.
 
-![Greybel build output](../apps/ts/greybel-vs/assets/build.png)
+![The build folder after a build, with the program and its installers](../apps/ts/greybel-vs/assets/build.png)
 
 ### Dependencies
 
@@ -258,7 +260,7 @@ Set breakpoints on executable, non-empty lines, or create `launch.json`:
 
 **Create launch configurations** in Overview's **Project** pane, the command of the same name, and **Run and Debug**'s **create a launch.json file** generate such a configuration for each `greybel.json` entry, and one for each entry and profile, such as `Greybel: src/main.src (wad)` with `"manifestProfile": "wad"`. The command adds only names that `launch.json` lacks, so it preserves existing configurations. `manifestProfile` selects the run's `greybel.json` profile in place of `greybel.profile`; without it, runs use `greybel.profile`.
 
-![A GreyScript breakpoint](../apps/ts/greybel-vs/assets/breakpoint.png)
+![A run paused at a breakpoint, with its local variables and call stack](../apps/ts/greybel-vs/assets/breakpoint.png)
 
 ### History and rerun
 
@@ -278,7 +280,7 @@ The terminal sends presses and repeats without key-up events. `greybel.interpret
 
 Open **Greybel: Preview output** before a run for TextMesh Pro rendering. Each run also stores its final screen after the last clear, capped at 2,000 entries, for later **Open output**.
 
-![TextMesh Pro output preview](../apps/ts/greybel-vs/assets/preview.gif)
+![The Doom example in the output preview](../apps/ts/greybel-vs/assets/preview.gif)
 
 ### Script windows
 
@@ -337,7 +339,7 @@ An unknown code produces `invalid-annotation`. Quick fixes can add these comment
 
 **Greybel: API reference** opens searchable documentation beside the editor. Examples can be inserted into the active document.
 
-![GreyScript API reference](../apps/ts/greybel-vs/assets/api-browser.png)
+![A search in the GreyScript API reference](../apps/ts/greybel-vs/assets/api-browser.png)
 
 ### Snippets, sharing, and errors
 

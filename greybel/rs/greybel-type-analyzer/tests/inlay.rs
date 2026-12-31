@@ -120,6 +120,25 @@ fn should_leave_out_the_type_of_variables_with_a_written_type() {
 }
 
 #[test]
+fn should_show_only_the_types_of_written_names_in_a_destructuring_assignment() {
+    for (source, columns) in [
+        ("[name, value] = \"a=b\".split(\"=\")", vec![6, 13]),
+        (
+            "{name, value as other} = {\"name\": [1].len, \"value\": [2].len}",
+            vec![6, 22],
+        ),
+        ("[[name, value], count] = [[1, 2], 3]", vec![7, 14, 22]),
+    ] {
+        let hint_columns: Vec<u32> = hints(source, enable_only(HintOption::VariableTypes))
+            .into_iter()
+            .map(|(_, column, ..)| column)
+            .collect();
+
+        assert_eq!(hint_columns, columns, "{source}");
+    }
+}
+
+#[test]
 fn should_name_parameters_of_functions_its_entry_defines() {
     let workspace = load(
         Dialect::Greybel,

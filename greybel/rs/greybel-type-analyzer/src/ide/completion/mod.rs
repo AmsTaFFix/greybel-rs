@@ -47,7 +47,7 @@ impl Analyzer<'_> {
         let mut items: Vec<CompletionItem> = Vec::new();
 
         for (_, context) in self.ide_contexts(uri, position) {
-            for item in context.completions() {
+            for item in context.completions(self.workspace().db()) {
                 if !items.iter().any(|other| other.label == item.label) {
                     items.push(item);
                 }

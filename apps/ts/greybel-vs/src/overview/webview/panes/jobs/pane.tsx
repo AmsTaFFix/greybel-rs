@@ -2,7 +2,7 @@ import { Fragment } from 'preact';
 import { useState } from 'preact/hooks';
 
 import type { JobKind, JobOutcome, JobRecord } from '../../../../jobs/job';
-import { IconButton } from '../../../../webview/ui/icon';
+import { IconButton, type IconName } from '../../../../webview/ui/icon';
 import { ListRow } from '../../../../webview/ui/list-row';
 import { Pane } from '../../../../webview/ui/pane';
 import type { OverviewChannel } from '../../../messages';
@@ -16,7 +16,7 @@ const RERUN_LABELS: Record<JobKind, string> = {
   debug: 'Debug again'
 };
 
-const OUTCOMES: Record<JobOutcome, { readonly icon: string; readonly text: string; readonly className: string }> = {
+const OUTCOMES: Record<JobOutcome, { readonly icon: IconName; readonly text: string; readonly className: string }> = {
   success: { icon: 'pass', text: 'Done', className: 'success' },
   failure: { icon: 'error', text: 'Failed', className: 'failure' },
   cancellation: { icon: 'circle-slash', text: 'Stopped', className: 'muted' },

@@ -25,34 +25,32 @@
   font: inherit;
 }
 
+.profile-content {
+  overflow-x: auto;
+}
+
 .profile-table {
   border-collapse: collapse;
   width: 100%;
-  table-layout: fixed;
   font-variant-numeric: tabular-nums;
-}
-
-.profile-table .profile-count {
-  width: 3.5em;
-}
-
-.profile-table .profile-time {
-  width: 4.75em;
 }
 
 .profile-table th,
 .profile-table td {
-  overflow: hidden;
-  padding: 2px 0 2px 4px;
+  padding: 2px 0 2px 8px;
   text-align: right;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .profile-table th:first-child,
 .profile-table td:first-child {
+  overflow: hidden;
+  width: 100%;
+  min-width: 6em;
+  max-width: 0;
   padding-left: 0;
   text-align: left;
+  text-overflow: ellipsis;
 }
 
 .profile-table th {

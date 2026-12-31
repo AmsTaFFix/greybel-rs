@@ -5,14 +5,6 @@ import type { JobFunctionProfile } from '../../../../jobs/job';
 import { Pane } from '../../../../webview/ui/pane';
 import type { PaneProps } from '../../panes';
 
-const COLUMN_CLASSES: Readonly<Record<string, string>> = {
-  name: 'profile-name',
-  calls: 'profile-count',
-  selfMicroseconds: 'profile-time',
-  totalMicroseconds: 'profile-time',
-  waitMicroseconds: 'profile-time'
-};
-
 export function ProfilerPane({ state: { jobs }, channel, toggle, profiler }: PaneProps) {
   const [table, setTable] = useState(() => new ProfileTable<JobFunctionProfile>());
   const profiles = jobs.filter((job) => job.profile !== undefined);
@@ -42,11 +34,6 @@ export function ProfilerPane({ state: { jobs }, channel, toggle, profiler }: Pan
             <span>{new Date(job.start).toLocaleTimeString()}</span>
           </div>
           <table class="profile-table">
-            <colgroup>
-              {columns.map((column) => (
-                <col key={column.id} class={COLUMN_CLASSES[column.id]} />
-              ))}
-            </colgroup>
             <thead>
               <tr>
                 {columns.map((column) => (

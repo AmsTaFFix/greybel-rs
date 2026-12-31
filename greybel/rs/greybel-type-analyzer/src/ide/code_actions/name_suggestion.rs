@@ -3,6 +3,7 @@ use greybel_symbols::Keyword;
 use super::{CodeAction, FixContext, QuickFix};
 use crate::analysis::Query;
 use crate::analyzer::Analyzer;
+use crate::database::Database;
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::ide::{Context, NameComparison, TextEdit};
 use crate::model::ScopeId;
@@ -53,8 +54,10 @@ impl QuickFix for NameSuggestion {
             &[]
         };
 
+        let db = context.analyzer.workspace().db();
+
         for (_, ide_context) in &contexts {
-            replacements.extend(ide_context.closest_completions(name, keywords));
+            replacements.extend(ide_context.closest_completions(db, name, keywords));
         }
 
         let mut unique: Vec<String> = Vec::new();
@@ -84,8 +87,8 @@ impl QuickFix for NameSuggestion {
 }
 
 impl Context<'_> {
-    fn closest_completions(&self, name: &str, extra: &[&str]) -> Vec<String> {
-        let items = self.completions();
+    fn closest_completions(&self, db: &Database, name: &str, extra: &[&str]) -> Vec<String> {
+        let items = self.completions(db);
         let candidates = items
             .iter()
             .map(|item| item.label.as_str())

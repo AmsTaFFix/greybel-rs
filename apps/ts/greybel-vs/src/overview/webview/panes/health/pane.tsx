@@ -1,6 +1,6 @@
 import { Fragment } from 'preact';
 
-import { IconButton } from '../../../../webview/ui/icon';
+import { IconButton, type IconName } from '../../../../webview/ui/icon';
 import { ListRow } from '../../../../webview/ui/list-row';
 import { Pane } from '../../../../webview/ui/pane';
 import type { DoctorCheck, DoctorState, OverviewChannel } from '../../../messages';
@@ -9,7 +9,7 @@ import type { PaneProps } from '../../panes';
 import { groupChecks } from './check-group';
 import { createCheckTooltip } from './check-tooltip';
 
-const STATES: Readonly<Record<string, { readonly icon: string; readonly iconClass: string }>> = {
+const STATES: Readonly<Record<string, { readonly icon: IconName; readonly iconClass: string }>> = {
   ok: { icon: 'pass-filled', iconClass: 'success' },
   warning: { icon: 'warning', iconClass: 'warning' },
   problem: { icon: 'error', iconClass: 'failure' },
