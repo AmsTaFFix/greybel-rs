@@ -1,110 +1,123 @@
 mod types;
 
-use greybel_core::{Ast, ColumnSettings, NodeId, NodeKind, Position, Range, Span, UnaryOp};
-use greybel_documents::Uri;
+use greybel_core::{Ast, NodeId, NodeKind, Position, Range, Span, UnaryOp};
+use greybel_documents::{SourceFile, Uri};
+use rustc_hash::{FxHashMap, FxHashSet};
 pub use types::{CallHierarchyCall, CallHierarchyItem};
 
 use crate::analysis::Analysis;
 use crate::analyzer::Analyzer;
+use crate::ide::SymbolKind;
 use crate::ide::navigation::{ImportFlow, LinkScope};
-use crate::ide::{Context, SymbolKind};
+use crate::member_access::MemberAccess;
 use crate::model::{DocumentIndex, Site};
 use crate::types::FunctionRef;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Caller {
-    document: DocumentIndex,
+    file: SourceFile,
     function: Option<NodeId>,
 }
 
 impl<'w> Analyzer<'w> {
     #[must_use]
     pub fn prepare_call_hierarchy(&self, uri: &Uri, position: Position) -> Vec<CallHierarchyItem> {
-        let mut items: Vec<CallHierarchyItem> = Vec::new();
+        self.functions_at(uri, position)
+            .into_iter()
+            .filter_map(|(file, function)| self.build_item(Caller::from_function(file, function)))
+            .collect()
+    }
 
-        for (analysis, site) in self.functions_at(uri, position) {
-            if let Some(item) = self.build_item(analysis, Caller::from_site(site))
-                && !items.contains(&item)
-            {
-                items.push(item);
+    /// The references to the functions at `position` that call them or hand them on, by the function around each.
+    #[must_use]
+    pub fn incoming_calls(&self, uri: &Uri, position: Position) -> Vec<CallHierarchyCall> {
+        let db = self.workspace().db();
+        let mut sites: FxHashSet<(SourceFile, NodeId)> = FxHashSet::default();
+
+        for (file, function) in self.functions_at(uri, position) {
+            let Some(ast) = self.file_ast(file) else {
+                continue;
+            };
+            let Some(variable) = Self::assigned_variable(ast, function) else {
+                continue;
+            };
+            let name = Self::name_span(ast, variable);
+            // The generated `create` of a class has no name in the code to start from, only the use at `position`.
+            let (uri, position) = if name.is_empty() {
+                (uri, position)
+            } else {
+                (file.uri(db), Self::range(ast, name).start)
+            };
+
+            sites.extend(
+                self.reference_set(uri, position, ImportFlow::Value, LinkScope::Own)
+                    .sites,
+            );
+        }
+
+        let mut file_sites: FxHashMap<SourceFile, Vec<NodeId>> = FxHashMap::default();
+
+        for (file, node) in sites {
+            file_sites.entry(file).or_default().push(node);
+        }
+
+        let mut files: Vec<(SourceFile, Vec<NodeId>)> = file_sites.into_iter().collect();
+
+        files.sort_by(|(a, _), (b, _)| a.uri(db).cmp(b.uri(db)));
+
+        let mut calls: Vec<(Caller, Vec<Range>)> = Vec::new();
+
+        for (file, nodes) in files {
+            let Some(ast) = self.file_ast(file) else {
+                continue;
+            };
+            let other_uses = Self::collect_other_uses(ast);
+            let mut spans: Vec<(Span, NodeId)> = nodes
+                .into_iter()
+                .filter(|node| !other_uses.contains(node))
+                .map(|node| (MemberAccess::name_span(ast, node), node))
+                .filter(|(span, _)| !span.is_empty())
+                .collect();
+
+            spans.sort_by_key(|(span, _)| (span.start, span.end));
+            spans.dedup_by_key(|(span, _)| *span);
+
+            for (span, node) in spans {
+                let caller = Caller {
+                    file,
+                    function: Self::outer_function(ast, node),
+                };
+
+                Self::add_call(&mut calls, caller, Self::range(ast, span));
             }
         }
 
-        items
-    }
-
-    #[must_use]
-    pub fn incoming_calls(&self, uri: &Uri, position: Position) -> Vec<CallHierarchyCall> {
-        let calls = self
-            .functions_at(uri, position)
-            .into_iter()
-            .map(|(analysis, function)| self.incoming_calls_in(analysis, function, uri, position));
-
-        Self::merge_program_calls(calls)
+        self.build_calls(calls)
     }
 
     #[must_use]
     pub fn outgoing_calls(&self, uri: &Uri, position: Position) -> Vec<CallHierarchyCall> {
+        let Some((file, ast, offset)) = self.locate(uri, position) else {
+            return Vec::new();
+        };
         let calls = self
-            .functions_at(uri, position)
+            .type_analyses(file)
             .into_iter()
-            .map(|(analysis, function)| self.outgoing_calls_in(analysis, function));
+            .flat_map(|(_, analysis, document)| {
+                Self::functions_in(ast, analysis, document, offset)
+                    .into_iter()
+                    .map(move |function| self.outgoing_calls_in(analysis, function))
+            });
 
         Self::merge_program_calls(calls)
     }
 
-    fn incoming_calls_in(
-        self,
-        analysis: &Analysis,
-        function: Site,
-        uri: &Uri,
-        position: Position,
-    ) -> Vec<CallHierarchyCall> {
-        let Some(variable) = self.assigned_variable(analysis, function) else {
-            return Vec::new();
-        };
-        let references = analysis.references();
-        let mut slots = references.slots(variable).to_vec();
-
-        if let Some(ast) = self.document_ast(analysis, variable.document) {
-            Context::add_export_member_slots(ast, analysis, variable, &mut slots);
-        }
-
-        if slots.is_empty() {
-            return self.member_incoming_calls(analysis, uri, position);
-        }
-
-        let mut calls: Vec<(Caller, Vec<Range>)> = Vec::new();
-
-        for site in references.find_reference_sites(&slots) {
-            if slots
-                .iter()
-                .any(|&slot| references.definition_sites(slot).contains(&site))
-            {
-                continue;
-            }
-
-            let Some(ast) = self.document_ast(analysis, site.document) else {
-                continue;
-            };
-
-            if ast.span(site.node).is_empty() || Self::is_address(ast, site.node) {
-                continue;
-            }
-
-            let caller = Caller {
-                document: site.document,
-                function: Self::outer_function(ast, site.node),
-            };
-
-            Self::add_call(&mut calls, caller, Self::range(ast, ast.span(site.node)));
-        }
-
-        self.build_calls(analysis, calls)
-    }
-
     fn outgoing_calls_in(self, analysis: &Analysis, function: Site) -> Vec<CallHierarchyCall> {
-        let Some(ast) = self.document_ast(analysis, function.document) else {
+        let Some(ast) = analysis
+            .documents()
+            .get(function.document as usize)
+            .and_then(|&file| self.file_ast(file))
+        else {
             return Vec::new();
         };
         let NodeKind::Function(body) = ast.kind(function.node) else {
@@ -135,69 +148,92 @@ impl<'w> Analyzer<'w> {
             }
 
             for callee in Self::callees(analysis, ast, site) {
+                let Some(&file) = analysis.documents().get(callee.document as usize) else {
+                    continue;
+                };
+
                 Self::add_call(
                     &mut calls,
-                    Caller::from_site(callee),
+                    Caller::from_function(file, callee.node),
                     Self::range(ast, ast.span(node)),
                 );
             }
         }
 
-        self.build_calls(analysis, calls)
+        self.build_calls(calls)
     }
 
-    fn member_incoming_calls(
-        self,
-        analysis: &Analysis,
-        uri: &Uri,
-        position: Position,
-    ) -> Vec<CallHierarchyCall> {
-        let db = self.workspace().db();
-        let definitions = self.definition(uri, position);
-        let mut calls: Vec<(Caller, Vec<Range>)> = Vec::new();
-        let references = self
-            .reference_set(uri, position, ImportFlow::Value, LinkScope::Own)
-            .locations;
+    /// Nodes that name a member or a variable without calling its function: what an assignment, an import or a
+    /// `module.exports` entry names, the key of a map entry or of a `hasIndex`, and a bare `@name`.
+    fn collect_other_uses(ast: &Ast) -> FxHashSet<NodeId> {
+        let mut uses = FxHashSet::default();
 
-        for location in Self::sort_locations(references) {
-            if definitions.contains(&location) {
-                continue;
+        for (id, node) in ast.nodes().iter() {
+            match &node.kind {
+                NodeKind::Assignment(assignment) => {
+                    uses.insert(assignment.variable);
+                    uses.insert(Self::name_node(ast, assignment.variable));
+
+                    if Self::is_module_exports(ast, assignment.variable) {
+                        uses.extend(Self::exported_names(ast, assignment.init));
+                    }
+                }
+                NodeKind::Import(_) => uses.extend(ast.descendants(id)),
+                NodeKind::MapEntry(entry)
+                    if matches!(ast.kind(entry.key), NodeKind::Literal(_)) =>
+                {
+                    uses.insert(entry.key);
+                }
+                NodeKind::Call(_) => uses.extend(MemberAccess::from_node(ast, id).map(|it| it.key)),
+                NodeKind::Unary(unary) if unary.operator == UnaryOp::AddressOf => {
+                    uses.insert(unary.argument);
+                }
+                _ => {}
             }
-
-            let Some(document) = analysis
-                .documents()
-                .iter()
-                .position(|file| *file.uri(db) == location.uri)
-                .and_then(|index| DocumentIndex::try_from(index).ok())
-            else {
-                continue;
-            };
-            let Some(ast) = self.document_ast(analysis, document) else {
-                continue;
-            };
-            let Some(offset) = ast
-                .lines()
-                .offset(location.range.start, ColumnSettings::default())
-            else {
-                continue;
-            };
-            let Some(&node) = ast.path_at(offset).last() else {
-                continue;
-            };
-
-            if Self::is_address(ast, node) {
-                continue;
-            }
-
-            let caller = Caller {
-                document,
-                function: Self::outer_function(ast, node),
-            };
-
-            Self::add_call(&mut calls, caller, location.range);
         }
 
-        self.build_calls(analysis, calls)
+        uses
+    }
+
+    fn is_module_exports(ast: &Ast, variable: NodeId) -> bool {
+        matches!(
+            ast.kind(variable),
+            NodeKind::Member(member)
+                if ast.name(member.base) == Some("module")
+                    && ast.name(member.identifier) == Some("exports")
+        )
+    }
+
+    /// The names `f` and `A.f` that the entries `"key": @f` and `"key": @A.f` of the map at `node` export.
+    fn exported_names(ast: &Ast, node: NodeId) -> Vec<NodeId> {
+        let NodeKind::Map(map) = ast.kind(node) else {
+            return Vec::new();
+        };
+
+        ast.list(map.fields)
+            .iter()
+            .filter_map(|&field| {
+                let NodeKind::MapEntry(entry) = ast.kind(field) else {
+                    return None;
+                };
+
+                match ast.kind(entry.value) {
+                    NodeKind::Unary(unary) if unary.operator == UnaryOp::AddressOf => {
+                        Some(Self::name_node(ast, unary.argument))
+                    }
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    /// The node that names what `variable` assigns: `f` in `A.f` and `"f"` in `A["f"]`.
+    fn name_node(ast: &Ast, variable: NodeId) -> NodeId {
+        MemberAccess::from_node(ast, variable).map_or(variable, |access| access.key)
+    }
+
+    fn name_span(ast: &Ast, variable: NodeId) -> Span {
+        MemberAccess::name_span(ast, Self::name_node(ast, variable))
     }
 
     fn merge_program_calls(
@@ -222,19 +258,49 @@ impl<'w> Analyzer<'w> {
         calls
     }
 
-    fn functions_at(self, uri: &Uri, position: Position) -> Vec<(&'w Analysis, Site)> {
+    /// The function that is defined at `position`, or those that a use there can call.
+    fn functions_at(self, uri: &Uri, position: Position) -> Vec<(SourceFile, NodeId)> {
         let Some((file, ast, offset)) = self.locate(uri, position) else {
             return Vec::new();
         };
 
-        self.entry_analyses(file)
+        if let Some(function) = Self::defined_function(ast, offset) {
+            return vec![(file, function)];
+        }
+
+        let mut functions = Vec::new();
+
+        for (_, analysis, document) in self.type_analyses(file) {
+            for function in Self::functions_in(ast, analysis, document, offset) {
+                let Some(&file) = analysis.documents().get(function.document as usize) else {
+                    continue;
+                };
+
+                if !functions.contains(&(file, function.node)) {
+                    functions.push((file, function.node));
+                }
+            }
+        }
+
+        functions
+    }
+
+    fn defined_function(ast: &Ast, offset: u32) -> Option<NodeId> {
+        ast.path_at(offset)
             .into_iter()
-            .flat_map(|(_, analysis, document)| {
-                Self::functions_in(ast, analysis, document, offset)
-                    .into_iter()
-                    .map(move |function| (analysis, function))
+            .rev()
+            .find_map(|node| match ast.kind(node) {
+                NodeKind::Assignment(assignment) => {
+                    let variable = ast.span(assignment.variable);
+
+                    (variable.start <= offset
+                        && offset <= variable.end
+                        && matches!(ast.kind(assignment.init), NodeKind::Function(_)))
+                    .then_some(assignment.init)
+                }
+                NodeKind::Function(_) if ast.span(node).start == offset => Some(node),
+                _ => None,
             })
-            .collect()
     }
 
     fn functions_in(
@@ -243,21 +309,11 @@ impl<'w> Analyzer<'w> {
         document: DocumentIndex,
         offset: u32,
     ) -> Vec<Site> {
+        if let Some(node) = Self::defined_function(ast, offset) {
+            return vec![Site { document, node }];
+        }
+
         for node in ast.path_at(offset).into_iter().rev() {
-            if let NodeKind::Assignment(assignment) = ast.kind(node) {
-                let variable = ast.span(assignment.variable);
-
-                if variable.start <= offset
-                    && offset <= variable.end
-                    && matches!(ast.kind(assignment.init), NodeKind::Function(_))
-                {
-                    return vec![Site {
-                        document,
-                        node: assignment.init,
-                    }];
-                }
-            }
-
             let callees = Self::callees(analysis, ast, Site { document, node });
 
             if !callees.is_empty() {
@@ -295,28 +351,20 @@ impl<'w> Analyzer<'w> {
         callees
     }
 
-    fn assigned_variable(self, analysis: &Analysis, function: Site) -> Option<Site> {
-        let ast = self.document_ast(analysis, function.document)?;
-        let start = ast.span(function.node).start;
-
-        ast.path_at(start)
+    fn assigned_variable(ast: &Ast, function: NodeId) -> Option<NodeId> {
+        ast.path_at(ast.span(function).start)
             .into_iter()
             .find_map(|node| match ast.kind(node) {
-                NodeKind::Assignment(assignment) if assignment.init == function.node => {
-                    Some(Site {
-                        document: function.document,
-                        node: assignment.variable,
-                    })
+                NodeKind::Assignment(assignment) if assignment.init == function => {
+                    Some(assignment.variable)
                 }
                 _ => None,
             })
     }
 
-    fn build_item(self, analysis: &Analysis, caller: Caller) -> Option<CallHierarchyItem> {
-        let file = *analysis.documents().get(caller.document as usize)?;
-        let db = self.workspace().db();
-        let ast = file.parse(db).ast()?;
-        let uri = file.uri(db).clone();
+    fn build_item(self, caller: Caller) -> Option<CallHierarchyItem> {
+        let ast = self.file_ast(caller.file)?;
+        let uri = caller.file.uri(self.workspace().db()).clone();
 
         let Some(function) = caller.function else {
             let end = u32::try_from(ast.source().len()).ok()?;
@@ -324,47 +372,34 @@ impl<'w> Analyzer<'w> {
             return Some(CallHierarchyItem {
                 name: uri.label(),
                 kind: SymbolKind::File,
-                range: ast
-                    .lines()
-                    .range(Span::new(0, end), ColumnSettings::default()),
-                selection_range: ast.lines().range(Span::empty(0), ColumnSettings::default()),
+                range: Self::range(ast, Span::new(0, end)),
+                selection_range: Self::range(ast, Span::empty(0)),
                 uri,
             });
         };
-        let variable = self.assigned_variable(
-            analysis,
-            Site {
-                document: caller.document,
-                node: function,
-            },
-        );
-        let (name, selection) = match variable {
+        let (name, selection) = match Self::assigned_variable(ast, function) {
             Some(variable) => (
-                ast.slice(ast.span(variable.node)).to_owned(),
-                Self::range(ast, ast.span(variable.node)),
+                ast.slice(ast.span(variable)).to_owned(),
+                Self::name_span(ast, variable),
             ),
-            None => ("function".to_owned(), Self::range(ast, ast.span(function))),
+            None => ("function".to_owned(), ast.span(function)),
         };
 
         Some(CallHierarchyItem {
             name,
             kind: SymbolKind::Function,
             range: Self::range(ast, ast.span(function)),
-            selection_range: selection,
+            selection_range: Self::range(ast, selection),
             uri,
         })
     }
 
-    fn build_calls(
-        self,
-        analysis: &Analysis,
-        calls: Vec<(Caller, Vec<Range>)>,
-    ) -> Vec<CallHierarchyCall> {
+    fn build_calls(self, calls: Vec<(Caller, Vec<Range>)>) -> Vec<CallHierarchyCall> {
         calls
             .into_iter()
             .filter_map(|(caller, ranges)| {
                 Some(CallHierarchyCall {
-                    item: self.build_item(analysis, caller)?,
+                    item: self.build_item(caller)?,
                     ranges,
                 })
             })
@@ -378,13 +413,8 @@ impl<'w> Analyzer<'w> {
         }
     }
 
-    fn document_ast(self, analysis: &Analysis, document: DocumentIndex) -> Option<&'w Ast> {
-        analysis
-            .documents()
-            .get(document as usize)?
-            .parse(self.workspace().db())
-            .ast()
-            .map(|ast| &**ast)
+    fn file_ast(self, file: SourceFile) -> Option<&'w Ast> {
+        file.parse(self.workspace().db()).ast().map(|ast| &**ast)
     }
 
     fn collect_outside_functions(ast: &Ast, root: NodeId, nodes: &mut Vec<NodeId>) {
@@ -422,10 +452,10 @@ impl<'w> Analyzer<'w> {
 }
 
 impl Caller {
-    const fn from_site(site: Site) -> Self {
+    const fn from_function(file: SourceFile, function: NodeId) -> Self {
         Self {
-            document: site.document,
-            function: Some(site.node),
+            file,
+            function: Some(function),
         }
     }
 }

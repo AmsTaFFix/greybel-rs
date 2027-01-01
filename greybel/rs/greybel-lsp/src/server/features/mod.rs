@@ -106,15 +106,6 @@ impl<'a> AnalyzedDocument<'a> {
         Ok(Some(document))
     }
 
-    fn resolve_with_position(
-        server: &'a Server,
-        params: &lsp::TextDocumentPositionParams,
-    ) -> Result<Option<(Self, Position)>> {
-        let document = Self::resolve_with_analysis(server, &params.text_document.uri)?;
-
-        Ok(document.map(|document| (document, Position::from_lsp(params.position))))
-    }
-
     /// Like `resolve_with_type_analysis`, but with the request's position.
     fn resolve_with_type_position(
         server: &'a Server,

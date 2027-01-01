@@ -153,54 +153,6 @@ impl<'a> Context<'a> {
             })
     }
 
-    pub(crate) fn add_export_member_slots(
-        ast: &Ast,
-        analysis: &Analysis,
-        variable: Site,
-        slots: &mut Vec<SlotId>,
-    ) {
-        let member = ast.body().iter().find_map(|&statement| {
-            let (name, statements) = match ast.kind(statement) {
-                NodeKind::Export(export) => {
-                    let NodeKind::Assignment(assignment) = ast.kind(export.assignment) else {
-                        return None;
-                    };
-
-                    (assignment.variable, export.statements)
-                }
-                NodeKind::Class(class) if class.has_export => (class.name, class.statements),
-                _ => return None,
-            };
-
-            if name != variable.node {
-                return None;
-            }
-
-            let &exports_assignment = ast.list(statements).last()?;
-            let NodeKind::Assignment(exports_assignment) = ast.kind(exports_assignment) else {
-                return None;
-            };
-            let NodeKind::Member(member) = ast.kind(exports_assignment.variable) else {
-                return None;
-            };
-
-            Some([exports_assignment.variable, member.identifier])
-        });
-        let references = analysis.references();
-        let entries = Self::find_export_map_entries(ast, analysis, variable.document, slots);
-
-        for node in member.into_iter().flatten().chain(entries) {
-            for &slot in references.slots(Site {
-                document: variable.document,
-                node,
-            }) {
-                if !slots.contains(&slot) {
-                    slots.push(slot);
-                }
-            }
-        }
-    }
-
     pub(crate) fn find_export_map_entries(
         ast: &Ast,
         analysis: &Analysis,

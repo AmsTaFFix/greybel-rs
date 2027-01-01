@@ -280,6 +280,24 @@ fn should_help_with_the_signature_of_another_files_function() {
 }
 
 #[test]
+fn should_list_outgoing_calls_from_one_of_its_two_programs() {
+    let (mut workspace, executions) = Executions::create_workspace();
+
+    load_entries(&mut workspace, &build_project());
+
+    let calls = Analyzer::new(&workspace)
+        .outgoing_calls(&uri(UTIL), find_position(UTIL_SOURCE, "describe", 0));
+    let execution_log = executions.take(&workspace);
+
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(
+        execution_log.files("analysis"),
+        [UTIL, MAIN],
+        "outgoing calls from the declaration read its own file and one of its two programs, not both"
+    );
+}
+
+#[test]
 fn should_help_with_the_signature_of_a_call_from_one_of_its_two_programs() {
     let (mut workspace, executions) = Executions::create_workspace();
 

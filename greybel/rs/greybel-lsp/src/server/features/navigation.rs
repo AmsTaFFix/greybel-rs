@@ -247,8 +247,10 @@ impl Server {
         &mut self,
         params: lsp::CallHierarchyPrepareParams,
     ) -> Result<Option<Vec<lsp::CallHierarchyItem>>> {
-        let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+        let Some((document, position)) = AnalyzedDocument::resolve_with_type_position(
+            self,
+            &params.text_document_position_params,
+        )?
         else {
             return Ok(None);
         };
@@ -262,15 +264,30 @@ impl Server {
         Ok((!items.is_empty()).then_some(items))
     }
 
+    /// The code outside functions appears as a caller with its file's item, whose position names no function.
+    fn is_file_item(item: &lsp::CallHierarchyItem) -> bool {
+        item.kind == lsp::SymbolKind::File
+    }
+
     pub(in crate::server) fn incoming_calls(
         &mut self,
         params: lsp::CallHierarchyIncomingCallsParams,
     ) -> Result<Option<Vec<lsp::CallHierarchyIncomingCall>>> {
         let item = params.item;
-        let Some(document) = AnalyzedDocument::resolve_with_analysis(self, &item.uri)? else {
+
+        if Self::is_file_item(&item) {
+            return Ok(Some(Vec::new()));
+        }
+
+        let position_params = lsp::TextDocumentPositionParams::new(
+            lsp::TextDocumentIdentifier::new(item.uri),
+            item.selection_range.start,
+        );
+        let Some((document, position)) =
+            AnalyzedDocument::resolve_with_search(self, &position_params)?
+        else {
             return Ok(None);
         };
-        let position = Position::from_lsp(item.selection_range.start);
 
         Ok(Some(
             document
@@ -287,7 +304,12 @@ impl Server {
         params: lsp::CallHierarchyOutgoingCallsParams,
     ) -> Result<Option<Vec<lsp::CallHierarchyOutgoingCall>>> {
         let item = params.item;
-        let Some(document) = AnalyzedDocument::resolve_with_analysis(self, &item.uri)? else {
+
+        if Self::is_file_item(&item) {
+            return Ok(Some(Vec::new()));
+        }
+
+        let Some(document) = AnalyzedDocument::resolve_with_type_analysis(self, &item.uri)? else {
             return Ok(None);
         };
         let position = Position::from_lsp(item.selection_range.start);
