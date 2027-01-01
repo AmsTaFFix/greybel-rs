@@ -3,7 +3,7 @@ use meta_utils::BaseType;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{
-    CallContextId, CustomType, DocumentIndex, Key, KeyRef, MapData, MapId, MapOrigin,
+    CallContextId, CustomType, Dependency, DocumentIndex, Key, KeyRef, MapData, MapId, MapOrigin,
     SemanticModel, Site, SlotId, SlotList, TypeDefinition, TypeNameId, TypeNameKind, TypeScope,
 };
 use crate::types::{ApiFunction, TypeId, TypeTable};
@@ -12,6 +12,24 @@ impl SemanticModel {
     #[must_use]
     pub fn map(&self, id: MapId) -> &MapData {
         &self.maps[id.index()]
+    }
+
+    /// `map` for a reader of all its entries.
+    pub(crate) fn map_with_entries(&self, id: MapId) -> &MapData {
+        self.add_read(|| Dependency::Entries(id));
+
+        self.map(id)
+    }
+
+    /// The entry of the map itself, not of its parents.
+    pub(crate) fn own_entry(&self, map: MapId, key: KeyRef<'_>) -> Option<SlotId> {
+        let slot = self.map(map).own_entry(key);
+
+        if slot.is_none() {
+            self.add_absent_entry_read(map, key);
+        }
+
+        slot
     }
 
     pub(crate) fn add_dynamic_write(&mut self, id: MapId, site: Site) {
@@ -68,6 +86,9 @@ impl SemanticModel {
             dynamic_write: None,
         });
         self.map_ids.insert((origin, context), id);
+        if let MapOrigin::Instance(class) = origin {
+            self.add_change(|| Dependency::Class(class));
+        }
 
         if let MapOrigin::Scope(scope) = origin {
             let variables = &self.variables[scope.index()];
@@ -118,6 +139,7 @@ impl SemanticModel {
         let slot = self.add_slot();
 
         self.maps[map.index()].entries.insert(key.to_key(), slot);
+        self.add_entry_change(map, key);
 
         slot
     }
@@ -156,7 +178,7 @@ impl SemanticModel {
         for _ in 0..=self.maps.len() {
             let data = self.map(current);
 
-            if let Some(slot) = data.own_entry(key) {
+            if let Some(slot) = self.own_entry(current, key) {
                 return SlotList::One(slot);
             }
 
@@ -180,7 +202,7 @@ impl SemanticModel {
 
             let data = self.map(map);
 
-            match data.own_entry(key) {
+            match self.own_entry(map, key) {
                 Some(slot) => slots.add(slot),
                 None => map_stack.extend(types.object_maps(self.slot_type(data.isa))),
             }

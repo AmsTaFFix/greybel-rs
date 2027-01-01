@@ -3,7 +3,6 @@ use greybel_core::{Ast, BinaryOp, LiteralValue, NodeId, NodeKind};
 use crate::diagnostic::DiagnosticKind;
 use crate::infer::Inference;
 use crate::infer::type_scope::format_list;
-use crate::model::DocumentIndex;
 
 const TYPEOF: &str = "typeof";
 
@@ -13,9 +12,7 @@ impl Inference<'_> {
         let mut reports = Vec::new();
         let mut impossible = Vec::new();
 
-        for document in 0..self.program.documents.len() {
-            let document =
-                DocumentIndex::try_from(document).expect("value fits the target integer type");
+        for document in self.checked_documents() {
             let ast = self.program.ast(document);
 
             for (_, data) in ast.nodes().iter() {

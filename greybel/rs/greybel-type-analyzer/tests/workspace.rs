@@ -710,9 +710,9 @@ fn should_keep_no_diagnostics_of_an_interrupted_analysis() {
     });
 
     assert!(!is_complete);
-    assert!(!cache.is_current(analyzer, &uri(MAIN), RootKind::Program));
+    assert!(!cache.is_current(analyzer, &uri(MAIN), &uri(MAIN), RootKind::Program));
     assert!(cache.update(analyzer, &roots, 2, false, || false));
-    assert!(cache.is_current(analyzer, &uri(MAIN), RootKind::Program));
+    assert!(cache.is_current(analyzer, &uri(MAIN), &uri(MAIN), RootKind::Program));
 }
 
 #[test]

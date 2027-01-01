@@ -47,7 +47,7 @@ impl<'w> Analyzer<'w> {
         entries
     }
 
-    pub(super) fn entry_files(self, file: SourceFile) -> Vec<SourceFile> {
+    pub(crate) fn entry_files(self, file: SourceFile) -> Vec<SourceFile> {
         let entries: Vec<SourceFile> = self
             .entries_of(file.uri(self.workspace.db()))
             .iter()
@@ -84,7 +84,7 @@ impl<'w> Analyzer<'w> {
     ) -> Vec<(SourceFile, &'w Analysis, DocumentIndex)> {
         let roots = programs
             .into_iter()
-            .map(|root| (root, self.file_analysis(root)))
+            .map(|root| (root, self.type_analysis(root)))
             .chain(
                 modules
                     .into_iter()
@@ -100,8 +100,8 @@ impl<'w> Analyzer<'w> {
 
         if analyses.is_empty() {
             return self
-                .file_analysis(file)
-                .map(|analysis| (file, analysis, 0))
+                .type_analysis(file)
+                .and_then(|analysis| Some((file, analysis, analysis.document(file)?)))
                 .into_iter()
                 .collect();
         }

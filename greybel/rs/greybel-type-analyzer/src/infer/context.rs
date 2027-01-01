@@ -227,8 +227,15 @@ impl Inference<'_> {
             }
         };
 
+        if let Some(call) = self.with_annotated_arguments(&call) {
+            self.add_member_references(&call);
+        }
+
         self.bind_arguments(id, &call);
-        if inferrable && self.pass.visits.contexts.insert(id) {
+        if inferrable
+            && !self.is_settled(self.context_function(id))
+            && self.pass.visits.contexts.insert(id)
+        {
             self.position.context.height += height;
             self.infer_call_context(id);
             self.position.context.height -= height;
@@ -242,8 +249,35 @@ impl Inference<'_> {
         Some((returns, Some(context_function)))
     }
 
-    /// Adds the references of a call beyond the context limits, whose body isn't inferred for its types: the members
-    /// that the body reads on bindings (`self` or parameters) not reassigned in the body.
+    /// `call` with the arguments that keep their written type in the body of the function.
+    fn with_annotated_arguments(&self, call: &CallContext) -> Option<CallContext> {
+        let data = self.model.function(call.function);
+
+        data.doc.as_ref()?;
+
+        let arguments = || {
+            data.parameters
+                .iter()
+                .zip(&call.arguments)
+                .map(|(parameter, &argument)| {
+                    argument.filter(|&argument| {
+                        self.types.object_maps(argument).next().is_some()
+                            && data.has_written_type(parameter)
+                    })
+                })
+        };
+
+        arguments().flatten().next()?;
+
+        Some(CallContext {
+            function: call.function,
+            receiver: None,
+            arguments: arguments().collect(),
+        })
+    }
+
+    /// Adds the references of a call that the body, which isn't inferred for its types, doesn't have: the members that it
+    /// reads on bindings (`self` or parameters) not reassigned in the body.
     fn add_member_references(&mut self, call: &CallContext) {
         let uses = self
             .flow
@@ -366,7 +400,7 @@ impl Inference<'_> {
         uses: BindingUse,
         site: &CallSite<'_>,
     ) -> bool {
-        let additions = self.flow.additions(&self.model, function, uses);
+        let additions = self.additions(function, uses);
         let data = self.model.function(function);
         let is_container = |shape: &Type| matches!(shape, Type::List(_) | Type::Map { .. });
         let is_parameter_container =
@@ -542,13 +576,9 @@ impl Inference<'_> {
             .iter()
             .zip(&call.arguments)
             .filter_map(|(parameter, &argument)| {
-                let has_annotation = context_function
-                    .doc
-                    .as_ref()
-                    .and_then(|doc| doc.param(&parameter.name))
-                    .is_some_and(|param| param.ty.is_some());
+                let argument = argument.filter(|_| !context_function.has_written_type(parameter));
 
-                Some((parameter.slot, argument.filter(|_| !has_annotation)?))
+                Some((parameter.slot, argument?))
             })
             .collect();
 
@@ -569,7 +599,7 @@ impl Inference<'_> {
             .expect("added with its call context")
     }
 
-    fn infer_call_context(&mut self, id: CallContextId) {
+    pub(super) fn infer_call_context(&mut self, id: CallContextId) {
         let site = self
             .model
             .function(self.model.call_context(id).function)
@@ -590,7 +620,11 @@ impl Inference<'_> {
         let outside_references = mem::replace(&mut self.references, references);
         let caller = self.position.enter_call_context(id, site.document);
 
+        let previous_unit = self.position.unit;
+
+        self.enter_unit(Some(self.context_function(id)));
         self.infer_function_body(site.node);
+        self.set_unit(previous_unit);
 
         self.position.exit_call_context(caller);
 

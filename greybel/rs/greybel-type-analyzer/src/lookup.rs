@@ -134,7 +134,7 @@ impl<'a> Lookup<'a> {
 
     fn prototype_entry(&self, base: BaseType, key: KeyRef<'_>) -> Option<TypeId> {
         let map = self.model.prototype(base)?;
-        let slot = self.model.map(map).own_entry(key)?;
+        let slot = self.model.own_entry(map, key)?;
 
         self.entry_type(slot, key)
     }
@@ -196,7 +196,7 @@ impl<'a> Lookup<'a> {
             if let Some(slot) = ty
                 .base_type()
                 .and_then(|base| self.model.prototype(base))
-                .and_then(|map| self.model.map(map).entries.get(&key).copied())
+                .and_then(|map| self.model.own_entry(map, key))
             {
                 slots.add(slot);
             }
@@ -430,7 +430,7 @@ impl<'a> Lookup<'a> {
             let mut own: Vec<Member> = Vec::new();
 
             for map in maps {
-                for (key, &slot) in &self.model.map(map).entries {
+                for (key, &slot) in &self.model.map_with_entries(map).entries {
                     let Key::String(name) = key else {
                         continue;
                     };

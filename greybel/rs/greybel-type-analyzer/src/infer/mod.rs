@@ -19,10 +19,14 @@ mod node_types;
 mod pass;
 mod position;
 mod reference;
+mod shared;
 mod statement;
 mod type_scope;
 mod type_statement;
 mod validation;
+
+use std::ops::Range;
+use std::sync::Arc;
 
 use declarations::DeclarationTable;
 use expression::TypeBufferPool;
@@ -31,16 +35,20 @@ use greybel_core::{Ast, Atom, NodeId, NodeKind, Span};
 use greybel_documents::{ImportKind, OncePlan, ProgramGraph, Uri};
 use member::ApiMethodTable;
 use node_types::NodeTypeTable;
-use pass::{Pass, PreviousPass};
+use pass::{Pass, PreviousPass, Report};
 use position::Position;
 use rustc_hash::FxHashMap;
+use shared::Layer;
+pub(crate) use shared::SharedInference;
 
 use crate::analysis::{Analysis, ReferenceTable};
 use crate::annotation::CommentTable;
 use crate::api::Api;
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::lookup::Lookup;
-use crate::model::{DocumentIndex, MapId, MapOrigin, NameId, ScopeId, SemanticModel, SlotId};
+use crate::model::{
+    DocumentIndex, FunctionId, MapId, MapOrigin, NameId, ScopeId, SemanticModel, SlotId,
+};
 use crate::program::RootKind;
 use crate::types::{Type, TypeId, TypeNotation, TypeTable};
 
@@ -55,32 +63,41 @@ pub(crate) struct Document<'a> {
 
 struct Program<'a> {
     documents: Vec<Document<'a>>,
-    atom_names: Vec<Box<[NameId]>>,
+    atom_names: Vec<Arc<[NameId]>>,
     api: Api,
+    /// The entry file. Those before it are shared with other programs.
+    root: DocumentIndex,
     top_level_scopes: Vec<ScopeId>,
     once_plan: OncePlan<DocumentIndex>,
 }
 
 impl<'a> Program<'a> {
     fn new(documents: Vec<Document<'a>>, api: Api, model: &mut SemanticModel) -> Self {
-        let atom_names = documents
-            .iter()
-            .map(|document| {
-                document
-                    .ast
-                    .nodes()
-                    .atoms()
-                    .texts()
-                    .map(|text| model.insert_name(text))
-                    .collect()
-            })
-            .collect();
+        let mut program = Self::with_shared(documents, api, Vec::new(), Vec::new());
+
+        program.add_names(model);
+
+        program
+    }
+
+    /// The program of the document after the shared ones, which the lists describe.
+    fn with_shared(
+        documents: Vec<Document<'a>>,
+        api: Api,
+        atom_names: Vec<Arc<[NameId]>>,
+        mut top_level_scopes: Vec<ScopeId>,
+    ) -> Self {
+        let root =
+            DocumentIndex::try_from(top_level_scopes.len()).expect("fewer than 2^32 documents");
+
+        top_level_scopes.resize(documents.len(), ScopeId::Global);
 
         let mut program = Self {
-            top_level_scopes: vec![ScopeId::Global; documents.len()],
             documents,
             atom_names,
             api,
+            root,
+            top_level_scopes,
             once_plan: OncePlan::default(),
         };
 
@@ -89,6 +106,23 @@ impl<'a> Program<'a> {
         }
 
         program
+    }
+
+    fn add_names(&mut self, model: &mut SemanticModel) {
+        for document in &self.documents[self.root as usize..] {
+            let texts = document.ast.nodes().atoms().texts();
+
+            self.atom_names
+                .push(texts.map(|text| model.insert_name(text)).collect());
+        }
+    }
+
+    /// Without those that are shared with other programs.
+    fn own_documents(&self) -> Range<DocumentIndex> {
+        let count =
+            DocumentIndex::try_from(self.documents.len()).expect("fewer than 2^32 documents");
+
+        self.root..count
     }
 
     fn document(&self, document: DocumentIndex) -> &Document<'a> {
@@ -112,7 +146,7 @@ impl ProgramGraph for Program<'_> {
     type Id = DocumentIndex;
 
     fn entry(&self) -> DocumentIndex {
-        0
+        self.root
     }
 
     fn ast(&self, file: DocumentIndex) -> &Ast {
@@ -139,6 +173,7 @@ pub(crate) struct Inference<'a> {
     position: Position,
     flow: Tracker,
     previous: PreviousPass,
+    layer: Option<Layer<'a>>,
     api_methods: ApiMethodTable,
     type_buffers: TypeBufferPool,
     is_interrupted: &'a dyn Fn() -> bool,
@@ -162,23 +197,13 @@ impl<'a> Inference<'a> {
 
         inference.declare();
         for index in 0..MAX_PASSES {
-            inference.pass = Pass::new(index);
+            inference.pass = Pass::new(index, &inference.previous);
             inference.flow.state = FlowState::program_start();
             inference.node_types.clear();
 
             inference.define_types();
 
-            for file in inference.program.once_plan.prelude().to_vec() {
-                inference.run_once_file(file);
-            }
-
-            if root_kind == RootKind::Module {
-                inference.enter_module_root();
-            }
-
-            let body = inference.program.ast(0).body();
-
-            inference.infer_block(body);
+            inference.run_program(root_kind);
 
             if is_interrupted() {
                 return None;
@@ -201,39 +226,97 @@ impl<'a> Inference<'a> {
                 .iter()
                 .map(|document| document.uri.clone())
                 .collect(),
-            Self::type_visibility(&documents),
+            Self::type_visibility(&documents, 0),
         );
 
         let program = Program::new(documents, api, &mut model);
 
-        Self {
-            types: TypeTable::default(),
-            references: ReferenceTable::new(
-                program
-                    .documents
-                    .iter()
-                    .map(|document| document.ast.nodes().len()),
-            ),
+        let node_counts = || {
+            program
+                .documents
+                .iter()
+                .map(|document| document.ast.nodes().len())
+        };
+
+        Self::from_parts(
+            TypeTable::default(),
             model,
-            node_types: NodeTypeTable::new(
-                program
-                    .documents
-                    .iter()
-                    .map(|document| document.ast.nodes().len()),
-            ),
+            ReferenceTable::new(node_counts()),
+            NodeTypeTable::new(node_counts()),
+            program,
+            is_interrupted,
+        )
+    }
+
+    fn from_parts(
+        types: TypeTable,
+        model: SemanticModel,
+        references: ReferenceTable,
+        node_types: NodeTypeTable,
+        program: Program<'a>,
+        is_interrupted: &'a dyn Fn() -> bool,
+    ) -> Self {
+        Self {
+            types,
+            model,
+            references,
+            node_types,
+            position: Position::new(program.root),
             program,
             declarations: DeclarationTable::default(),
             pass: Pass::default(),
-            position: Position::new(),
             flow: Tracker::default(),
             previous: PreviousPass::default(),
+            layer: None,
             api_methods: ApiMethodTable::default(),
             type_buffers: TypeBufferPool::default(),
             is_interrupted,
         }
     }
 
-    fn finish(mut self) -> Analysis {
+    fn run_program(&mut self, root_kind: RootKind) {
+        let root = self.program.root;
+
+        self.pass.visits.documents.insert(root);
+        self.enter_unit(None);
+
+        for file in self.program.once_plan.prelude().to_vec() {
+            self.run_once_file(file);
+        }
+
+        if root_kind == RootKind::Module {
+            self.enter_module_root();
+        }
+
+        self.infer_block(self.program.ast(root).body());
+    }
+
+    /// Whether the diagnostics of the document are due, not taken over from the shared result.
+    pub(crate) fn is_checked(&self, document: DocumentIndex) -> bool {
+        self.layer
+            .as_ref()
+            .is_none_or(|layer| layer.is_checked(document))
+    }
+
+    pub(crate) fn checked_documents(&self) -> Vec<DocumentIndex> {
+        (0..)
+            .zip(&self.program.documents)
+            .map(|(document, _)| document)
+            .filter(|&document| self.is_checked(document))
+            .collect()
+    }
+
+    /// Whether `function` has a shared result that holds for this program too.
+    pub(crate) fn is_settled(&self, function: FunctionId) -> bool {
+        self.layer
+            .as_ref()
+            .is_some_and(|layer| layer.is_settled(function))
+            // A loop repeats its functions, as it drops what it found out before.
+            && !self.pass.visits.units.contains_key(&Some(function))
+            && (self.model.function(function).context.is_some() || self.is_unit(function))
+    }
+
+    fn finish(&mut self) -> Analysis {
         self.link_members();
         self.validate_variables();
         self.validate_deprecated_uses();
@@ -245,21 +328,22 @@ impl<'a> Inference<'a> {
         self.validate_type_names();
         self.validate_typeof_tests();
         self.validate_once_loads();
-        for (document, source) in self.program.documents.iter().enumerate() {
+        for document in self.checked_documents() {
+            let source = self.program.document(document);
             let (comments, lines) = (source.comments, source.ast.lines());
 
             for block in &comments.blocks {
                 for tag in &block.doc.invalid_tags {
-                    self.pass.diagnostics.push((
-                        DocumentIndex::try_from(document)
-                            .expect("value fits the target integer type"),
-                        Diagnostic::new(
+                    self.pass.findings.reports.push(Report {
+                        document,
+                        unit: None,
+                        diagnostic: Diagnostic::new(
                             DiagnosticKind::InvalidAnnotation,
                             lines,
                             block.spans[tag.line],
                             tag.message.clone(),
                         ),
-                    ));
+                    });
                 }
             }
         }
@@ -269,6 +353,7 @@ impl<'a> Inference<'a> {
         let notation = TypeNotation::new(&self.model, &self.types);
         let deferred_entries: Vec<(DocumentIndex, Diagnostic)> = self
             .pass
+            .findings
             .deferred_diagnostics
             .iter()
             .map(|diagnostic| {
@@ -283,7 +368,11 @@ impl<'a> Inference<'a> {
             .collect();
         let mut diagnostics = vec![Vec::new(); self.program.documents.len()];
 
-        for (document, diagnostic) in self.pass.diagnostics.into_iter().chain(deferred_entries) {
+        let reports = std::mem::take(&mut self.pass.findings.reports)
+            .into_iter()
+            .map(|report| (report.document, report.diagnostic));
+
+        for (document, diagnostic) in reports.chain(deferred_entries) {
             diagnostics[document as usize].push(diagnostic);
         }
 
@@ -293,10 +382,10 @@ impl<'a> Inference<'a> {
 
         Analysis::new(
             self.program.api,
-            self.types,
-            self.model,
-            self.node_types.into_inner(),
-            self.references,
+            std::mem::take(&mut self.types),
+            std::mem::take(&mut self.model),
+            self.node_types.take(),
+            std::mem::take(&mut self.references),
             diagnostics,
         )
     }
@@ -319,7 +408,7 @@ impl<'a> Inference<'a> {
     }
 
     pub(crate) fn widen(&mut self, slot: SlotId, ty: TypeId) {
-        let Some(current) = self.model.known_slot_type(slot) else {
+        let Some(current) = self.model.written_slot_type(slot) else {
             self.pass.has_changes |= self.model.widen(&mut self.types, slot, ty);
 
             return;
@@ -412,8 +501,10 @@ impl<'a> Inference<'a> {
     ) {
         let lines = self.program.ast(document).lines();
 
-        self.pass
-            .diagnostics
-            .push((document, Diagnostic::new(kind, lines, span, message)));
+        self.pass.findings.reports.push(Report {
+            document,
+            unit: self.position.unit,
+            diagnostic: Diagnostic::new(kind, lines, span, message),
+        });
     }
 }

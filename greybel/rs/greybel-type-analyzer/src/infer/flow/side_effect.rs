@@ -1,10 +1,12 @@
-use std::rc::Rc;
+use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Tracker;
 use crate::infer::{Inference, Program};
-use crate::model::{DocumentIndex, FunctionId, NameId, ScopeId, SemanticModel, Site, SlotId};
+use crate::model::{
+    Dependency, DocumentIndex, FunctionId, NameId, ScopeId, SemanticModel, Site, SlotId,
+};
 use crate::types::FunctionRef;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -29,30 +31,74 @@ impl SideEffect {
     }
 }
 
-#[derive(Debug, Default)]
-pub(crate) struct SideEffectTable(FxHashMap<Site, SideEffect>);
+/// The side effects of the functions that ran, and of those whose result is shared.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SideEffectTable {
+    shared: Arc<FxHashMap<Site, SideEffect>>,
+    own: FxHashMap<Site, SideEffect>,
+}
 
 impl SideEffectTable {
+    pub(crate) fn into_shared(self) -> Self {
+        Self {
+            shared: Arc::new(self.own),
+            own: FxHashMap::default(),
+        }
+    }
+
+    pub(crate) fn next_pass(&self) -> Self {
+        Self {
+            shared: self.shared.clone(),
+            own: FxHashMap::default(),
+        }
+    }
+
     fn get(&self, site: Site) -> Option<&SideEffect> {
-        self.0.get(&site)
+        self.get_own(site).or_else(|| self.shared.get(&site))
+    }
+
+    fn get_own(&self, site: Site) -> Option<&SideEffect> {
+        self.own.get(&site)
     }
 
     fn add(&mut self, site: Site, side_effect: &SideEffect) {
-        self.0.entry(site).or_default().extend(side_effect);
+        self.own.entry(site).or_default().extend(side_effect);
+    }
+
+    /// Adds the side effects from `previous`: those of functions and call contexts that did not run again.
+    pub(crate) fn add_previous(&mut self, previous: &Self) {
+        for (&site, side_effect) in &previous.own {
+            self.add(site, side_effect);
+        }
+
+        for (site, side_effect) in &mut self.own {
+            if let Some(shared) = self.shared.get(site) {
+                side_effect.extend(shared);
+            }
+        }
+    }
+
+    /// The functions with other side effects than in `previous`.
+    pub(crate) fn changed_sites(&self, previous: &Self) -> Vec<Site> {
+        self.own
+            .iter()
+            .filter(|&(&site, side_effect)| previous.get(site) != Some(side_effect))
+            .map(|(&site, _)| site)
+            .collect()
     }
 
     pub(crate) fn has_same_variables(&self, other: &Self) -> bool {
-        self.0.len() == other.0.len()
-            && self.0.iter().all(|(site, left)| {
+        self.own.len() == other.own.len()
+            && self.own.iter().all(|(site, left)| {
                 other
-                    .0
+                    .own
                     .get(site)
                     .is_some_and(|right| left.has_same_variables(right))
             })
     }
 
     pub(crate) fn close_member_writes(&mut self) {
-        let side_effects = &mut self.0;
+        let (shared, side_effects) = (&self.shared, &mut self.own);
         let sites: Vec<Site> = side_effects.keys().copied().collect();
         let mut names: Vec<NameId> = Vec::new();
         let mut has_changes = true;
@@ -66,7 +112,7 @@ impl SideEffectTable {
                 names.clear();
 
                 for callee in &side_effects[&site].callees {
-                    if let Some(callee) = side_effects.get(callee) {
+                    if let Some(callee) = side_effects.get(callee).or_else(|| shared.get(callee)) {
                         names.extend(&callee.member_names);
                         any_member |= callee.any_member;
                     }
@@ -276,8 +322,8 @@ impl Inference<'_> {
         self.pass.function_side_effects.add(site, &side_effect);
     }
 
-    pub(crate) fn end_document_side_effect(&mut self, document: DocumentIndex) -> Rc<SideEffect> {
-        let side_effect = Rc::new(self.flow.end_side_effect());
+    pub(crate) fn end_document_side_effect(&mut self, document: DocumentIndex) -> Arc<SideEffect> {
+        let side_effect = Arc::new(self.flow.end_side_effect());
 
         self.flow.extend_side_effect(&side_effect);
         self.pass
@@ -287,8 +333,12 @@ impl Inference<'_> {
         side_effect
     }
 
-    pub(crate) fn document_side_effect(&self, document: DocumentIndex) -> Option<Rc<SideEffect>> {
-        self.pass.document_side_effects.get(&document).cloned()
+    pub(crate) fn document_side_effect(&self, document: DocumentIndex) -> Option<Arc<SideEffect>> {
+        self.pass
+            .document_side_effects
+            .get(&document)
+            .or_else(|| self.layer.as_ref()?.document_side_effect(document))
+            .cloned()
     }
 
     pub(crate) fn apply_call_side_effect(&mut self, function: FunctionRef) {
@@ -300,7 +350,13 @@ impl Inference<'_> {
                     self.position.scope,
                 );
             }
-            FunctionRef::Body(id) => self.model.function(id).site,
+            FunctionRef::Body(id) => {
+                let site = self.model.function(id).site;
+
+                self.model.add_read(|| Dependency::Effects(site));
+
+                site
+            }
             FunctionRef::Api(_) | FunctionRef::ApiMethod(_) | FunctionRef::Signature(_) => return,
         };
 
@@ -309,7 +365,7 @@ impl Inference<'_> {
             &self.model,
             self.position.scope,
             site,
-            self.pass.function_side_effects.get(site),
+            self.pass.function_side_effects.get_own(site),
             self.previous.function_side_effects.get(site),
         );
     }

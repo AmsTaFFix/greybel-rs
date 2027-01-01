@@ -4,6 +4,7 @@ use salsa::Database as _;
 use crate::analysis::Analysis;
 use crate::annotation::CommentTable;
 use crate::program::{Program, RootKind};
+use crate::shared_program::SharedProgram;
 
 #[salsa::db]
 pub trait Db: greybel_documents::Db {}
@@ -41,6 +42,7 @@ impl Database {
         comments::set_lru_capacity(self, file_count);
         analysis::set_lru_capacity(self, analysis_capacity.max(1));
         module_analysis::set_lru_capacity(self, analysis_capacity.max(1));
+        layered_analysis::set_lru_capacity(self, analysis_capacity.max(1));
 
         for &file in files {
             file.parse(self);
@@ -64,6 +66,23 @@ pub trait AnalysisSource {
     fn analysis(self, db: &dyn Db) -> &Option<Analysis>;
 
     fn module_analysis(self, db: &dyn Db) -> &Option<Analysis>;
+
+    /// `analysis` for types and diagnostics: it is faster for a program with `SharedModules`, but can lack some of the
+    /// references to members of values with many types.
+    fn type_analysis(self, db: &dyn Db) -> Option<&Analysis>;
+}
+
+#[cfg(test)]
+pub(crate) trait UncachedAnalysisSource {
+    /// `analysis` without keeping it.
+    fn uncached_analysis(self, db: &dyn Db) -> Option<Analysis>;
+}
+
+#[cfg(test)]
+impl UncachedAnalysisSource for SourceFile {
+    fn uncached_analysis(self, db: &dyn Db) -> Option<Analysis> {
+        analyze_types(db, self, RootKind::Program, &|| false)
+    }
 }
 
 pub(crate) trait CommentSource {
@@ -84,6 +103,21 @@ impl AnalysisSource for SourceFile {
     fn module_analysis(self, db: &dyn Db) -> &Option<Analysis> {
         module_analysis(db, self)
     }
+
+    fn type_analysis(self, db: &dyn Db) -> Option<&Analysis> {
+        // A tracked function would not notice the first `SharedModules`.
+        let Some(shared) = SharedProgram::get(db) else {
+            return analysis(db, self).as_ref();
+        };
+
+        if shared.contains(self) {
+            return Some(shared.analysis());
+        }
+
+        layered_analysis(db, self)
+            .as_ref()
+            .or_else(|| analysis(db, self).as_ref())
+    }
 }
 
 #[salsa::tracked(returns(ref), lru = 0)]
@@ -102,4 +136,30 @@ fn analysis(db: &dyn Db, file: SourceFile) -> Option<Analysis> {
 #[salsa::tracked(returns(ref), lru = 0)]
 fn module_analysis(db: &dyn Db, file: SourceFile) -> Option<Analysis> {
     Program::new(db, file).analyze(db, RootKind::Module, &|| false)
+}
+
+/// `None` for a program that can't continue from the analysis of the shared files.
+#[salsa::tracked(returns(ref), lru = 0)]
+fn layered_analysis(db: &dyn Db, file: SourceFile) -> Option<Analysis> {
+    SharedProgram::get(db)?.analyze(db, file, &|| false)
+}
+
+/// `type_analysis` or `module_analysis` without keeping it. `None` also once `is_interrupted`.
+pub(crate) fn analyze_types(
+    db: &dyn Db,
+    file: SourceFile,
+    root_kind: RootKind,
+    is_interrupted: &dyn Fn() -> bool,
+) -> Option<Analysis> {
+    if root_kind == RootKind::Program
+        && let Some(shared) = SharedProgram::get(db)
+    {
+        let analysis = shared.analyze(db, file, is_interrupted);
+
+        if analysis.is_some() || is_interrupted() {
+            return analysis;
+        }
+    }
+
+    Program::new(db, file).analyze(db, root_kind, is_interrupted)
 }

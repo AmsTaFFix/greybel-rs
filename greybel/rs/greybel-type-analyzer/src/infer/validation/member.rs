@@ -120,7 +120,7 @@ impl Inference<'_> {
             self.model
                 .known_slot_type(self.model.map(map).dynamic_value)
                 .is_some()
-                || self.declarations.opaque_call_maps.contains(&map)
+                || self.declarations.is_opaque_call_map(&self.model, map)
         })
     }
 
@@ -180,20 +180,20 @@ impl Inference<'_> {
     }
 
     fn has_member_in_chain(&self, map: MapId, key: KeyRef<'_>) -> bool {
-        if self.model.map(map).own_entry(key).is_some() {
+        if self.model.own_entry(map, key).is_some() {
             return true;
         }
 
         self.model
             .isa_chain(&self.types, map)
             .into_iter()
-            .any(|map| self.model.map(map).own_entry(key).is_some())
+            .any(|map| self.model.own_entry(map, key).is_some())
     }
 
     fn is_missing_from_chain(&self, map: MapId, key: KeyRef<'_>) -> bool {
         let data = self.model.map(map);
 
-        if !self.is_closed(map) || data.own_entry(key).is_some() {
+        if !self.is_closed(map) || self.model.own_entry(map, key).is_some() {
             return false;
         }
 
@@ -204,7 +204,7 @@ impl Inference<'_> {
         self.model
             .isa_chain(&self.types, map)
             .into_iter()
-            .all(|map| self.is_closed(map) && self.model.map(map).own_entry(key).is_none())
+            .all(|map| self.is_closed(map) && self.model.own_entry(map, key).is_none())
     }
 
     /// Declared types are closed like map literals; `extends map` names their kind, not an open key set.
@@ -218,7 +218,7 @@ impl Inference<'_> {
                 MapOrigin::Literal(_) | MapOrigin::New(_) | MapOrigin::Exports(_)
             ))
             && self.model.known_slot_type(data.dynamic_value).is_none()
-            && !self.declarations.opaque_call_maps.contains(&map)
+            && !self.declarations.is_opaque_call_map(&self.model, map)
             && self.model.known_slot_type(data.isa).is_none_or(|isa| {
                 self.types
                     .variants(isa)
@@ -255,7 +255,9 @@ impl Inference<'_> {
 
             match *self.types.get(ty) {
                 Type::Object(map) => {
-                    if !self.is_declared(map) && self.declarations.opaque_call_maps.insert(map) {
+                    if !self.is_declared(map)
+                        && self.declarations.add_opaque_call_map(&mut self.model, map)
+                    {
                         self.pass.has_changes = true;
                     }
                 }

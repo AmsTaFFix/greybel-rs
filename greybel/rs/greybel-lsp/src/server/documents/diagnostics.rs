@@ -1,7 +1,7 @@
 use gen_lsp_types as lsp;
 use greybel_documents::Uri;
 use greybel_library::Library;
-use greybel_type_analyzer::{Analyzer, Database, Diagnostic, RootKind};
+use greybel_type_analyzer::{Analyzer, Database, Diagnostic, RootKind, SharedModules};
 
 use crate::error::Result;
 use crate::server::Server;
@@ -55,13 +55,13 @@ impl Server {
             }
 
             let roots = self.split_module_roots(&uri, programs);
-            let mut queue = self.outdated_roots(&roots);
+            let mut queue = self.outdated_roots(&uri, &roots);
 
             if !queue.is_empty() && roots.len() > Self::FIRST_PROGRAM_COUNT {
                 queue.clone_from(&roots);
                 self.analyzer().sort_by_size(&mut queue);
                 queue.truncate(Self::FIRST_PROGRAM_COUNT);
-                queue = self.outdated_roots(&queue);
+                queue = self.outdated_roots(&uri, &queue);
             }
 
             match self.analyze_roots(&queue, roots.len(), Analyzer::parallelism()) {
@@ -74,9 +74,21 @@ impl Server {
             }
         }
 
+        if !unfinished_documents.is_empty() {
+            if !self.outbound.is_empty() {
+                return true;
+            }
+
+            let input = &self.input;
+
+            if !SharedModules::update(&mut self.workspace, || input.has_read_ahead_input()) {
+                return false;
+            }
+        }
+
         for (uri, roots) in unfinished_documents {
             loop {
-                let mut queue = self.outdated_roots(&roots);
+                let mut queue = self.outdated_roots(&uri, &roots);
 
                 self.analyzer().sort_by_size(&mut queue);
                 queue.truncate(Self::NEXT_PROGRAM_COUNT);
@@ -97,7 +109,7 @@ impl Server {
 
     /// Publishes what the programs of `roots` analyzed so far report. Returns whether these are all of them.
     fn publish_current(&mut self, uri: &Uri, roots: &[Root]) -> bool {
-        let current_roots = self.current_roots(roots);
+        let current_roots = self.current_roots(uri, roots);
         let is_complete = current_roots.len() == roots.len();
         let diagnostics = self.collect_diagnostics(uri, &current_roots);
 
@@ -158,7 +170,7 @@ impl Server {
     /// `Analyzer::type_program_uris`: each is one that an analysis of every program reports too.
     pub(in crate::server) fn diagnostics_to_fix(&mut self, uri: &Uri) -> Result<Vec<Diagnostic>> {
         let all_roots = self.split_module_roots(uri, self.program_uris(uri));
-        let mut roots = self.current_roots(&all_roots);
+        let mut roots = self.current_roots(uri, &all_roots);
 
         if roots.len() < all_roots.len().min(Self::FIRST_PROGRAM_COUNT) {
             roots = self.split_module_roots(uri, self.analyzer().type_program_uris(uri));
@@ -215,20 +227,20 @@ impl Server {
         (of_kind(RootKind::Program), of_kind(RootKind::Module))
     }
 
-    fn current_roots(&self, roots: &[Root]) -> Vec<Root> {
-        self.filter_roots(roots, true)
+    fn current_roots(&self, uri: &Uri, roots: &[Root]) -> Vec<Root> {
+        self.filter_roots(uri, roots, true)
     }
 
-    fn outdated_roots(&self, roots: &[Root]) -> Vec<Root> {
-        self.filter_roots(roots, false)
+    fn outdated_roots(&self, uri: &Uri, roots: &[Root]) -> Vec<Root> {
+        self.filter_roots(uri, roots, false)
     }
 
-    fn filter_roots(&self, roots: &[Root], is_current: bool) -> Vec<Root> {
+    fn filter_roots(&self, uri: &Uri, roots: &[Root], is_current: bool) -> Vec<Root> {
         roots
             .iter()
             .filter(|(root, kind)| {
                 self.diagnostic_cache
-                    .is_current(self.analyzer(), root, *kind)
+                    .is_current(self.analyzer(), uri, root, *kind)
                     == is_current
             })
             .cloned()

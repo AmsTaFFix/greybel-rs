@@ -18,6 +18,17 @@ impl SemanticModel {
             .filter(|&id| self.function(id).context.is_none())
     }
 
+    /// How many `functions` there are with those of the call contexts.
+    pub(crate) fn function_count(&self) -> usize {
+        self.functions.len()
+    }
+
+    /// `functions` and those of the call contexts.
+    #[cfg(test)]
+    pub(crate) fn all_functions(&self) -> impl Iterator<Item = FunctionId> + use<> {
+        (0..self.functions.len()).map(FunctionId::new)
+    }
+
     #[must_use]
     pub fn function(&self, id: FunctionId) -> &FunctionData {
         &self.functions[id.index()]
@@ -201,10 +212,7 @@ impl SemanticModel {
     pub(crate) fn add_call_context(&mut self, context: CallContext) -> CallContextId {
         let id = CallContextId::new(self.call_contexts.len());
 
-        *self
-            .call_context_counts
-            .entry(context.function)
-            .or_default() += 1;
+        *self.call_context_counts.get_or_default(context.function) += 1;
         self.call_contexts.push(context.clone());
         self.call_context_ids.insert(context, id);
 

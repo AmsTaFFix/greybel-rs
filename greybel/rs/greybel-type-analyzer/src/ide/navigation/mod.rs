@@ -293,7 +293,7 @@ impl<'w> Analyzer<'w> {
         let db = self.workspace().db();
         let mut locations = Vec::new();
 
-        for (_, analysis, document) in self.entry_analyses(file) {
+        for (analysis, document) in self.root_documents(file, &self.entry_files(file)) {
             let scope = analysis.model().type_scope();
             let Some(id) = scope.find(document, name) else {
                 continue;

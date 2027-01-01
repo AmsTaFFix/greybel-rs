@@ -165,6 +165,15 @@ impl<'w> Analyzer<'w> {
         file.analysis(db).as_ref()
     }
 
+    /// `file_analysis` for types and diagnostics, which can lack some references.
+    pub(crate) fn type_analysis(self, file: SourceFile) -> Option<&'w Analysis> {
+        let db = self.workspace.db();
+
+        file.text(db).as_ref()?;
+
+        file.type_analysis(db)
+    }
+
     pub(crate) fn module_file_analysis(self, file: SourceFile) -> Option<&'w Analysis> {
         let db = self.workspace.db();
 
@@ -231,3 +240,7 @@ impl<'w> Analyzer<'w> {
         locations
     }
 }
+
+#[cfg(test)]
+#[path = "tests/compare_programs.rs"]
+mod compare_programs;

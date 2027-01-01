@@ -6,11 +6,12 @@ use greybel_documents::SourceFile;
 use greybel_symbols::names::{LOOP_INDEX_PREFIX, LOOP_INDEX_SUFFIX};
 pub use query::Query;
 pub use references::ReferenceTable;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::api::Api;
 use crate::database::Database;
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
+use crate::layer::LayeredVec;
 use crate::model::{DocumentIndex, Documentation, ScopeId, SemanticModel, Site};
 use crate::types::{Type, TypeDisplay, TypeId, TypeNotation, TypeTable};
 
@@ -19,11 +20,13 @@ pub struct Analysis {
     api: Api,
     types: TypeTable,
     model: SemanticModel,
-    node_types: Vec<Vec<Option<TypeId>>>,
+    node_types: LayeredVec<Vec<Option<TypeId>>>,
     references: ReferenceTable,
-    diagnostics: Vec<Vec<Diagnostic>>,
-    diagnostic_omissions: Vec<Vec<(DiagnosticKind, u32)>>,
+    diagnostics: LayeredVec<Vec<Diagnostic>>,
+    diagnostic_omissions: LayeredVec<Vec<(DiagnosticKind, u32)>>,
     documents: Vec<SourceFile>,
+    /// The documents that are not a part of the program.
+    other_documents: FxHashSet<SourceFile>,
 }
 
 impl Analysis {
@@ -31,7 +34,7 @@ impl Analysis {
         api: Api,
         types: TypeTable,
         model: SemanticModel,
-        node_types: Vec<Vec<Option<TypeId>>>,
+        node_types: LayeredVec<Vec<Option<TypeId>>>,
         references: ReferenceTable,
         diagnostics: Vec<Vec<Diagnostic>>,
     ) -> Self {
@@ -41,14 +44,68 @@ impl Analysis {
             model,
             node_types,
             references,
-            diagnostics,
-            diagnostic_omissions: Vec::new(),
+            diagnostic_omissions: diagnostics.iter().map(|_| Vec::new()).collect(),
+            diagnostics: diagnostics.into_iter().collect(),
             documents: Vec::new(),
+            other_documents: FxHashSet::default(),
         }
+    }
+
+    /// Makes later copies of the analysis cheap.
+    pub(crate) fn share(&mut self) {
+        self.types.share();
+        self.model.share();
+        self.node_types.share();
+        self.references.share();
+        self.diagnostics.share();
+        self.diagnostic_omissions.share();
+    }
+
+    /// Takes the diagnostics of the documents of `shared` over, except for those in `checked_documents`.
+    pub(crate) fn add_shared_diagnostics(
+        &mut self,
+        shared: &Self,
+        checked_documents: &[DocumentIndex],
+    ) {
+        let own_diagnostics = std::mem::replace(&mut self.diagnostics, shared.diagnostics.clone());
+
+        self.diagnostic_omissions = shared.diagnostic_omissions.clone();
+
+        for (index, diagnostics) in own_diagnostics.iter().enumerate() {
+            let document = DocumentIndex::try_from(index).expect("fewer than 2^32 documents");
+
+            if index >= shared.documents.len() {
+                self.diagnostics.push(diagnostics.clone());
+                self.diagnostic_omissions.push(Vec::new());
+            } else if checked_documents.contains(&document) {
+                self.diagnostics[index].clone_from(diagnostics);
+                if !self.diagnostic_omissions(document).is_empty() {
+                    self.diagnostic_omissions[index] = Vec::new();
+                }
+            } else {
+                let additions: Vec<Diagnostic> = diagnostics
+                    .iter()
+                    .filter(|diagnostic| !self.diagnostics[index].contains(diagnostic))
+                    .cloned()
+                    .collect();
+
+                if !additions.is_empty() {
+                    self.add_diagnostics(document, additions);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn node_types(&self) -> &LayeredVec<Vec<Option<TypeId>>> {
+        &self.node_types
     }
 
     pub(crate) fn set_documents(&mut self, documents: Vec<SourceFile>) {
         self.documents = documents;
+    }
+
+    pub(crate) fn set_other_documents(&mut self, documents: FxHashSet<SourceFile>) {
+        self.other_documents = documents;
     }
 
     pub(crate) fn add_diagnostics(
@@ -57,10 +114,6 @@ impl Analysis {
         diagnostics: impl IntoIterator<Item = Diagnostic>,
     ) {
         let index = document as usize;
-
-        if self.diagnostics.len() <= index {
-            self.diagnostics.resize_with(index + 1, Vec::new);
-        }
 
         let list = &mut self.diagnostics[index];
 
@@ -74,9 +127,7 @@ impl Analysis {
         document: DocumentIndex,
         comment_ignores: impl Fn(&Diagnostic) -> bool,
     ) {
-        let Some(list) = self.diagnostics.get_mut(document as usize) else {
-            return;
-        };
+        let list = &mut self.diagnostics[document as usize];
         let mut counts: FxHashMap<DiagnosticKind, usize> = FxHashMap::default();
         let mut omissions: Vec<(DiagnosticKind, u32)> = Vec::new();
         let length = list.len();
@@ -111,13 +162,7 @@ impl Analysis {
             return;
         }
 
-        let index = document as usize;
-
-        if self.diagnostic_omissions.len() <= index {
-            self.diagnostic_omissions.resize_with(index + 1, Vec::new);
-        }
-
-        self.diagnostic_omissions[index] = omissions;
+        self.diagnostic_omissions[document as usize] = omissions;
     }
 
     #[must_use]
@@ -166,6 +211,10 @@ impl Analysis {
 
     #[must_use]
     pub fn document(&self, file: SourceFile) -> Option<DocumentIndex> {
+        if self.other_documents.contains(&file) {
+            return None;
+        }
+
         let index = self
             .documents
             .iter()

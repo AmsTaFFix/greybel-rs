@@ -41,6 +41,18 @@ impl Analyzer<'_> {
         );
     }
 
+    /// `analyze_programs` for requests that read types.
+    pub fn analyze_types(&self, uris: &[Uri], is_cancelled: impl Fn() -> bool + Sync) {
+        self.run_parallel(
+            &self.resident_files(uris),
+            Self::parallelism(),
+            is_cancelled,
+            |db, file| {
+                let _ = file.type_analysis(db);
+            },
+        );
+    }
+
     pub(crate) fn analyze_files(&self, files: &[SourceFile]) {
         self.run_parallel(
             files,

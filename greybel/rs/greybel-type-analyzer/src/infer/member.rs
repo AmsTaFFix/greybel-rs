@@ -151,7 +151,7 @@ impl Inference<'_> {
             }
         }
 
-        let data = self.model.map(map);
+        let data = self.model.map_with_entries(map);
         let mut values: Vec<TypeId> = data
             .entries
             .iter()
@@ -168,7 +168,7 @@ impl Inference<'_> {
     }
 
     pub(crate) fn entry_types(&mut self, map: MapId) -> (TypeId, TypeId) {
-        let data = self.model.map(map);
+        let data = self.model.map_with_entries(map);
         let mut keys = vec![self.model.slot_type(data.dynamic_key)];
         let mut values = vec![self.model.slot_type(data.dynamic_value)];
 

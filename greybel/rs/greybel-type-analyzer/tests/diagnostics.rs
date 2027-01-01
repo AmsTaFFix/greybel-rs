@@ -1268,6 +1268,27 @@ fn should_report_assignments_that_create_variables_without_let_when_enabled() {
 }
 
 #[test]
+fn should_report_a_repeated_declaration_in_a_function_inferred_for_its_calls() {
+    let source = "f = function(a)
+  let c = a
+  let c = 1
+  return [c, a]
+end function
+f({\"x\": 1})
+f({\"y\": 1})";
+    let workspace = with_document(Dialect::Greybel, source);
+
+    assert_eq!(
+        diagnostics(&workspace, &[DiagnosticKind::DuplicateDeclaration]),
+        [(
+            DiagnosticKind::DuplicateDeclaration,
+            3,
+            "\"c\" is already declared; remove \"let\" here.".to_owned()
+        )]
+    );
+}
+
+#[test]
 fn should_take_let_before_destructuring_and_skip_its_temporaries() {
     let source = "let [a, [b]] = [1, [2]]\nprint a + b";
     let workspace = with_document(Dialect::Greybel, source);

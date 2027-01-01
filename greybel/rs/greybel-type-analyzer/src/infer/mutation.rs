@@ -3,9 +3,9 @@ use greybel_symbols::names::SELF;
 
 use super::Inference;
 use super::call::{CallSite, Receiver};
-use super::context::Binding;
+use super::context::{Binding, BindingSet, BindingUse};
 use super::generic::{BindingTable, Evidence};
-use crate::model::{FunctionId, GenericInstance, MapId, MapOrigin, ScopeId, SlotId};
+use crate::model::{Dependency, FunctionId, GenericInstance, MapId, MapOrigin, ScopeId, SlotId};
 use crate::types::{FunctionRef, Type, TypeId};
 
 pub(super) struct Mutation {
@@ -277,6 +277,15 @@ impl Inference<'_> {
         self.widen(change, container_type);
     }
 
+    /// The arguments that `function` adds to, which the current function depends on from now on.
+    pub(super) fn additions(&self, function: FunctionId, uses: BindingUse) -> BindingSet {
+        let site = self.model.function(function).site;
+
+        self.model.add_read(|| Dependency::Effects(site));
+
+        self.flow.additions(&self.model, function, uses)
+    }
+
     pub(super) fn apply_binding_changes(
         &mut self,
         callee: FunctionId,
@@ -284,7 +293,7 @@ impl Inference<'_> {
         site: &CallSite<'_>,
     ) {
         let uses = self.flow.binding_use(&self.program, &self.model, callee);
-        let additions = self.flow.additions(&self.model, callee, uses);
+        let additions = self.additions(callee, uses);
         let parameters = self.model.function(callee).parameters.len();
         let arguments: Vec<NodeId> = (0..=parameters)
             .map(|position| match position.checked_sub(1) {
@@ -304,7 +313,10 @@ impl Inference<'_> {
                 if let Some((function, binding)) = self.current_binding(slot) {
                     let site = self.model.function(function).site;
 
-                    self.pass.has_changes |= self.flow.add_indirect_addition(site, binding);
+                    if self.flow.add_indirect_addition(site, binding) {
+                        self.model.add_change(|| Dependency::Effects(site));
+                        self.pass.has_changes = true;
+                    }
                 }
             }
         }
@@ -397,7 +409,7 @@ impl Inference<'_> {
         self.types
             .object_maps(base)
             .flat_map(|map| {
-                let data = self.model.map(map);
+                let data = self.model.map_with_entries(map);
 
                 data.entries
                     .values()

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use greybel_core::{ColumnSettings, LineIndex, ParseError, Range, Span};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Diagnostic {
     pub kind: DiagnosticKind,
     pub severity: Severity,

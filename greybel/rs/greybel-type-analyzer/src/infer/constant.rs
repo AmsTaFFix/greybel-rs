@@ -5,6 +5,7 @@ use greybel_symbols::names::{GLOBALS, LOCALS, OUTER};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Inference;
+use crate::layer::{LayeredMap, LayeredSet};
 use crate::model::{DocumentIndex, KeyRef, NameId, ScopeId, Site};
 
 type ConstantVariable = (ScopeId, NameId);
@@ -68,11 +69,13 @@ impl<'a> ConstantKey<'a> {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct ConstantTable {
-    writes: FxHashMap<ConstantVariable, ConstantWrite>,
-    dynamic_scopes: FxHashSet<ScopeId>,
+    writes: ConstantWriteTable,
+    dynamic_scopes: LayeredSet<ScopeId>,
 }
+
+type ConstantWriteTable = LayeredMap<ConstantVariable, ConstantWrite>;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct ConstantWrite {
@@ -107,25 +110,21 @@ struct ScopeWrite {
     init: Option<Site>,
 }
 
-type ConstantSourceTable = (
-    FxHashMap<ConstantVariable, ConstantWrite>,
-    Vec<AliasSource>,
-    Vec<ScopeWrite>,
-);
+type ConstantSourceTable = (ConstantWriteTable, Vec<AliasSource>, Vec<ScopeWrite>);
 
 impl<'a> Inference<'a> {
     pub(super) fn declare_constants(&mut self, documents: FxHashSet<DocumentIndex>) {
         let (writes, aliases, scope_writes) = self.collect_constant_sources(documents);
 
         self.resolve_constants(&writes, &aliases, &scope_writes);
-        self.position.document = 0;
+        self.position.document = self.program.root;
     }
 
     fn collect_constant_sources(
         &mut self,
         documents: FxHashSet<DocumentIndex>,
     ) -> ConstantSourceTable {
-        let mut direct_writes = FxHashMap::default();
+        let mut direct_writes = ConstantWriteTable::default();
         let mut alias_sources = Vec::new();
         let mut scope_writes = Vec::new();
         let mut parameters = FxHashSet::default();
@@ -215,20 +214,20 @@ impl<'a> Inference<'a> {
 
     fn resolve_constants(
         &mut self,
-        direct_writes: &FxHashMap<ConstantVariable, ConstantWrite>,
+        direct_writes: &ConstantWriteTable,
         alias_sources: &[AliasSource],
         scope_writes: &[ScopeWrite],
     ) {
         let mut aliases = FxHashMap::default();
         let mut writes = direct_writes.clone();
-        let mut dynamic_scopes = FxHashSet::default();
+        let mut dynamic_scopes = LayeredSet::default();
         let limit = alias_sources.len() + scope_writes.len() + 2;
         let mut is_stable = false;
 
         for _ in 0..limit {
             let mut next_aliases = aliases.clone();
             let mut next_writes = direct_writes.clone();
-            let mut next_dynamic_scopes = FxHashSet::default();
+            let mut next_dynamic_scopes = LayeredSet::default();
 
             for source in alias_sources {
                 let scopes = self.constant_scopes(
@@ -313,15 +312,23 @@ impl<'a> Inference<'a> {
         }
 
         if !is_stable {
-            dynamic_scopes = std::iter::once(ScopeId::Global)
-                .chain(self.model.functions().map(ScopeId::Function))
-                .collect();
+            dynamic_scopes = LayeredSet::default();
+            dynamic_scopes.insert(ScopeId::Global);
+
+            for function in self.model.functions() {
+                dynamic_scopes.insert(ScopeId::Function(function));
+            }
         }
 
-        self.declarations.constants = ConstantTable {
-            writes,
-            dynamic_scopes,
-        };
+        let constants = &mut self.declarations.constants;
+
+        for (&variable, &write) in writes.iter() {
+            constants.writes.insert(variable, write);
+        }
+
+        for &scope in dynamic_scopes.iter() {
+            constants.dynamic_scopes.insert(scope);
+        }
     }
 
     fn collect_scope_write(
@@ -488,8 +495,8 @@ impl<'a> Inference<'a> {
         &self,
         site: Site,
         scope: ScopeId,
-        writes: &FxHashMap<ConstantVariable, ConstantWrite>,
-        dynamic_scopes: &FxHashSet<ScopeId>,
+        writes: &ConstantWriteTable,
+        dynamic_scopes: &LayeredSet<ScopeId>,
         stack: &mut FxHashSet<ConstantVariable>,
     ) -> Option<Vec<ConstantKey<'a>>> {
         let ast = self.program.ast(site.document);
@@ -596,8 +603,8 @@ impl<'a> Inference<'a> {
     fn collect_element_keys(
         &self,
         sequence: Site,
-        writes: &FxHashMap<ConstantVariable, ConstantWrite>,
-        dynamic_scopes: &FxHashSet<ScopeId>,
+        writes: &ConstantWriteTable,
+        dynamic_scopes: &LayeredSet<ScopeId>,
         stack: &mut FxHashSet<ConstantVariable>,
     ) -> Option<Vec<ConstantKey<'a>>> {
         let ast = self.program.ast(sequence.document);
@@ -632,12 +639,17 @@ impl<'a> Inference<'a> {
 impl ConstantTable {
     const KEY_LIMIT: usize = 256;
 
+    pub(crate) fn share(&mut self) {
+        self.writes.share();
+        self.dynamic_scopes.share();
+    }
+
     fn add_write(
-        writes: &mut FxHashMap<ConstantVariable, ConstantWrite>,
+        writes: &mut ConstantWriteTable,
         variable: ConstantVariable,
         source: Option<ConstantSource>,
     ) {
-        let write = writes.entry(variable).or_default();
+        let write = writes.get_or_default(variable);
 
         write.count += 1;
         if write.count == 1 {

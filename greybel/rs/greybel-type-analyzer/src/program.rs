@@ -51,26 +51,32 @@ impl Program {
         program
     }
 
-    /// Must cover every input of `analyze` except `root_kind`, which is part of the `DiagnosticCache` key.
-    pub(crate) fn program_hash(&self, db: &dyn Db) -> u64 {
-        let mut hasher = DefaultHasher::new();
+    /// A program of these files alone.
+    pub(crate) fn from_files(documents: Vec<SourceFile>) -> Self {
+        let index = documents.iter().copied().zip(0..).collect();
 
-        for &document in &self.documents {
-            (document, document.input_hash(db)).hash(&mut hasher);
-        }
-
-        hasher.finish()
+        Self { documents, index }
     }
 
-    pub(crate) fn analyze(
-        self,
-        db: &dyn Db,
-        root_kind: RootKind,
-        is_interrupted: &dyn Fn() -> bool,
-    ) -> Option<Analysis> {
-        let api = Api::new(self.documents[0].project(db).options(db).parser.dialect);
-        let documents = self
-            .documents
+    pub(crate) fn files(&self) -> &[SourceFile] {
+        &self.documents
+    }
+
+    pub(crate) fn into_files(self) -> Vec<SourceFile> {
+        self.documents
+    }
+
+    pub(crate) fn contains(&self, file: SourceFile) -> bool {
+        self.index.contains_key(&file)
+    }
+
+    pub(crate) fn api(&self, db: &dyn Db) -> Api {
+        Api::new(self.documents[0].project(db).options(db).parser.dialect)
+    }
+
+    /// `None` if a file has no syntax tree.
+    pub(crate) fn inputs<'a>(&self, db: &'a dyn Db) -> Option<Vec<Document<'a>>> {
+        self.documents
             .iter()
             .map(|&document| {
                 let links = document.links(db);
@@ -91,11 +97,46 @@ impl Program {
                     dependencies,
                 })
             })
-            .collect::<Option<Vec<_>>>()?;
-        let cyclic_files = self.files_between_cycles(db);
-        let mut analysis = Inference::run(documents, api, root_kind, is_interrupted)?;
+            .collect()
+    }
 
-        for (index, &document) in self.documents.iter().enumerate() {
+    /// Must cover every input of `analyze` except `root_kind`, which is part of the `DiagnosticCache` key.
+    pub(crate) fn program_hash(&self, db: &dyn Db) -> u64 {
+        let mut hasher = DefaultHasher::new();
+
+        for &document in &self.documents {
+            (document, document.input_hash(db)).hash(&mut hasher);
+        }
+
+        hasher.finish()
+    }
+
+    pub(crate) fn analyze(
+        self,
+        db: &dyn Db,
+        root_kind: RootKind,
+        is_interrupted: &dyn Fn() -> bool,
+    ) -> Option<Analysis> {
+        let mut analysis =
+            Inference::run(self.inputs(db)?, self.api(db), root_kind, is_interrupted)?;
+
+        self.add_file_diagnostics(db, &mut analysis, 0..self.documents.len());
+        analysis.set_documents(self.documents);
+
+        Some(analysis)
+    }
+
+    /// Adds the diagnostics that don't come from inference, and limits their number.
+    pub(crate) fn add_file_diagnostics(
+        &self,
+        db: &dyn Db,
+        analysis: &mut Analysis,
+        documents: impl Iterator<Item = usize>,
+    ) {
+        let cyclic_files = self.files_between_cycles(db);
+
+        for index in documents {
+            let document = self.documents[index];
             let index = DocumentIndex::try_from(index).expect("value fits the target integer type");
 
             analysis.add_diagnostics(index, Self::missing_import_diagnostics(db, document));
@@ -109,10 +150,6 @@ impl Program {
 
             analysis.limit_diagnostics(index, |diagnostic| ignores.ignores(diagnostic));
         }
-
-        analysis.set_documents(self.documents);
-
-        Some(analysis)
     }
 
     /// The files of import cycles and of the paths between them: all that is left without the files that import nothing

@@ -5,11 +5,12 @@ use rustc_hash::FxHashMap;
 
 use super::Analyzer;
 use crate::analysis::Analysis;
-use crate::database::AnalysisSource;
+use crate::database::{AnalysisSource, analyze_types};
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::input_hash::InputHashSource;
 use crate::model::DocumentIndex;
-use crate::program::{Program, RootKind};
+use crate::program::RootKind;
+use crate::shared_program::SharedState;
 
 /// Caches program diagnostics without types or symbols. Entries stay valid after files are released and read
 /// again while their `program_hash` is unchanged.
@@ -22,6 +23,7 @@ pub struct DiagnosticCache {
 #[derive(Debug)]
 struct ProgramEntry {
     program_hash: u64,
+    shared_state: Option<Arc<SharedState>>,
     files: Vec<(SourceFile, Arc<FileDiagnosticEntry>)>,
 }
 
@@ -47,6 +49,7 @@ impl FileDiagnosticEntry {
                     .documents()
                     .iter()
                     .zip(0..)
+                    .filter(|&(&document, _)| analysis.document(document).is_some())
                     .map(move |(&document, index)| (document, Self::new(analysis, index)))
             })
             .collect()
@@ -54,15 +57,30 @@ impl FileDiagnosticEntry {
 }
 
 impl DiagnosticCache {
-    /// Also `true` for a `root` that is not in the workspace.
+    /// Whether what the program of `root` reports on `uri` is up to date. Also `true` for a `root` that is not in the
+    /// workspace.
     #[must_use]
-    pub fn is_current(&self, analyzer: Analyzer<'_>, root: &Uri, kind: RootKind) -> bool {
+    pub fn is_current(
+        &self,
+        analyzer: Analyzer<'_>,
+        uri: &Uri,
+        root: &Uri,
+        kind: RootKind,
+    ) -> bool {
         let Some(file) = analyzer.workspace.file(root) else {
             return true;
         };
 
         self.programs.get(&(file, kind)).is_some_and(|program| {
-            program.program_hash == file.program_hash(analyzer.workspace.db())
+            let db = analyzer.workspace.db();
+
+            program.program_hash == file.program_hash(db)
+                && program.shared_state.as_ref().is_none_or(|state| {
+                    analyzer
+                        .workspace
+                        .file(uri)
+                        .is_some_and(|file| state.holds(db, file))
+                })
         })
     }
 
@@ -89,36 +107,46 @@ impl DiagnosticCache {
             &is_interrupted,
             |db, &(file, kind)| {
                 let program_hash = file.program_hash(db);
-                let files = if file.text(db).is_none() {
-                    Vec::new()
+                let shared_state = |analysis: Option<&Analysis>| match kind {
+                    RootKind::Program => SharedState::of(db, file, analysis?),
+                    RootKind::Module => None,
+                };
+                let (shared_state, files) = if file.text(db).is_none() {
+                    (None, Vec::new())
                 } else if keeps_analyses {
                     let analysis = match kind {
-                        RootKind::Program => file.analysis(db),
-                        RootKind::Module => file.module_analysis(db),
+                        RootKind::Program => file.type_analysis(db),
+                        RootKind::Module => file.module_analysis(db).as_ref(),
                     };
 
-                    FileDiagnosticEntry::collect(analysis.as_ref())
+                    (
+                        shared_state(analysis),
+                        FileDiagnosticEntry::collect(analysis),
+                    )
                 } else {
-                    let analysis = Program::new(db, file).analyze(db, kind, &is_interrupted);
+                    let analysis = analyze_types(db, file, kind, &is_interrupted);
 
                     if analysis.is_none() && is_interrupted() {
                         return;
                     }
 
-                    FileDiagnosticEntry::collect(analysis.as_ref())
+                    (
+                        shared_state(analysis.as_ref()),
+                        FileDiagnosticEntry::collect(analysis.as_ref()),
+                    )
                 };
 
                 updates
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
-                    .push(((file, kind), program_hash, files));
+                    .push(((file, kind), program_hash, shared_state, files));
             },
         );
 
         let updates = updates.into_inner().unwrap_or_else(PoisonError::into_inner);
         let is_complete = updates.len() == roots.len();
 
-        for (root, program_hash, files) in updates {
+        for (root, program_hash, shared_state, files) in updates {
             let files = files
                 .into_iter()
                 .map(|(document, entry)| (document, self.deduplicate(document, entry)))
@@ -128,6 +156,7 @@ impl DiagnosticCache {
                 root,
                 ProgramEntry {
                     program_hash,
+                    shared_state,
                     files,
                 },
             );

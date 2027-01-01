@@ -19,6 +19,16 @@ pub struct FunctionData {
 }
 
 impl FunctionData {
+    /// Whether a doc comment gives the type of `parameter`.
+    pub(crate) fn has_written_type(&self, parameter: &Parameter) -> bool {
+        self.doc
+            .as_ref()
+            .and_then(|doc| doc.param(&parameter.name))
+            .is_some_and(|param| param.ty.is_some())
+    }
+}
+
+impl FunctionData {
     pub(crate) fn parameters(&self, method: bool) -> &[Parameter] {
         match self.parameters.split_first() {
             Some((first, remainder)) if method && first.name == SELF => remainder,

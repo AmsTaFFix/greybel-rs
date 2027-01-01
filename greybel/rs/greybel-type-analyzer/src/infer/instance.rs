@@ -6,7 +6,7 @@ impl Inference<'_> {
     pub(super) fn add_instance(&mut self, instance: MapId) {
         self.pass.has_changes |=
             self.declarations
-                .add_instance_classes(&self.model, &self.types, instance);
+                .add_instance_classes(&mut self.model, &self.types, instance);
     }
 
     fn instance_map(&mut self, class: MapId) -> MapId {
@@ -14,7 +14,7 @@ impl Inference<'_> {
         let parents: Vec<MapId> = self
             .types
             .object_maps(self.model.slot_type(self.model.map(class).isa))
-            .filter(|parent| self.declarations.is_class(*parent))
+            .filter(|parent| self.declarations.is_class(&self.model, *parent))
             .collect();
         let mut isa = vec![self.object_type(class)];
 
@@ -35,7 +35,7 @@ impl Inference<'_> {
         let classes: Vec<MapId> = self
             .types
             .object_maps(receiver)
-            .filter(|class| self.declarations.is_class(*class))
+            .filter(|class| self.declarations.is_class(&self.model, *class))
             .collect();
 
         if classes.is_empty() {
@@ -113,7 +113,7 @@ impl Inference<'_> {
 
         self.types
             .object_maps(receiver)
-            .filter(|class| self.declarations.is_class(*class))
+            .filter(|class| self.declarations.is_class(&self.model, *class))
             .collect()
     }
 }

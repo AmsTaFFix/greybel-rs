@@ -8,7 +8,8 @@ use super::side_effect::SideEffectFrame;
 use super::{Fact, FactTable, FlowState, GuardTable};
 use crate::infer::Program;
 use crate::infer::context::{Binding, BindingSet, BindingUse};
-use crate::model::{CallContextId, FunctionId, ScopeId, SemanticModel, Site, SlotId};
+use crate::layer::LayeredMap;
+use crate::model::{CallContextId, Dependency, FunctionId, ScopeId, SemanticModel, Site, SlotId};
 use crate::types::TypeTable;
 
 pub(crate) type LoopKey = (Site, Option<CallContextId>);
@@ -20,9 +21,9 @@ pub(crate) struct Tracker {
     loop_stack: Vec<LoopFrame>,
     pub(super) side_effect_stack: Vec<SideEffectFrame>,
     binding_use: FxHashMap<Site, BindingUse>,
-    binding_changes: FxHashMap<FunctionId, Vec<(Binding, SlotId)>>,
+    binding_changes: LayeredMap<FunctionId, Vec<(Binding, SlotId)>>,
     pub(super) own_slots: FxHashMap<FunctionId, Vec<SlotId>>,
-    indirect_additions: FxHashMap<Site, BindingSet>,
+    indirect_additions: LayeredMap<Site, BindingSet>,
     loop_back_states: FxHashMap<LoopKey, FlowState>,
     pub guards: GuardTable,
 }
@@ -38,6 +39,22 @@ pub(crate) struct LoopFrame {
 }
 
 impl Tracker {
+    /// What the functions of files that later programs share do to their arguments.
+    pub(crate) fn into_shared(mut self) -> Self {
+        self.binding_changes.share();
+        self.indirect_additions.share();
+
+        self.copy_shared()
+    }
+
+    pub(crate) fn copy_shared(&self) -> Self {
+        Self {
+            binding_changes: self.binding_changes.clone(),
+            indirect_additions: self.indirect_additions.clone(),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn enter_body(&mut self) -> OuterBody {
         OuterBody {
             state: mem::take(&mut self.state),
@@ -184,7 +201,7 @@ impl Tracker {
     }
 
     pub(crate) fn add_indirect_addition(&mut self, site: Site, binding: Binding) -> bool {
-        let indirect = self.indirect_additions.entry(site).or_default();
+        let indirect = self.indirect_additions.get_or_default(site);
 
         if indirect.contains(binding) {
             return false;
@@ -201,7 +218,8 @@ impl Tracker {
         function: FunctionId,
         binding: Binding,
     ) -> SlotId {
-        let changes = self.binding_changes.entry(function).or_default();
+        let site = model.function(function).site;
+        let changes = self.binding_changes.get_or_default(function);
 
         match changes.iter().find(|&&(candidate, _)| candidate == binding) {
             Some(&(_, slot)) => slot,
@@ -209,6 +227,7 @@ impl Tracker {
                 let slot = model.add_slot();
 
                 changes.push((binding, slot));
+                model.add_change(|| Dependency::Effects(site));
 
                 slot
             }

@@ -14,7 +14,10 @@ use crate::types::TypeId;
 impl Inference<'_> {
     /// Computes transitive include/import visibility, including containing files.
     /// Include reach takes precedence; internal library names remain library-private.
-    pub(super) fn type_visibility(documents: &[Document<'_>]) -> Vec<Vec<Option<TypeReach>>> {
+    pub(super) fn type_visibility(
+        documents: &[Document<'_>],
+        first_viewer: usize,
+    ) -> Vec<Vec<Option<TypeReach>>> {
         let count = documents.len();
         let mut includers: Vec<Vec<usize>> = vec![Vec::new(); count];
 
@@ -31,7 +34,7 @@ impl Inference<'_> {
             .map(|document| Library::is_module(&document.uri) && !Library::is_public(&document.uri))
             .collect();
 
-        (0..count)
+        (first_viewer..count)
             .map(|viewer| {
                 let mut is_root = vec![false; count];
                 let mut stack = vec![viewer];
@@ -110,9 +113,7 @@ impl Inference<'_> {
     }
 
     pub(super) fn declare_statement_types(&mut self) {
-        for index in 0..self.program.documents.len() {
-            let document =
-                DocumentIndex::try_from(index).expect("value fits the target integer type");
+        for document in self.program.own_documents() {
             let ast = self.program.ast(document);
 
             for (node, data) in ast.nodes().iter() {
@@ -230,7 +231,10 @@ impl Inference<'_> {
 
             let ty = self.resolve_declaration_type(id, Vec::new());
 
-            self.model.type_scope_mut().get_mut(id).ty = ty;
+            // An unchanged name stays shared.
+            if self.model.type_scope().get(id).ty != ty {
+                self.model.type_scope_mut().get_mut(id).ty = ty;
+            }
         }
     }
 
@@ -241,6 +245,8 @@ impl Inference<'_> {
         let mut api_names: FxHashSet<TypeNameId> = FxHashSet::default();
         let mut import_collisions: Vec<(DocumentIndex, Vec<TypeNameId>)> = Vec::new();
 
+        let viewers = self.checked_documents();
+
         for (name, ids) in scope.names() {
             let is_api_type = self.is_api_type_name(name);
 
@@ -248,9 +254,7 @@ impl Inference<'_> {
                 continue;
             }
 
-            for viewer in 0..self.program.documents.len() {
-                let viewer =
-                    DocumentIndex::try_from(viewer).expect("value fits the target integer type");
+            for &viewer in &viewers {
                 let visible: Vec<TypeNameId> = ids
                     .iter()
                     .copied()
