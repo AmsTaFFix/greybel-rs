@@ -1,6 +1,8 @@
 use gen_lsp_types as lsp;
 use greybel_core::Position;
+use greybel_documents::Uri;
 use greybel_library::Library;
+use greybel_type_analyzer::Location;
 
 use super::{AnalyzedDocument, Server};
 use crate::error::{ResponseError, Result};
@@ -78,30 +80,45 @@ impl Server {
             return Ok(None);
         };
 
-        let analyzer = &document.analyzer;
-        let project = self
-            .projects
-            .select(&document.uri)
-            .map(|project| &project.folder);
-        let possible: Vec<_> = analyzer
+        let mut locations = document.analyzer.references(&document.uri, position);
+
+        if !self.client.possible_references {
+            locations.extend(self.possible_references_in_project(&document, position));
+        }
+
+        Ok(Some(locations.iter().map(ToLsp::to_lsp).collect()))
+    }
+
+    pub(in crate::server) fn possible_references(
+        &mut self,
+        params: lsp::TextDocumentPositionParams,
+    ) -> Result<Vec<lsp::Location>> {
+        let Some((document, position)) = AnalyzedDocument::resolve_with_position(self, &params)?
+        else {
+            return Ok(Vec::new());
+        };
+
+        Ok(self
+            .possible_references_in_project(&document, position)
+            .iter()
+            .map(ToLsp::to_lsp)
+            .collect())
+    }
+
+    fn possible_references_in_project(
+        &self,
+        document: &AnalyzedDocument<'_>,
+        position: Position,
+    ) -> Vec<Location> {
+        let folder_of = |uri: &Uri| self.projects.select(uri).map(|project| &project.folder);
+        let folder = folder_of(&document.uri);
+
+        document
+            .analyzer
             .possible_references(&document.uri, position)
             .into_iter()
-            .filter(|location| {
-                self.projects
-                    .select(&location.uri)
-                    .map(|project| &project.folder)
-                    == project
-            })
-            .collect();
-
-        Ok(Some(
-            analyzer
-                .references(&document.uri, position)
-                .iter()
-                .chain(&possible)
-                .map(ToLsp::to_lsp)
-                .collect(),
-        ))
+            .filter(|location| folder_of(&location.uri) == folder)
+            .collect()
     }
 
     pub(in crate::server) fn document_highlight(
