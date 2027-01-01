@@ -302,7 +302,11 @@ impl<'w> Analyzer<'w> {
         uses
     }
 
-    fn site_ast_location(self, analysis: &Analysis, site: Site) -> Option<(&'w Ast, Location)> {
+    pub(super) fn site_ast_location(
+        self,
+        analysis: &Analysis,
+        site: Site,
+    ) -> Option<(&'w Ast, Location)> {
         let file = *analysis.documents().get(site.document as usize)?;
         let db = self.workspace().db();
         let ast: &'w Ast = file.parse(db).ast()?;

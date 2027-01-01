@@ -828,6 +828,58 @@ fn should_find_and_rename_uses_in_unreachable_files() {
 }
 
 #[test]
+fn should_find_implementations_of_a_class_and_its_method() {
+    const ANIMAL: &str =
+        "export class Animal\n  sound()\n    return \"...\"\n  end function\nend class\n";
+    const DOG: &str = "#import {Animal} from \"animal.src\"\nexport class Dog extends Animal\n  sound()\n    return \"woof\"\n  end function\nend class\n";
+    let mut client = Client::start(&[("lib/animal.src", ANIMAL), ("lib/dog.src", DOG)]);
+
+    client.open("lib/animal.src", ANIMAL);
+
+    let implementation = client.request::<lsp::ImplementationRequest>(
+        Client::create_position_params("lib/animal.src", 0, 13),
+    );
+    let Some(lsp::ImplementationResponse::Definition(lsp::Definition::LocationList(classes))) =
+        implementation
+    else {
+        panic!("an implementation");
+    };
+
+    assert_eq!(classes.len(), 1);
+    assert_eq!(classes[0].uri.0, create_uri("lib/dog.src"));
+    assert_eq!(classes[0].range.start, create_lsp_position(1, 13));
+
+    let method = client.request::<lsp::ImplementationRequest>(Client::create_position_params(
+        "lib/animal.src",
+        1,
+        2,
+    ));
+    let Some(lsp::ImplementationResponse::Definition(lsp::Definition::LocationList(overrides))) =
+        method
+    else {
+        panic!("a method implementation");
+    };
+
+    assert_eq!(overrides.len(), 1);
+    assert_eq!(overrides[0].uri.0, create_uri("lib/dog.src"));
+    assert_eq!(overrides[0].range.start, create_lsp_position(2, 2));
+}
+
+#[test]
+fn should_give_no_implementation_for_a_method_nothing_overrides() {
+    const ANIMAL: &str =
+        "export class Animal\n  sound()\n    return \"...\"\n  end function\nend class\n";
+    let mut client = Client::start(&[("main.src", ANIMAL)]);
+
+    client.open("main.src", ANIMAL);
+
+    let implementation = client
+        .request::<lsp::ImplementationRequest>(Client::create_position_params("main.src", 1, 2));
+
+    assert_eq!(implementation, None);
+}
+
+#[test]
 fn should_link_hover_complete_and_fold_include_once_paths() {
     let main = "#include_once \"lib/greet.src\"\n//include_once \"lib/greet.src\"\n#include_once \"lib/\"\nprint greet(\"you\")\n";
     let mut client = Client::new(&[("lib/greet.src", LIBRARY), ("main.src", main)]);

@@ -75,6 +75,7 @@ impl Server {
             }),
             definition_provider: Some(lsp::DefinitionProvider::Bool(true)),
             type_definition_provider: Some(lsp::TypeDefinitionProvider::Bool(true)),
+            implementation_provider: Some(lsp::ImplementationProvider::Bool(true)),
             references_provider: Some(lsp::ReferencesProvider::Bool(true)),
             call_hierarchy_provider: Some(lsp::CallHierarchyProvider::Bool(true)),
             document_highlight_provider: Some(lsp::DocumentHighlightProvider::Bool(true)),

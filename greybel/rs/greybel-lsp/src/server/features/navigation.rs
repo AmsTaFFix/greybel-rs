@@ -68,6 +68,29 @@ impl Server {
         )
     }
 
+    pub(in crate::server) fn implementation(
+        &mut self,
+        params: lsp::ImplementationParams,
+    ) -> Result<Option<lsp::ImplementationResponse>> {
+        let Some((document, position)) =
+            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+        else {
+            return Ok(None);
+        };
+        let locations: Vec<lsp::Location> = document
+            .analyzer
+            .implementations(&document.uri, position)
+            .iter()
+            .map(ToLsp::to_lsp)
+            .collect();
+
+        Ok(
+            (!locations.is_empty()).then_some(lsp::ImplementationResponse::Definition(
+                lsp::Definition::LocationList(locations),
+            )),
+        )
+    }
+
     pub(in crate::server) fn references(
         &mut self,
         params: lsp::ReferenceParams,

@@ -10,6 +10,7 @@ mod doc;
 mod documents;
 mod features;
 mod ignores;
+mod implementations;
 mod import_path;
 mod import_references;
 mod infer;

@@ -38,6 +38,7 @@ impl Server {
         route!(lsp::SignatureHelpRequest => signature_help),
         route!(lsp::DefinitionRequest => definition),
         route!(lsp::TypeDefinitionRequest => type_definition),
+        route!(lsp::ImplementationRequest => implementation),
         route!(lsp::CallHierarchyPrepareRequest => prepare_call_hierarchy),
         route!(lsp::CallHierarchyIncomingCallsRequest => incoming_calls),
         route!(lsp::CallHierarchyOutgoingCallsRequest => outgoing_calls),
