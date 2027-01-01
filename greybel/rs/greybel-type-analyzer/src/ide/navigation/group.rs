@@ -46,13 +46,13 @@ impl<'w> Analyzer<'w> {
     pub(crate) fn group_slots(
         self,
         analysis: &Analysis,
+        members: &FxHashMap<SlotId, (MapId, &str)>,
         slots: &[SlotId],
         start: Option<Site>,
     ) -> Vec<(SlotId, SlotLink)> {
         let mut group: Vec<(SlotId, SlotLink)> =
             slots.iter().map(|&slot| (slot, SlotLink::Start)).collect();
         let model = analysis.model();
-        let members = model.member_entries();
         let names: FxHashSet<&str> = slots
             .iter()
             .filter_map(|slot| members.get(slot))
@@ -63,7 +63,7 @@ impl<'w> Analyzer<'w> {
             return group;
         }
 
-        let uses = self.find_common_uses(analysis, &members, &names);
+        let uses = self.find_common_uses(analysis, members, &names);
 
         if let Some(common) = uses.iter().find(|common| Some(common.site) == start) {
             for (slot, link) in &mut group {
@@ -111,10 +111,10 @@ impl<'w> Analyzer<'w> {
     pub(crate) fn collect_group_members(
         self,
         analysis: &Analysis,
+        members: &FxHashMap<SlotId, (MapId, &str)>,
         group: &[(SlotId, SlotLink)],
     ) -> Vec<GroupMember> {
         let model = analysis.model();
-        let members = model.member_entries();
         let references = analysis.references();
         let mut definitions = Vec::new();
 
@@ -176,10 +176,10 @@ impl<'w> Analyzer<'w> {
     pub(crate) fn find_builtin_uses(
         self,
         analysis: &Analysis,
+        members: &FxHashMap<SlotId, (MapId, &str)>,
         group: &[(SlotId, SlotLink)],
     ) -> Vec<BuiltinUse> {
         let db = self.workspace().db();
-        let members = analysis.model().member_entries();
         let references = analysis.references();
         let names: FxHashSet<&str> = group
             .iter()
@@ -212,6 +212,13 @@ impl<'w> Analyzer<'w> {
                     document,
                     node: member.identifier,
                 };
+                let type_names: Vec<String> =
+                    references.builtin_types(site).map(str::to_owned).collect();
+
+                if type_names.is_empty() {
+                    continue;
+                }
+
                 let is_group_use = Self::dispatch_slots(
                     analysis,
                     document,
@@ -223,13 +230,6 @@ impl<'w> Analyzer<'w> {
                 .any(|slot| group.iter().any(|(member, _)| member == slot));
 
                 if !is_group_use {
-                    continue;
-                }
-
-                let type_names: Vec<String> =
-                    references.builtin_types(site).map(str::to_owned).collect();
-
-                if type_names.is_empty() {
                     continue;
                 }
 

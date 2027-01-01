@@ -1,6 +1,6 @@
-use greybel_documents::SourceFile;
+use greybel_documents::{SourceFile, Uri};
 use greybel_library::Library;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::analysis::Analysis;
 use crate::analyzer::Analyzer;
@@ -8,6 +8,7 @@ use crate::analyzer::Analyzer;
 impl<'w> Analyzer<'w> {
     pub(crate) fn unreachable_analyses(
         self,
+        importers: &FxHashMap<Uri, Vec<Uri>>,
         known_files: &FxHashSet<SourceFile>,
         member_names: &FxHashSet<&str>,
     ) -> Vec<&'w Analysis> {
@@ -16,7 +17,6 @@ impl<'w> Analyzer<'w> {
         }
 
         let db = self.workspace().db();
-        let importers = self.importers(|_| true);
         let mut known_files = known_files.clone();
         let mut candidates: Vec<SourceFile> = self
             .workspace()
@@ -27,7 +27,7 @@ impl<'w> Analyzer<'w> {
                     && !known_files.contains(file)
             })
             .collect();
-        let mut analyses = Vec::new();
+        let mut roots = Vec::new();
 
         candidates.sort_by_key(|file| importers.contains_key(file.uri(db)));
 
@@ -50,12 +50,16 @@ impl<'w> Analyzer<'w> {
 
             known_files.extend(files);
 
-            if has_member_name && let Some(analysis) = self.file_analysis(root) {
-                known_files.extend(analysis.documents().iter().copied());
-                analyses.push(analysis);
+            if has_member_name {
+                roots.push(root);
             }
         }
 
-        analyses
+        self.analyze_files(&roots);
+
+        roots
+            .into_iter()
+            .filter_map(|root| self.file_analysis(root))
+            .collect()
     }
 }

@@ -20,6 +20,18 @@ impl Analyzer<'_> {
         });
     }
 
+    pub(crate) fn analyze_files(&self, files: &[SourceFile]) {
+        self.run_parallel(
+            files,
+            || false,
+            |db, file| {
+                if file.text(db).is_some() {
+                    let _ = file.analysis(db);
+                }
+            },
+        );
+    }
+
     /// Parses `uris` on several threads, so that later calls find the syntax trees cached.
     pub fn parse_files(&self, uris: &[Uri]) {
         self.run_parallel(
@@ -40,7 +52,7 @@ impl Analyzer<'_> {
     }
 
     /// Runs `task` for the items on several threads, each on the first that is free, until `is_cancelled`.
-    fn run_parallel<T: Sync>(
+    pub(super) fn run_parallel<T: Sync>(
         &self,
         items: &[T],
         is_cancelled: impl Fn() -> bool + Sync,

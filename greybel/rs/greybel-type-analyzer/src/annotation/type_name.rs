@@ -1,3 +1,5 @@
+use std::cell::LazyCell;
+
 use greybel_core::{Ast, Span};
 use greybel_symbols::annotations::{TAG_PREFIX, Tag};
 
@@ -30,7 +32,7 @@ pub(crate) fn type_name_at(ast: &Ast, offset: u32) -> Option<Span> {
 pub(crate) fn type_name_uses(ast: &Ast, name: &str) -> Vec<Span> {
     let source = ast.source();
     let bytes = source.as_bytes();
-    let type_spans = ast.type_spans();
+    let type_spans = LazyCell::new(|| ast.type_spans());
 
     source
         .match_indices(name)

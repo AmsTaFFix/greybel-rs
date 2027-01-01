@@ -202,7 +202,7 @@ impl<'a> Context<'a> {
         }
     }
 
-    pub(crate) fn find_export_map_entries(
+    fn find_export_map_entries(
         ast: &Ast,
         analysis: &Analysis,
         document: DocumentIndex,
@@ -216,6 +216,14 @@ impl<'a> Context<'a> {
                 .any(|slot| slots.contains(slot))
         };
 
+        Self::export_map_entries(ast)
+            .filter(|&[key, value]| has_slot_reference(key) || has_slot_reference(value))
+            .flatten()
+            .collect()
+    }
+
+    /// The keys and values of `module.exports = {...}`.
+    pub(crate) fn export_map_entries(ast: &Ast) -> impl Iterator<Item = [NodeId; 2]> + '_ {
         ast.body()
             .iter()
             .filter_map(|&statement| {
@@ -245,11 +253,8 @@ impl<'a> Context<'a> {
                     _ => entry.value,
                 };
 
-                (has_slot_reference(entry.key) || has_slot_reference(value))
-                    .then_some([entry.key, value])
+                Some([entry.key, value])
             })
-            .flatten()
-            .collect()
     }
 
     pub(crate) fn singleton_entry_slots(&self) -> Vec<SlotId> {

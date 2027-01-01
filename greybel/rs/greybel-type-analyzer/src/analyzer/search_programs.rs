@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use greybel_core::{LiteralValue, NodeKind, Position, Span};
 use greybel_documents::{ImportKind, SourceFile, Uri};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -8,19 +10,43 @@ use crate::diagnostic::DiagnosticKind;
 use crate::ide::SourceText;
 use crate::model::DocumentIndex;
 
-impl<'w> Analyzer<'w> {
-    /// The programs that `definition`, `references` and `rename` analyze first for the name at `position`.
-    #[must_use]
-    pub fn search_program_uris(&self, uri: &Uri, position: Position) -> Vec<Uri> {
-        let Some((file, ast, offset)) = self.locate(uri, position) else {
-            return Vec::new();
-        };
-        let name = SourceText::new(ast.source()).name_at(offset as usize);
+/// A file and the name to search in its programs.
+type SearchKey = (SourceFile, Option<Box<str>>);
 
-        self.search_roots(file, name)
-            .into_iter()
-            .map(|root| root.uri(self.workspace.db()).clone())
-            .collect()
+/// Finds the programs that a request for one name has to analyze. Keeps what it read of the imports, as the searches of
+/// a request ask for many files of the same programs.
+pub(crate) struct ProgramSearch<'w> {
+    analyzer: Analyzer<'w>,
+    importers: FxHashMap<Uri, Vec<Uri>>,
+    runners: FxHashMap<Uri, Vec<Uri>>,
+    dependents: FxHashMap<SourceFile, Rc<[SourceFile]>>,
+    /// The files below a root, and those of them whose code runs in its program.
+    files_below: FxHashMap<SourceFile, Rc<FxHashSet<SourceFile>>>,
+    program_files: FxHashMap<SourceFile, Rc<FxHashSet<SourceFile>>>,
+    name_uses: FxHashMap<Box<str>, FxHashMap<SourceFile, bool>>,
+    roots: FxHashMap<SearchKey, Rc<[SourceFile]>>,
+}
+
+impl<'w> ProgramSearch<'w> {
+    pub(crate) fn new(analyzer: Analyzer<'w>) -> Self {
+        Self {
+            analyzer,
+            importers: analyzer.importers(|_| true),
+            runners: analyzer.importers(ImportKind::runs_code),
+            dependents: FxHashMap::default(),
+            files_below: FxHashMap::default(),
+            program_files: FxHashMap::default(),
+            name_uses: FxHashMap::default(),
+            roots: FxHashMap::default(),
+        }
+    }
+
+    pub(crate) fn importers(&self) -> &FxHashMap<Uri, Vec<Uri>> {
+        &self.importers
+    }
+
+    pub(crate) fn dependent_uris(&self, uri: &Uri) -> Vec<Uri> {
+        Analyzer::dependents_in(&self.importers, uri)
     }
 
     /// The analysis of `file` alone, then those of the programs it is part of. A dependent whose code runs in one of
@@ -28,29 +54,45 @@ impl<'w> Analyzer<'w> {
     /// don't contain `name`: nothing in them can use it. One is kept if `file` reads variables that only its programs
     /// define, as `name` can be a member of one.
     pub(crate) fn analyses_of(
-        self,
+        &mut self,
         file: SourceFile,
         name: Option<&str>,
     ) -> Vec<(&'w Analysis, DocumentIndex)> {
-        self.search_roots(file, name)
-            .into_iter()
-            .filter_map(|root| {
-                let analysis = self.file_analysis(root)?;
+        let roots = self.roots(file, name);
+
+        roots
+            .iter()
+            .filter_map(|&root| {
+                let analysis = self.analyzer.file_analysis(root)?;
 
                 Some((analysis, analysis.document(file)?))
             })
             .collect()
     }
 
-    fn search_roots(self, file: SourceFile, name: Option<&str>) -> Vec<SourceFile> {
-        let mut program_files = self.collect_program_files(file);
+    pub(crate) fn roots(&mut self, file: SourceFile, name: Option<&str>) -> Rc<[SourceFile]> {
+        let key = (file, name.map(Box::from));
+
+        if let Some(roots) = self.roots.get(&key) {
+            return roots.clone();
+        }
+
+        let roots: Rc<[SourceFile]> = self.find_roots(file, name).into();
+
+        self.roots.insert(key, roots.clone());
+
+        roots
+    }
+
+    fn find_roots(&mut self, file: SourceFile, name: Option<&str>) -> Vec<SourceFile> {
+        let mut program_files = (*self.program_files(file)).clone();
         let mut roots = vec![file];
-        let dependents = self.dependent_files(file);
+        let dependents = self.dependents(file);
 
         let Some(name) = name else {
-            for root in dependents {
+            for &root in &*dependents {
                 if !program_files.contains(&root) {
-                    program_files.extend(self.collect_program_files(root));
+                    program_files.extend(&*self.program_files(root));
                     roots.push(root);
                 }
             }
@@ -58,19 +100,14 @@ impl<'w> Analyzer<'w> {
             return roots;
         };
 
-        let first_dependent = dependents.first().copied();
-        let mut name_files: FxHashMap<SourceFile, bool> = FxHashMap::default();
         let mut candidates: Vec<(SourceFile, Vec<SourceFile>)> = dependents
-            .into_iter()
-            .map(|root| {
-                let files = self
-                    .collect_files_below(root, |_| true)
-                    .into_iter()
-                    .filter(|&file| {
-                        *name_files
-                            .entry(file)
-                            .or_insert_with(|| self.can_use_name(file, name))
-                    })
+            .iter()
+            .map(|&root| {
+                let files = self.files_below(root);
+                let files = files
+                    .iter()
+                    .copied()
+                    .filter(|&file| !program_files.contains(&file) && self.can_use_name(file, name))
                     .collect();
 
                 (root, files)
@@ -89,17 +126,100 @@ impl<'w> Analyzer<'w> {
                 .rev()
                 .max_by_key(|&index| candidates[index].1.len())
             else {
-                if roots.len() == 1 && self.has_unresolved_variables(file) {
-                    roots.extend(first_dependent);
+                if roots.len() == 1 && self.analyzer.has_unresolved_variables(file) {
+                    roots.extend(dependents.first());
                 }
 
                 return roots;
             };
             let (root, _) = candidates.remove(index);
 
-            program_files.extend(self.collect_program_files(root));
+            program_files.extend(&*self.program_files(root));
             roots.push(root);
         }
+    }
+
+    fn can_use_name(&mut self, file: SourceFile, name: &str) -> bool {
+        if !self.name_uses.contains_key(name) {
+            self.name_uses.insert(name.into(), FxHashMap::default());
+        }
+
+        *self
+            .name_uses
+            .get_mut(name)
+            .expect("inserted above")
+            .entry(file)
+            .or_insert_with(|| self.analyzer.can_use_name(file, name))
+    }
+
+    /// Direct and indirect importers of `file`, those no file runs first: their programs cover most of the others.
+    fn dependents(&mut self, file: SourceFile) -> Rc<[SourceFile]> {
+        if let Some(dependents) = self.dependents.get(&file) {
+            return dependents.clone();
+        }
+
+        let workspace = self.analyzer.workspace;
+        let (roots, others): (Vec<Uri>, Vec<Uri>) =
+            Analyzer::dependents_in(&self.importers, file.uri(workspace.db()))
+                .into_iter()
+                .partition(|dependent| !self.runners.contains_key(dependent));
+        let dependents: Rc<[SourceFile]> = roots
+            .iter()
+            .chain(&others)
+            .filter_map(|dependent| workspace.file(dependent))
+            .collect();
+
+        self.dependents.insert(file, dependents.clone());
+
+        dependents
+    }
+
+    fn files_below(&mut self, root: SourceFile) -> Rc<FxHashSet<SourceFile>> {
+        let analyzer = self.analyzer;
+
+        self.files_below
+            .entry(root)
+            .or_insert_with(|| Rc::new(analyzer.collect_files_below(root, |_| true)))
+            .clone()
+    }
+
+    fn program_files(&mut self, root: SourceFile) -> Rc<FxHashSet<SourceFile>> {
+        let analyzer = self.analyzer;
+
+        self.program_files
+            .entry(root)
+            .or_insert_with(|| Rc::new(analyzer.collect_files_below(root, ImportKind::runs_code)))
+            .clone()
+    }
+}
+
+impl<'w> Analyzer<'w> {
+    /// The programs that `definition`, `references` and `rename` analyze first for the name at `position`.
+    #[must_use]
+    pub fn search_program_uris(&self, uri: &Uri, position: Position) -> Vec<Uri> {
+        let Some((file, ast, offset)) = self.locate(uri, position) else {
+            return Vec::new();
+        };
+        let name = SourceText::new(ast.source()).name_at(offset as usize);
+
+        ProgramSearch::new(*self)
+            .roots(file, name)
+            .iter()
+            .map(|root| root.uri(self.workspace.db()).clone())
+            .collect()
+    }
+
+    /// The analyses that `ProgramSearch` finds, for a request with a single search.
+    pub(crate) fn analyses_of(
+        self,
+        file: SourceFile,
+        name: Option<&str>,
+    ) -> Vec<(&'w Analysis, DocumentIndex)> {
+        let mut programs = ProgramSearch::new(self);
+
+        self.analyze_files(&programs.roots(file, name));
+
+        programs.analyses_of(file, name)
     }
 
     fn has_unresolved_variables(self, file: SourceFile) -> bool {
@@ -149,26 +269,6 @@ impl<'w> Analyzer<'w> {
             Some(&(_, is_name)) => is_name,
             None => !source.is_in_plain_comment(place, |offset| string_at(offset).is_some()),
         })
-    }
-
-    /// Direct and indirect importers of `file`, those no file runs first: their programs cover most of the others.
-    fn dependent_files(self, file: SourceFile) -> Vec<SourceFile> {
-        let importers = self.importers(ImportKind::runs_code);
-        let (roots, others): (Vec<Uri>, Vec<Uri>) = self
-            .dependent_uris(file.uri(self.workspace.db()))
-            .into_iter()
-            .partition(|dependent| !importers.contains_key(dependent));
-
-        roots
-            .iter()
-            .chain(&others)
-            .filter_map(|dependent| self.workspace.file(dependent))
-            .collect()
-    }
-
-    /// The files whose code runs in the program of `root`.
-    fn collect_program_files(self, root: SourceFile) -> FxHashSet<SourceFile> {
-        self.collect_files_below(root, ImportKind::runs_code)
     }
 
     fn collect_files_below(

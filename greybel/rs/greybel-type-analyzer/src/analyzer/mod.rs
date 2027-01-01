@@ -14,6 +14,8 @@ use crate::diagnostic::Diagnostic;
 use crate::ide::{Context, Location};
 use crate::sidx::WorkspaceIndex;
 
+pub(crate) use search_programs::ProgramSearch;
+
 #[derive(Clone, Copy)]
 pub struct Analyzer<'w> {
     workspace: &'w Workspace<Database>,

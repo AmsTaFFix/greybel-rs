@@ -1,7 +1,8 @@
 use greybel_core::ColumnSettings;
+use meta_utils::BaseType;
 use rustc_hash::FxHashSet;
 
-use crate::analysis::{Analysis, Query};
+use crate::analysis::Analysis;
 use crate::analyzer::Analyzer;
 use crate::ide::{Context, Location};
 use crate::model::{DocumentIndex, KeyRef, MapId, Site, SlotId};
@@ -86,6 +87,9 @@ impl Analyzer<'_> {
     ) -> Option<NameConflict> {
         let db = self.workspace().db();
         let model = analysis.model();
+
+        // Every name that occurs in the program has an ID.
+        let name_id = model.name_id(name)?;
         let members = model.member_entries();
         let variables: Vec<SlotId> = slots
             .iter()
@@ -97,9 +101,11 @@ impl Analyzer<'_> {
             return None;
         }
 
-        let conflict = analysis
-            .references()
-            .find_reference_sites(&variables)
+        let conflict = model
+            .has_variable(name_id)
+            .then(|| analysis.references().find_reference_sites(&variables))
+            .into_iter()
+            .flatten()
             .find_map(|site| {
                 let file = analysis.documents().get(site.document as usize)?;
                 let ast = file.parse(db).ast()?;
@@ -121,7 +127,10 @@ impl Analyzer<'_> {
     fn calls_builtin(self, analysis: &Analysis, name: &str) -> bool {
         let db = self.workspace().db();
 
-        Query::new(analysis).general_function_type(name).is_some()
+        analysis
+            .api()
+            .member(BaseType::General.as_str(), name)
+            .is_some()
             && analysis
                 .documents()
                 .iter()

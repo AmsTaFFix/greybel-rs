@@ -9,6 +9,7 @@ use greybel_core::{Ast, ColumnSettings, LiteralValue, NodeId, NodeKind, Position
 use greybel_documents::{SourceFile, Uri};
 pub use group::{BuiltinUse, GroupMember, MemberLink};
 pub(crate) use links::ImportFlow;
+use links::LinkTable;
 pub use location::Location;
 pub(crate) use reference_search::ReferenceSearch;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -247,6 +248,8 @@ impl<'w> Analyzer<'w> {
     }
 
     fn entry_names<'a>(analysis: &'a Analysis, slots: &[SlotId]) -> FxHashMap<SlotId, &'a str> {
+        let slots: FxHashSet<SlotId> = slots.iter().copied().collect();
+
         analysis
             .model()
             .map_entries()

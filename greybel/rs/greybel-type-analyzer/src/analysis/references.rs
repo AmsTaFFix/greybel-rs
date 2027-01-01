@@ -131,10 +131,12 @@ impl ReferenceTable {
 
     pub fn find_reference_sites<'s>(
         &'s self,
-        slots: &'s [SlotId],
-    ) -> impl Iterator<Item = Site> + 's {
+        slots: &[SlotId],
+    ) -> impl Iterator<Item = Site> + use<'s> {
+        let slots: FxHashSet<SlotId> = slots.iter().copied().collect();
+
         self.entries()
-            .filter(|(_, site_slots)| site_slots.iter().any(|slot| slots.contains(slot)))
+            .filter(move |(_, site_slots)| site_slots.iter().any(|slot| slots.contains(slot)))
             .map(|(site, _)| site)
     }
 
