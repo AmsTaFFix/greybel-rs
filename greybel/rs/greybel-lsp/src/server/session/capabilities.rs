@@ -104,8 +104,33 @@ impl Server {
                     work_done_progress_options: lsp::WorkDoneProgressOptions::default(),
                 },
             )),
+            workspace: Some(lsp::WorkspaceOptions {
+                file_operations: Some(lsp::FileOperationOptions {
+                    will_rename: Some(Self::create_rename_registration()),
+                    ..lsp::FileOperationOptions::default()
+                }),
+                ..lsp::WorkspaceOptions::default()
+            }),
             experimental: Some(serde_json::json!({ "possibleReferences": true })),
             ..lsp::ServerCapabilities::default()
         }
+    }
+
+    fn create_rename_registration() -> lsp::FileOperationRegistrationOptions {
+        let create_filter = |glob: &str, kind| {
+            lsp::FileOperationFilter::new(
+                None,
+                lsp::FileOperationPattern {
+                    glob: glob.to_owned(),
+                    matches: Some(kind),
+                    options: None,
+                },
+            )
+        };
+
+        lsp::FileOperationRegistrationOptions::new(vec![
+            create_filter("**/*.{src,gs,ms}", lsp::FileOperationPatternKind::File),
+            create_filter("**/*", lsp::FileOperationPatternKind::Folder),
+        ])
     }
 }
