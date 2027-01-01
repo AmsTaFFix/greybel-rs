@@ -1,6 +1,6 @@
 use greybel_documents::Uri;
-use greybel_lsp::Server;
 use greybel_lsp::types::{self as lsp, Notification as _, Request as _};
+use greybel_lsp::{Message, Notification, Server};
 use greybel_test_support::editor::lsp::create_did_open_params;
 use serde_json::{Value, json};
 
@@ -380,6 +380,51 @@ fn diagnostic_messages(client: &Client, path: &str) -> Vec<String> {
             lsp::Message::MarkupContent(content) => content.value.clone(),
         })
         .collect()
+}
+
+#[test]
+fn should_answer_a_request_before_computing_diagnostics() {
+    let log = AnalysisLog::default();
+    let mut client = create_closed_program_client(&log);
+    let uri = create_uri("shared.src");
+    let (id, request) = client.create_request(
+        lsp::DocumentSymbolRequest::METHOD.as_str(),
+        json!({ "textDocument": { "uri": uri } }),
+    );
+
+    client.open("shared.src", CONFIG_READER);
+    client.server.push(Message::Notification(Notification {
+        method: lsp::DidChangeTextDocumentNotification::METHOD
+            .as_str()
+            .to_owned(),
+        params: json!({
+            "textDocument": { "uri": uri, "version": 2 },
+            "contentChanges": [{ "text": format!("{CONFIG_READER}print missing\n") }]
+        }),
+    }));
+    client.server.push(request);
+
+    let mut batches = Vec::new();
+
+    while client.server.has_queued_messages() {
+        let output = client.server.process();
+
+        if !output.is_empty() {
+            batches.push(output);
+        }
+    }
+
+    let is_response = |message: &Message| matches!(message, Message::Response(response) if response.id == Some(id.clone()));
+    let is_diagnostics = |message: &Message| {
+        matches!(message, Message::Notification(notification)
+            if notification.is::<lsp::PublishDiagnosticsNotification>())
+    };
+    let position = |matches: &dyn Fn(&Message) -> bool| {
+        batches.iter().position(|batch| batch.iter().any(matches))
+    };
+
+    assert!(position(&is_response).is_some());
+    assert!(position(&is_response) < position(&is_diagnostics));
 }
 
 #[test]

@@ -52,6 +52,7 @@ pub struct Server {
     inbox: VecDeque<Message>,
     input: InputMonitor,
     current_request: Option<RequestId>,
+    has_deferred_diagnostics: bool,
 }
 
 impl Default for Server {
@@ -98,6 +99,7 @@ impl Server {
             inbox: VecDeque::new(),
             input: InputMonitor::default(),
             current_request: None,
+            has_deferred_diagnostics: false,
         }
     }
 
@@ -151,9 +153,10 @@ impl Server {
         self.inbox.push_back(message);
     }
 
+    /// Whether `process` has work left: a message, or the diagnostics that the last call put off.
     #[must_use]
     pub fn has_queued_messages(&self) -> bool {
-        !self.inbox.is_empty()
+        !self.inbox.is_empty() || self.has_deferred_diagnostics
     }
 
     #[must_use]
@@ -164,7 +167,8 @@ impl Server {
         }
     }
 
-    /// Defers diagnostics until input queues are empty, avoiding analysis of superseded versions.
+    /// Defers diagnostics until input queues are empty, avoiding analysis of superseded versions, and to the next call
+    /// if this one has output: a response must not wait for the analysis of every program that runs an open file.
     pub fn process(&mut self) -> Vec<Message> {
         self.current_request = None;
 
@@ -208,16 +212,22 @@ impl Server {
 
         self.run_request_queue();
 
-        if self.state == State::Active && !self.has_queued_input() {
-            self.publish_diagnostics();
-            self.release_memory();
+        let output = self.outbound.take();
+
+        self.has_deferred_diagnostics = self.state == State::Active && !output.is_empty();
+
+        if self.state != State::Active || !output.is_empty() || self.has_queued_input() {
+            return output;
         }
+
+        self.publish_diagnostics();
+        self.release_memory();
 
         self.outbound.take()
     }
 
     fn has_queued_input(&self) -> bool {
-        self.has_queued_messages() || self.input.has_read_ahead_input()
+        !self.inbox.is_empty() || self.input.has_read_ahead_input()
     }
 
     fn check_cancellation(&self) -> Result<()> {
