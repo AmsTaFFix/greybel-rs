@@ -145,28 +145,31 @@ impl FixContext<'_> {
 impl Analyzer<'_> {
     #[must_use]
     pub fn code_actions(&self, uri: &Uri, range: Range) -> Vec<CodeAction> {
+        let mut diagnostics = self.diagnostics(uri);
+
+        diagnostics.retain(|diagnostic| diagnostic.touches(range));
+
+        self.code_actions_for(uri, &diagnostics)
+    }
+
+    /// The fixes for `diagnostics`, which are of `uri`'s file.
+    #[must_use]
+    pub fn code_actions_for(&self, uri: &Uri, diagnostics: &[Diagnostic]) -> Vec<CodeAction> {
         let Some(file) = self.workspace().file(uri) else {
             return Vec::new();
         };
         let Some(ast) = file.parse(self.workspace().db()).ast() else {
             return Vec::new();
         };
-        let diagnostics: Vec<Diagnostic> = self
-            .diagnostics(uri)
-            .into_iter()
-            .filter(|diagnostic| {
-                diagnostic.range.start <= range.end && range.start <= diagnostic.range.end
-            })
-            .collect();
         let context = FixContext {
             analyzer: *self,
             uri,
             file,
             ast,
         };
-        let mut actions = AddInclude::actions(&context, &diagnostics);
+        let mut actions = AddInclude::actions(&context, diagnostics);
 
-        for diagnostic in &diagnostics {
+        for diagnostic in diagnostics {
             for fix in DIAGNOSTIC_FIXES {
                 if fix.is_applicable(diagnostic.kind) {
                     actions.extend(fix.actions(&context, diagnostic));
@@ -174,7 +177,7 @@ impl Analyzer<'_> {
             }
         }
 
-        for diagnostic in &diagnostics {
+        for diagnostic in diagnostics {
             if IgnoreComment.is_applicable(diagnostic.kind) {
                 actions.extend(IgnoreComment.actions(&context, diagnostic));
             }

@@ -1,3 +1,5 @@
+use std::cell::LazyCell;
+
 use greybel_core::{Ast, Span};
 use greybel_symbols::annotations::{TAG_PREFIX, Tag};
 
@@ -30,7 +32,7 @@ pub(crate) fn type_name_at(ast: &Ast, offset: u32) -> Option<Span> {
 pub(crate) fn type_name_uses(ast: &Ast, name: &str) -> Vec<Span> {
     let source = ast.source();
     let bytes = source.as_bytes();
-    let type_spans = ast.type_spans();
+    let type_spans = LazyCell::new(|| ast.type_spans());
 
     source
         .match_indices(name)
@@ -87,7 +89,10 @@ fn is_comment_type(ast: &Ast, comment: Span, name: Span) -> bool {
     let (tag, tail) = tag.split_once(char::is_whitespace).unwrap_or((tag, ""));
 
     match Tag::parse(tag) {
-        Some(Tag::Type | Tag::VirtualType | Tag::Extends) => tail.trim().is_empty(),
+        Some(Tag::Type | Tag::VirtualType) => tail.trim().is_empty(),
+        Some(Tag::Extends) => {
+            tail.trim().is_empty() || tail.matches('<').count() > tail.matches('>').count()
+        }
         Some(Tag::Typedef) => tail.trim_end().ends_with('}'),
         _ => false,
     }

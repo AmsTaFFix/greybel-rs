@@ -1,7 +1,9 @@
 use gen_lsp_types::{self as lsp, Request as _};
 use greybel_documents::Uri;
-use greybel_type_analyzer::{Analyzer, FileIndex};
+use greybel_type_analyzer::{Analyzer, Database, FileIndex, FileRenames};
+use rustc_hash::FxHashSet;
 
+use crate::client_requests::{MemberMove, PossibleReferences};
 use crate::error::ResponseError;
 use crate::message::{Message, Request, Response};
 use crate::server::Server;
@@ -45,6 +47,9 @@ impl Server {
             })
             .collect();
 
+        #[cfg(not(target_family = "wasm"))]
+        let obsolete_files = self.keep_released_files(obsolete_files);
+
         for file in obsolete_files {
             let uri = file.uri(self.workspace.db()).clone();
             let file_index = FileIndex::from_file(self.workspace.db(), file, |target| {
@@ -67,11 +72,15 @@ impl Server {
 
         self.workspace.db_mut().retain(
             &resident,
-            open_program_roots.len() + RecentRootCache::CAPACITY,
+            (open_program_roots.len() + RecentRootCache::CAPACITY).min(Database::ANALYSIS_LIMIT),
         );
     }
 
     pub(in crate::server) fn prepare_request(&mut self, request: &Request) -> Vec<Uri> {
+        if request.method == lsp::WillRenameFilesRequest::METHOD.as_str() {
+            return self.prepare_file_renames(request);
+        }
+
         let Some(uri) = Self::find_request_document(request) else {
             return Vec::new();
         };
@@ -95,17 +104,10 @@ impl Server {
             if !open_program_roots.contains(root) {
                 self.recent_roots.record(root);
             }
-
-            if !self.fetch_handle.has_active_fetch(root) {
-                self.load(root);
-            }
         }
 
-        for file in &unreachable_files {
-            if self.workspace.text(file).is_none() && !self.fetch_handle.has_active_fetch(file) {
-                self.load(file);
-            }
-        }
+        self.load_all(&roots);
+        self.load_all(&unreachable_files);
 
         roots
             .into_iter()
@@ -114,8 +116,27 @@ impl Server {
             .collect()
     }
 
+    fn prepare_file_renames(&mut self, request: &Request) -> Vec<Uri> {
+        let renames = request
+            .params::<lsp::WillRenameFilesRequest>()
+            .ok()
+            .and_then(|params| Self::parse_file_renames(&params).ok())
+            .unwrap_or_default();
+        let files = self
+            .analyzer()
+            .files_affected_by_renames(FileRenames(&renames));
+
+        self.load_all(&files);
+
+        files
+            .into_iter()
+            .filter(|file| self.fetch_handle.has_active_fetch(file))
+            .collect()
+    }
+
     fn find_unreachable_files(&self, uri: &Uri, component: &[Uri]) -> Vec<Uri> {
         let project = self.projects.select(uri).map(|project| &project.folder);
+        let component: FxHashSet<&Uri> = component.iter().collect();
 
         self.files
             .uris()
@@ -128,9 +149,14 @@ impl Server {
     }
 
     fn is_project_reference_request(request: &Request) -> bool {
-        [lsp::ReferencesRequest::METHOD, lsp::RenameRequest::METHOD]
-            .iter()
-            .any(|method| method.as_str() == request.method)
+        [
+            lsp::ReferencesRequest::METHOD,
+            lsp::RenameRequest::METHOD,
+            PossibleReferences::METHOD,
+            MemberMove::METHOD,
+        ]
+        .iter()
+        .any(|method| method.as_str() == request.method)
     }
 
     pub(in crate::server) fn run_request_queue(&mut self) {
@@ -185,6 +211,11 @@ impl Server {
             lsp::DocumentHighlightRequest::METHOD,
             lsp::PrepareRenameRequest::METHOD,
             lsp::RenameRequest::METHOD,
+            PossibleReferences::METHOD,
+            // `incoming_calls` reads the programs naming the item, like `references`: its callers can live in a
+            // file nobody opened.
+            lsp::CallHierarchyIncomingCallsRequest::METHOD,
+            MemberMove::METHOD,
         ]
         .iter()
         .any(|method| method.as_str() == request.method)

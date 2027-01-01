@@ -1,10 +1,13 @@
 use greybel_documents::Uri;
-use greybel_lsp::Server;
 use greybel_lsp::types::{self as lsp, Notification as _, Request as _};
+use greybel_lsp::{MemberMove, Message, Notification, Server};
 use greybel_test_support::editor::lsp::create_did_open_params;
+use greybel_type_analyzer::Database;
 use serde_json::{Value, json};
 
-use crate::support::{AnalysisLog, Client, SLOT_FILES, create_uri};
+use crate::support::{
+    AnalysisLog, Client, SLOT_FILES, create_cancellation, create_label, create_uri,
+};
 
 const FILES: [(&str, &str); 7] = [
     (
@@ -200,6 +203,191 @@ fn should_find_member_references_across_unopened_modules() {
 }
 
 #[test]
+fn should_correct_imports_in_unopened_files_when_a_file_is_renamed() {
+    let mut client = Client::start(&[
+        (
+            "main.src",
+            "#import Bell from \"lib/bell.src\"\nprint Bell\n",
+        ),
+        ("other.src", "print 1\n"),
+        ("lib/bell.src", "module.exports = 1\n"),
+    ]);
+    let edit = client
+        .request_value(
+            lsp::WillRenameFilesRequest::METHOD.as_str(),
+            json!({ "files": [{
+                "oldUri": create_uri("lib/bell.src"),
+                "newUri": create_uri("sound/gong.src")
+            }] }),
+        )
+        .expect("an edit");
+
+    assert_eq!(
+        edit["changes"],
+        json!({ create_uri("main.src"): [{
+            "range": {
+                "start": { "line": 0, "character": 19 },
+                "end": { "line": 0, "character": 31 }
+            },
+            "newText": "sound/gong.src"
+        }] })
+    );
+}
+
+const BELL_FILES: [(&str, &str); 4] = [
+    (
+        "lib/bell.src",
+        "Bell = {}\n\nBell.ring = function()\n    return 1\nend function\n\nmodule.exports = Bell\n",
+    ),
+    ("lib/gong.src", "Gong = {}\n\nmodule.exports = Gong\n"),
+    (
+        "main.src",
+        "#import Bell from \"lib/bell.src\"\nprint Bell.ring\n",
+    ),
+    ("horn.src", "Horn = {}\n\nmodule.exports = Horn\n"),
+];
+
+fn move_ring(client: &mut Client, target: &str) -> Result<Value, greybel_lsp::ResponseError> {
+    client.request_value(
+        MemberMove::METHOD.as_str(),
+        json!({
+            "textDocument": { "uri": create_uri("lib/bell.src") },
+            "position": { "line": 2, "character": 5 },
+            "targetUri": create_uri(target)
+        }),
+    )
+}
+
+#[test]
+fn should_refuse_a_move_in_a_circle_without_analyzing_programs() {
+    let log = AnalysisLog::default();
+    let mut client = Client::new(&[
+        (
+            "lib/bell.src",
+            "#import Gong from \"gong.src\"\nBell = {}\nBell.ring = 1\nBell.both = Bell.ring + Gong.size\nmodule.exports = Bell\n",
+        ),
+        (
+            "lib/gong.src",
+            "#import Ore from \"ore.src\"\nGong = {}\nGong.size = Ore.size\nmodule.exports = Gong\n",
+        ),
+        (
+            "lib/ore.src",
+            "Ore = {}\nOre.size = 2\nmodule.exports = Ore\n",
+        ),
+        (
+            "main.src",
+            "#import Ore from \"lib/ore.src\"\n#import Gong from \"lib/gong.src\"\nprint Ore.size + Gong.size\n",
+        ),
+        (
+            "other.src",
+            "#import Ore from \"lib/ore.src\"\nprint Ore.size\n",
+        ),
+    ]);
+
+    client.server = Server::with_database(log.create_database());
+    client.initialize();
+
+    let refusal = client
+        .request_value(
+            MemberMove::METHOD.as_str(),
+            json!({
+                "textDocument": { "uri": create_uri("lib/ore.src") },
+                "position": { "line": 1, "character": 5 },
+                "targetUri": create_uri("lib/bell.src")
+            }),
+        )
+        .expect_err("a refusal");
+
+    assert!(refusal.message.contains("import each other in a circle"));
+    assert_eq!(log.count(), 2, "the two modules alone");
+}
+
+#[test]
+fn should_move_a_member_between_unopened_files() {
+    let create_edit = |start: (u32, u32), end: (u32, u32), text: &str| {
+        json!({
+            "range": {
+                "start": { "line": start.0, "character": start.1 },
+                "end": { "line": end.0, "character": end.1 }
+            },
+            "newText": text
+        })
+    };
+    let mut client = Client::start(&BELL_FILES);
+    let edit = move_ring(&mut client, "lib/gong.src").expect("an edit");
+
+    assert_eq!(
+        edit["changes"],
+        json!({
+            create_uri("lib/bell.src"): [create_edit((2, 0), (6, 0), "")],
+            create_uri("lib/gong.src"): [create_edit(
+                (2, 0),
+                (2, 0),
+                "Gong.ring = function()\n    return 1\nend function\n\n"
+            )],
+            create_uri("main.src"): [
+                create_edit((0, 0), (1, 0), "#import Gong from \"lib/gong.src\"\n"),
+                create_edit((1, 6), (1, 10), "Gong")
+            ]
+        })
+    );
+}
+
+#[test]
+fn should_say_why_a_member_can_not_be_moved() {
+    let mut client = Client::start(&BELL_FILES);
+    let refusal = move_ring(&mut client, "main.src").expect_err("a refusal");
+
+    assert_eq!(
+        refusal.message,
+        format!(
+            "Can't move: {}:2: the last statement of the file is not `module.exports = Name`.",
+            create_label("main.src")
+        )
+    );
+}
+
+#[test]
+fn should_find_incoming_callers_in_unopened_importers() {
+    for (access, name) in [(FileAccess::Client, "client"), (FileAccess::Local, "local")] {
+        let mut fixture = Fixture::start(&access, &format!("{name}-incoming-calls"));
+
+        fixture.open("lib/util.src");
+
+        let prepared = fixture.request(
+            lsp::CallHierarchyPrepareRequest::METHOD.as_str(),
+            "lib/util.src",
+            &position(1, 1),
+        );
+        let item = prepared
+            .as_array()
+            .and_then(|items| items.first())
+            .cloned()
+            .unwrap_or_else(|| panic!("a call hierarchy item ({name} files)"));
+
+        let calls = fixture
+            .client
+            .request_value(
+                lsp::CallHierarchyIncomingCallsRequest::METHOD.as_str(),
+                json!({ "item": item }),
+            )
+            .unwrap_or_else(|error| panic!("incoming calls failed: {error:?} ({name} files)"));
+
+        let names: Vec<String> = calls
+            .as_array()
+            .unwrap_or_else(|| panic!("an array ({name} files)"))
+            .iter()
+            .filter_map(|call| call["from"]["name"].as_str().map(str::to_owned))
+            .collect();
+
+        assert!(
+            names.iter().any(|caller| caller.ends_with("app.src")),
+            "{names:?} ({name} files)"
+        );
+    }
+}
+
+#[test]
 fn should_rename_in_unopened_files() {
     assert_same_response(
         "other.src",
@@ -383,6 +571,51 @@ fn diagnostic_messages(client: &Client, path: &str) -> Vec<String> {
 }
 
 #[test]
+fn should_answer_a_request_before_computing_diagnostics() {
+    let log = AnalysisLog::default();
+    let mut client = create_closed_program_client(&log);
+    let uri = create_uri("shared.src");
+    let (id, request) = client.create_request(
+        lsp::DocumentSymbolRequest::METHOD.as_str(),
+        json!({ "textDocument": { "uri": uri } }),
+    );
+
+    client.open("shared.src", CONFIG_READER);
+    client.server.push(Message::Notification(Notification {
+        method: lsp::DidChangeTextDocumentNotification::METHOD
+            .as_str()
+            .to_owned(),
+        params: json!({
+            "textDocument": { "uri": uri, "version": 2 },
+            "contentChanges": [{ "text": format!("{CONFIG_READER}print missing\n") }]
+        }),
+    }));
+    client.server.push(request);
+
+    let mut batches = Vec::new();
+
+    while client.server.has_queued_messages() {
+        let output = client.server.process();
+
+        if !output.is_empty() {
+            batches.push(output);
+        }
+    }
+
+    let is_response = |message: &Message| matches!(message, Message::Response(response) if response.id == Some(id.clone()));
+    let is_diagnostics = |message: &Message| {
+        matches!(message, Message::Notification(notification)
+            if notification.is::<lsp::PublishDiagnosticsNotification>())
+    };
+    let position = |matches: &dyn Fn(&Message) -> bool| {
+        batches.iter().position(|batch| batch.iter().any(matches))
+    };
+
+    assert!(position(&is_response).is_some());
+    assert!(position(&is_response) < position(&is_diagnostics));
+}
+
+#[test]
 fn should_analyze_unchanged_closed_programs_once() {
     let log = AnalysisLog::default();
     let mut client = create_closed_program_client(&log);
@@ -453,5 +686,246 @@ fn should_drop_the_diagnostics_of_a_deleted_closed_program() {
     assert_eq!(
         diagnostic_messages(&client, "shared.src"),
         Vec::<String>::new()
+    );
+}
+
+#[test]
+fn should_see_changes_on_disk_that_nobody_reports() {
+    let mut fixture = Fixture::start(&FileAccess::Local, "unreported");
+    let folder = fixture.folder.clone().expect("a local folder");
+
+    for index in 0..8 {
+        std::fs::write(folder.join(format!("single{index}.src")), "print 1\n")
+            .expect("writes the file");
+    }
+
+    let find_references = |fixture: &mut Fixture| {
+        // Requests in enough other programs release the files of the last search.
+        for index in 0..8 {
+            fixture.request(
+                lsp::HoverRequest::METHOD.as_str(),
+                &format!("single{index}.src"),
+                &position(0, 1),
+            );
+        }
+
+        let locations = fixture.request(
+            lsp::ReferencesRequest::METHOD.as_str(),
+            "lib/util.src",
+            &json!({ "position": { "line": 1, "character": 1 }, "context": { "includeDeclaration": true } }),
+        );
+
+        locations
+            .as_array()
+            .expect("locations")
+            .iter()
+            .map(|location| {
+                let uri = location["uri"].as_str().expect("a URI");
+
+                format!(
+                    "{}:{}",
+                    uri.rsplit('/').next().unwrap_or_default(),
+                    location["range"]["start"]["line"]
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        find_references(&mut fixture),
+        ["app.src:2", "util.src:1", "other.src:2"]
+    );
+
+    std::fs::write(
+        folder.join("app.src"),
+        "config = 2\n#include \"lib/util.src\"\n\n\nprint helper(1)\n",
+    )
+    .expect("writes the file");
+
+    assert_eq!(
+        find_references(&mut fixture),
+        ["app.src:4", "util.src:1", "other.src:2"]
+    );
+
+    std::fs::remove_file(folder.join("other.src")).expect("removes the file");
+
+    assert_eq!(find_references(&mut fixture), ["app.src:4", "util.src:1"]);
+}
+
+#[test]
+fn should_check_a_file_in_more_programs_than_stay_analyzed() {
+    let count = Database::ANALYSIS_LIMIT + 8;
+    let programs: Vec<(String, String)> = (0..count)
+        .map(|index| {
+            let definition = if index == 5 { "" } else { "config = 1\n" };
+
+            (
+                format!("program{index}.src"),
+                format!("{definition}#include \"shared.src\"\n"),
+            )
+        })
+        .collect();
+    let mut files: Vec<(&str, &str)> = vec![("shared.src", CONFIG_READER)];
+
+    files.extend(
+        programs
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str())),
+    );
+
+    let mut client = Client::start(&files);
+
+    client.open("shared.src", CONFIG_READER);
+
+    let messages = diagnostic_messages(&client, "shared.src");
+
+    assert!(
+        messages.len() == 1 && messages[0].contains("program5.src"),
+        "{messages:?}"
+    );
+}
+
+const TYPO: &str = "print confg\nread = function\n  unused = 1\nend function\n";
+
+fn create_client_with_many_programs(log: &AnalysisLog, settings: Value) -> Client {
+    let programs: Vec<(String, String)> = (0..20)
+        .map(|index| {
+            (
+                format!("program{index:02}.src"),
+                format!("config = {index}\n#include \"shared.src\"\n"),
+            )
+        })
+        .collect();
+    let files: Vec<(&str, &str)> = programs
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .chain([("shared.src", TYPO)])
+        .collect();
+    let mut client = Client::with_settings(&files, settings);
+
+    client.server = Server::with_database(log.create_database());
+    client.initialize();
+
+    client
+}
+
+fn create_code_action_request(client: &mut Client) -> (greybel_lsp::RequestId, Message) {
+    client.create_request(
+        lsp::CodeActionRequest::METHOD.as_str(),
+        json!({
+            "textDocument": { "uri": create_uri("shared.src") },
+            "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 9, "character": 0 } },
+            "context": { "diagnostics": [] }
+        }),
+    )
+}
+
+fn code_action_titles(client: &mut Client) -> Vec<String> {
+    let (id, request) = create_code_action_request(client);
+
+    client.send_batch(vec![request]);
+
+    client
+        .take_response(&id)
+        .expect("actions")
+        .as_array()
+        .expect("an array")
+        .iter()
+        .filter_map(|action| action["title"].as_str().map(str::to_owned))
+        .collect()
+}
+
+const TYPO_FIXES: [&str; 7] = [
+    "Change to \"config\"",
+    "Remove the assignment to \"unused\"",
+    "Rename to \"_unused\"",
+    "Ignore \"unresolved-reference\" on this line",
+    "Ignore \"unresolved-reference\" in this file",
+    "Ignore \"unused-local\" on this line",
+    "Ignore \"unused-local\" in this file",
+];
+
+#[test]
+fn should_offer_fixes_from_a_few_programs_of_an_unopened_file() {
+    let log = AnalysisLog::default();
+    let mut client = create_client_with_many_programs(&log, json!({}));
+    let count_before = log.count();
+
+    assert_eq!(code_action_titles(&mut client), TYPO_FIXES);
+    assert_eq!(
+        log.count() - count_before,
+        9,
+        "the file and 8 of its 20 programs"
+    );
+}
+
+#[test]
+fn should_hover_and_complete_from_a_few_programs_despite_an_unresolved_variable() {
+    for method in [lsp::HoverRequest::METHOD, lsp::CompletionRequest::METHOD] {
+        let log = AnalysisLog::default();
+        let mut client = create_client_with_many_programs(&log, json!({}));
+        let count_before = log.count();
+        let result = client
+            .request_value(
+                method.as_str(),
+                Client::create_position_params("shared.src", 1, 1),
+            )
+            .expect("a result");
+
+        assert!(!result.is_null());
+        assert_eq!(
+            log.count() - count_before,
+            9,
+            "the file and 8 of its 20 programs"
+        );
+    }
+}
+
+#[test]
+fn should_offer_fixes_for_the_published_diagnostics_without_their_analyses() {
+    let log = AnalysisLog::default();
+    let mut client = create_client_with_many_programs(&log, json!({}));
+
+    client.open("shared.src", TYPO);
+
+    let count_before = log.count();
+
+    assert_eq!(code_action_titles(&mut client), TYPO_FIXES);
+    assert!(
+        log.count() - count_before <= 9,
+        "{} analyses after the diagnostics",
+        log.count() - count_before
+    );
+}
+
+#[test]
+fn should_offer_no_fix_for_a_diagnostic_the_settings_turn_off() {
+    let log = AnalysisLog::default();
+    let mut client = create_client_with_many_programs(
+        &log,
+        json!({ "source": { "diagnostics": { "unresolved-reference": "off", "unused-local": "off" } } }),
+    );
+    let titles = code_action_titles(&mut client);
+
+    assert_eq!(titles, Vec::<String>::new());
+}
+
+#[test]
+fn should_stop_a_code_action_request_that_the_client_cancels() {
+    let log = AnalysisLog::default();
+    let mut client = create_client_with_many_programs(&log, json!({}));
+    let (id, request) = create_code_action_request(&mut client);
+    let cancellation = create_cancellation(&id);
+    let count_before = log.count();
+
+    log.interrupt(client.server.input_monitor(), cancellation.clone());
+    client.send_batch(vec![request]);
+    client.send_batch(vec![cancellation]);
+
+    assert!(client.take_response(&id).is_err());
+    assert_eq!(
+        log.count() - count_before,
+        1,
+        "the request stops after the analysis of the file alone"
     );
 }

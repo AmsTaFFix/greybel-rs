@@ -1,6 +1,5 @@
 use gen_lsp_types as lsp;
 use greybel_core::Position;
-use greybel_type_analyzer::Analyzer;
 
 use super::{AnalyzedDocument, Server};
 use crate::error::Result;
@@ -70,13 +69,7 @@ impl Server {
             .analyzer
             .search_program_uris(&document.uri, position);
 
-        for programs in programs.chunks(Analyzer::program_parallelism()) {
-            self.check_cancellation()?;
-
-            document.analyzer.analyze_programs(programs);
-        }
-
-        self.check_cancellation()?;
+        self.analyze_programs(&programs)?;
 
         Ok(Some(
             document

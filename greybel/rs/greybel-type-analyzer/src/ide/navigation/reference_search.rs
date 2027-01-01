@@ -1,12 +1,14 @@
+use std::rc::Rc;
+
 use greybel_core::{Ast, NodeId, NodeKind};
 use greybel_documents::{SourceFile, Uri};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::group::SlotLink;
-use super::{ImportFlow, LinkScope, Location, ReferenceSet};
+use super::{ImportFlow, LinkScope, LinkTable, Location, ReferenceSet};
 use crate::analysis::Analysis;
-use crate::analyzer::Analyzer;
-use crate::ide::{Context, SourceText};
+use crate::analyzer::{Analyzer, ProgramSearch};
+use crate::ide::Context;
 use crate::member_access::MemberAccess;
 use crate::model::{DocumentIndex, Site, SlotId};
 use crate::types::{FunctionRef, Type, TypeId};
@@ -22,8 +24,12 @@ enum Start<'w> {
     },
 }
 
+type PossibleSearch<'w> = (*const Analysis, Vec<&'w str>, bool);
+
 pub(crate) struct ReferenceSearch<'w> {
     analyzer: Analyzer<'w>,
+    programs: ProgramSearch<'w>,
+    links: LinkTable<'w>,
     flow: ImportFlow,
     scope: LinkScope,
     set: ReferenceSet,
@@ -31,6 +37,8 @@ pub(crate) struct ReferenceSearch<'w> {
     analyses: Vec<(&'w Analysis, FxHashSet<SlotId>)>,
     own_definitions: Vec<Location>,
     member_names: FxHashSet<&'w str>,
+    /// The names searched for possible uses, by analysis.
+    possible_searches: FxHashSet<PossibleSearch<'w>>,
     is_member_method: bool,
 }
 
@@ -38,6 +46,8 @@ impl<'w> ReferenceSearch<'w> {
     pub(crate) fn new(analyzer: Analyzer<'w>, flow: ImportFlow, scope: LinkScope) -> Self {
         Self {
             analyzer,
+            programs: ProgramSearch::new(analyzer),
+            links: LinkTable::new(analyzer),
             flow,
             scope,
             set: ReferenceSet::default(),
@@ -45,24 +55,35 @@ impl<'w> ReferenceSearch<'w> {
             analyses: Vec::new(),
             own_definitions: Vec::new(),
             member_names: FxHashSet::default(),
+            possible_searches: FxHashSet::default(),
             is_member_method: true,
         }
     }
 
-    pub(crate) fn run(mut self, file: SourceFile, offset: u32) -> ReferenceSet {
+    /// The references with the slots that they refer to in each analysis.
+    pub(crate) fn run(
+        mut self,
+        file: SourceFile,
+        offset: u32,
+    ) -> (ReferenceSet, Vec<(&'w Analysis, FxHashSet<SlotId>)>) {
         let mut extra_roots: Vec<SourceFile> = Vec::new();
         let mut next = 0;
+        let mut analyzed_count = 0;
 
         self.starts.push((file, Start::Offset(offset)));
 
         loop {
             while let Some(&(file, start)) = self.starts.get(next) {
+                if next == analyzed_count {
+                    self.analyze_programs_of_starts(next);
+                    analyzed_count = self.starts.len();
+                }
+
                 next += 1;
 
-                for (analysis, document) in self
-                    .analyzer
-                    .analyses_of(file, self.start_name(file, start))
-                {
+                let roots = self.start_roots(file, start);
+
+                for (analysis, document) in self.analyzer.root_documents(file, &roots) {
                     self.visit(analysis, document, start);
                 }
 
@@ -81,6 +102,8 @@ impl<'w> ReferenceSearch<'w> {
                 break;
             }
 
+            self.analyzer.analyze_files(&roots);
+
             for &root in &roots {
                 for (file, start) in self.starts.clone() {
                     self.visit_root(root, file, start);
@@ -93,21 +116,43 @@ impl<'w> ReferenceSearch<'w> {
         self.add_unreachable_uses();
         self.set.finish(&self.own_definitions);
 
-        self.set
+        (self.set, self.analyses)
     }
 
-    fn start_name(&self, file: SourceFile, start: Start<'w>) -> Option<&'w str> {
-        let ast = file.parse(self.analyzer.workspace().db()).ast()?;
+    /// Analyzes what the searches from `first` on need, all at the same time.
+    fn analyze_programs_of_starts(&mut self, first: usize) {
+        let mut roots: Vec<SourceFile> = Vec::new();
+        let mut known_roots: FxHashSet<SourceFile> = FxHashSet::default();
+
+        let starts = self.starts[first..].to_vec();
+
+        for (file, start) in starts {
+            roots.extend(
+                self.start_roots(file, start)
+                    .iter()
+                    .filter(|&&root| known_roots.insert(root)),
+            );
+        }
+
+        self.analyzer.analyze_files(&roots);
+    }
+
+    fn start_roots(&mut self, file: SourceFile, start: Start<'w>) -> Rc<[SourceFile]> {
+        let Some(ast) = file.parse(self.analyzer.workspace().db()).ast() else {
+            return self.programs.roots(file, None);
+        };
         let offset = match start {
             Start::Offset(offset) => offset,
             Start::Definition {
                 name: Some(name), ..
-            } => return Some(name),
-            Start::Definition { node, .. } if ast.span(node).is_empty() => return None,
+            } => return self.programs.roots(file, Some(name)),
+            Start::Definition { node, .. } if ast.span(node).is_empty() => {
+                return self.programs.roots(file, None);
+            }
             Start::Definition { node, .. } => MemberAccess::name_span(ast, node).start,
         };
 
-        SourceText::new(ast.source()).name_at(offset as usize)
+        self.programs.roots_at(file, ast, offset)
     }
 
     fn visit_root(&mut self, root: SourceFile, file: SourceFile, start: Start<'w>) {
@@ -122,6 +167,17 @@ impl<'w> ReferenceSearch<'w> {
         let analyzer = self.analyzer;
         let Some(ast) = self.ast(analysis, document) else {
             return;
+        };
+        let position = self
+            .analyses
+            .iter()
+            .position(|(candidate, _)| std::ptr::eq(*candidate, analysis));
+        let is_known = |slots: &[SlotId]| {
+            position.is_some_and(|position| {
+                let (_, known_slots) = &self.analyses[position];
+
+                slots.iter().all(|slot| known_slots.contains(slot))
+            })
         };
         let (slots, start_site) = match start {
             Start::Offset(offset) => {
@@ -143,6 +199,11 @@ impl<'w> ReferenceSearch<'w> {
             Start::Definition { node, name } => {
                 let site = Site { document, node };
                 let slots = analysis.references().slots(site);
+
+                if is_known(slots) {
+                    return;
+                }
+
                 let names = Analyzer::entry_names(analysis, slots);
                 let slots = slots
                     .iter()
@@ -153,22 +214,14 @@ impl<'w> ReferenceSearch<'w> {
                 (slots, Some(site))
             }
         };
-        let position = self
-            .analyses
-            .iter()
-            .position(|(candidate, _)| std::ptr::eq(*candidate, analysis));
-        let is_known = position.is_some_and(|position| {
-            let (_, known_slots) = &self.analyses[position];
 
-            slots.iter().all(|slot| known_slots.contains(slot))
-        });
-
-        if slots.is_empty() || is_known {
+        if slots.is_empty() || is_known(&slots) {
             return;
         }
 
+        let members = analysis.model().member_entries();
         let group = match self.scope {
-            LinkScope::Group => analyzer.group_slots(analysis, &slots, start_site),
+            LinkScope::Group => analyzer.group_slots(analysis, &members, &slots, start_site),
             LinkScope::Own => slots.iter().map(|&slot| (slot, SlotLink::Start)).collect(),
         };
 
@@ -185,16 +238,16 @@ impl<'w> ReferenceSearch<'w> {
 
         self.set
             .group
-            .extend(analyzer.collect_group_members(analysis, &group));
+            .extend(analyzer.collect_group_members(analysis, &members, &group));
 
         if self.scope == LinkScope::Group {
             self.set
                 .builtin_uses
-                .extend(analyzer.find_builtin_uses(analysis, &group));
+                .extend(analyzer.find_builtin_uses(analysis, &members, &group));
         }
 
         let slots = group.into_iter().map(|(slot, _)| slot).collect();
-        let slots = analyzer.link_slots(analysis, slots, self.flow);
+        let slots = self.links.link_slots(analysis, slots, self.flow);
 
         self.add_uses(analysis, &slots);
 
@@ -251,9 +304,22 @@ impl<'w> ReferenceSearch<'w> {
 
         let (names, is_method) = Analyzer::member_names(analysis, slots);
 
+        let mut searched_names: Vec<&str> = names.iter().copied().collect();
+
+        searched_names.sort_unstable();
+
+        if self
+            .possible_searches
+            .insert((std::ptr::from_ref(analysis), searched_names, is_method))
+        {
+            self.set
+                .possible_references
+                .extend(analyzer.possible_sites(analysis, &names, is_method));
+        }
+
         self.set
             .possible_references
-            .extend(analyzer.possible_sites(analysis, &names, is_method));
+            .extend(analyzer.passed_name_sites(analysis, slots, &names));
         self.member_names.extend(names);
         self.is_member_method &= is_method;
 
@@ -286,10 +352,11 @@ impl<'w> ReferenceSearch<'w> {
             .flat_map(|(analysis, _)| analysis.documents().iter().copied())
             .collect();
 
-        for analysis in self
-            .analyzer
-            .unreachable_analyses(&known_files, &self.member_names)
-        {
+        for analysis in self.analyzer.unreachable_analyses(
+            self.programs.importers(),
+            &known_files,
+            &self.member_names,
+        ) {
             self.set
                 .possible_references
                 .extend(self.analyzer.possible_sites(
@@ -310,17 +377,20 @@ impl<'w> ReferenceSearch<'w> {
         }
 
         let db = self.analyzer.workspace().db();
-        let importers = self.analyzer.importers(|_| true);
         let start_files: FxHashSet<SourceFile> =
             self.starts.iter().map(|&(file, _)| file).collect();
         let dependents: FxHashSet<Uri> = start_files
             .iter()
-            .flat_map(|file| self.analyzer.dependent_uris(file.uri(db)))
+            .flat_map(|file| self.programs.dependent_uris(file.uri(db)))
             .collect();
         let mut roots: Vec<SourceFile> = files
             .into_iter()
             .filter_map(|file| {
-                let root = Self::find_nearest_dependent(file.uri(db), &importers, &dependents)?;
+                let root = Self::find_nearest_dependent(
+                    file.uri(db),
+                    self.programs.importers(),
+                    &dependents,
+                )?;
 
                 self.analyzer.workspace().file(&root)
             })

@@ -701,3 +701,41 @@ fn should_reject_an_invalid_uri_on_deserialize() {
 
     assert!(result.is_err());
 }
+
+#[test]
+fn should_compare_and_hash_uris_by_their_comparable_path() {
+    use std::hash::{BuildHasher, RandomState};
+
+    let paths = [
+        "/",
+        "/C",
+        "/C:",
+        "/C:/a.src",
+        "/c:/a.src",
+        "/c:/b.src",
+        "/D:/a.src",
+        "/Cd/a.src",
+        "/a.src",
+    ];
+    let uris: Vec<Uri> = paths.iter().map(|path| Uri::memory(path)).collect();
+    let files: Vec<Uri> = paths
+        .iter()
+        .map(|path| Uri::parse(&format!("file://{path}")).expect("parses"))
+        .collect();
+    let hasher = RandomState::new();
+
+    for group in [uris, files] {
+        for a in &group {
+            for b in &group {
+                let order = a.comparable_path().cmp(&b.comparable_path());
+
+                assert_eq!(a.cmp(b), order, "{a} and {b}");
+                assert_eq!(a == b, order.is_eq(), "{a} and {b}");
+                assert!(
+                    a != b || hasher.hash_one(a) == hasher.hash_one(b),
+                    "{a} and {b}"
+                );
+            }
+        }
+    }
+}

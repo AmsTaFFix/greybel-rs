@@ -15,7 +15,7 @@ impl Analyzer<'_> {
         let span = type_name_at(ast, offset)?;
         let range = ast.lines().range(span, ColumnSettings::default());
         let hovers = self
-            .entry_analyses(file)
+            .type_analyses(file)
             .into_iter()
             .filter_map(|(entry, analysis, document)| {
                 let (text, description) = Self::describe_type(analysis, document, ast.slice(span))?;
@@ -28,7 +28,7 @@ impl Analyzer<'_> {
                         kind: HoverKind::Signature,
                         documentation: description.map(|description| Documentation {
                             description: Some(description),
-                            examples: Vec::new(),
+                            ..Documentation::default()
                         }),
                     },
                 ))

@@ -15,11 +15,21 @@ pub struct Database {
 }
 
 impl Database {
+    /// The most analyses to keep: each takes tens of megabytes in a large program.
+    pub const ANALYSIS_LIMIT: usize = 32;
+
     #[must_use]
     pub fn with_events(callback: impl Fn(salsa::Event) + Send + Sync + 'static) -> Self {
         Self {
             storage: salsa::Storage::new(Some(Box::new(callback))),
         }
+    }
+
+    /// Keeps every syntax tree until the next `retain`. Otherwise each change of an input drops those beyond the last
+    /// limit, which are few while a request loads its files.
+    pub fn keep_syntax(&mut self) {
+        SourceFile::set_parse_capacity(self, 0);
+        comments::set_lru_capacity(self, 0);
     }
 
     /// Retains the syntax of `files` and the `analysis_capacity` most recently used analyses, and frees every other
@@ -86,10 +96,10 @@ fn comments(db: &dyn Db, file: SourceFile) -> CommentTable {
 
 #[salsa::tracked(returns(ref), lru = 0)]
 fn analysis(db: &dyn Db, file: SourceFile) -> Option<Analysis> {
-    Program::new(db, file).analyze(db, RootKind::Program)
+    Program::new(db, file).analyze(db, RootKind::Program, &|| false)
 }
 
 #[salsa::tracked(returns(ref), lru = 0)]
 fn module_analysis(db: &dyn Db, file: SourceFile) -> Option<Analysis> {
-    Program::new(db, file).analyze(db, RootKind::Module)
+    Program::new(db, file).analyze(db, RootKind::Module, &|| false)
 }

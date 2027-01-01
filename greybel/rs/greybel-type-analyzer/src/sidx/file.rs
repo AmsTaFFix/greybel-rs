@@ -25,57 +25,56 @@ pub(crate) struct SymbolEntry {
     pub(crate) container: Option<u32>,
 }
 
-impl FileIndex {
+/// The index of a file before its import paths are resolved to files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnresolvedFileIndex {
+    imports: Vec<(ImportKind, String)>,
+    symbols: Vec<SymbolEntry>,
+    text_hash: u64,
+}
+
+impl UnresolvedFileIndex {
     #[must_use]
-    pub fn new(
-        uri: &Uri,
-        text: &str,
-        options: &DocumentOptions,
-        resolve: impl Fn(&str) -> Uri,
-    ) -> Self {
+    pub fn new(uri: &Uri, text: &str, options: &DocumentOptions) -> Self {
         let text: Arc<str> = text.into();
         let parse = ParseResult::new(&uri.label(), &text, options);
-        let Some(ast) = parse.ast() else {
-            return Self::empty(&text);
-        };
 
-        Self::from_ast(
-            ast,
-            &CommentTable::new(ast),
-            &ImportContainer::from_ast(ast, options.native_imports),
-            resolve,
-            &text,
-        )
+        match parse.ast() {
+            Some(ast) => Self::from_ast(
+                ast,
+                &CommentTable::new(ast),
+                &ImportContainer::from_ast(ast, options.native_imports),
+                &text,
+            ),
+            None => Self::empty(&text),
+        }
     }
 
     #[must_use]
-    pub fn from_file(db: &dyn Db, file: SourceFile, resolve: impl Fn(&str) -> Uri) -> Self {
-        let text = file.text(db).clone().unwrap_or_default();
-        let Some(ast) = file.parse(db).ast() else {
-            return Self::empty(&text);
-        };
-
-        Self::from_ast(ast, file.comments(db), file.imports(db), resolve, &text)
+    pub fn resolve(self, resolve: impl Fn(&str) -> Uri) -> FileIndex {
+        FileIndex {
+            imports: self
+                .imports
+                .into_iter()
+                .map(|(kind, target)| (kind, resolve(&target)))
+                .collect(),
+            symbols: self.symbols,
+            text_hash: Some(self.text_hash),
+        }
     }
 
     fn empty(text: &str) -> Self {
         Self {
             imports: Vec::new(),
             symbols: Vec::new(),
-            text_hash: Some(Self::hash(text)),
+            text_hash: FileIndex::hash(text),
         }
     }
 
-    fn from_ast(
-        ast: &Ast,
-        comments: &CommentTable,
-        imports: &ImportContainer,
-        resolve: impl Fn(&str) -> Uri,
-        text: &str,
-    ) -> Self {
+    fn from_ast(ast: &Ast, comments: &CommentTable, imports: &ImportContainer, text: &str) -> Self {
         let mut symbols = Vec::new();
 
-        Self::flatten(
+        FileIndex::flatten(
             DocumentSymbol::from_ast_with_types(ast, comments),
             None,
             &mut symbols,
@@ -85,11 +84,36 @@ impl FileIndex {
         Self {
             imports: imports
                 .iter()
-                .map(|import| (import.kind, resolve(&import.target)))
+                .map(|import| (import.kind, import.target.clone()))
                 .collect(),
             symbols,
-            text_hash: Some(Self::hash(text)),
+            text_hash: FileIndex::hash(text),
         }
+    }
+}
+
+impl FileIndex {
+    #[must_use]
+    pub fn new(
+        uri: &Uri,
+        text: &str,
+        options: &DocumentOptions,
+        resolve: impl Fn(&str) -> Uri,
+    ) -> Self {
+        UnresolvedFileIndex::new(uri, text, options).resolve(resolve)
+    }
+
+    #[must_use]
+    pub fn from_file(db: &dyn Db, file: SourceFile, resolve: impl Fn(&str) -> Uri) -> Self {
+        let text = file.text(db).clone().unwrap_or_default();
+        let index = match file.parse(db).ast() {
+            Some(ast) => {
+                UnresolvedFileIndex::from_ast(ast, file.comments(db), file.imports(db), &text)
+            }
+            None => UnresolvedFileIndex::empty(&text),
+        };
+
+        index.resolve(resolve)
     }
 
     fn flatten(

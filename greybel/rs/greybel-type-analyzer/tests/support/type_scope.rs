@@ -75,3 +75,16 @@ pub fn messages_with_code(
         .map(|diagnostic| (diagnostic.range.start.line, diagnostic.message))
         .collect()
 }
+
+pub fn annotation_reports(workspace: &Workspace<Database>, path: &str) -> Vec<String> {
+    Analyzer::new(workspace)
+        .diagnostics(&uri(path))
+        .into_iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::InvalidAnnotation)
+        .map(|diagnostic| {
+            let start = diagnostic.range.start;
+
+            format!("{}:{} {}", start.line, start.character, diagnostic.message)
+        })
+        .collect()
+}

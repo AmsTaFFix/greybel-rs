@@ -4,13 +4,14 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::diagnostic::DiagnosticKind;
 use crate::infer::Inference;
+use crate::infer::declarations::MemberTable;
 use crate::model::{DocumentIndex, Key, KeyRef, MapId, MapOrigin, ScopeId, Site};
 use crate::types::{Type, TypeId, TypeNotation};
 
 #[derive(Debug, Default)]
 pub(crate) struct ClassTable {
     names: FxHashMap<MapId, String>,
-    private: FxHashSet<(MapId, Box<str>)>,
+    private: MemberTable,
     methods: FxHashMap<Site, MapId>,
     declarations: FxHashSet<Site>,
     implementations: Vec<Implementation>,
@@ -73,7 +74,7 @@ impl Inference<'_> {
                     self.declarations
                         .class_statements
                         .private
-                        .insert((map, member_name.into()));
+                        .insert(map, member_name);
                 }
             }
 
@@ -155,15 +156,15 @@ impl Inference<'_> {
         base: TypeId,
         name: &str,
     ) {
-        if !self.declarations.has_optional_members() {
+        let Some(optional_maps) = self.declarations.optional_member_maps(name) else {
             return;
-        }
+        };
 
         let is_optional = self.types.object_maps(base).any(|map| {
             self.model
                 .isa_chain(&self.types, map)
                 .into_iter()
-                .any(|map| self.declarations.is_optional_member(map, name))
+                .any(|map| optional_maps.contains(&map))
         });
 
         if !is_optional || self.member_fact(node, None).is_some() {
@@ -178,12 +179,15 @@ impl Inference<'_> {
     }
 
     pub(crate) fn validate_private_member(&mut self, node: NodeId, base: TypeId, name: &str) {
-        if self.declarations.class_statements.private.is_empty()
-            || self
-                .declarations
-                .class_statements
-                .declarations
-                .contains(&self.position.site(node))
+        let Some(private_maps) = self.declarations.class_statements.private.maps(name) else {
+            return;
+        };
+
+        if self
+            .declarations
+            .class_statements
+            .declarations
+            .contains(&self.position.site(node))
         {
             return;
         }
@@ -192,12 +196,7 @@ impl Inference<'_> {
             self.model
                 .isa_chain(&self.types, map)
                 .into_iter()
-                .find(|&map| {
-                    self.declarations
-                        .class_statements
-                        .private
-                        .contains(&(map, name.into()))
-                })
+                .find(|map| private_maps.contains(map))
         });
         let Some(owner) = owner else {
             return;
@@ -223,15 +222,15 @@ impl Inference<'_> {
     }
 
     pub(crate) fn validate_readonly_member(&mut self, node: NodeId, base: TypeId, name: &str) {
-        if !self.declarations.has_readonly_members() {
+        let Some(readonly_maps) = self.declarations.readonly_member_maps(name) else {
             return;
-        }
+        };
 
         let owner = self.types.object_maps(base).find_map(|map| {
             self.model
                 .isa_chain(&self.types, map)
                 .into_iter()
-                .find(|&map| self.declarations.is_readonly_member(map, name))
+                .find(|map| readonly_maps.contains(map))
         });
         let Some(owner) = owner else {
             return;

@@ -23,7 +23,7 @@ pub(crate) use self::operation::{Evaluation, Operand};
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::infer::Inference;
 use crate::infer::generic::Evidence;
-use crate::model::{DocumentIndex, ScopeId, SignatureType, Site};
+use crate::model::{DocumentIndex, MapId, MapOrigin, ScopeId, SignatureType, Site};
 use crate::types::{FunctionRef, LiteralType, Type, TypeId, TypeNotation};
 
 pub(crate) struct DeferredDiagnostic {
@@ -110,6 +110,52 @@ impl Inference<'_> {
             | (Type::Function(_), Type::Function(_)) => true,
             _ => false,
         }
+    }
+
+    /// Like `is_assignable`, but a declared type must also extend the other one or have its members.
+    fn is_argument_accepted(&self, actual: TypeId, parameter: TypeId) -> bool {
+        self.types.variants(actual).any(|actual| {
+            self.types.variants(parameter).any(|parameter| {
+                self.is_variant_assignable(actual, parameter)
+                    && self.is_declared_type_accepted(actual, parameter)
+            })
+        })
+    }
+
+    fn is_declared_type_accepted(&self, actual: TypeId, parameter: TypeId) -> bool {
+        let (Some(actual), Some(parameter)) =
+            (self.declared_map(actual), self.declared_map(parameter))
+        else {
+            return true;
+        };
+        let chain = self.model.isa_chain(&self.types, actual);
+
+        chain.iter().any(|&map| self.generic_map(map) == parameter)
+            || chain.iter().any(|&map| self.has_unknown_parent(map))
+            || self.has_required_members(actual, parameter)
+    }
+
+    fn declared_map(&self, ty: TypeId) -> Option<MapId> {
+        let map = self.generic_map(self.types.object_map(ty)?);
+
+        matches!(self.model.map(map).origin, MapOrigin::Custom { .. }).then_some(map)
+    }
+
+    fn generic_map(&self, map: MapId) -> MapId {
+        match self.model.map(map).origin {
+            MapOrigin::GenericInstance(id) => self.model.generic_instance(id).generic,
+            _ => map,
+        }
+    }
+
+    fn has_unknown_parent(&self, map: MapId) -> bool {
+        self.model
+            .known_slot_type(self.model.map(map).isa)
+            .is_some_and(|isa| {
+                self.types
+                    .variants(isa)
+                    .any(|parent| matches!(self.types.get(parent), Type::Any | Type::Unknown))
+            })
     }
 
     fn is_never_callable(&self, ty: TypeId) -> bool {
@@ -221,7 +267,7 @@ impl Inference<'_> {
                 .and_then(|argument| self.literal_type_of(argument));
             let actual = literal.unwrap_or(actual);
 
-            if !self.is_assignable(actual, parameter_type) {
+            if !self.is_argument_accepted(actual, parameter_type) {
                 self.defer_diagnostic(
                     DiagnosticKind::CallSignatureMismatch,
                     node,

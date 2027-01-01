@@ -2,7 +2,7 @@ use gen_lsp_types as lsp;
 use greybel_core::{ColumnSettings, Range};
 use greybel_transpiler::{BuildMode, TranspileOptions, Transpiler};
 
-use super::{AnalyzedDocument, Server};
+use super::Server;
 use crate::error::Result;
 use crate::from_lsp::FromLsp;
 use crate::to_lsp::ToLsp;
@@ -12,16 +12,26 @@ impl Server {
         &mut self,
         params: lsp::CodeActionParams,
     ) -> Result<Option<Vec<lsp::CodeActionResponse>>> {
-        let Some(document) =
-            AnalyzedDocument::resolve_with_analysis(self, &params.text_document.uri)?
-        else {
+        let uri = Self::parse_uri(&params.text_document.uri)?;
+
+        if self.workspace.file(&uri).is_none() {
             return Ok(None);
-        };
+        }
+
+        let range = Range::from_lsp(params.range);
+        let mut diagnostics = self.diagnostics_to_fix(&uri)?;
+
+        diagnostics.retain(|diagnostic| diagnostic.touches(range));
+
+        if diagnostics.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+
+        self.analyze_programs(&self.analyzer().type_program_uris(&uri))?;
 
         Ok(Some(
-            document
-                .analyzer
-                .code_actions(&document.uri, Range::from_lsp(params.range))
+            self.analyzer()
+                .code_actions_for(&uri, &diagnostics)
                 .iter()
                 .map(|action| lsp::CodeActionResponse::CodeAction(action.to_lsp()))
                 .collect(),

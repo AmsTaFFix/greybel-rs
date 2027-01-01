@@ -19,6 +19,7 @@ mod instances;
 mod keywords;
 mod library_modules;
 mod member_references;
+mod move_member;
 mod mutation;
 mod once_load;
 mod overrides;

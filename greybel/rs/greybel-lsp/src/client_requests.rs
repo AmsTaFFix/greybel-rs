@@ -1,4 +1,7 @@
-use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
+use gen_lsp_types::{
+    Location, LspRequestMethod, MessageDirection, Request, TextDocumentPositionParams,
+    Uri as LspUri, WorkspaceEdit,
+};
 use greybel_documents::Uri;
 use greybel_library::Library;
 use serde::{Deserialize, Serialize};
@@ -72,6 +75,39 @@ impl Request for ImportSearch {
 
     const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
     const METHOD: LspRequestMethod<'static> = LspRequestMethod::new("custom/imported-files");
+}
+
+/// Client request for the uses of a member's name that `textDocument/references` can't be sure of: the receiver's type
+/// is unknown, so each may be another map's member. A client that sets the experimental capability
+/// `possibleReferences` gets them only here; for other clients `textDocument/references` also lists them.
+pub enum PossibleReferences {}
+
+impl Request for PossibleReferences {
+    type Params = TextDocumentPositionParams;
+    type Result = Vec<Location>;
+
+    const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+    const METHOD: LspRequestMethod<'static> = LspRequestMethod::new("custom/possible-references");
+}
+
+/// Client request for the edit that moves a member `Name.member = value` of a module to the module in the file
+/// `target_uri`. The server answers with an error that names the place in the way if it can't.
+pub enum MemberMove {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveMemberRequest {
+    #[serde(flatten)]
+    pub text_document_position_params: TextDocumentPositionParams,
+    pub target_uri: LspUri,
+}
+
+impl Request for MemberMove {
+    type Params = MoveMemberRequest;
+    type Result = WorkspaceEdit;
+
+    const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+    const METHOD: LspRequestMethod<'static> = LspRequestMethod::new("custom/move-member");
 }
 
 /// Client request for the source of a module Greybel ships, such as `greybel:util`, so an editor can show the file a

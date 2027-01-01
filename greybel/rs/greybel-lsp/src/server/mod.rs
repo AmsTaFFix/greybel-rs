@@ -1,6 +1,8 @@
 mod dispatch;
 mod documents;
 mod features;
+#[cfg(not(target_family = "wasm"))]
+mod parallel;
 mod session;
 mod state;
 
@@ -12,7 +14,7 @@ use greybel_documents::{Uri, Workspace};
 #[cfg(not(target_family = "wasm"))]
 use greybel_documents_fs_provider::FsProvider;
 use greybel_type_analyzer::{Analyzer, Database, DiagnosticCache, WorkspaceIndex};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use self::documents::{ClientFileTable, DocumentTable, FileWatcher, FolderSearchQueue};
 use self::session::ClientSupport;
@@ -40,6 +42,8 @@ pub struct Server {
     dialect: Dialect,
     workspace: Workspace<Database>,
     sidx: WorkspaceIndex,
+    /// Files that no open document or recent request needs, kept in memory for the next one.
+    released_files: FxHashSet<Uri>,
     diagnostic_cache: DiagnosticCache,
     recent_roots: RecentRootCache,
     documents: DocumentTable,
@@ -48,10 +52,12 @@ pub struct Server {
     folder_search: FolderSearchQueue,
     fetch_handle: FetchHandle,
     outbound: Outbound,
-    published_diagnostics: FxHashMap<Uri, Vec<lsp::Diagnostic>>,
+    /// With the version of the document that they are of.
+    published_diagnostics: FxHashMap<Uri, (i32, Vec<lsp::Diagnostic>)>,
     inbox: VecDeque<Message>,
     input: InputMonitor,
     current_request: Option<RequestId>,
+    has_deferred_diagnostics: bool,
 }
 
 impl Default for Server {
@@ -81,6 +87,7 @@ impl Server {
                 settings.create_document_options(dialect),
             ),
             sidx: WorkspaceIndex::default(),
+            released_files: FxHashSet::default(),
             diagnostic_cache: DiagnosticCache::default(),
             recent_roots: RecentRootCache::default(),
             dialect,
@@ -98,6 +105,7 @@ impl Server {
             inbox: VecDeque::new(),
             input: InputMonitor::default(),
             current_request: None,
+            has_deferred_diagnostics: false,
         }
     }
 
@@ -151,9 +159,10 @@ impl Server {
         self.inbox.push_back(message);
     }
 
+    /// Whether `process` has work left: a message, or the diagnostics that the last call put off.
     #[must_use]
     pub fn has_queued_messages(&self) -> bool {
-        !self.inbox.is_empty()
+        !self.inbox.is_empty() || self.has_deferred_diagnostics
     }
 
     #[must_use]
@@ -164,7 +173,8 @@ impl Server {
         }
     }
 
-    /// Defers diagnostics until input queues are empty, avoiding analysis of superseded versions.
+    /// Defers diagnostics until input queues are empty, avoiding analysis of superseded versions, and to the next call
+    /// if this one has output: a response must not wait for the analysis of every program that runs an open file.
     pub fn process(&mut self) -> Vec<Message> {
         self.current_request = None;
 
@@ -208,8 +218,17 @@ impl Server {
 
         self.run_request_queue();
 
-        if self.state == State::Active && !self.has_queued_input() {
-            self.publish_diagnostics();
+        let output = self.outbound.take();
+
+        self.has_deferred_diagnostics = self.state == State::Active && !output.is_empty();
+
+        if self.state != State::Active || !output.is_empty() || self.has_queued_input() {
+            return output;
+        }
+
+        self.has_deferred_diagnostics = self.publish_diagnostics();
+
+        if !self.has_deferred_diagnostics && !self.has_queued_input() {
             self.release_memory();
         }
 
@@ -217,7 +236,7 @@ impl Server {
     }
 
     fn has_queued_input(&self) -> bool {
-        self.has_queued_messages() || self.input.has_read_ahead_input()
+        !self.inbox.is_empty() || self.input.has_read_ahead_input()
     }
 
     fn check_cancellation(&self) -> Result<()> {

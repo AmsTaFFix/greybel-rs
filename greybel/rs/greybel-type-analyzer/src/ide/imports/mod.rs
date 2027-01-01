@@ -1,9 +1,11 @@
 mod path;
+mod renames;
 mod summary;
 
 use greybel_core::{Ast, ColumnSettings, NodeId, NodeKind, Position, Range, Span};
 use greybel_documents::{Import, SourceFile, Uri};
 pub(crate) use path::{ImportTarget, RelativePath};
+pub use renames::FileRenames;
 use summary::FileSummary;
 
 use crate::analyzer::Analyzer;
@@ -24,7 +26,7 @@ impl<'w> Analyzer<'w> {
                 kind: HoverKind::Sentence,
                 documentation: Some(Documentation {
                     description: Some(format!("Cannot find the file \"{}\".", import.target)),
-                    examples: Vec::new(),
+                    ..Documentation::default()
                 }),
             });
         };
@@ -47,6 +49,7 @@ impl<'w> Analyzer<'w> {
             documentation: Some(Documentation {
                 description: Some(description),
                 examples: header.examples,
+                ..Documentation::default()
             }),
         })
     }
@@ -146,6 +149,7 @@ impl<'w> Analyzer<'w> {
         is_file_start.then(|| Documentation {
             description: block.doc.description.clone(),
             examples: block.doc.examples.clone(),
+            ..Documentation::default()
         })
     }
 

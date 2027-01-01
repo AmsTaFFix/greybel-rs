@@ -53,16 +53,29 @@ impl Server {
         });
         self.files.replace_uris(uris);
 
-        for uri in self.files.uris() {
-            if !self.documents.is_open(&uri)
-                && self.workspace.text(&uri).is_none()
-                && !self.sidx.contains(&uri)
-            {
-                self.read_file(&uri);
-            }
-        }
+        let unread_uris = self
+            .files
+            .uris()
+            .into_iter()
+            .filter(|uri| {
+                !self.documents.is_open(uri)
+                    && self.workspace.text(uri).is_none()
+                    && !self.sidx.contains(uri)
+            })
+            .collect();
+
+        self.read_files(unread_uris);
 
         self.reload_open_documents();
+    }
+
+    pub(in crate::server) fn read_files(&mut self, uris: Vec<Uri>) {
+        #[cfg(not(target_family = "wasm"))]
+        let uris = self.index_files(uris);
+
+        for uri in uris {
+            self.read_file(&uri);
+        }
     }
 
     pub(in crate::server) fn read_file(&mut self, uri: &Uri) {

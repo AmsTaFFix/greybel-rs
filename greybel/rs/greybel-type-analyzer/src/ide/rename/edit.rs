@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use greybel_core::Range;
 use greybel_documents::Uri;
 
+use super::NameConflict;
 use crate::ide::{BuiltinUse, GroupMember, Location};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -18,6 +19,8 @@ pub struct WorkspaceEdit {
     pub possible_changes: BTreeMap<Uri, Vec<TextEdit>>,
     pub group: Vec<GroupMember>,
     pub builtin_uses: Vec<BuiltinUse>,
+    /// Applying the edit would merge the symbol with this one.
+    pub name_conflict: Option<NameConflict>,
 }
 
 impl WorkspaceEdit {
@@ -53,6 +56,7 @@ impl WorkspaceEdit {
             possible_changes: Self::extract(&mut self.possible_changes, &select),
             group: Vec::new(),
             builtin_uses: Vec::new(),
+            name_conflict: None,
         }
     }
 

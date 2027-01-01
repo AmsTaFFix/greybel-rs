@@ -91,6 +91,27 @@ pub fn with_shared_library() -> Workspace<Database> {
     super::workspace::load(Dialect::Greybel, &provider, &["/main.src", "/tool.src"])
 }
 
+pub fn with_shared_members() -> Workspace<Database> {
+    let provider: MemoryProvider = [
+        (
+            "/main.src",
+            "#import App from \"app.src\"\nrun = function\n  App.reset\n  App.format(1)\n  return App.format\nend function",
+        ),
+        (
+            "/tool.src",
+            "#import App from \"app.src\"\nApp.reset\nhandler = @App.format",
+        ),
+        (
+            "/app.src",
+            "App = {}\nApp.format = function(x = 1)\n  return x\nend function\nApp.reset = function\n  App.state = null\nend function\nmodule.exports = App",
+        ),
+    ]
+    .into_iter()
+    .collect();
+
+    super::workspace::load(Dialect::Greybel, &provider, &["/main.src", "/tool.src"])
+}
+
 pub fn with_dependency() -> Workspace<Database> {
     load(
         Dialect::Greybel,

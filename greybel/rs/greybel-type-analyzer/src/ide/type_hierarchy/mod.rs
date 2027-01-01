@@ -14,8 +14,7 @@ impl<'w> Analyzer<'w> {
     /// item names, if any, is in this same file's own text, so its own analysis alone is read.
     #[must_use]
     pub fn prepare_type_hierarchy(&self, uri: &Uri, position: Position) -> Vec<TypeHierarchyItem> {
-        let Some((analysis, document, ast, offset)) = self.hierarchy_analysis(uri, position)
-        else {
+        let Some((analysis, document, ast, offset)) = self.hierarchy_analysis(uri, position) else {
             return Vec::new();
         };
 
@@ -28,8 +27,7 @@ impl<'w> Analyzer<'w> {
     /// The base class, or `@extends` type, this item names directly — in this same file's own text.
     #[must_use]
     pub fn supertypes(&self, uri: &Uri, position: Position) -> Vec<TypeHierarchyItem> {
-        let Some((analysis, document, ast, offset)) = self.hierarchy_analysis(uri, position)
-        else {
+        let Some((analysis, document, ast, offset)) = self.hierarchy_analysis(uri, position) else {
             return Vec::new();
         };
 
@@ -44,8 +42,7 @@ impl<'w> Analyzer<'w> {
     /// name reads, since a direct subtype names its parent in its own text.
     #[must_use]
     pub fn subtypes(&self, uri: &Uri, position: Position) -> Vec<TypeHierarchyItem> {
-        let Some((analysis, document, ast, offset)) = self.hierarchy_analysis(uri, position)
-        else {
+        let Some((analysis, document, ast, offset)) = self.hierarchy_analysis(uri, position) else {
             return Vec::new();
         };
         let maps = Self::hierarchy_maps_at(analysis, document, ast, offset);

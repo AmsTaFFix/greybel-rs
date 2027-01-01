@@ -50,6 +50,10 @@ impl Outbound {
         self.awaited_responses.remove(id)
     }
 
+    pub(in crate::server) fn is_empty(&self) -> bool {
+        self.messages.is_empty()
+    }
+
     pub(in crate::server) fn take(&mut self) -> Vec<Message> {
         std::mem::take(&mut self.messages)
     }

@@ -10,6 +10,9 @@ pub(in crate::server) struct ClientSupport {
     pub definition_links: bool,
     pub watcher_registration: bool,
     pub change_annotations: bool,
+    /// Asks for possible references with `custom/possible-references`.
+    pub possible_references: bool,
+    pub diagnostic_versions: bool,
 }
 
 impl ClientSupport {
@@ -45,6 +48,16 @@ impl ClientSupport {
                 .is_some_and(|edit| {
                     edit.document_changes == Some(true) && edit.change_annotation_support.is_some()
                 }),
+            possible_references: capabilities
+                .experimental
+                .as_ref()
+                .is_some_and(|experimental| experimental["possibleReferences"] == true),
+            diagnostic_versions: capabilities
+                .text_document
+                .as_ref()
+                .and_then(|text_document| text_document.publish_diagnostics.as_ref())
+                .and_then(|diagnostics| diagnostics.version_support)
+                .unwrap_or(false),
         }
     }
 }
@@ -100,7 +113,33 @@ impl Server {
                     work_done_progress_options: lsp::WorkDoneProgressOptions::default(),
                 },
             )),
+            workspace: Some(lsp::WorkspaceOptions {
+                file_operations: Some(lsp::FileOperationOptions {
+                    will_rename: Some(Self::create_rename_registration()),
+                    ..lsp::FileOperationOptions::default()
+                }),
+                ..lsp::WorkspaceOptions::default()
+            }),
+            experimental: Some(serde_json::json!({ "possibleReferences": true })),
             ..lsp::ServerCapabilities::default()
         }
+    }
+
+    fn create_rename_registration() -> lsp::FileOperationRegistrationOptions {
+        let create_filter = |glob: &str, kind| {
+            lsp::FileOperationFilter::new(
+                None,
+                lsp::FileOperationPattern {
+                    glob: glob.to_owned(),
+                    matches: Some(kind),
+                    options: None,
+                },
+            )
+        };
+
+        lsp::FileOperationRegistrationOptions::new(vec![
+            create_filter("**/*.{src,gs,ms}", lsp::FileOperationPatternKind::File),
+            create_filter("**/*", lsp::FileOperationPatternKind::Folder),
+        ])
     }
 }

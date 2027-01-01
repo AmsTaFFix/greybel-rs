@@ -50,6 +50,13 @@ impl SemanticModel {
         self.variables[scope.index()].get(&name).copied()
     }
 
+    /// Whether any scope has a variable `name`.
+    pub(crate) fn has_variable(&self, name: NameId) -> bool {
+        self.variables
+            .iter()
+            .any(|variables| variables.contains_key(&name))
+    }
+
     pub(crate) fn insert_variable(&mut self, scope: ScopeId, name: &str) -> SlotId {
         let name = self.insert_name(name);
 
@@ -89,6 +96,16 @@ impl SemanticModel {
         self.variables[scope.index()]
             .iter()
             .map(|(&name, &slot)| (self.name(name), slot))
+    }
+
+    /// Whether `slot` is a variable of a function, not of the top level of a file.
+    pub(crate) fn is_function_variable(&self, slot: SlotId) -> bool {
+        self.functions().any(|function| {
+            !self.module_scopes.contains(&function)
+                && self
+                    .variables(ScopeId::Function(function))
+                    .any(|(_, variable)| variable == slot)
+        })
     }
 
     pub(crate) fn variable_count(&self, scope: ScopeId) -> usize {

@@ -1,8 +1,9 @@
+use greybel_lsp::PossibleReferences;
 use greybel_lsp::types::{self as lsp, Request as _};
 use serde_json::json;
 
 use crate::support::{
-    Client, LIBRARY, MAIN, create_label, create_lsp_position, create_project,
+    Client, LIBRARY, MAIN, SLOT_FILES, create_label, create_lsp_position, create_project,
     create_project_with_definition_links, create_project_with_greet_completion,
     create_project_with_greet_rename, create_project_with_menu, create_project_with_open_main,
     create_project_with_slots, create_uri, inlay_hints, list_document_edits, rename_delete,
@@ -31,6 +32,58 @@ fn should_hover_with_the_documentation_of_an_include() {
         content.value
     );
     assert!(content.value.contains("Says hello."), "{}", content.value);
+}
+
+const DOCUMENTED: &str = "// Opens a door.
+// @param {string} key  fits the lock
+// @param {number} count
+// @returns {boolean}  it is open
+// @example open(1, 2)
+open = function(key, count)
+  return true
+end function
+open(1, 2)
+open";
+
+const DOOR_TEXTS: &str = "Opens a door.\n\n---\n\n- `key`: fits the lock\n- Returns: it is open\n\n---\n\n#### Examples\n";
+
+#[test]
+fn should_show_the_texts_of_parameters_and_results() {
+    let mut client = Client::start(&[]);
+
+    client.open("main.src", DOCUMENTED);
+
+    let hover: Option<lsp::Hover> =
+        client.request::<lsp::HoverRequest>(Client::create_position_params("main.src", 8, 1));
+    let lsp::Contents::MarkupContent(hover) = hover.expect("a hover").contents else {
+        panic!("markup");
+    };
+    let item = client.completion("main.src", 9, 4, "open");
+    let item = client.request::<lsp::CompletionResolveRequest>(serde_json::to_value(item).unwrap());
+    let Some(lsp::Documentation::MarkupContent(completion)) = item.documentation else {
+        panic!("documentation");
+    };
+
+    assert!(hover.value.contains(DOOR_TEXTS), "{}", hover.value);
+    assert!(
+        completion.value.starts_with(DOOR_TEXTS),
+        "{}",
+        completion.value
+    );
+}
+
+#[test]
+fn should_show_the_text_of_a_parameter_once_in_signature_help() {
+    let mut client = Client::start(&[]);
+
+    client.open("main.src", DOCUMENTED);
+
+    let help = client
+        .request::<lsp::SignatureHelpRequest>(Client::create_position_params("main.src", 8, 5));
+    let text = serde_json::to_string(&help).unwrap();
+
+    assert_eq!(text.matches("fits the lock").count(), 1, "{text}");
+    assert_eq!(text.matches("it is open").count(), 1, "{text}");
 }
 
 #[test]
@@ -186,6 +239,52 @@ fn should_leave_uses_on_receivers_of_unknown_type_and_say_so_without_change_anno
         client.messages
     );
     assert_eq!(references.len(), 3);
+}
+
+#[test]
+fn should_list_possible_references_apart_for_a_client_that_asks_for_them() {
+    let list_files = |locations: Vec<lsp::Location>| -> Vec<String> {
+        locations
+            .into_iter()
+            .map(|location| location.uri.0)
+            .collect()
+    };
+    let position = Client::create_position_params("save_slots.src", 6, 12);
+    let mut client = Client::new(&SLOT_FILES);
+
+    client.possible_references = true;
+    client.initialize();
+    client.open("save_slots.src", SLOT_FILES[0].1);
+
+    let possible = client.request::<PossibleReferences>(position.clone());
+    let references = client
+        .request::<lsp::ReferencesRequest>(json!({
+            "textDocument": position["textDocument"],
+            "position": position["position"],
+            "context": { "includeDeclaration": true }
+        }))
+        .expect("references");
+
+    assert_eq!(
+        list_files(references),
+        [create_uri("launcher.src"), create_uri("save_slots.src")]
+    );
+    assert_eq!(list_files(possible), [create_uri("main.src")]);
+}
+
+#[test]
+fn should_refuse_to_rename_to_a_name_that_is_taken() {
+    let mut client = create_project_with_slots(true);
+    let error = client
+        .request_value(lsp::RenameRequest::METHOD.as_str(), rename_delete("create"))
+        .expect_err("a refusal");
+
+    assert!(
+        error.message.contains("\"create\" is already defined at")
+            && error.message.ends_with("save_slots.src:2."),
+        "{}",
+        error.message
+    );
 }
 
 #[test]
@@ -962,4 +1061,51 @@ fn should_link_hover_complete_and_fold_include_once_paths() {
             .collect::<Vec<_>>(),
         [(0, 2, Some(lsp::FoldingRangeKind::Imports))]
     );
+}
+
+#[test]
+fn should_follow_call_hierarchy_items_from_a_member_to_its_callers() {
+    let source = "App = {}\nApp.format = function(x)\n  return x\nend function\nApp.reset = function\nend function\nApp.reset\nApp.format(1)\n";
+    let main = "run = function\n  return 1\nend function\nrun\n";
+    let mut client = Client::start(&[("app.src", source), ("main.src", main)]);
+
+    client.open("app.src", source);
+    client.open("main.src", main);
+
+    let mut incoming_calls = |path: &str, line: u32, character: u32| {
+        let items = client
+            .request::<lsp::CallHierarchyPrepareRequest>(Client::create_position_params(
+                path, line, character,
+            ))
+            .expect("items");
+
+        client
+            .request::<lsp::CallHierarchyIncomingCallsRequest>(json!({ "item": items[0] }))
+            .expect("calls")
+    };
+
+    let calls = incoming_calls("app.src", 1, 5);
+
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].from_ranges.len(), 1);
+    assert_eq!(calls[0].from_ranges[0].start, create_lsp_position(7, 4));
+
+    let calls = incoming_calls("main.src", 0, 1);
+
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].from.kind, lsp::SymbolKind::File);
+
+    let file = json!({ "item": calls[0].from });
+    let callers = client
+        .request::<lsp::CallHierarchyIncomingCallsRequest>(file.clone())
+        .expect("calls");
+    let callees = client
+        .request::<lsp::CallHierarchyOutgoingCallsRequest>(file)
+        .expect("calls");
+
+    assert!(
+        callers.is_empty(),
+        "the file's first function stands at the position of its item: {callers:?}"
+    );
+    assert!(callees.is_empty(), "{callees:?}");
 }

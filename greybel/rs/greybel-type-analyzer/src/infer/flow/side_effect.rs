@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Tracker;
@@ -274,8 +276,8 @@ impl Inference<'_> {
         self.pass.function_side_effects.add(site, &side_effect);
     }
 
-    pub(crate) fn end_document_side_effect(&mut self, document: DocumentIndex) -> SideEffect {
-        let side_effect = self.flow.end_side_effect();
+    pub(crate) fn end_document_side_effect(&mut self, document: DocumentIndex) -> Rc<SideEffect> {
+        let side_effect = Rc::new(self.flow.end_side_effect());
 
         self.flow.extend_side_effect(&side_effect);
         self.pass
@@ -285,7 +287,7 @@ impl Inference<'_> {
         side_effect
     }
 
-    pub(crate) fn document_side_effect(&self, document: DocumentIndex) -> Option<SideEffect> {
+    pub(crate) fn document_side_effect(&self, document: DocumentIndex) -> Option<Rc<SideEffect>> {
         self.pass.document_side_effects.get(&document).cloned()
     }
 

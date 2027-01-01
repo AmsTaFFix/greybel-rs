@@ -1,18 +1,19 @@
 mod diagnostic_cache;
 mod entries;
 mod graph;
+mod parallel;
 mod search_programs;
-
-use std::num::NonZero;
 
 pub use diagnostic_cache::DiagnosticCache;
 use greybel_core::{Ast, ColumnSettings, Dialect, ParserOptions, Position, Range, Span};
 use greybel_documents::{DocumentOptions, SourceFile, Uri, Workspace};
+pub(crate) use search_programs::ProgramSearch;
 
 use crate::analysis::Analysis;
 use crate::database::{AnalysisSource, CommentSource, Database};
 use crate::diagnostic::Diagnostic;
 use crate::ide::{Context, Location};
+use crate::model::DocumentIndex;
 use crate::sidx::WorkspaceIndex;
 
 #[derive(Clone, Copy)]
@@ -22,11 +23,8 @@ pub struct Analyzer<'w> {
 }
 
 impl<'w> Analyzer<'w> {
-    /// Each program under analysis takes some tens of megabytes on top of its result.
-    const MAX_PARALLELISM: usize = 16;
-
-    /// That of a main thread on Linux and macOS: deep code recurses deeply.
-    const STACK_SIZE: usize = 8 * 1024 * 1024;
+    /// Few enough to analyze at the same time on most machines.
+    const MAX_TYPE_PROGRAMS: usize = 8;
 
     #[must_use]
     pub fn new(workspace: &'w Workspace<Database>) -> Self {
@@ -62,41 +60,6 @@ impl<'w> Analyzer<'w> {
     #[must_use]
     pub fn analysis(&self, uri: &Uri) -> Option<&'w Analysis> {
         self.file_analysis(self.workspace.file(uri)?)
-    }
-
-    /// The number of programs that `analyze_programs` works on at the same time.
-    #[must_use]
-    pub fn program_parallelism() -> usize {
-        std::thread::available_parallelism()
-            .map_or(1, NonZero::get)
-            .min(Self::MAX_PARALLELISM)
-    }
-
-    /// Analyzes the programs of `uris` at the same time, a thread each, so that later calls find them cached.
-    pub fn analyze_programs(&self, uris: &[Uri]) {
-        let files: Vec<SourceFile> = uris
-            .iter()
-            .filter_map(|uri| self.workspace.file(uri))
-            .filter(|file| file.text(self.workspace.db()).is_some())
-            .collect();
-        let Some((&last, others)) = files.split_last() else {
-            return;
-        };
-
-        std::thread::scope(|scope| {
-            for &file in others {
-                let db = self.workspace.db().clone();
-
-                // A program whose thread does not start is analyzed by the request itself.
-                let _ = std::thread::Builder::new()
-                    .stack_size(Self::STACK_SIZE)
-                    .spawn_scoped(scope, move || {
-                        let _ = file.analysis(&db);
-                    });
-            }
-
-            let _ = last.analysis(self.workspace.db());
-        });
     }
 
     #[must_use]
@@ -222,7 +185,8 @@ impl<'w> Analyzer<'w> {
         Some((file, ast, offset))
     }
 
-    pub(crate) fn ide_contexts(
+    /// The contexts at `position` in the programs of `type_roots`.
+    pub(crate) fn ide_type_contexts(
         self,
         uri: &Uri,
         position: Position,
@@ -231,12 +195,21 @@ impl<'w> Analyzer<'w> {
             return Vec::new();
         };
 
-        self.entry_analyses(file)
+        self.type_analyses(file)
             .into_iter()
             .map(|(entry, analysis, document)| {
                 (entry, Context::new(ast, analysis, document, offset))
             })
             .collect()
+    }
+
+    /// The analyses of `type_roots(file)`: one program running `file`, and some others as well when `file`
+    /// leaves a variable unresolved.
+    pub(crate) fn type_analyses(
+        self,
+        file: SourceFile,
+    ) -> Vec<(SourceFile, &'w Analysis, DocumentIndex)> {
+        self.root_analyses(file, self.type_roots(file), Vec::new())
     }
 
     pub(crate) fn text_in(ast: &Ast, range: Range) -> Option<&str> {

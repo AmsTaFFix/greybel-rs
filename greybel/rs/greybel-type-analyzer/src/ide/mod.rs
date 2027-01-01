@@ -5,6 +5,7 @@ mod completion;
 mod environment;
 mod hover;
 mod imports;
+mod move_member;
 mod navigation;
 mod ranges;
 mod rename;
@@ -19,10 +20,12 @@ pub(crate) use compare::NameComparison;
 pub use completion::{CompletionItem, CompletionItemKind};
 use greybel_core::{Ast, NodeId, NodeKind, Span, UnaryOp};
 pub use hover::{Hover, HoverKind};
+pub use imports::FileRenames;
 pub(crate) use imports::{ImportTarget, RelativePath};
+pub use move_member::MoveRefusal;
 pub use navigation::{BuiltinUse, GroupMember, Location, MemberLink};
 pub use ranges::{ColorInformation, Fold, FoldKind, InlayHint, InlayHintKind, InlayHintOptions};
-pub use rename::{TextEdit, WorkspaceEdit};
+pub use rename::{NameConflict, TextEdit, WorkspaceEdit};
 pub use signature::{ParameterInformation, SignatureHelp};
 pub use symbols::{DocumentSymbol, SymbolKind, WorkspaceSymbol};
 pub(crate) use text::SourceText;
@@ -155,68 +158,8 @@ impl<'a> Context<'a> {
             })
     }
 
-    pub(crate) fn add_export_member_slots(
-        ast: &Ast,
-        analysis: &Analysis,
-        variable: Site,
-        slots: &mut Vec<SlotId>,
-    ) {
-        let member = ast.body().iter().find_map(|&statement| {
-            let (name, statements) = match ast.kind(statement) {
-                NodeKind::Export(export) => {
-                    let NodeKind::Assignment(assignment) = ast.kind(export.assignment) else {
-                        return None;
-                    };
-
-                    (assignment.variable, export.statements)
-                }
-                NodeKind::Class(class) if class.has_export => (class.name, class.statements),
-                _ => return None,
-            };
-
-            if name != variable.node {
-                return None;
-            }
-
-            let &exports_assignment = ast.list(statements).last()?;
-            let NodeKind::Assignment(exports_assignment) = ast.kind(exports_assignment) else {
-                return None;
-            };
-            let NodeKind::Member(member) = ast.kind(exports_assignment.variable) else {
-                return None;
-            };
-
-            Some([exports_assignment.variable, member.identifier])
-        });
-        let references = analysis.references();
-        let entries = Self::find_export_map_entries(ast, analysis, variable.document, slots);
-
-        for node in member.into_iter().flatten().chain(entries) {
-            for &slot in references.slots(Site {
-                document: variable.document,
-                node,
-            }) {
-                if !slots.contains(&slot) {
-                    slots.push(slot);
-                }
-            }
-        }
-    }
-
-    pub(crate) fn find_export_map_entries(
-        ast: &Ast,
-        analysis: &Analysis,
-        document: DocumentIndex,
-        slots: &[SlotId],
-    ) -> Vec<NodeId> {
-        let references = analysis.references();
-        let has_slot_reference = |node: NodeId| {
-            references
-                .slots(Site { document, node })
-                .iter()
-                .any(|slot| slots.contains(slot))
-        };
-
+    /// The keys and values of `module.exports = {...}`.
+    pub(crate) fn export_map_entries(ast: &Ast) -> impl Iterator<Item = [NodeId; 2]> + '_ {
         ast.body()
             .iter()
             .filter_map(|&statement| {
@@ -246,11 +189,8 @@ impl<'a> Context<'a> {
                     _ => entry.value,
                 };
 
-                (has_slot_reference(entry.key) || has_slot_reference(value))
-                    .then_some([entry.key, value])
+                Some([entry.key, value])
             })
-            .flatten()
-            .collect()
     }
 
     pub(crate) fn singleton_entry_slots(&self) -> Vec<SlotId> {
