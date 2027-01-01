@@ -73,13 +73,14 @@ impl<'a> AnalyzedDocument<'a> {
         };
         let position = Position::from_lsp(params.position);
 
-        for program in document
+        let programs = document
             .analyzer
-            .search_program_uris(&document.uri, position)
-        {
+            .search_program_uris(&document.uri, position);
+
+        for programs in programs.chunks(Analyzer::program_parallelism()) {
             server.check_cancellation()?;
 
-            let _ = document.analyzer.analysis(&program);
+            document.analyzer.analyze_programs(programs);
         }
 
         server.check_cancellation()?;
