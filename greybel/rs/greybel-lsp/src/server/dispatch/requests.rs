@@ -75,6 +75,14 @@ impl Server {
             return Some(Response::from_error(Some(request.id), refusal));
         }
 
+        if !request.is::<lsp::ShutdownRequest>()
+            && let Some(requests) = &mut self.requests_before_files
+        {
+            requests.push(request);
+
+            return None;
+        }
+
         if request.method == ImportSearch::METHOD.as_str() {
             return self.handle_import_search(request);
         }

@@ -21,7 +21,7 @@ use self::session::ClientSupport;
 use self::state::{FetchHandle, FileAccess, Outbound, ProjectTable, RecentRootCache};
 use crate::error::{ResponseError, Result};
 use crate::input_monitor::InputMonitor;
-use crate::message::{Message, RequestId, Response};
+use crate::message::{Message, Request, RequestId, Response};
 use crate::settings::LanguageServerSettings;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +55,8 @@ pub struct Server {
     /// With the version of the document that they are of.
     published_diagnostics: FxHashMap<Uri, (i32, Vec<lsp::Diagnostic>)>,
     inbox: VecDeque<Message>,
+    /// Requests that wait for the files of the workspace; `None` when nothing is being looked for.
+    requests_before_files: Option<Vec<Request>>,
     input: InputMonitor,
     current_request: Option<RequestId>,
     has_deferred_diagnostics: bool,
@@ -103,6 +105,7 @@ impl Server {
             outbound: Outbound::default(),
             published_diagnostics: FxHashMap::default(),
             inbox: VecDeque::new(),
+            requests_before_files: None,
             input: InputMonitor::default(),
             current_request: None,
             has_deferred_diagnostics: false,
@@ -202,7 +205,12 @@ impl Server {
                     Some(id) => {
                         self.input.forget(&id);
 
-                        if let Some(request) = self.fetch_handle.remove_request(&id) {
+                        let request = self
+                            .fetch_handle
+                            .remove_request(&id)
+                            .or_else(|| self.remove_request_before_files(&id));
+
+                        if let Some(request) = request {
                             self.outbound.push(Message::Response(Response::from_error(
                                 Some(request.id),
                                 ResponseError::create_cancellation(),
@@ -233,6 +241,25 @@ impl Server {
         }
 
         self.outbound.take()
+    }
+
+    fn run_requests_before_files(&mut self) {
+        for request in self
+            .requests_before_files
+            .take()
+            .into_iter()
+            .flatten()
+            .rev()
+        {
+            self.inbox.push_front(Message::Request(request));
+        }
+    }
+
+    fn remove_request_before_files(&mut self, id: &RequestId) -> Option<Request> {
+        let requests = self.requests_before_files.as_mut()?;
+        let index = requests.iter().position(|request| request.id == *id)?;
+
+        Some(requests.remove(index))
     }
 
     fn has_queued_input(&self) -> bool {

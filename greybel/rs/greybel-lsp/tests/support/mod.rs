@@ -137,6 +137,15 @@ impl Client {
     }
 
     pub fn try_initialize(&mut self) -> Result<Value, greybel_lsp::ResponseError> {
+        let result = self.request_initialize()?;
+
+        self.send(create_initialized());
+
+        Ok(result)
+    }
+
+    /// Without the notification that lets the server look for files.
+    pub fn request_initialize(&mut self) -> Result<Value, greybel_lsp::ResponseError> {
         let mut params = initialize_params(
             &self.root,
             &json!({
@@ -160,11 +169,7 @@ impl Client {
 
         params["initializationOptions"] = self.options.clone();
 
-        let result = self.request_value(lsp::InitializeRequest::METHOD.as_str(), params)?;
-
-        self.notify_value(lsp::InitializedNotification::METHOD.as_str(), json!({}));
-
-        Ok(result)
+        self.request_value(lsp::InitializeRequest::METHOD.as_str(), params)
     }
 
     pub fn send(&mut self, message: Message) {
@@ -504,6 +509,13 @@ impl Client {
             .find(|item| item.label == label)
             .unwrap_or_else(|| panic!("no completion {label}"))
     }
+}
+
+pub fn create_initialized() -> Message {
+    Message::Notification(Notification {
+        method: lsp::InitializedNotification::METHOD.as_str().to_owned(),
+        params: json!({}),
+    })
 }
 
 pub fn create_cancellation(id: &RequestId) -> Message {

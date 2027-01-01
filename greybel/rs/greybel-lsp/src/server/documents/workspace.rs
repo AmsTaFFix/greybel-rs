@@ -67,6 +67,7 @@ impl Server {
         self.read_files(unread_uris);
 
         self.reload_open_documents();
+        self.run_requests_before_files();
     }
 
     pub(in crate::server) fn read_files(&mut self, uris: Vec<Uri>) {

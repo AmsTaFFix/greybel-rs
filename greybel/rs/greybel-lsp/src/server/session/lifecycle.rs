@@ -42,7 +42,10 @@ impl Server {
         })
     }
 
+    /// Requests wait until the files are found: an answer from the named file alone would look complete.
     pub(in crate::server) fn discover_workspace(&mut self) {
+        self.requests_before_files.get_or_insert_default();
+
         if self.client.configuration {
             self.request_configuration();
         } else {
