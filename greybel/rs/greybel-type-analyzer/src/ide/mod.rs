@@ -24,7 +24,7 @@ pub use ranges::{ColorInformation, Fold, FoldKind, InlayHint, InlayHintKind, Inl
 pub use rename::{TextEdit, WorkspaceEdit};
 pub use signature::{ParameterInformation, SignatureHelp};
 pub use symbols::{DocumentSymbol, SymbolKind, WorkspaceSymbol};
-use text::SourceText;
+pub(crate) use text::SourceText;
 
 use crate::analysis::{Analysis, Query};
 use crate::model::{DocumentIndex, ScopeId, Site, SlotId};

@@ -11,7 +11,7 @@ use crate::analyzer::Analyzer;
 use crate::annotation::type_name_at;
 use crate::database::CommentSource;
 use crate::ide::navigation::{ImportFlow, LinkScope, ReferenceSet};
-use crate::ide::{Context, Location};
+use crate::ide::{Context, Location, SourceText};
 use crate::member_access::MemberAccess;
 
 #[derive(Clone, Copy)]
@@ -36,9 +36,11 @@ impl<'w> Analyzer<'w> {
             return Some(Self::range(ast, name));
         }
 
+        let name = SourceText::new(ast.source()).name_at(offset as usize);
+
         if let Some(span) = type_name_at(ast, offset) {
             let is_class = self
-                .analyses_of(file)
+                .analyses_of(file, name)
                 .into_iter()
                 .any(|(analysis, document)| {
                     self.start_slots(analysis, document, ast, offset).is_some()
@@ -47,7 +49,7 @@ impl<'w> Analyzer<'w> {
             return is_class.then(|| Self::range(ast, span));
         }
 
-        self.analyses_of(file)
+        self.analyses_of(file, name)
             .into_iter()
             .find_map(|(analysis, document)| {
                 if let Some((_, span)) = analysis.model().member_declaration_at(document, offset) {
@@ -189,7 +191,7 @@ impl<'w> Analyzer<'w> {
                 .map(|(param, span)| (block, param.name.as_str(), span))
         })?;
 
-        self.analyses_of(file)
+        self.analyses_of(file, Some(name))
             .into_iter()
             .find_map(|(analysis, document)| {
                 let model = analysis.model();
@@ -216,9 +218,10 @@ impl<'w> Analyzer<'w> {
             return Vec::new();
         };
         let db = self.workspace().db();
+        let name = SourceText::new(ast.source()).name_at(offset as usize);
         let mut locations = Vec::new();
 
-        for (analysis, document) in self.analyses_of(file) {
+        for (analysis, document) in self.analyses_of(file, name) {
             let Some((_, slots)) = Context::new(ast, analysis, document, offset).referenced_slots()
             else {
                 continue;

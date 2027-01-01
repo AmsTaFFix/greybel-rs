@@ -3,7 +3,7 @@ use greybel_documents::Uri;
 
 use super::Location;
 use crate::analyzer::Analyzer;
-use crate::ide::Context;
+use crate::ide::{Context, SourceText};
 use crate::model::{DocumentIndex, MapId, MapOrigin, Site};
 use crate::types::Type;
 
@@ -100,9 +100,10 @@ impl Analyzer<'_> {
             return Vec::new();
         };
         let db = self.workspace().db();
+        let name = SourceText::new(ast.source()).name_at(offset as usize);
         let mut locations = Vec::new();
 
-        for (analysis, document) in self.analyses_of(file) {
+        for (analysis, document) in self.analyses_of(file, name) {
             for definition in Context::new(ast, analysis, document, offset).type_definitions() {
                 let Some(&target) = analysis.documents().get(definition.document() as usize) else {
                     continue;
