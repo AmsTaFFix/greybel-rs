@@ -258,6 +258,69 @@ fn should_report_values_annotations_do_not_accept() {
 }
 
 #[test]
+fn should_report_arguments_of_another_declared_type() {
+    let source = r#"// @vtype Output
+        // @property {list} lines
+
+        // @vtype Command
+        // @extends Output
+        // @property {string} session
+
+        // @vtype Named
+        // @property {string} session
+        // @property {list} lines
+        // @property {number} extra
+
+        // @vtype Loose
+        // @extends Output
+        // @property {string} [session]
+
+        // @type Computed
+        // @property {list} lines
+        Computed = {}
+        Computed.session = function
+          return "s"
+        end function
+
+        // @param {Command} command
+        run = function(command)
+        end function
+
+        // @param {Computed} computed
+        // @param {Output} output
+        // @param {Command} command
+        // @param {Named} named
+        // @param {Loose} loose
+        // @param {Output|Command} either
+        calls = function(computed, output, command, named, loose, either)
+          run(computed)
+          run(output)
+          run(command)
+          run(named)
+          run(loose)
+          run(either)
+          run({})
+          run({"session": 1})
+          run(null)
+          show(output)
+          show(command)
+          show(loose)
+        end function
+
+        // @param {Loose} loose
+        show = function(loose)
+        end function"#;
+    let workspace = with_document(Dialect::MiniScript, source);
+
+    let reported_messages = messages_of_kind(&workspace, DiagnosticKind::CallSignatureMismatch);
+
+    assert_eq!(
+        reported_messages,
+        to_owned_messages(&[(36, "Argument 1 expects Command but got Output.")])
+    );
+}
+
+#[test]
 fn should_make_annotation_mismatches_errors_by_default() {
     let kind = DiagnosticKind::AnnotationSignatureMismatch;
 

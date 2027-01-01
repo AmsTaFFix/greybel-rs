@@ -297,12 +297,39 @@ impl Inference<'_> {
     }
 
     fn count_absent_members(&self, map: MapId, target: MapId) -> usize {
-        if map == target {
-            return 0;
-        }
+        self.absent_members(map, target, |actual, declared| {
+            self.is_assignable(actual, declared)
+        })
+        .count()
+    }
 
-        self.model
-            .isa_chain(&self.types, target)
+    /// Whether `map` has every required member of `target`. A function counts for a member of any type, as reading it
+    /// without `@` calls it.
+    pub(super) fn has_required_members(&self, map: MapId, target: MapId) -> bool {
+        self.absent_members(map, target, |actual, declared| {
+            self.is_assignable(actual, declared)
+                || self
+                    .types
+                    .variants(actual)
+                    .any(|variant| matches!(self.types.get(variant), Type::Function(_)))
+        })
+        .next()
+        .is_none()
+    }
+
+    fn absent_members<'a>(
+        &'a self,
+        map: MapId,
+        target: MapId,
+        is_accepted: impl Fn(TypeId, TypeId) -> bool + 'a,
+    ) -> impl Iterator<Item = SlotId> + 'a {
+        let declarations = if map == target {
+            Vec::new()
+        } else {
+            self.model.isa_chain(&self.types, target)
+        };
+
+        declarations
             .into_iter()
             .filter(|&declaration| self.model.is_custom_type_map(declaration))
             .flat_map(|declaration| {
@@ -312,20 +339,17 @@ impl Inference<'_> {
                     .iter()
                     .map(move |(key, &slot)| (declaration, key.as_key_ref(), slot))
             })
-            .filter(|&(declaration, key, slot)| {
+            .filter(move |&(declaration, key, slot)| {
                 !self.is_optional_entry(declaration, key)
                     && !self
                         .model
                         .member_slots(&self.types, map, key)
                         .iter()
                         .any(|&member| {
-                            self.is_assignable(
-                                self.model.slot_type(member),
-                                self.model.slot_type(slot),
-                            )
+                            is_accepted(self.model.slot_type(member), self.model.slot_type(slot))
                         })
             })
-            .count()
+            .map(|(_, _, slot)| slot)
     }
 
     fn is_optional_entry(&self, map: MapId, key: KeyRef<'_>) -> bool {
