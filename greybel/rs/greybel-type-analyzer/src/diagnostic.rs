@@ -11,12 +11,12 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    pub const FILE_LIMIT: usize = 1_000;
+
     #[must_use]
     pub fn touches(&self, range: Range) -> bool {
         self.range.start <= range.end && range.start <= self.range.end
     }
-
-    pub const FILE_LIMIT: usize = 1_000;
 
     pub(crate) fn new(
         kind: DiagnosticKind,

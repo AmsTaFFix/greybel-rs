@@ -1347,7 +1347,10 @@ fn should_search_a_local_variable_only_in_its_file() {
 fn should_find_implementations_only_in_the_programs_naming_a_descendant_found_so_far() {
     let (mut workspace, executions) = Executions::create_workspace();
     let provider = MemoryProvider::from_iter([
-        (MAIN, "#include \"lib/util.src\"\nclass Puppy extends Dog\nend class\n"),
+        (
+            MAIN,
+            "#include \"lib/util.src\"\nclass Puppy extends Dog\nend class\n",
+        ),
         (
             UTIL,
             "#include \"../shared/log.src\"\nclass Dog extends Animal\nend class\n",
@@ -1376,10 +1379,7 @@ fn should_find_implementations_only_in_the_programs_naming_a_descendant_found_so
 fn should_prepare_a_type_hierarchy_by_analyzing_only_the_files_own_program() {
     let (mut workspace, executions) = Executions::create_workspace();
     let provider = MemoryProvider::from_iter([
-        (
-            MAIN,
-            "#include \"lib/util.src\"\nclass Animal\nend class\n",
-        ),
+        (MAIN, "#include \"lib/util.src\"\nclass Animal\nend class\n"),
         (
             TOOL,
             "#include \"lib/util.src\"\nclass Dog extends Animal\nend class\n",

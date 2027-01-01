@@ -7,6 +7,7 @@ mod search_programs;
 pub use diagnostic_cache::DiagnosticCache;
 use greybel_core::{Ast, ColumnSettings, Dialect, ParserOptions, Position, Range, Span};
 use greybel_documents::{DocumentOptions, SourceFile, Uri, Workspace};
+pub(crate) use search_programs::ProgramSearch;
 
 use crate::analysis::Analysis;
 use crate::database::{AnalysisSource, CommentSource, Database};
@@ -14,8 +15,6 @@ use crate::diagnostic::Diagnostic;
 use crate::ide::{Context, Location};
 use crate::model::DocumentIndex;
 use crate::sidx::WorkspaceIndex;
-
-pub(crate) use search_programs::ProgramSearch;
 
 #[derive(Clone, Copy)]
 pub struct Analyzer<'w> {

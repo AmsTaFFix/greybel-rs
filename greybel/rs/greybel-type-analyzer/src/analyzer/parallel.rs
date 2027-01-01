@@ -7,11 +7,9 @@ use super::Analyzer;
 use crate::database::{AnalysisSource, CommentSource, Database};
 
 impl Analyzer<'_> {
+    const MAX_BACKGROUND_PARALLELISM: usize = 4;
     /// Each program under analysis takes some tens of megabytes on top of its result.
     const MAX_PARALLELISM: usize = 16;
-
-    const MAX_BACKGROUND_PARALLELISM: usize = 4;
-
     /// That of a main thread on Linux and macOS: deep code recurses deeply.
     const STACK_SIZE: usize = 8 * 1024 * 1024;
 

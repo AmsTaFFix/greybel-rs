@@ -22,7 +22,6 @@ type Root = (Uri, RootKind);
 impl Server {
     /// The number of programs whose diagnostics are published before those of the others: one for each thread.
     const FIRST_PROGRAM_COUNT: usize = 16;
-
     /// The number of programs between two checks for diagnostics that the published ones lack.
     const NEXT_PROGRAM_COUNT: usize = 64;
 

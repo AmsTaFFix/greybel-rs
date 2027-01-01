@@ -660,6 +660,7 @@ impl<'w> MemberMove<'w> {
             self.check_module_name(file)
         }
     }
+
     /// An import is hidden where a parameter or a variable has its name.
     fn check_module_name(&self, file: &ImportingFile<'w>) -> Result<()> {
         let name = self.target.name_in(file).unwrap_or(self.target.name);
