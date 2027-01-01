@@ -21,7 +21,7 @@ pub use hover::{Hover, HoverKind};
 pub(crate) use imports::{ImportTarget, RelativePath};
 pub use navigation::{BuiltinUse, GroupMember, Location, MemberLink};
 pub use ranges::{ColorInformation, Fold, FoldKind, InlayHint, InlayHintKind, InlayHintOptions};
-pub use rename::{TextEdit, WorkspaceEdit};
+pub use rename::{NameConflict, TextEdit, WorkspaceEdit};
 pub use signature::{ParameterInformation, SignatureHelp};
 pub use symbols::{DocumentSymbol, SymbolKind, WorkspaceSymbol};
 pub(crate) use text::SourceText;

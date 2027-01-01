@@ -221,6 +221,21 @@ fn should_list_possible_references_apart_for_a_client_that_asks_for_them() {
 }
 
 #[test]
+fn should_refuse_to_rename_to_a_name_that_is_taken() {
+    let mut client = create_project_with_slots(true);
+    let error = client
+        .request_value(lsp::RenameRequest::METHOD.as_str(), rename_delete("create"))
+        .expect_err("a refusal");
+
+    assert!(
+        error.message.contains("\"create\" is already defined at")
+            && error.message.ends_with("save_slots.src:2."),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
 fn should_refuse_to_rename_to_an_invalid_name() {
     let mut client = create_project_with_greet_rename();
 
