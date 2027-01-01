@@ -1,38 +1,54 @@
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
+use crate::layer::{LayeredMap, LayeredVec};
 use crate::model::{Site, SlotId, SlotList};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ReferenceTable {
-    node_entries: Vec<Vec<u32>>,
-    site_slots: Vec<(Site, SlotList)>,
-    definition_sites: Vec<Vec<Site>>,
+    node_entries: LayeredVec<Vec<u32>>,
+    site_slots: LayeredVec<(Site, SlotList)>,
+    definition_sites: LayeredVec<Vec<Site>>,
     defined_slots: Vec<SlotId>,
-    builtin_sites: FxHashMap<Site, Vec<&'static str>>,
+    builtin_sites: LayeredMap<Site, Vec<&'static str>>,
 }
 
 impl ReferenceTable {
+    /// Makes later copies of the table cheap. Only a table without these copies can be cleared.
+    pub(crate) fn share(&mut self) {
+        self.node_entries.share();
+        self.site_slots.share();
+        self.definition_sites.share();
+        self.builtin_sites.share();
+        self.defined_slots.clear();
+    }
+
     pub(crate) fn new(node_counts: impl IntoIterator<Item = usize>) -> Self {
         Self {
             node_entries: node_counts
                 .into_iter()
                 .map(|node_entries| vec![0; node_entries])
                 .collect(),
-            site_slots: Vec::new(),
-            definition_sites: Vec::new(),
+            site_slots: LayeredVec::default(),
+            definition_sites: LayeredVec::default(),
             defined_slots: Vec::new(),
-            builtin_sites: FxHashMap::default(),
+            builtin_sites: LayeredMap::default(),
         }
     }
 
+    pub(crate) fn add_document(&mut self, node_count: usize) {
+        self.node_entries.push(vec![0; node_count]);
+    }
+
     pub(crate) fn clear(&mut self) {
-        for (site, _) in self.site_slots.drain(..) {
+        for (site, _) in self.site_slots.iter() {
             self.node_entries[site.document as usize][site.node.index()] = 0;
         }
 
         for slot in self.defined_slots.drain(..) {
             self.definition_sites[slot.index()].clear();
         }
+
+        self.site_slots.clear();
 
         self.builtin_sites.clear();
     }
@@ -42,29 +58,43 @@ impl ReferenceTable {
             return;
         }
 
-        let node_entries = &mut self.node_entries[site.document as usize];
-        let node = site.node.index();
+        let (document, node) = (site.document as usize, site.node.index());
+        let entry = self.node_entries[document]
+            .get(node)
+            .copied()
+            .unwrap_or_default();
+
+        if entry != 0 {
+            let entry = entry as usize - 1;
+
+            // Copies the list only if it changes.
+            if !slots
+                .iter()
+                .all(|slot| self.site_slots[entry].1.contains(slot))
+            {
+                self.site_slots[entry].1.extend(slots);
+            }
+
+            return;
+        }
+
+        let mut list = SlotList::Empty;
+
+        list.extend(slots);
+        self.site_slots.push((site, list));
+
+        let node_entries = &mut self.node_entries[document];
 
         if node_entries.len() <= node {
             node_entries.resize(node + 1, 0);
         }
 
-        let entry = match node_entries[node] {
-            0 => {
-                self.site_slots.push((site, SlotList::Empty));
-                node_entries[node] =
-                    u32::try_from(self.site_slots.len()).expect("fewer than 2^32 references");
-
-                self.site_slots.len() - 1
-            }
-            entry => entry as usize - 1,
-        };
-
-        self.site_slots[entry].1.extend(slots);
+        node_entries[node] =
+            u32::try_from(self.site_slots.len()).expect("fewer than 2^32 references");
     }
 
     pub(crate) fn add_builtin(&mut self, site: Site, type_name: &'static str) {
-        let type_names = self.builtin_sites.entry(site).or_default();
+        let type_names = self.builtin_sites.get_or_default(site);
 
         if !type_names.contains(&type_name) {
             type_names.push(type_name);
@@ -74,19 +104,18 @@ impl ReferenceTable {
     pub(crate) fn add_definition(&mut self, site: Site, slots: &[SlotId]) {
         self.add_reference(site, slots);
         for &slot in slots {
-            if self.definition_sites.len() <= slot.index() {
-                self.definition_sites
-                    .resize_with(slot.index() + 1, Vec::new);
+            while self.definition_sites.len() <= slot.index() {
+                self.definition_sites.push(Vec::new());
             }
 
-            let definition_sites = &mut self.definition_sites[slot.index()];
+            let definition_sites = &self.definition_sites[slot.index()];
 
             if definition_sites.is_empty() {
                 self.defined_slots.push(slot);
             }
 
             if !definition_sites.contains(&site) {
-                definition_sites.push(site);
+                self.definition_sites[slot.index()].push(site);
             }
         }
     }
@@ -102,7 +131,7 @@ impl ReferenceTable {
             }
         }
 
-        for (&site, type_names) in &other.builtin_sites {
+        for (&site, type_names) in other.builtin_sites.iter() {
             for &type_name in type_names {
                 self.add_builtin(site, type_name);
             }

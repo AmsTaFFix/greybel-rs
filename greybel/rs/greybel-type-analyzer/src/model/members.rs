@@ -1,6 +1,6 @@
 use greybel_core::Span;
 
-use super::{DocumentIndex, KeyRef, MapId, MapOrigin, SemanticModel, SlotId, SlotList};
+use super::{Dependency, DocumentIndex, KeyRef, MapId, MapOrigin, SemanticModel, SlotId, SlotList};
 use crate::types::TypeTable;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,9 +35,12 @@ impl SemanticModel {
         let mut slots = self.visible_entry_slots(types, map, key);
 
         for class in self.isa_chain(types, map) {
-            let instance_slot = self
-                .map_of(MapOrigin::Instance(class))
-                .and_then(|instances| self.map(instances).own_entry(key));
+            let Some(instances) = self.map_of(MapOrigin::Instance(class)) else {
+                self.add_read(|| Dependency::Class(class));
+
+                continue;
+            };
+            let instance_slot = self.own_entry(instances, key);
 
             if let Some(slot) = instance_slot {
                 slots.add(slot);
@@ -53,7 +56,7 @@ impl SemanticModel {
         document: DocumentIndex,
         span: Span,
     ) {
-        let declarations = self.member_declarations.entry(slot).or_default();
+        let declarations = self.member_declarations.get_or_default(slot);
 
         if !declarations.contains(&(document, span)) {
             declarations.push((document, span));
@@ -86,8 +89,7 @@ impl SemanticModel {
     pub(crate) fn add_member_link(&mut self, member: SlotId, declaration: SlotId) {
         for (slot, linked_slot) in [(member, declaration), (declaration, member)] {
             self.member_links
-                .entry(slot)
-                .or_default()
+                .get_or_default(slot)
                 .push(MemberLinkTarget {
                     member: linked_slot,
                     declaration,

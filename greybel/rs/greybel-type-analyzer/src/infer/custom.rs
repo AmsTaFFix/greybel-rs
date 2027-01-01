@@ -60,9 +60,8 @@ impl MemberNameTable {
 
 impl Inference<'_> {
     pub(super) fn declare_types(&mut self) {
-        for document in 0..self.program.documents.len() {
-            let index =
-                DocumentIndex::try_from(document).expect("value fits the target integer type");
+        for index in self.program.own_documents() {
+            let document = index as usize;
             let sources: Vec<TypeSource> = self
                 .collect_comment_types(document)
                 .into_iter()
@@ -334,7 +333,7 @@ impl Inference<'_> {
                 )
             })
             .collect();
-        let data = self.model.map(generic);
+        let data = self.model.map_with_entries(generic);
         let entries: Vec<(Key, SlotId)> = data
             .entries
             .iter()

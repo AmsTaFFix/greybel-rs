@@ -124,7 +124,7 @@ impl Inference<'_> {
             let NodeKind::Function(declaration) = ast.kind(node) else {
                 continue;
             };
-            let Some(doc) = data.doc.clone() else {
+            let Some(doc) = data.doc.clone().filter(|_| self.is_checked(document)) else {
                 continue;
             };
             let comments = &self.program.document(document).comments;
@@ -220,9 +220,7 @@ impl Inference<'_> {
         let mut reports = Vec::new();
         let previous = (self.position.document, self.position.scope);
 
-        for index in 0..self.program.documents.len() {
-            let document =
-                DocumentIndex::try_from(index).expect("value fits the target integer type");
+        for document in self.checked_documents() {
             let ast = self.program.ast(document);
             let comments = self.program.document(document).comments;
             let statements =
@@ -293,9 +291,8 @@ impl Inference<'_> {
         );
         let mut tags = Vec::new();
 
-        for (index, source) in self.program.documents.iter().enumerate() {
-            let document =
-                DocumentIndex::try_from(index).expect("value fits the target integer type");
+        for document in self.checked_documents() {
+            let source = self.program.document(document);
 
             for (block_index, block) in source.comments.blocks.iter().enumerate() {
                 let has_signature_tags =

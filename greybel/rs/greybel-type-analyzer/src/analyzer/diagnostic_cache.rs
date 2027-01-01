@@ -5,11 +5,11 @@ use rustc_hash::FxHashMap;
 
 use super::Analyzer;
 use crate::analysis::Analysis;
-use crate::database::AnalysisSource;
+use crate::database::{AnalysisSource, analyze_types};
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::input_hash::InputHashSource;
 use crate::model::DocumentIndex;
-use crate::program::{Program, RootKind};
+use crate::program::RootKind;
 
 /// Caches program diagnostics without types or symbols. Entries stay valid after files are released and read
 /// again while their `program_hash` is unchanged.
@@ -47,6 +47,7 @@ impl FileDiagnosticEntry {
                     .documents()
                     .iter()
                     .zip(0..)
+                    .filter(|&(&document, _)| analysis.document(document).is_some())
                     .map(move |(&document, index)| (document, Self::new(analysis, index)))
             })
             .collect()
@@ -93,13 +94,13 @@ impl DiagnosticCache {
                     Vec::new()
                 } else if keeps_analyses {
                     let analysis = match kind {
-                        RootKind::Program => file.analysis(db),
-                        RootKind::Module => file.module_analysis(db),
+                        RootKind::Program => file.type_analysis(db),
+                        RootKind::Module => file.module_analysis(db).as_ref(),
                     };
 
-                    FileDiagnosticEntry::collect(analysis.as_ref())
+                    FileDiagnosticEntry::collect(analysis)
                 } else {
-                    let analysis = Program::new(db, file).analyze(db, kind, &is_interrupted);
+                    let analysis = analyze_types(db, file, kind, &is_interrupted);
 
                     if analysis.is_none() && is_interrupted() {
                         return;

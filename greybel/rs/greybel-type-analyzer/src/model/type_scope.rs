@@ -2,9 +2,9 @@ use std::borrow::Cow;
 
 use greybel_core::Span;
 use greybel_documents::Uri;
-use rustc_hash::FxHashMap;
 
 use super::{DocumentIndex, MapId, TypeNameId};
+use crate::layer::{LayeredMap, LayeredVec};
 use crate::types::TypeId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -53,22 +53,41 @@ pub enum TypeReach {
 /// User files cannot see Greybel's internal library module names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TypeScope {
-    names: Vec<TypeName>,
-    ids: FxHashMap<String, Vec<TypeNameId>>,
-    reach: Vec<Vec<Option<TypeReach>>>,
-    uris: Vec<Uri>,
+    names: LayeredVec<TypeName>,
+    ids: LayeredMap<String, Vec<TypeNameId>>,
+    reach: LayeredVec<Vec<Option<TypeReach>>>,
+    uris: LayeredVec<Uri>,
 }
 
 impl TypeScope {
     pub(crate) fn set_documents(&mut self, uris: Vec<Uri>, reach: Vec<Vec<Option<TypeReach>>>) {
-        self.uris = uris;
-        self.reach = reach;
+        self.uris = uris.into_iter().collect();
+        self.reach = reach.into_iter().collect();
+    }
+
+    /// Adds documents that no earlier one can see.
+    pub(crate) fn add_documents(&mut self, uris: Vec<Uri>, reach: Vec<Vec<Option<TypeReach>>>) {
+        for uri in uris {
+            self.uris.push(uri);
+        }
+
+        for row in reach {
+            self.reach.push(row);
+        }
+    }
+
+    /// Makes later copies cheap.
+    pub(crate) fn share(&mut self) {
+        self.names.share();
+        self.ids.share();
+        self.reach.share();
+        self.uris.share();
     }
 
     pub(crate) fn insert(&mut self, name: TypeName) -> TypeNameId {
         let id = TypeNameId::new(self.names.len());
 
-        self.ids.entry(name.name.clone()).or_default().push(id);
+        self.ids.get_or_default(name.name.clone()).push(id);
         self.names.push(name);
 
         id

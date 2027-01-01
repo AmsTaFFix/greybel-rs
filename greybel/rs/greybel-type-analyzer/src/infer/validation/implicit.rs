@@ -15,7 +15,7 @@ impl Inference<'_> {
             let (document, node) = (data.site.document, data.site.node);
             let ast = self.program.ast(document);
 
-            if !matches!(ast.kind(node), NodeKind::Function(_)) {
+            if !self.is_checked(document) || !matches!(ast.kind(node), NodeKind::Function(_)) {
                 continue;
             }
 
@@ -52,10 +52,8 @@ impl Inference<'_> {
             }
         }
 
-        for (index, source) in self.program.documents.iter().enumerate() {
-            let ast = source.ast;
-            let document =
-                DocumentIndex::try_from(index).expect("value fits the target integer type");
+        for document in self.checked_documents() {
+            let ast = self.program.ast(document);
 
             for (_, node) in ast.nodes().iter() {
                 let NodeKind::Assignment(assignment) = &node.kind else {

@@ -176,7 +176,7 @@ impl<'a> Inference<'a> {
         if let Some(slot) = self.resolve_variable(name_id) {
             self.add_reference(node, &[slot]);
 
-            if self.model.variable_by_id(ScopeId::Global, name_id) == Some(slot)
+            if self.model.is_global_variable(name_id, slot)
                 && let Some(message) = self.describe_module_global_read(name_id, name)
             {
                 self.report(DiagnosticKind::ModuleGlobalRead, node, message);

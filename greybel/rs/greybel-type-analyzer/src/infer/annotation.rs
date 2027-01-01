@@ -343,13 +343,7 @@ impl Inference<'_> {
         let mut member_types = Vec::new();
 
         for map in exports {
-            if self
-                .model
-                .map(map)
-                .entries
-                .get(&KeyRef::String(name))
-                .is_none()
-            {
+            if self.model.own_entry(map, KeyRef::String(name)).is_none() {
                 continue;
             }
 

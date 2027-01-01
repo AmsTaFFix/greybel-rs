@@ -1,4 +1,4 @@
-use super::{FunctionId, Key, MapOrigin, NameId, ScopeId, SemanticModel, Site, SlotId};
+use super::{Dependency, FunctionId, Key, MapOrigin, NameId, ScopeId, SemanticModel, Site, SlotId};
 use crate::types::{TypeId, TypeTable};
 
 impl SemanticModel {
@@ -9,6 +9,8 @@ impl SemanticModel {
 
     #[must_use]
     pub fn known_slot_type(&self, slot: SlotId) -> Option<TypeId> {
+        self.add_slot_read(slot);
+
         self.slots[slot.index()]
     }
 
@@ -16,8 +18,16 @@ impl SemanticModel {
         let is_different = self.slots[slot.index()] != Some(ty);
 
         self.slots[slot.index()] = Some(ty);
+        if is_different {
+            self.add_change(|| Dependency::SlotType(slot));
+        }
 
         is_different
+    }
+
+    /// `known_slot_type` for a write, which is no reason to run the writer again when the type changes.
+    pub(crate) fn written_slot_type(&self, slot: SlotId) -> Option<TypeId> {
+        self.slots[slot.index()]
     }
 
     pub(crate) fn add_slot(&mut self) -> SlotId {
@@ -36,9 +46,14 @@ impl SemanticModel {
             None => ty,
         };
 
-        self.slots[slot.index()] = Some(next_type);
+        let is_different = current != Some(next_type);
 
-        current != Some(next_type)
+        self.slots[slot.index()] = Some(next_type);
+        if is_different {
+            self.add_change(|| Dependency::SlotType(slot));
+        }
+
+        is_different
     }
 
     #[must_use]
@@ -47,7 +62,16 @@ impl SemanticModel {
     }
 
     pub(crate) fn variable_by_id(&self, scope: ScopeId, name: NameId) -> Option<SlotId> {
+        if scope == ScopeId::Global {
+            self.add_read(|| Dependency::Global(name));
+        }
+
         self.variables[scope.index()].get(&name).copied()
+    }
+
+    /// Whether `slot`, to which `name` was resolved, is a global.
+    pub(crate) fn is_global_variable(&self, name: NameId, slot: SlotId) -> bool {
+        self.variables[ScopeId::Global.index()].get(&name) == Some(&slot)
     }
 
     /// Whether any scope has a variable `name`.
@@ -86,7 +110,12 @@ impl SemanticModel {
         if entry.is_none()
             && let (Some(map), Some(key)) = (map, key)
         {
+            self.add_entry_change(map, key.as_key_ref());
             self.maps[map.index()].entries.insert(key, slot);
+        }
+
+        if scope == ScopeId::Global {
+            self.add_change(|| Dependency::Global(name));
         }
 
         slot
@@ -106,6 +135,10 @@ impl SemanticModel {
                     .variables(ScopeId::Function(function))
                     .any(|(_, variable)| variable == slot)
         })
+    }
+
+    pub(crate) fn variable_names(&self, scope: ScopeId) -> impl Iterator<Item = NameId> {
+        self.variables[scope.index()].keys().copied()
     }
 
     /// `true` at the index of each variable of a call context, which stands for one of the function that is called.
@@ -152,7 +185,6 @@ impl SemanticModel {
         ScopeId::Function(function)
     }
 
-    #[cfg(test)]
     pub(crate) fn is_module_scope(&self, function: FunctionId) -> bool {
         self.module_scopes.contains(&function)
     }

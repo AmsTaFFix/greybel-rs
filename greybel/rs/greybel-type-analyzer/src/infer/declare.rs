@@ -11,8 +11,9 @@ use crate::model::{DocumentIndex, FunctionId, Parameter, ScopeId, Site};
 
 impl Inference<'_> {
     pub(super) fn declare(&mut self) {
-        let mut document_stack = vec![0];
-        let mut reachable = FxHashSet::from_iter([0]);
+        let root = self.program.root;
+        let mut document_stack = vec![root];
+        let mut reachable = FxHashSet::from_iter([root]);
 
         while let Some(document) = document_stack.pop() {
             let mut dependencies: Vec<_> = self
@@ -25,7 +26,7 @@ impl Inference<'_> {
 
             dependencies.sort_unstable_by_key(|&(node, _, target)| (target, node));
             for (node, kind, target) in dependencies {
-                if !kind.runs_code() || !reachable.insert(target) {
+                if !kind.runs_code() || target < root || !reachable.insert(target) {
                     continue;
                 }
 
@@ -51,19 +52,39 @@ impl Inference<'_> {
             self.declare_document();
         }
 
-        self.position.document = 0;
+        self.position.document = root;
         self.declare_constants(reachable);
+    }
+
+    /// `declare` for modules without a program around them.
+    pub(super) fn declare_modules(&mut self) {
+        let documents = self.program.own_documents();
+
+        for document in documents.clone() {
+            self.program.top_level_scopes[document as usize] = self.module_scope(document);
+        }
+
+        self.declare_types();
+        self.declare_statement_types();
+        for document in documents.clone() {
+            self.position.document = document;
+            self.declare_document();
+        }
+
+        self.position.document = self.program.root;
+        self.declare_constants(documents.collect());
     }
 
     /// Reachable documents in execution order: `SlotId`s then ascend, so `FactList` appends instead of shifting entries.
     fn execution_order(&self) -> Vec<DocumentIndex> {
         let mut order = Vec::new();
-        let mut visits = FxHashSet::from_iter([0]);
-        let mut stack = vec![(0, self.runtime_dependencies(0))];
+        let root = self.program.root;
+        let mut visits = FxHashSet::from_iter([root]);
+        let mut stack = vec![(root, self.runtime_dependencies(root))];
 
         while let Some((document, targets)) = stack.last_mut() {
             match targets.next() {
-                Some(target) if visits.insert(target) => {
+                Some(target) if target >= root && visits.insert(target) => {
                     stack.push((target, self.runtime_dependencies(target)));
                 }
                 Some(_) => {}

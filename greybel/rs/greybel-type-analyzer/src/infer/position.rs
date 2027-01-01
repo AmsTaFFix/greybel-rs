@@ -2,6 +2,7 @@ use std::mem;
 
 use greybel_core::NodeId;
 
+use super::pass::Unit;
 use crate::analysis::ReferenceTable;
 use crate::model::{CallContextId, DocumentIndex, MapId, ScopeId, Site};
 use crate::types::TypeId;
@@ -9,6 +10,7 @@ use crate::types::TypeId;
 pub(crate) struct Position {
     pub document: DocumentIndex,
     pub scope: ScopeId,
+    pub unit: Unit,
     pub context: ContextState,
     pub custom_map: Option<(Site, MapId)>,
     pub type_parameters: Vec<(String, TypeId)>,
@@ -32,10 +34,11 @@ pub(crate) struct CallerPosition {
 }
 
 impl Position {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(document: DocumentIndex) -> Self {
         Self {
-            document: 0,
+            document,
             scope: ScopeId::Global,
+            unit: None,
             context: ContextState::default(),
             custom_map: None,
             type_parameters: Vec::new(),

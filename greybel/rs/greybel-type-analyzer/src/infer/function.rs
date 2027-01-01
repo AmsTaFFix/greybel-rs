@@ -6,6 +6,7 @@ use greybel_symbols::annotations::Tag;
 use greybel_symbols::names::SELF;
 
 use super::Inference;
+use super::pass::Unit;
 use crate::annotation::TypeExpr;
 use crate::model::{FunctionId, ScopeId, SlotId};
 use crate::types::TypeId;
@@ -18,6 +19,7 @@ impl Inference<'_> {
             unreachable!("functions are function nodes")
         };
         let previous = mem::replace(&mut self.position.scope, ScopeId::Function(function));
+        let previous_unit = self.enter_function_unit(function);
         let outer_body = self.flow.enter_body();
 
         self.flow
@@ -124,8 +126,44 @@ impl Inference<'_> {
         self.end_function_side_effect(self.model.function(function).site);
         self.flow.exit_body(outer_body);
         self.position.scope = previous;
+        self.set_unit(previous_unit);
 
         function
+    }
+
+    /// Whether `function` lies directly below the top level of a file.
+    pub(super) fn is_unit(&self, function: FunctionId) -> bool {
+        let data = self.model.function(function);
+
+        data.context.is_none()
+            && match data.outer_scope {
+                ScopeId::Function(outer) => self.model.is_module_scope(outer),
+                ScopeId::Global => true,
+            }
+    }
+
+    /// Returns the unit before.
+    fn enter_function_unit(&mut self, function: FunctionId) -> Unit {
+        let previous = self.position.unit;
+
+        if self.is_unit(function) {
+            self.enter_unit(Some(function));
+        }
+
+        previous
+    }
+
+    pub(super) fn enter_unit(&mut self, unit: Unit) {
+        let time = self.model.change_count();
+
+        self.pass.visits.units.insert(unit, time);
+        self.set_unit(unit);
+    }
+
+    /// Returns to `unit`, which was entered before.
+    pub(super) fn set_unit(&mut self, unit: Unit) {
+        self.position.unit = unit;
+        self.model.set_reader(unit);
     }
 
     fn infer_return_type(

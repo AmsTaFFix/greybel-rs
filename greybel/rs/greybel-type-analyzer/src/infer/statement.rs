@@ -364,6 +364,7 @@ impl<'a> Inference<'a> {
                 || self.pass.visits.documents.len() != document_count
             {
                 if !is_stable {
+                    self.pass.visits.unstable_units.insert(self.position.unit);
                     self.pass.has_changes = true;
                 }
 

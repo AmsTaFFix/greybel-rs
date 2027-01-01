@@ -135,7 +135,12 @@ impl<'w> ProgramSearch<'w> {
                 .rev()
                 .max_by_key(|&index| candidates[index].1.len())
             else {
-                if roots.len() == 1 && self.analyzer.has_unresolved_variables(file) {
+                if roots.len() == 1
+                    && self
+                        .analyzer
+                        .file_analysis(file)
+                        .is_some_and(|analysis| Analyzer::has_unresolved_variables(analysis, file))
+                {
                     roots.extend(dependents.first());
                 }
 
@@ -217,8 +222,7 @@ impl<'w> Analyzer<'w> {
             .collect()
     }
 
-    /// The programs that `hover`, `completions`, `signature_help`, `prepare_call_hierarchy`, `outgoing_calls` and
-    /// `code_actions_for` analyze.
+    /// The programs that `hover`, `completions`, `signature_help` and `code_actions_for` analyze.
     #[must_use]
     pub fn type_program_uris(&self, uri: &Uri) -> Vec<Uri> {
         let Some(file) = self.workspace.file(uri) else {
@@ -236,18 +240,38 @@ impl<'w> Analyzer<'w> {
     /// A parameter without a declared type alone doesn't add the others, so it has the type that the calls of one program
     /// give it.
     pub(crate) fn type_roots(self, file: SourceFile) -> Vec<SourceFile> {
+        self.type_roots_from(file, Self::type_analysis)
+    }
+
+    fn type_roots_from(
+        self,
+        file: SourceFile,
+        analyze: impl Fn(Self, SourceFile) -> Option<&'w Analysis>,
+    ) -> Vec<SourceFile> {
         let mut entries = self.entry_files(file);
         let Some((&first, rest)) = entries.split_first() else {
             return Vec::new();
         };
 
-        if rest.is_empty() || !self.has_unresolved_variables(file) {
+        if rest.is_empty()
+            || !analyze(self, file)
+                .is_some_and(|analysis| Self::has_unresolved_variables(analysis, file))
+        {
             vec![first]
         } else {
             entries.truncate(Self::MAX_TYPE_PROGRAMS);
 
             entries
         }
+    }
+
+    /// The analyses of `type_roots(file)` with all references.
+    pub(crate) fn call_analyses(self, file: SourceFile) -> Vec<(&'w Analysis, DocumentIndex)> {
+        let roots = self.type_roots_from(file, Self::file_analysis);
+
+        self.analyze_files(&roots);
+
+        self.root_documents(file, &roots)
     }
 
     /// `analyses_of` for the name at `offset`.
@@ -321,9 +345,10 @@ impl<'w> Analyzer<'w> {
         programs.analyses_of(file, name)
     }
 
-    fn has_unresolved_variables(self, file: SourceFile) -> bool {
-        self.file_analysis(file)
-            .and_then(|analysis| Some(analysis.diagnostics(analysis.document(file)?)))
+    fn has_unresolved_variables(analysis: &Analysis, file: SourceFile) -> bool {
+        analysis
+            .document(file)
+            .map(|document| analysis.diagnostics(document))
             .is_some_and(|diagnostics| {
                 diagnostics
                     .iter()

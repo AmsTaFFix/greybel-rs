@@ -232,7 +232,10 @@ impl Inference<'_> {
         }
 
         self.bind_arguments(id, &call);
-        if inferrable && self.pass.visits.contexts.insert(id) {
+        if inferrable
+            && !self.is_settled(self.context_function(id))
+            && self.pass.visits.contexts.insert(id)
+        {
             self.position.context.height += height;
             self.infer_call_context(id);
             self.position.context.height -= height;
@@ -397,7 +400,7 @@ impl Inference<'_> {
         uses: BindingUse,
         site: &CallSite<'_>,
     ) -> bool {
-        let additions = self.flow.additions(&self.model, function, uses);
+        let additions = self.additions(function, uses);
         let data = self.model.function(function);
         let is_container = |shape: &Type| matches!(shape, Type::List(_) | Type::Map { .. });
         let is_parameter_container =
@@ -596,7 +599,7 @@ impl Inference<'_> {
             .expect("added with its call context")
     }
 
-    fn infer_call_context(&mut self, id: CallContextId) {
+    pub(super) fn infer_call_context(&mut self, id: CallContextId) {
         let site = self
             .model
             .function(self.model.call_context(id).function)
@@ -617,7 +620,11 @@ impl Inference<'_> {
         let outside_references = mem::replace(&mut self.references, references);
         let caller = self.position.enter_call_context(id, site.document);
 
+        let previous_unit = self.position.unit;
+
+        self.enter_unit(Some(self.context_function(id)));
         self.infer_function_body(site.node);
+        self.set_unit(previous_unit);
 
         self.position.exit_call_context(caller);
 

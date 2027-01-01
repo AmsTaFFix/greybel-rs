@@ -12,7 +12,10 @@ use crate::types::{ApiFunction, FunctionRef, Type, TypeId};
 impl Inference<'_> {
     pub(super) fn add_conformance(&mut self, value: TypeId, target: TypeId) {
         if value != target && self.has_custom_types() {
-            self.pass.conformances.insert((value, target));
+            self.pass
+                .findings
+                .conformances
+                .insert((self.position.unit, (value, target)));
         }
     }
 
@@ -28,7 +31,10 @@ impl Inference<'_> {
         for slot in self.target_slots(node) {
             let container = self.container_use(slot, target);
 
-            self.pass.container_targets.insert(container);
+            self.pass
+                .findings
+                .container_targets
+                .insert((self.position.unit, container));
 
             if container.is_local {
                 self.flow.state.add_container_target(slot, target);
@@ -69,7 +75,10 @@ impl Inference<'_> {
 
         let container = self.container_use(slot, container_type);
 
-        self.pass.container_mutations.insert(container);
+        self.pass
+            .findings
+            .container_mutations
+            .insert((self.position.unit, container));
 
         if container.is_local {
             for target in self.flow.state.container_targets(slot).collect::<Vec<_>>() {
@@ -176,7 +185,13 @@ impl Inference<'_> {
     }
 
     pub(super) fn link_members(&mut self) {
-        let mut stack: Vec<(TypeId, TypeId)> = self.pass.conformances.drain().collect();
+        let mut stack: Vec<(TypeId, TypeId)> = self
+            .pass
+            .findings
+            .conformances
+            .drain()
+            .map(|(_, pair)| pair)
+            .collect();
 
         stack.extend(self.find_non_local_conformances());
 
@@ -241,14 +256,15 @@ impl Inference<'_> {
     fn find_non_local_conformances(&self) -> Vec<(TypeId, TypeId)> {
         let mut targets: FxHashMap<SlotId, Vec<ContainerUse>> = FxHashMap::default();
 
-        for &target in &self.pass.container_targets {
+        for &(_, target) in &self.pass.findings.container_targets {
             targets.entry(target.slot).or_default().push(target);
         }
 
         self.pass
+            .findings
             .container_mutations
             .iter()
-            .flat_map(|&mutation| {
+            .flat_map(|&(_, mutation)| {
                 targets
                     .get(&mutation.slot)
                     .into_iter()
@@ -334,7 +350,7 @@ impl Inference<'_> {
             .filter(|&declaration| self.model.is_custom_type_map(declaration))
             .flat_map(|declaration| {
                 self.model
-                    .map(declaration)
+                    .map_with_entries(declaration)
                     .entries
                     .iter()
                     .map(move |(key, &slot)| (declaration, key.as_key_ref(), slot))
@@ -369,7 +385,7 @@ impl Inference<'_> {
                 continue;
             }
 
-            for (key, &slot) in &self.model.map(declaration).entries {
+            for (key, &slot) in &self.model.map_with_entries(declaration).entries {
                 let members = self.model.member_slots(&self.types, map, key.as_key_ref());
 
                 pairs.extend(

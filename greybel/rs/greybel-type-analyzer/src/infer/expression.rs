@@ -366,7 +366,7 @@ impl<'a> Inference<'a> {
         for map in maps {
             let entries: Vec<(Key, TypeId)> = self
                 .model
-                .map(map)
+                .map_with_entries(map)
                 .entries
                 .iter()
                 .map(|(key, &slot)| (key.clone(), self.model.slot_type(slot)))
@@ -458,7 +458,11 @@ impl<'a> Inference<'a> {
     fn infer_function_value(&mut self, node: NodeId) -> TypeId {
         self.validate_written_types(node);
 
-        let function = self.infer_function_body(node);
+        let function = self.function_id(node);
+
+        if self.position.context.current.is_some() || !self.is_settled(function) {
+            self.infer_function_body(node);
+        }
 
         self.types.function(FunctionRef::Body(function))
     }

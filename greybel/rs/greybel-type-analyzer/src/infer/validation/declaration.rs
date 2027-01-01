@@ -5,7 +5,7 @@ use indexmap::IndexMap;
 
 use crate::diagnostic::DiagnosticKind;
 use crate::infer::Inference;
-use crate::model::{DocumentIndex, Site, SlotId};
+use crate::model::{Site, SlotId};
 
 struct NamedAssignment {
     site: Site,
@@ -98,8 +98,8 @@ impl Inference<'_> {
         let mut assignments = Vec::new();
         let context_slots = self.model.context_variable_slots();
 
-        for (index, document) in self.program.documents.iter().enumerate() {
-            let document_index = DocumentIndex::try_from(index).expect("fewer than 2^32 documents");
+        for document_index in self.checked_documents() {
+            let document = self.program.document(document_index);
             let mut statements = Vec::new();
 
             Self::statement_assignments(document.ast, document.ast.root(), &mut statements);

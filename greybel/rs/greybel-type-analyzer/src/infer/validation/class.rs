@@ -301,10 +301,10 @@ impl Inference<'_> {
                     };
                     let key = KeyRef::String(member);
                     let class_slot = chain.iter().find_map(|&map| {
-                        self.model.map(map).own_entry(key).or_else(|| {
+                        self.model.own_entry(map, key).or_else(|| {
                             self.model
                                 .map_of(MapOrigin::Instance(map))
-                                .and_then(|instances| self.model.map(instances).own_entry(key))
+                                .and_then(|instances| self.model.own_entry(instances, key))
                         })
                     });
                     let Some(class_slot) = class_slot else {

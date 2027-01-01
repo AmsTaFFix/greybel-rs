@@ -26,6 +26,7 @@ mod ranges;
 mod reachability;
 mod script_window;
 mod shared_calls;
+mod shared_modules;
 mod support;
 mod type_definition;
 mod type_expr;

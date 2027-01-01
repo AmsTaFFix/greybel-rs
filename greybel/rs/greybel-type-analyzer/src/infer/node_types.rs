@@ -1,10 +1,11 @@
 use greybel_core::NodeId;
 
+use crate::layer::LayeredVec;
 use crate::model::{DocumentIndex, Site};
 use crate::types::{TypeId, TypeTable};
 
 pub(crate) struct NodeTypeTable {
-    types: Vec<Vec<Option<TypeId>>>,
+    types: LayeredVec<Vec<Option<TypeId>>>,
     log: Vec<(DocumentIndex, NodeId, Option<TypeId>)>,
     repeatable_loops: usize,
 }
@@ -18,6 +19,22 @@ impl NodeTypeTable {
         }
     }
 
+    /// The types of a program whose first documents are those of `types`.
+    pub(crate) fn with_shared(
+        mut types: LayeredVec<Vec<Option<TypeId>>>,
+        node_counts: impl Iterator<Item = usize>,
+    ) -> Self {
+        for count in node_counts {
+            types.push(vec![None; count]);
+        }
+
+        Self {
+            types,
+            log: Vec::new(),
+            repeatable_loops: 0,
+        }
+    }
+
     pub(crate) fn get(&self, site: Site) -> Option<TypeId> {
         self.types[site.document as usize]
             .get(site.node.index())
@@ -26,8 +43,24 @@ impl NodeTypeTable {
     }
 
     pub(crate) fn clear(&mut self) {
-        for types in &mut self.types {
-            types.fill(None);
+        for document in 0..self.types.len() {
+            self.clear_document(document);
+        }
+    }
+
+    fn clear_document(&mut self, document: usize) {
+        self.types[document].fill(None);
+    }
+
+    pub(crate) fn clear_nodes(
+        &mut self,
+        document: DocumentIndex,
+        nodes: impl Iterator<Item = NodeId>,
+    ) {
+        let types = &mut self.types[document as usize];
+
+        for node in nodes {
+            types[node.index()] = None;
         }
     }
 
@@ -65,7 +98,7 @@ impl NodeTypeTable {
         }
     }
 
-    pub(crate) fn into_inner(self) -> Vec<Vec<Option<TypeId>>> {
-        self.types
+    pub(crate) fn take(&mut self) -> LayeredVec<Vec<Option<TypeId>>> {
+        std::mem::take(&mut self.types)
     }
 }

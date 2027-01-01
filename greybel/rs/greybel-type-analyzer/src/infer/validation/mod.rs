@@ -23,16 +23,20 @@ pub(crate) use self::operation::{Evaluation, Operand};
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::infer::Inference;
 use crate::infer::generic::Evidence;
+use crate::infer::pass::Unit;
 use crate::model::{DocumentIndex, MapId, MapOrigin, ScopeId, SignatureType, Site};
 use crate::types::{FunctionRef, LiteralType, Type, TypeId, TypeNotation};
 
+#[derive(Clone)]
 pub(crate) struct DeferredDiagnostic {
     document: DocumentIndex,
+    unit: Unit,
     kind: DiagnosticKind,
     node: NodeId,
     message: Vec<MessagePart>,
 }
 
+#[derive(Clone)]
 pub(super) enum MessagePart {
     Text(String),
     Type(TypeId),
@@ -41,6 +45,10 @@ pub(super) enum MessagePart {
 impl DeferredDiagnostic {
     pub(crate) fn document(&self) -> DocumentIndex {
         self.document
+    }
+
+    pub(crate) fn unit(&self) -> Unit {
+        self.unit
     }
 
     pub(crate) fn render(&self, notation: TypeNotation<'_>, ast: &Ast) -> Diagnostic {
@@ -65,12 +73,16 @@ impl Inference<'_> {
         message: Vec<MessagePart>,
     ) {
         if self.position.context.current.is_none() {
-            self.pass.deferred_diagnostics.push(DeferredDiagnostic {
-                document: self.position.document,
-                kind,
-                node,
-                message,
-            });
+            self.pass
+                .findings
+                .deferred_diagnostics
+                .push(DeferredDiagnostic {
+                    document: self.position.document,
+                    unit: self.position.unit,
+                    kind,
+                    node,
+                    message,
+                });
         }
     }
 
@@ -470,7 +482,9 @@ impl Inference<'_> {
             let document = function.site.document;
             let ast = self.program.ast(document);
 
-            if !matches!(ast.kind(function.site.node), NodeKind::Function(_)) {
+            if !self.is_checked(document)
+                || !matches!(ast.kind(function.site.node), NodeKind::Function(_))
+            {
                 continue;
             }
 
@@ -583,11 +597,11 @@ impl Inference<'_> {
     }
 
     fn collect_loop_variables(&self) -> FxHashSet<Site> {
-        (0..)
-            .zip(&self.program.documents)
-            .flat_map(|(document, source)| {
-                source
-                    .ast
+        self.checked_documents()
+            .into_iter()
+            .flat_map(|document| {
+                self.program
+                    .ast(document)
                     .nodes()
                     .iter()
                     .filter_map(move |(_, node)| match &node.kind {

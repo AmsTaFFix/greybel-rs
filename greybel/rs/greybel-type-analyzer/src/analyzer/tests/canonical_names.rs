@@ -49,6 +49,39 @@ impl<'a> CanonicalNames<'a> {
         self.slots.get(&slot).copied().unwrap_or_default()
     }
 
+    /// The place that creates the variable or member, for a report.
+    pub(super) fn describe(&self, slot: SlotId, db: &Database) -> String {
+        let model = self.model();
+        let place = |site: Site| {
+            let file = self.analysis.documents()[site.document as usize];
+            let line = file
+                .parse(db)
+                .ast()
+                .map_or(0, |ast| ast.lines().line(ast.span(site.node).start) + 1);
+
+            format!("{}:{line}", file.uri(db).path())
+        };
+        let function = model.all_functions().find(|&function| {
+            model
+                .variables(ScopeId::Function(function))
+                .any(|(_, variable)| variable == slot)
+        });
+
+        if let Some(function) = function {
+            return format!("a variable of {}", place(model.function(function).site));
+        }
+
+        (0..model.map_count())
+            .map(|map| model.map(MapId::new(map)))
+            .find(|map| map.entries.values().any(|&entry| entry == slot))
+            .map_or_else(String::new, |map| match map.origin {
+                MapOrigin::Literal(site) | MapOrigin::New(site) | MapOrigin::Iteration(site) => {
+                    format!("a member of the map at {}", place(site))
+                }
+                origin => format!("a member of {origin:?}"),
+            })
+    }
+
     fn model(&self) -> &'a SemanticModel {
         self.analysis.model()
     }

@@ -8,10 +8,12 @@ mod ide;
 mod index;
 mod infer;
 mod input_hash;
+mod layer;
 mod lookup;
 mod member_access;
 mod model;
 mod program;
+mod shared_program;
 mod sidx;
 mod types;
 
@@ -40,5 +42,6 @@ pub use model::{
     TypeDefinitionBody,
 };
 pub use program::RootKind;
+pub use shared_program::SharedModules;
 pub use sidx::{FileIndex, UnresolvedFileIndex, WorkspaceIndex};
 pub use types::{ApiFunction, FunctionRef, Type, TypeDisplay, TypeId, TypeTable};

@@ -3,16 +3,17 @@ use std::sync::Arc;
 use rustc_hash::FxHashMap;
 
 use super::{ApiFunction, FunctionRef, LiteralType, Type, TypeId};
+use crate::layer::{LayeredMap, LayeredVec};
 use crate::model::MapId;
 
 const MAX_DEPTH: u8 = 6;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeTable {
-    types: Vec<Type>,
+    types: LayeredVec<Type>,
     depths: Vec<u8>,
-    ids: FxHashMap<Type, TypeId>,
-    unions_by_hash: FxHashMap<u64, TypeId>,
+    ids: LayeredMap<Type, TypeId>,
+    unions_by_hash: LayeredMap<u64, TypeId>,
     unions_by_pair: UnionCache,
     api_members: ApiMemberCache,
     api_signatures: ApiSignatureCache,
@@ -66,7 +67,7 @@ impl PartialEq for ApiMemberCache {
 impl Eq for ApiMemberCache {}
 
 #[derive(Debug, Clone, Default)]
-struct UnionCache(FxHashMap<(TypeId, TypeId), TypeId>);
+struct UnionCache(LayeredMap<(TypeId, TypeId), TypeId>);
 
 impl PartialEq for UnionCache {
     fn eq(&self, _: &Self) -> bool {
@@ -133,10 +134,10 @@ impl UnionBuilder {
 impl Default for TypeTable {
     fn default() -> Self {
         let mut table = Self {
-            types: Vec::new(),
+            types: LayeredVec::default(),
             depths: Vec::new(),
-            ids: FxHashMap::default(),
-            unions_by_hash: FxHashMap::default(),
+            ids: LayeredMap::default(),
+            unions_by_hash: LayeredMap::default(),
             unions_by_pair: UnionCache::default(),
             api_members: ApiMemberCache::default(),
             api_signatures: ApiSignatureCache::default(),
@@ -159,6 +160,14 @@ impl Default for TypeTable {
 }
 
 impl TypeTable {
+    /// Makes later copies of the table cheap.
+    pub(crate) fn share(&mut self) {
+        self.types.share();
+        self.ids.share();
+        self.unions_by_hash.share();
+        self.unions_by_pair.0.share();
+    }
+
     #[must_use]
     pub fn get(&self, id: TypeId) -> &Type {
         &self.types[id.index()]
@@ -195,9 +204,11 @@ impl TypeTable {
         let id = TypeId::new(self.types.len());
 
         if let Type::Union(variants) = &ty {
-            self.unions_by_hash
-                .entry(Self::variants_hash(variants))
-                .or_insert(id);
+            let hash = Self::variants_hash(variants);
+
+            if !self.unions_by_hash.contains_key(&hash) {
+                self.unions_by_hash.insert(hash, id);
+            }
         }
 
         self.types.push(ty.clone());

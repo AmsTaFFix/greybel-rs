@@ -101,9 +101,9 @@ impl<'w> Analyzer<'w> {
             return Vec::new();
         };
         let calls = self
-            .type_analyses(file)
+            .call_analyses(file)
             .into_iter()
-            .flat_map(|(_, analysis, document)| {
+            .flat_map(|(analysis, document)| {
                 Self::functions_in(ast, analysis, document, offset)
                     .into_iter()
                     .map(move |function| self.outgoing_calls_in(analysis, function))
@@ -270,7 +270,7 @@ impl<'w> Analyzer<'w> {
 
         let mut functions = Vec::new();
 
-        for (_, analysis, document) in self.type_analyses(file) {
+        for (analysis, document) in self.call_analyses(file) {
             for function in Self::functions_in(ast, analysis, document, offset) {
                 let Some(&file) = analysis.documents().get(function.document as usize) else {
                     continue;

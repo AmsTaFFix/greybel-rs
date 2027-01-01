@@ -13,13 +13,17 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use self::canonical_names::CanonicalNames;
 use super::*;
 use crate::database::UncachedAnalysisSource;
+use crate::model::Site;
 use crate::program::{Program, RootKind};
+use crate::shared_program::SharedModules;
 
 /// What an analysis says about one file, without the ids that differ between two analyses.
 struct FileFacts {
     shown_types: Vec<Option<u64>>,
     /// A node and the name of a variable or member that it refers to.
     links: FxHashSet<(NodeId, u64)>,
+    /// Those that a search finds too, as the members implement or declare those of `links`.
+    member_links: FxHashSet<(NodeId, u64)>,
     diagnostics: Vec<String>,
 }
 
@@ -45,6 +49,7 @@ impl FileFacts {
                     })
                     .collect(),
                 links: FxHashSet::default(),
+                member_links: FxHashSet::default(),
                 diagnostics: analysis
                     .diagnostics(document)
                     .iter()
@@ -65,6 +70,12 @@ impl FileFacts {
             facts[site.document as usize]
                 .links
                 .extend(slots.iter().map(|&slot| (site.node, names.slot(slot))));
+            facts[site.document as usize].member_links.extend(
+                slots
+                    .iter()
+                    .flat_map(|&slot| analysis.model().member_links(slot))
+                    .map(|link| (site.node, names.slot(link.member))),
+            );
         }
 
         facts
@@ -84,6 +95,9 @@ struct Comparison {
     full_time: Duration,
     time: Duration,
     examples: Vec<String>,
+    /// The hashes of all links of the served analyses, and the links that one of them lacks.
+    served_links: FxHashSet<u64>,
+    absent_links: FxHashMap<u64, String>,
 }
 
 impl Comparison {
@@ -98,6 +112,7 @@ impl Comparison {
     fn compare(&mut self, db: &Database, root: SourceFile, full: &Analysis, other: &Analysis) {
         let (full_facts, other_facts) =
             (FileFacts::collect(full, db), FileFacts::collect(other, db));
+        let names = CanonicalNames::new(full, db);
         let root = root.uri(db).path();
 
         for ((&file, full_facts), document) in full.documents().iter().zip(&full_facts).zip(0..) {
@@ -119,6 +134,16 @@ impl Comparison {
                 )
             };
 
+            let file_hash = CanonicalNames::hash(path);
+            let link_hash = |link: &(NodeId, u64)| CanonicalNames::hash((file_hash, link));
+
+            self.served_links.extend(
+                other_facts
+                    .links
+                    .iter()
+                    .chain(&other_facts.member_links)
+                    .map(link_hash),
+            );
             self.nodes += full_facts.shown_types.len();
             self.links += full_facts.links.len();
             self.diagnostics += full_facts.diagnostics.len();
@@ -152,9 +177,31 @@ impl Comparison {
                 }
             }
 
-            for &(node, _) in full_facts.links.difference(&other_facts.links) {
+            for &(node, name) in full_facts.links.difference(&other_facts.links) {
+                if other_facts.member_links.contains(&(node, name)) {
+                    continue;
+                }
+
                 self.missing_links += 1;
-                self.add_example(|| format!("missing link {}", place(node)));
+
+                let description = {
+                    let slot = full
+                        .references()
+                        .slots(Site { document, node })
+                        .iter()
+                        .find(|&&slot| names.slot(slot) == name)
+                        .expect("a link of the node");
+
+                    format!(
+                        "missing link {} to {}",
+                        place(node),
+                        names.describe(*slot, db)
+                    )
+                };
+
+                self.absent_links
+                    .insert(link_hash(&(node, name)), description.clone());
+                self.add_example(|| description);
             }
 
             self.extra_links += other_facts.links.difference(&full_facts.links).count();
@@ -221,8 +268,10 @@ fn add_files(provider: &mut MemoryProvider, root: &Path, folder: &Path, uris: &m
 
 /// Compares the analysis that requests read with a full one, for each program of a large tree.
 ///
-/// `GREYBEL_COMPARE_TREE` is its folder; `GREYBEL_COMPARE_PART`, such as `2/5`, takes one part of the programs, and
-/// `GREYBEL_COMPARE_REPORT` is a file for the differences.
+/// `GREYBEL_COMPARE_TREE` is its folder; `GREYBEL_COMPARE_PART`, such as `2/5`, takes one part of the programs,
+/// `GREYBEL_COMPARE_ROOT` those with this text in their path, and `GREYBEL_COMPARE_REPORT` is a file for the differences.
+/// Each part writes the links that it found and those that a program lacks into `GREYBEL_COMPARE_LINKS`, a folder: a
+/// link that no part found is one that a search for references misses.
 #[test]
 #[ignore = "takes minutes and needs a large tree"]
 fn should_agree_with_full_analyses() {
@@ -253,11 +302,17 @@ fn should_agree_with_full_analyses() {
         workspace.load(uri, &provider).expect("loaded");
     }
 
+    let start = Instant::now();
+
+    SharedModules::update(&mut workspace, || false);
+    println!("shared modules {:.1?}", start.elapsed());
+
     let analyzer = Analyzer::new(&workspace);
     let importers = analyzer.importers(ImportKind::runs_code);
+    let root = std::env::var("GREYBEL_COMPARE_ROOT").unwrap_or_default();
     let roots: Vec<SourceFile> = uris
         .iter()
-        .filter(|uri| !importers.contains_key(uri))
+        .filter(|uri| !importers.contains_key(uri) && uri.path().contains(&root))
         .filter_map(|uri| workspace.file(uri))
         .skip(part - 1)
         .step_by(part_count)
@@ -296,6 +351,23 @@ fn should_agree_with_full_analyses() {
 
     if let Ok(path) = std::env::var("GREYBEL_COMPARE_REPORT") {
         std::fs::write(path, report).expect("written");
+    }
+
+    if let Ok(folder) = std::env::var("GREYBEL_COMPARE_LINKS") {
+        let served_links: Vec<u8> = comparison
+            .served_links
+            .iter()
+            .flat_map(|link| link.to_le_bytes())
+            .collect();
+        let absent_links: Vec<String> = comparison
+            .absent_links
+            .iter()
+            .map(|(link, description)| format!("{link}\t{description}"))
+            .collect();
+
+        std::fs::write(format!("{folder}/{part}.served"), served_links).expect("written");
+        std::fs::write(format!("{folder}/{part}.absent"), absent_links.join("\n"))
+            .expect("written");
     }
 
     assert_eq!(

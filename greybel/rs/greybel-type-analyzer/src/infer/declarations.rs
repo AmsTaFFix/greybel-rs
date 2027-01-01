@@ -4,19 +4,20 @@ use super::constant::ConstantTable;
 use super::custom::TypeDeclaration;
 use super::validation::{ClassTable, LiteralTable};
 use crate::annotation::TypeExpr;
-use crate::model::{MapId, SemanticModel, Site, SlotId, TypeNameId};
+use crate::layer::{LayeredMap, LayeredSet};
+use crate::model::{Dependency, MapId, SemanticModel, Site, SlotId, TypeNameId};
 use crate::types::{TypeId, TypeTable};
 
 #[derive(Default)]
 pub(crate) struct DeclarationTable {
     pub custom_types: Vec<TypeDeclaration>,
-    type_aliases: FxHashMap<TypeNameId, TypeAlias>,
+    type_aliases: LayeredMap<TypeNameId, TypeAlias>,
     alias_stack: Vec<TypeNameId>,
     readonly_members: MemberTable,
     optional_members: MemberTable,
-    pub property_slots: FxHashSet<SlotId>,
+    pub property_slots: LayeredSet<SlotId>,
     /// Written types of variables and parameters.
-    pub variable_types: FxHashMap<SlotId, TypeId>,
+    pub variable_types: LayeredMap<SlotId, TypeId>,
     pub enum_types: FxHashMap<TypeNameId, TypeId>,
     /// Statement type IDs by syntax site.
     pub statement_types: FxHashMap<Site, TypeNameId>,
@@ -27,17 +28,17 @@ pub(crate) struct DeclarationTable {
     pub literals: LiteralTable,
     pub constants: ConstantTable,
     pub class_statements: ClassTable,
-    classes: FxHashSet<MapId>,
-    pub opaque_call_maps: FxHashSet<MapId>,
+    classes: LayeredSet<MapId>,
+    opaque_call_maps: LayeredSet<MapId>,
 }
 
 /// Members by name: most names have none, which a lookup tells before it needs the maps of a type.
-#[derive(Debug, Default)]
-pub(crate) struct MemberTable(FxHashMap<Box<str>, FxHashSet<MapId>>);
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemberTable(LayeredMap<Box<str>, FxHashSet<MapId>>);
 
 impl MemberTable {
     pub(crate) fn insert(&mut self, map: MapId, name: &str) {
-        self.0.entry(name.into()).or_default().insert(map);
+        self.0.get_or_default(name.into()).insert(map);
     }
 
     pub(crate) fn maps(&self, name: &str) -> Option<&FxHashSet<MapId>> {
@@ -103,9 +104,64 @@ impl DeclarationTable {
             .is_some_and(|maps| maps.contains(&map))
     }
 
+    pub(crate) fn is_opaque_call_map(&self, model: &SemanticModel, map: MapId) -> bool {
+        model.add_read(|| Dependency::OpaqueCall(map));
+
+        self.opaque_call_maps.contains(&map)
+    }
+
+    pub(crate) fn add_opaque_call_map(&mut self, model: &mut SemanticModel, map: MapId) -> bool {
+        let is_new = self.opaque_call_maps.insert(map);
+
+        if is_new {
+            model.add_change(|| Dependency::OpaqueCall(map));
+        }
+
+        is_new
+    }
+
+    /// The declarations of the files that later programs share, which have neither classes nor enumerations.
+    pub(crate) fn into_shared(mut self) -> Self {
+        self.type_aliases.share();
+        self.readonly_members.0.share();
+        self.optional_members.0.share();
+        self.property_slots.share();
+        self.variable_types.share();
+        self.classes.share();
+        self.opaque_call_maps.share();
+        self.constants.share();
+
+        Self {
+            type_aliases: self.type_aliases,
+            readonly_members: self.readonly_members,
+            optional_members: self.optional_members,
+            property_slots: self.property_slots,
+            variable_types: self.variable_types,
+            classes: self.classes,
+            opaque_call_maps: self.opaque_call_maps,
+            constants: self.constants,
+            ..Self::default()
+        }
+    }
+
+    /// A copy of declarations from `into_shared`.
+    pub(crate) fn copy_shared(&self) -> Self {
+        Self {
+            type_aliases: self.type_aliases.clone(),
+            readonly_members: self.readonly_members.clone(),
+            optional_members: self.optional_members.clone(),
+            property_slots: self.property_slots.clone(),
+            variable_types: self.variable_types.clone(),
+            classes: self.classes.clone(),
+            opaque_call_maps: self.opaque_call_maps.clone(),
+            constants: self.constants.clone(),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn add_instance_classes(
         &mut self,
-        model: &SemanticModel,
+        model: &mut SemanticModel,
         types: &TypeTable,
         instance: MapId,
     ) -> bool {
@@ -113,6 +169,7 @@ impl DeclarationTable {
 
         for class in model.isa_chain(types, instance) {
             if class != instance && self.classes.insert(class) {
+                model.add_change(|| Dependency::Class(class));
                 has_changes = true;
             }
         }
@@ -120,7 +177,9 @@ impl DeclarationTable {
         has_changes
     }
 
-    pub(crate) fn is_class(&self, map: MapId) -> bool {
+    pub(crate) fn is_class(&self, model: &SemanticModel, map: MapId) -> bool {
+        model.add_read(|| Dependency::Class(map));
+
         self.classes.contains(&map)
     }
 }

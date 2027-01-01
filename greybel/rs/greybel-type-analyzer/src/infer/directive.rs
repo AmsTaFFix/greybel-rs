@@ -1,9 +1,13 @@
+use std::mem;
+use std::sync::Arc;
+
 use greybel_core::{NodeId, NodeKind, Span};
 use greybel_documents::{ImportKind, OnceConflict, OnceSite};
 use greybel_symbols::contextual_keywords::EXPORT;
 use greybel_symbols::names::{EXPORTS, MODULE};
 
 use super::Inference;
+use super::flow::SideEffect;
 use crate::diagnostic::DiagnosticKind;
 use crate::model::{DocumentIndex, KeyRef, MapId, MapOrigin, ScopeId};
 use crate::types::TypeId;
@@ -55,73 +59,99 @@ impl Inference<'_> {
         } else {
             kind
         };
-        let top_level = self.program.top_level_scope(target);
-        let module = (kind == ImportKind::Import).then(|| {
+        if kind == ImportKind::Import {
+            let side_effect =
+                if target >= self.program.root && self.pass.visits.documents.insert(target) {
+                    Some(self.run_module(target))
+                } else {
+                    // A module runs once at an import site that inference cannot determine.
+                    self.document_side_effect(target)
+                };
+
+            if let Some(side_effect) = side_effect {
+                self.apply_document_side_effect(&side_effect);
+            }
+
             let map = self.model.insert_map(MapOrigin::Module(target));
+            let module = self.object_type(map);
 
-            self.object_type(map)
-        });
-
-        if self.pass.visits.documents.insert(target) {
-            let previous = (self.position.document, self.position.scope);
-            // Modules have isolated flow state; only their side effects propagate to importers.
-            let importer = module.map(|_| self.flow.enter_body());
-
-            self.position.document = target;
-            if kind == ImportKind::Import {
-                self.position.scope = top_level;
-            }
-
-            if let Some(module) = module {
-                let slot = self.model.insert_variable(top_level, MODULE);
-
-                self.widen(slot, module);
-                self.flow
-                    .unassign_variables(&self.model, top_level, &[slot]);
-            }
-
-            let body = self.ast().body();
-            let previous_once_file = self.position.is_once_file;
-
-            self.position.is_once_file = false;
-            self.flow.begin_side_effect(module.map(|_| top_level));
-            self.infer_block(body);
-            self.position.is_once_file = previous_once_file;
-            (self.position.document, self.position.scope) = previous;
-
-            let side_effect = self.end_document_side_effect(target);
-
-            if let Some(importer) = importer {
-                self.flow.exit_body(importer);
-                self.flow.apply_side_effect(
-                    &self.program,
-                    &self.model,
-                    self.position.scope,
-                    &side_effect,
-                );
-            }
-        } else if let Some(side_effect) = self.document_side_effect(target) {
-            // Includes rerun their code; modules run once at an import site that inference cannot determine.
-            self.flow.apply_side_effect(
-                &self.program,
-                &self.model,
-                self.position.scope,
-                &side_effect,
-            );
+            return Some(self.lookup().member_type(module, KeyRef::String(EXPORTS)));
         }
 
-        let module = module?;
+        if self.pass.visits.documents.insert(target) {
+            let previous = mem::replace(&mut self.position.document, target);
+            let previous_once_file = mem::replace(&mut self.position.is_once_file, false);
 
-        Some(self.lookup().member_type(module, KeyRef::String(EXPORTS)))
+            self.flow.begin_side_effect(None);
+            self.infer_block(self.ast().body());
+            self.position.is_once_file = previous_once_file;
+            self.position.document = previous;
+            self.end_document_side_effect(target);
+        } else if let Some(side_effect) = self.document_side_effect(target) {
+            // Includes rerun their code.
+            self.apply_document_side_effect(&side_effect);
+        }
+
+        None
+    }
+
+    fn apply_document_side_effect(&mut self, side_effect: &SideEffect) {
+        self.flow
+            .apply_side_effect(&self.program, &self.model, self.position.scope, side_effect);
+    }
+
+    /// Runs the top level of an imported module. Its flow state is its own; only its side effects reach importers.
+    pub(super) fn run_module(&mut self, document: DocumentIndex) -> Arc<SideEffect> {
+        let top_level = self.program.top_level_scope(document);
+        let map = self.model.insert_map(MapOrigin::Module(document));
+        let module = self.object_type(map);
+        let previous = (
+            self.position.document,
+            self.position.scope,
+            self.position.unit,
+            self.position.is_once_file,
+        );
+        let importer = self.flow.enter_body();
+
+        self.position.document = document;
+        self.position.scope = top_level;
+        self.position.is_once_file = false;
+        if let ScopeId::Function(function) = top_level {
+            self.enter_unit(Some(function));
+        }
+
+        let slot = self.model.insert_variable(top_level, MODULE);
+
+        self.widen(slot, module);
+        self.flow
+            .unassign_variables(&self.model, top_level, &[slot]);
+        self.flow.begin_side_effect(Some(top_level));
+        self.infer_block(self.ast().body());
+        self.set_unit(previous.2);
+        (
+            self.position.document,
+            self.position.scope,
+            _,
+            self.position.is_once_file,
+        ) = previous;
+
+        let side_effect = self.end_document_side_effect(document);
+
+        self.flow.exit_body(importer);
+
+        side_effect
     }
 
     pub(super) fn declare_module_root(&mut self) {
-        self.program.top_level_scopes[0] = self.module_scope(0);
+        let root = self.program.root;
+
+        self.program.top_level_scopes[root as usize] = self.module_scope(root);
     }
 
     pub(super) fn enter_module_root(&mut self) {
-        let scope = self.program.top_level_scope(0);
-        let map = self.model.insert_map(MapOrigin::Module(0));
+        let root = self.program.root;
+        let scope = self.program.top_level_scope(root);
+        let map = self.model.insert_map(MapOrigin::Module(root));
         let module = self.object_type(map);
         let slot = self.model.insert_variable(scope, MODULE);
 
