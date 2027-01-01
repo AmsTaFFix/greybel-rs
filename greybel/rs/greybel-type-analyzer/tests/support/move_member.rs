@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use greybel_core::{ColumnSettings, LineIndex, Position};
 use greybel_documents_memory_provider::MemoryProvider;
-use greybel_type_analyzer::{Analyzer, Dialect, MoveRefusal, WorkspaceEdit};
+use greybel_type_analyzer::{Analyzer, Dialect, EditRefusal, WorkspaceEdit};
 
 use super::workspace::load;
 use super::{parse_markers, uri};
@@ -43,7 +43,7 @@ impl MoveProject {
         }
     }
 
-    fn edit_to(&self, target: &str) -> Result<WorkspaceEdit, MoveRefusal> {
+    fn edit_to(&self, target: &str) -> Result<WorkspaceEdit, EditRefusal> {
         let provider = MemoryProvider::from_iter(
             self.files
                 .iter()
@@ -90,6 +90,9 @@ impl MoveProject {
     }
 
     pub fn refusal_to(&self, target: &str) -> String {
-        self.edit_to(target).expect_err("a refusal").to_string()
+        format!(
+            "Can't move: {}",
+            self.edit_to(target).expect_err("a refusal")
+        )
     }
 }

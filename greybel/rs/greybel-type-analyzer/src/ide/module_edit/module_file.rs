@@ -1,14 +1,14 @@
 use greybel_core::{Ast, IdentifierKind, NodeId, NodeKind, Span, UnaryOp};
 use greybel_documents::{ImportKind, SourceFile, Uri};
 
-use super::MoveRefusal;
+use super::EditRefusal;
 use crate::analyzer::Analyzer;
 use crate::annotation::type_name_uses;
 use crate::member_access::MemberAccess;
 
 /// `#import name from "path"`.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Binding<'w> {
+pub(in crate::ide) struct Binding<'w> {
     pub name: &'w str,
     pub path: &'w str,
     pub node: NodeId,
@@ -17,7 +17,7 @@ pub(super) struct Binding<'w> {
 
 /// A file with the modules that it imports under a name.
 #[derive(Debug, Clone)]
-pub(super) struct ImportingFile<'w> {
+pub(in crate::ide) struct ImportingFile<'w> {
     pub file: SourceFile,
     pub uri: &'w Uri,
     pub ast: &'w Ast,
@@ -25,7 +25,7 @@ pub(super) struct ImportingFile<'w> {
 }
 
 impl<'w> ImportingFile<'w> {
-    pub(super) fn new(analyzer: Analyzer<'w>, file: SourceFile) -> Option<Self> {
+    pub(in crate::ide) fn new(analyzer: Analyzer<'w>, file: SourceFile) -> Option<Self> {
         let db = analyzer.workspace().db();
         let ast = file.parse(db).ast()?;
         let links = file.links(db);
@@ -55,22 +55,22 @@ impl<'w> ImportingFile<'w> {
         })
     }
 
-    pub(super) fn binding_of(&self, target: SourceFile) -> Option<&Binding<'w>> {
+    pub(in crate::ide) fn binding_of(&self, target: SourceFile) -> Option<&Binding<'w>> {
         self.bindings
             .iter()
             .find(|binding| binding.target == target)
     }
 
-    pub(super) fn binding_named(&self, name: &str) -> Option<&Binding<'w>> {
+    pub(in crate::ide) fn binding_named(&self, name: &str) -> Option<&Binding<'w>> {
         self.bindings.iter().find(|binding| binding.name == name)
     }
 
-    pub(super) fn refusal(&self, span: Span, reason: impl Into<String>) -> MoveRefusal {
-        MoveRefusal::in_file(self.uri, self.ast, span, reason)
+    pub(in crate::ide) fn refusal(&self, span: Span, reason: impl Into<String>) -> EditRefusal {
+        EditRefusal::in_file(self.uri, self.ast, span, reason)
     }
 
     /// The uses of the variable `name`, the name in an `#import` left out.
-    pub(super) fn variable_uses(&self, name: &str) -> impl Iterator<Item = Span> {
+    pub(in crate::ide) fn variable_uses(&self, name: &str) -> impl Iterator<Item = Span> {
         self.ast.nodes().iter().filter_map(move |(id, node)| {
             let is_use = is_variable(self.ast, id)
                 && self.ast.name(id) == Some(name)
@@ -85,7 +85,7 @@ impl<'w> ImportingFile<'w> {
 
     /// Whether a place that `is_counted` uses the module of `binding`, by its name or by one of the type names `types`
     /// that it declares.
-    pub(super) fn uses_binding(
+    pub(in crate::ide) fn uses_binding(
         &self,
         binding: &Binding<'_>,
         types: &[&str],
@@ -100,7 +100,7 @@ impl<'w> ImportingFile<'w> {
 
 /// A file that declares one map, fills it and gives it away with `module.exports = Name` in its last statement.
 #[derive(Debug, Clone)]
-pub(super) struct ModuleFile<'w> {
+pub(in crate::ide) struct ModuleFile<'w> {
     pub source: ImportingFile<'w>,
     pub name: &'w str,
     /// The variable of `Name = {}`.
@@ -109,10 +109,13 @@ pub(super) struct ModuleFile<'w> {
 }
 
 impl<'w> ModuleFile<'w> {
-    pub(super) fn new(analyzer: Analyzer<'w>, file: SourceFile) -> Result<Self, MoveRefusal> {
+    pub(in crate::ide) fn new(
+        analyzer: Analyzer<'w>,
+        file: SourceFile,
+    ) -> Result<Self, EditRefusal> {
         let db = analyzer.workspace().db();
         let Some(source) = ImportingFile::new(analyzer, file) else {
-            return Err(MoveRefusal::new(format!(
+            return Err(EditRefusal::new(format!(
                 "{} can't be read",
                 file.uri(db).label()
             )));
@@ -181,7 +184,7 @@ impl<'w> ModuleFile<'w> {
     }
 
     /// Whether a statement of the file can call a function while the module loads.
-    pub(super) fn runs_code(&self) -> bool {
+    pub(in crate::ide) fn runs_code(&self) -> bool {
         let ast = self.source.ast;
         let is_constant = |mut nodes: Vec<NodeId>| {
             while let Some(node) = nodes.pop() {
@@ -215,7 +218,10 @@ impl<'w> ModuleFile<'w> {
 
     /// The accesses to members through the name of this module in `file`. A module with a `remove` or `hasIndex` of its
     /// own has calls that look like those of a map.
-    pub(super) fn accesses_in(&self, file: &ImportingFile<'w>) -> Vec<(MemberAccess, Span)> {
+    pub(in crate::ide) fn accesses_in(
+        &self,
+        file: &ImportingFile<'w>,
+    ) -> Vec<(MemberAccess, Span)> {
         let ast = file.ast;
         let module = self.name_in(file);
 
@@ -246,7 +252,7 @@ impl<'w> ModuleFile<'w> {
     }
 
     /// The name under which `file` knows this module, if it does.
-    pub(super) fn name_in(&self, file: &ImportingFile<'w>) -> Option<&'w str> {
+    pub(in crate::ide) fn name_in(&self, file: &ImportingFile<'w>) -> Option<&'w str> {
         if file.file == self.source.file {
             return Some(self.name);
         }
@@ -256,12 +262,12 @@ impl<'w> ModuleFile<'w> {
     }
 }
 
-pub(super) fn contains(outer: Span, inner: Span) -> bool {
+pub(in crate::ide) fn contains(outer: Span, inner: Span) -> bool {
     outer.start <= inner.start && inner.end <= outer.end
 }
 
 /// Whether `node` is a written name of a variable, not of a member.
-pub(super) fn is_variable(ast: &Ast, node: NodeId) -> bool {
+pub(in crate::ide) fn is_variable(ast: &Ast, node: NodeId) -> bool {
     matches!(
         ast.kind(node),
         NodeKind::Identifier(identifier) if identifier.kind != IdentifierKind::Property
@@ -269,7 +275,10 @@ pub(super) fn is_variable(ast: &Ast, node: NodeId) -> bool {
 }
 
 /// The names that parameters, loops and assignments below `nodes` define.
-pub(super) fn defined_names(ast: &Ast, nodes: impl Iterator<Item = NodeId>) -> Vec<(&str, Span)> {
+pub(in crate::ide) fn defined_names(
+    ast: &Ast,
+    nodes: impl Iterator<Item = NodeId>,
+) -> Vec<(&str, Span)> {
     nodes
         .filter_map(|node| {
             let definition = match ast.kind(node) {

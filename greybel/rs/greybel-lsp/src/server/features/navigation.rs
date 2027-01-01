@@ -2,7 +2,7 @@ use gen_lsp_types as lsp;
 use greybel_core::Position;
 use greybel_documents::Uri;
 use greybel_library::Library;
-use greybel_type_analyzer::{FileRenames, MoveRefusal, WorkspaceEdit};
+use greybel_type_analyzer::{EditRefusal, FileRenames, WorkspaceEdit};
 
 use super::{AnalyzedDocument, Server};
 use crate::client_requests::MoveMemberRequest;
@@ -259,8 +259,9 @@ impl Server {
         let uri = Self::parse_uri(&position_params.text_document.uri)?;
         let position = Position::from_lsp(position_params.position);
         let target = Self::parse_uri(&params.target_uri)?;
-        let refuse =
-            |refusal: MoveRefusal| ResponseError::create_request_failure(refusal.to_string());
+        let refuse = |refusal: EditRefusal| {
+            ResponseError::create_request_failure(format!("Can't move: {refusal}"))
+        };
 
         self.analyzer()
             .check_member_move(&uri, position, &target)

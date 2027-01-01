@@ -1,13 +1,13 @@
 use greybel_core::{Ast, ColumnSettings, NodeId, Span};
 use greybel_documents::{SourceFile, Uri};
 
-use super::MoveRefusal;
-use super::module_file::{Binding, ImportingFile};
-use crate::ide::{RelativePath, TextEdit};
+use super::{Binding, EditRefusal, ImportingFile};
+use crate::analyzer::Analyzer;
+use crate::ide::{RelativePath, TextEdit, WorkspaceEdit};
 
 /// A module to import under `name`. `path` is the one of an existing import, for a target without a relative path.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct NewImport<'w> {
+pub(in crate::ide) struct NewImport<'w> {
     pub name: &'w str,
     pub target: SourceFile,
     pub uri: &'w Uri,
@@ -16,11 +16,11 @@ pub(super) struct NewImport<'w> {
 
 /// Whole lines, the newline of the last one included.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct LineRange(pub Span);
+pub(in crate::ide) struct LineRange(pub Span);
 
 impl LineRange {
     /// The lines of the statement at `span` with the comments directly above, unless other code stands in them.
-    pub(super) fn from_statement(ast: &Ast, span: Span) -> Option<Self> {
+    pub(in crate::ide) fn from_statement(ast: &Ast, span: Span) -> Option<Self> {
         let source = ast.source();
         let lines = ast.lines();
         let (start, end) = (
@@ -91,7 +91,7 @@ impl LineRange {
     }
 
     /// The text of the lines with other names at the places in `names`.
-    pub(super) fn replace_names(self, ast: &Ast, mut names: Vec<(Span, &str)>) -> String {
+    pub(in crate::ide) fn replace_names(self, ast: &Ast, mut names: Vec<(Span, &str)>) -> String {
         let mut text = String::new();
         let mut start = self.0.start;
 
@@ -111,16 +111,17 @@ impl LineRange {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(super) enum InsertionPlace {
+pub(in crate::ide) enum InsertionPlace {
     /// Above the comments directly above the statement.
     Before(NodeId),
     After(NodeId),
 }
 
-/// What a move changes in one file.
-pub(super) struct FileChanges<'w> {
+/// What changes in one file.
+pub(in crate::ide) struct FileChanges<'w> {
     pub file: ImportingFile<'w>,
-    pub names: Vec<(Span, &'w str)>,
+    /// Texts that take the place of others.
+    pub replacements: Vec<(Span, String)>,
     pub new_imports: Vec<NewImport<'w>>,
     pub old_imports: Vec<Binding<'w>>,
     pub removal: Option<LineRange>,
@@ -128,10 +129,10 @@ pub(super) struct FileChanges<'w> {
 }
 
 impl<'w> FileChanges<'w> {
-    pub(super) fn new(file: ImportingFile<'w>) -> Self {
+    pub(in crate::ide) fn new(file: ImportingFile<'w>) -> Self {
         Self {
             file,
-            names: Vec::new(),
+            replacements: Vec::new(),
             new_imports: Vec::new(),
             old_imports: Vec::new(),
             removal: None,
@@ -139,7 +140,7 @@ impl<'w> FileChanges<'w> {
         }
     }
 
-    pub(super) fn add_import(&mut self, import: NewImport<'w>) -> Result<(), MoveRefusal> {
+    pub(in crate::ide) fn add_import(&mut self, import: NewImport<'w>) -> Result<(), EditRefusal> {
         let other = self
             .file
             .bindings
@@ -164,28 +165,64 @@ impl<'w> FileChanges<'w> {
         Ok(())
     }
 
-    pub(super) fn into_edits(self, has_dotted_imports: bool) -> Vec<TextEdit> {
-        let ast = self.file.ast;
-        let source = ast.source();
-        let newline = if source.contains("\r\n") {
+    fn newline(&self) -> &'static str {
+        if self.file.ast.source().contains("\r\n") {
             "\r\n"
         } else {
             "\n"
-        };
-        let mut edits: Vec<(Span, String)> = self
-            .names
-            .iter()
-            .map(|&(span, name)| (span, name.to_owned()))
-            .collect();
+        }
+    }
 
-        edits.extend(self.import_edits(has_dotted_imports, newline));
+    fn to_text_edits(&self, has_dotted_imports: bool) -> Vec<TextEdit> {
+        let ast = self.file.ast;
+        let mut edits = self.code_edits();
+
+        edits.extend(self.import_edits(has_dotted_imports, self.newline()));
+        edits.sort_by_key(|(span, _)| (span.start, span.end));
+        edits.dedup();
+
+        edits
+            .into_iter()
+            .map(|(span, new_text)| TextEdit {
+                range: ast.lines().range(span, ColumnSettings::default()),
+                new_text,
+            })
+            .collect()
+    }
+
+    /// The text of the file with the changes outside its imports.
+    pub(in crate::ide) fn edited_code(&self) -> String {
+        let source = self.file.ast.source();
+        let mut edits = self.code_edits();
+        let mut text = String::new();
+        let mut start = 0;
+
+        edits.sort_by_key(|(span, _)| (span.start, span.end));
+        edits.dedup();
+
+        for (span, new_text) in edits {
+            text.push_str(&source[start..span.start as usize]);
+            text.push_str(&new_text);
+            start = span.end as usize;
+        }
+
+        text.push_str(&source[start..]);
+
+        text
+    }
+
+    fn code_edits(&self) -> Vec<(Span, String)> {
+        let ast = self.file.ast;
+        let source = ast.source();
+        let mut edits = self.replacements.clone();
+
         edits.extend(
             self.removal
                 .map(|lines| (lines.with_blank_lines(source), String::new())),
         );
 
-        if let Some((place, text)) = self.insertion {
-            let start = match place {
+        if let Some((place, text)) = &self.insertion {
+            let start = match *place {
                 InsertionPlace::Before(statement) => {
                     LineRange::comment_start(ast, ast.span(statement).start)
                 }
@@ -207,18 +244,10 @@ impl<'w> FileChanges<'w> {
             };
             let text = format!("{before}{}\n{after}", text.trim_end()).replace("\r\n", "\n");
 
-            edits.push((Span::empty(start), text.replace('\n', newline)));
+            edits.push((Span::empty(start), text.replace('\n', self.newline())));
         }
-        edits.sort_by_key(|(span, _)| (span.start, span.end));
-        edits.dedup();
 
         edits
-            .into_iter()
-            .map(|(span, new_text)| TextEdit {
-                range: ast.lines().range(span, ColumnSettings::default()),
-                new_text,
-            })
-            .collect()
     }
 
     /// New imports take the place of a removed one, or follow the last one.
@@ -308,6 +337,36 @@ impl<'w> FileChanges<'w> {
         let line = if is_blank_after { after } else { after.min(2) };
 
         LineRange::line_start(ast, line)
+    }
+}
+
+impl<'w> Analyzer<'w> {
+    pub(in crate::ide) fn write_changes(self, changes: &[FileChanges<'w>]) -> WorkspaceEdit {
+        let has_dotted_imports = self.has_dotted_imports();
+        let mut edit = WorkspaceEdit::default();
+
+        for change in changes {
+            edit.changes.insert(
+                change.file.uri.clone(),
+                change.to_text_edits(has_dotted_imports),
+            );
+        }
+
+        edit
+    }
+
+    /// Whether the project writes `./` before the path of a file in the same folder.
+    fn has_dotted_imports(self) -> bool {
+        let db = self.workspace().db();
+
+        self.workspace()
+            .files()
+            .filter(|file| file.text(db).is_some())
+            .any(|file| {
+                file.imports(db)
+                    .dependencies()
+                    .any(|import| import.target.starts_with("./"))
+            })
     }
 }
 

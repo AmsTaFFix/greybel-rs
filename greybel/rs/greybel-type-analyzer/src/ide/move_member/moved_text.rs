@@ -3,10 +3,9 @@ use greybel_documents::SourceFile;
 use greybel_symbols::names::{OUTER, SELF, SUPER};
 use rustc_hash::FxHashMap;
 
-use super::file_changes::NewImport;
-use super::module_file::{ModuleFile, defined_names, is_variable};
-use super::{MemberMove, Result};
+use super::MemberMove;
 use crate::annotation::type_name_uses;
+use crate::ide::module_edit::{ModuleFile, NewImport, Result, defined_names, is_variable};
 
 /// The lines of the member with the names that they need in the target.
 pub(super) struct MovedText<'w> {

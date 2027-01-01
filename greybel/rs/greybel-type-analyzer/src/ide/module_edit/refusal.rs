@@ -5,29 +5,34 @@ use greybel_documents::Uri;
 
 use crate::ide::Location;
 
-/// Why a member can't be moved, with the place that stands in the way.
+/// Why an edit isn't possible, with the place that stands in the way.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MoveRefusal {
+pub struct EditRefusal {
     pub reason: String,
     pub location: Option<Location>,
 }
 
-impl MoveRefusal {
-    pub(super) fn new(reason: impl Into<String>) -> Self {
+impl EditRefusal {
+    pub(in crate::ide) fn new(reason: impl Into<String>) -> Self {
         Self {
             reason: reason.into(),
             location: None,
         }
     }
 
-    pub(super) fn at(location: Location, reason: impl Into<String>) -> Self {
+    pub(in crate::ide) fn at(location: Location, reason: impl Into<String>) -> Self {
         Self {
             reason: reason.into(),
             location: Some(location),
         }
     }
 
-    pub(super) fn in_file(uri: &Uri, ast: &Ast, span: Span, reason: impl Into<String>) -> Self {
+    pub(in crate::ide) fn in_file(
+        uri: &Uri,
+        ast: &Ast,
+        span: Span,
+        reason: impl Into<String>,
+    ) -> Self {
         Self::at(
             Location {
                 uri: uri.clone(),
@@ -40,10 +45,8 @@ impl MoveRefusal {
     }
 }
 
-impl fmt::Display for MoveRefusal {
+impl fmt::Display for EditRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Can't move: ")?;
-
         if let Some(location) = &self.location {
             write!(
                 f,
