@@ -35,7 +35,7 @@ impl<'w> Analyzer<'w> {
             kind: HoverKind::Sentence,
             documentation: Some(Documentation {
                 description: Some(description),
-                examples: Vec::new(),
+                ..Documentation::default()
             }),
         })
     }

@@ -36,7 +36,8 @@ pub use lookup::Member;
 pub use model::{
     CustomType, DeclaredFunction, DeclaredId, DeclaredParameter, DocumentIndex, Documentation,
     FunctionData, FunctionId, GenericInstance, GenericInstanceId, Key, MapData, MapId, MapOrigin,
-    NameId, Parameter, ScopeId, SemanticModel, Site, SlotId, TypeDefinition, TypeDefinitionBody,
+    NameId, Parameter, ParameterText, ScopeId, SemanticModel, Site, SlotId, TypeDefinition,
+    TypeDefinitionBody,
 };
 pub use program::RootKind;
 pub use sidx::{FileIndex, WorkspaceIndex};

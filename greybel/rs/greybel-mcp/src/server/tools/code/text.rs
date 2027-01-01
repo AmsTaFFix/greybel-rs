@@ -122,6 +122,12 @@ impl<'p> SymbolText<'p> {
                 let _ = write!(text, "\n\n{description}");
             }
 
+            let lines = documentation.signature_lines(true);
+
+            if !lines.is_empty() {
+                let _ = write!(text, "\n\n{}", lines.join("\n"));
+            }
+
             for example in &documentation.examples {
                 let _ = write!(text, "\n\nExample:\n```greyscript\n{example}\n```");
             }
