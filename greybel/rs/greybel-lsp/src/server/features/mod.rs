@@ -11,6 +11,7 @@ mod highlight;
 mod navigation;
 mod ranges;
 mod symbols;
+mod type_hierarchy;
 
 use gen_lsp_types as lsp;
 use greybel_core::Position;

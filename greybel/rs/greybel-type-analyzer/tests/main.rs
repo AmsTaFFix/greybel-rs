@@ -30,6 +30,7 @@ mod shared_calls;
 mod support;
 mod type_definition;
 mod type_expr;
+mod type_hierarchy;
 mod type_members;
 mod type_refinement;
 mod type_scope;

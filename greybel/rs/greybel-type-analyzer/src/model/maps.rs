@@ -268,6 +268,24 @@ impl SemanticModel {
         )
     }
 
+    /// The maps `map`'s `isa` slot names directly: its base class, or the type it `@extends`.
+    #[must_use]
+    pub(crate) fn direct_super_maps(&self, types: &TypeTable, map: MapId) -> Vec<MapId> {
+        types
+            .object_maps(self.slot_type(self.map(map).isa))
+            .collect()
+    }
+
+    /// Maps whose `isa` slot names `map` directly.
+    #[must_use]
+    pub(crate) fn direct_sub_maps(&self, types: &TypeTable, map: MapId) -> Vec<MapId> {
+        self.hierarchy_maps()
+            .filter(|&candidate| {
+                candidate != map && self.direct_super_maps(types, candidate).contains(&map)
+            })
+            .collect()
+    }
+
     /// Every map that extends `map`, directly or through another map.
     #[must_use]
     pub(crate) fn descendant_maps(&self, types: &TypeTable, map: MapId) -> Vec<MapId> {

@@ -1,6 +1,6 @@
 use greybel_core::{Position, Range};
 use greybel_documents_memory_provider::MemoryProvider;
-use greybel_type_analyzer::{Analyzer, CallHierarchyItem, Dialect, MemberLink};
+use greybel_type_analyzer::{Analyzer, CallHierarchyItem, Dialect, MemberLink, TypeHierarchyItem};
 
 use super::call_hierarchy::summary;
 use super::import_references::{ImportProject, apply, places};
@@ -162,6 +162,8 @@ pub type CallSummary = Vec<(String, Vec<(u32, u32)>)>;
 
 pub type LinkSummary = Vec<(String, (u32, u32), Option<(String, (u32, u32))>)>;
 
+pub type TypeHierarchySummary = Vec<(String, (u32, u32))>;
+
 pub struct OverrideProject(ImportProject);
 
 impl OverrideProject {
@@ -308,6 +310,42 @@ impl OverrideProject {
         Self::extract_positions(places(
             self.analyzer().implementations(&uri(path), position),
         ))
+    }
+
+    pub fn prepare_type_hierarchy(&self, index: usize) -> Vec<TypeHierarchyItem> {
+        let (path, position) = self.0.at(index);
+
+        self.analyzer().prepare_type_hierarchy(&uri(path), position)
+    }
+
+    pub fn supertypes(&self, item: &TypeHierarchyItem) -> TypeHierarchySummary {
+        Self::hierarchy_summary(
+            self.analyzer()
+                .supertypes(&item.uri, Self::type_start(item)),
+        )
+    }
+
+    pub fn subtypes(&self, item: &TypeHierarchyItem) -> TypeHierarchySummary {
+        Self::hierarchy_summary(self.analyzer().subtypes(&item.uri, Self::type_start(item)))
+    }
+
+    fn hierarchy_summary(items: Vec<TypeHierarchyItem>) -> TypeHierarchySummary {
+        let mut items: TypeHierarchySummary = items
+            .into_iter()
+            .map(|item| {
+                let start = item.selection_range.start;
+
+                (item.name, (start.line, start.character))
+            })
+            .collect();
+
+        items.sort();
+
+        items
+    }
+
+    fn type_start(item: &TypeHierarchyItem) -> Position {
+        item.selection_range.start
     }
 
     fn analyzer(&self) -> Analyzer<'_> {

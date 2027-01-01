@@ -880,6 +880,40 @@ fn should_give_no_implementation_for_a_method_nothing_overrides() {
 }
 
 #[test]
+fn should_prepare_and_walk_the_type_hierarchy_of_a_declared_type() {
+    const SHAPE: &str = "// @vtype Shape\n// @property {number} sides\n";
+    const SQUARE: &str = "#include \"lib/shape.src\"\n// @vtype Square\n// @extends Shape\n// @property {number} side\n\n// @define {Square}\nbox = {}\nprint box.side\n";
+    let mut client = Client::start(&[("lib/shape.src", SHAPE), ("main.src", SQUARE)]);
+
+    client.open("main.src", SQUARE);
+
+    let items = client
+        .request::<lsp::TypeHierarchyPrepareRequest>(Client::create_position_params(
+            "main.src", 1, 11,
+        ))
+        .expect("a type hierarchy item");
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].name, "Square");
+
+    let supertypes = client
+        .request::<lsp::TypeHierarchySupertypesRequest>(json!({ "item": items[0] }))
+        .expect("a supertype");
+
+    assert_eq!(supertypes.len(), 1);
+    assert_eq!(supertypes[0].name, "Shape");
+    assert_eq!(supertypes[0].uri.0, create_uri("lib/shape.src"));
+
+    let subtypes = client
+        .request::<lsp::TypeHierarchySubtypesRequest>(json!({ "item": supertypes[0] }))
+        .expect("a subtype");
+
+    assert_eq!(subtypes.len(), 1);
+    assert_eq!(subtypes[0].name, "Square");
+    assert_eq!(subtypes[0].uri.0, create_uri("main.src"));
+}
+
+#[test]
 fn should_link_hover_complete_and_fold_include_once_paths() {
     let main = "#include_once \"lib/greet.src\"\n//include_once \"lib/greet.src\"\n#include_once \"lib/\"\nprint greet(\"you\")\n";
     let mut client = Client::new(&[("lib/greet.src", LIBRARY), ("main.src", main)]);

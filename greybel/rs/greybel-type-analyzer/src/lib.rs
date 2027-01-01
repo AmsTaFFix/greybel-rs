@@ -30,7 +30,7 @@ pub use ide::{
     BuiltinUse, CallHierarchyCall, CallHierarchyItem, CodeAction, ColorInformation, CompletionItem,
     CompletionItemKind, DocumentSymbol, Fold, FoldKind, GroupMember, Hover, HoverKind, InlayHint,
     InlayHintKind, InlayHintOptions, Location, MemberLink, ParameterInformation, SignatureHelp,
-    SymbolKind, TextEdit, WorkspaceEdit, WorkspaceSymbol,
+    SymbolKind, TextEdit, TypeHierarchyItem, WorkspaceEdit, WorkspaceSymbol,
 };
 pub use lookup::Member;
 pub use model::{
