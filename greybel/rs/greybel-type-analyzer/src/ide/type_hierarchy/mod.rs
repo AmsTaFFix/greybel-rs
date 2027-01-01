@@ -52,7 +52,7 @@ impl<'w> Analyzer<'w> {
             .iter()
             .filter_map(|&map| Analyzer::declaring_name(analysis, map))
         {
-            for (analysis, _, map) in self.named_hierarchy_maps(declaring_file, &name) {
+            for (analysis, _, map) in self.extending_hierarchy_maps(declaring_file, &name) {
                 for descendant in analysis.model().direct_sub_maps(analysis.types(), map) {
                     if let Some(item) = self.hierarchy_item(analysis, descendant)
                         && !items.contains(&item)

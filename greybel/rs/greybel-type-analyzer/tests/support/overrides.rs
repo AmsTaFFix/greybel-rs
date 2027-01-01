@@ -198,6 +198,51 @@ pub const DECLARED_MEMBER_CHAIN_FILES: [(&str, &str); 2] = [
     ),
 ];
 
+/// The class extends form of a direct subtype, a common parent name imported under that same name, a transitive
+/// chain (`DeepCtx` is an indirect descendant of `Ctx` through `CommandCtx`), and a file that only reads `Ctx` as
+/// an ordinary value — the narrowing for `subtypes` must not mistake that for an extends position.
+/// `/lib/ctx.src` (0: `Ctx`), `/lib/command_ctx.src` (1: `CommandCtx`), `/lib/deep_ctx.src` (2: `DeepCtx`).
+pub const EXTENDS_COMMON_NAME_FILES: [(&str, &str); 5] = [
+    ("/lib/ctx.src", "export class |Ctx\nend class"),
+    (
+        "/lib/noise_ctx.src",
+        "#import {Ctx} from \"ctx.src\"\nprint Ctx",
+    ),
+    (
+        "/lib/command_ctx.src",
+        "#import {Ctx} from \"ctx.src\"\nexport class |CommandCtx extends Ctx\nend class",
+    ),
+    (
+        "/lib/deep_ctx.src",
+        "#import {CommandCtx} from \"command_ctx.src\"\nclass |DeepCtx extends CommandCtx\nend class",
+    ),
+    (
+        "/main.src",
+        "#import {Ctx} from \"lib/ctx.src\"\n#import {CommandCtx} from \"lib/command_ctx.src\"\n#import {DeepCtx} from \"lib/deep_ctx.src\"\nprint Ctx\nprint CommandCtx\nprint DeepCtx",
+    ),
+];
+
+/// The `type ... extends` statement form of a direct subtype, on a declared type (`@vtype`) base reached only
+/// through `#include`, with a transitive chain (`BigSquare` extends `Square` extends `Shape`).
+/// `/lib/shape.src` (0: `Shape`), `/main.src` (1: `Square`, 2: `BigSquare`).
+pub const EXTENDS_TYPE_STATEMENT_FILES: [(&str, &str); 2] = [
+    (
+        "/lib/shape.src",
+        "// @vtype |Shape\n// @property {number} sides",
+    ),
+    (
+        "/main.src",
+        "#include \"lib/shape.src\"\ntype |Square extends Shape\n  side: number\nend type\ntype |BigSquare extends Square\n  area: number\nend type",
+    ),
+];
+
+/// A `new Base` instance with no `@extends`, `extends` statement or class extends anywhere: whether the current
+/// code counts a bare `new` as a subtype on its own. `/lib/base.src` (0: `Base`), `/main.src` (1: the instance).
+pub const EXTENDS_NEW_ONLY_FILES: [(&str, &str); 2] = [
+    ("/lib/base.src", "// @vtype |Base\n// @property {number} id"),
+    ("/main.src", "#include \"lib/base.src\"\n|x = new Base"),
+];
+
 pub type CallSummary = Vec<(String, Vec<(u32, u32)>)>;
 
 pub type LinkSummary = Vec<(String, (u32, u32), Option<(String, (u32, u32))>)>;

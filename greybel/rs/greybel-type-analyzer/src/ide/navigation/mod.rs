@@ -221,7 +221,25 @@ impl<'w> Analyzer<'w> {
         file: SourceFile,
         name: &str,
     ) -> Vec<(&'w Analysis, DocumentIndex, MapId)> {
-        self.analyses_of(file, Some(name))
+        Self::collect_named_maps(self.analyses_of(file, Some(name)), name)
+    }
+
+    /// `named_hierarchy_maps`, but analyzing only the programs of files that name `name` right after `extends` or
+    /// `new`: what `subtypes` needs, since the only place a direct subtype names its parent is such a position, and
+    /// a bare-name search widens to nearly every file once the parent's name is a common word.
+    pub(crate) fn extending_hierarchy_maps(
+        self,
+        file: SourceFile,
+        name: &str,
+    ) -> Vec<(&'w Analysis, DocumentIndex, MapId)> {
+        Self::collect_named_maps(self.analyses_extending(file, name), name)
+    }
+
+    fn collect_named_maps(
+        analyses: Vec<(&'w Analysis, DocumentIndex)>,
+        name: &str,
+    ) -> Vec<(&'w Analysis, DocumentIndex, MapId)> {
+        analyses
             .into_iter()
             .flat_map(|(analysis, document)| {
                 let scope = analysis.model().type_scope();

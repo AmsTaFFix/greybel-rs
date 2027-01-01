@@ -67,7 +67,7 @@ impl Server {
         let position = Position::from_lsp(item.selection_range.start);
         let programs = document
             .analyzer
-            .search_program_uris(&document.uri, position);
+            .search_extending_program_uris(&document.uri, position);
 
         self.analyze_programs(&programs)?;
 

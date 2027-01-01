@@ -26,7 +26,9 @@ pub(crate) struct ProgramSearch<'w> {
     files_below: FxHashMap<SourceFile, Rc<FxHashSet<SourceFile>>>,
     program_files: FxHashMap<SourceFile, Rc<FxHashSet<SourceFile>>>,
     name_uses: FxHashMap<Box<str>, FxHashMap<SourceFile, bool>>,
+    extend_name_uses: FxHashMap<Box<str>, FxHashMap<SourceFile, bool>>,
     roots: FxHashMap<SearchKey, Rc<[SourceFile]>>,
+    extend_roots: FxHashMap<SearchKey, Rc<[SourceFile]>>,
 }
 
 impl<'w> ProgramSearch<'w> {
@@ -39,7 +41,9 @@ impl<'w> ProgramSearch<'w> {
             files_below: FxHashMap::default(),
             program_files: FxHashMap::default(),
             name_uses: FxHashMap::default(),
+            extend_name_uses: FxHashMap::default(),
             roots: FxHashMap::default(),
+            extend_roots: FxHashMap::default(),
         }
     }
 
@@ -72,9 +76,38 @@ impl<'w> ProgramSearch<'w> {
             return roots.clone();
         }
 
-        let roots: Rc<[SourceFile]> = self.find_roots(file, name).into();
+        let roots: Rc<[SourceFile]> = self.find_roots(file, name, Self::can_use_name).into();
 
         self.roots.insert(key, roots.clone());
+
+        roots
+    }
+
+    /// `analyses_of`, but a candidate file is kept only when `name` occurs there right after `extends` or `new`: the
+    /// positions a direct subtype names its parent in. Used by `subtypes`, where a bare-name search like `roots`
+    /// widens to nearly every file once the parent's name is a common word.
+    pub(crate) fn analyses_extending(
+        &mut self,
+        file: SourceFile,
+        name: &str,
+    ) -> Vec<(&'w Analysis, DocumentIndex)> {
+        let roots = self.extend_roots(file, name);
+
+        self.analyzer.root_documents(file, &roots)
+    }
+
+    fn extend_roots(&mut self, file: SourceFile, name: &str) -> Rc<[SourceFile]> {
+        let key = (file, Some(Box::from(name)));
+
+        if let Some(roots) = self.extend_roots.get(&key) {
+            return roots.clone();
+        }
+
+        let roots: Rc<[SourceFile]> = self
+            .find_roots(file, Some(name), Self::can_extend_name)
+            .into();
+
+        self.extend_roots.insert(key, roots.clone());
 
         roots
     }
@@ -93,7 +126,12 @@ impl<'w> ProgramSearch<'w> {
         self.roots(file, SourceText::new(ast.source()).name_at(offset as usize))
     }
 
-    fn find_roots(&mut self, file: SourceFile, name: Option<&str>) -> Vec<SourceFile> {
+    fn find_roots(
+        &mut self,
+        file: SourceFile,
+        name: Option<&str>,
+        mut matches: impl FnMut(&mut Self, SourceFile, &str) -> bool,
+    ) -> Vec<SourceFile> {
         let mut program_files = (*self.program_files(file)).clone();
         let mut roots = vec![file];
         let dependents = self.dependents(file);
@@ -116,7 +154,7 @@ impl<'w> ProgramSearch<'w> {
                 let files = files
                     .iter()
                     .copied()
-                    .filter(|&file| !program_files.contains(&file) && self.can_use_name(file, name))
+                    .filter(|&file| !program_files.contains(&file) && matches(self, file, name))
                     .collect();
 
                 (root, files)
@@ -159,6 +197,20 @@ impl<'w> ProgramSearch<'w> {
             .expect("inserted above")
             .entry(file)
             .or_insert_with(|| self.analyzer.can_use_name(file, name))
+    }
+
+    fn can_extend_name(&mut self, file: SourceFile, name: &str) -> bool {
+        if !self.extend_name_uses.contains_key(name) {
+            self.extend_name_uses
+                .insert(name.into(), FxHashMap::default());
+        }
+
+        *self
+            .extend_name_uses
+            .get_mut(name)
+            .expect("inserted above")
+            .entry(file)
+            .or_insert_with(|| self.analyzer.can_extend_name(file, name))
     }
 
     /// Direct and indirect importers of `file`, those no file runs first: their programs cover most of the others.
@@ -212,6 +264,24 @@ impl<'w> Analyzer<'w> {
 
         ProgramSearch::new(*self)
             .roots_at(file, ast, offset)
+            .iter()
+            .map(|root| root.uri(self.workspace.db()).clone())
+            .collect()
+    }
+
+    /// The programs that `subtypes` analyzes first for the name at `position`: those of files naming it right
+    /// after `extends` or `new`, not every file using the bare name `search_program_uris` would widen to.
+    #[must_use]
+    pub fn search_extending_program_uris(&self, uri: &Uri, position: Position) -> Vec<Uri> {
+        let Some((file, ast, offset)) = self.locate(uri, position) else {
+            return Vec::new();
+        };
+        let Some(name) = SourceText::new(ast.source()).name_at(offset as usize) else {
+            return Vec::new();
+        };
+
+        ProgramSearch::new(*self)
+            .extend_roots(file, name)
             .iter()
             .map(|root| root.uri(self.workspace.db()).clone())
             .collect()
@@ -321,6 +391,20 @@ impl<'w> Analyzer<'w> {
         programs.analyses_of(file, name)
     }
 
+    /// `analyses_of`, but through `ProgramSearch::analyses_extending`: only the programs of files naming `name`
+    /// right after `extends` or `new`, for a request with a single search of `subtypes`.
+    pub(crate) fn analyses_extending(
+        self,
+        file: SourceFile,
+        name: &str,
+    ) -> Vec<(&'w Analysis, DocumentIndex)> {
+        let mut programs = ProgramSearch::new(self);
+
+        self.analyze_files(&programs.extend_roots(file, name));
+
+        programs.analyses_extending(file, name)
+    }
+
     fn has_unresolved_variables(self, file: SourceFile) -> bool {
         self.file_analysis(file)
             .and_then(|analysis| Some(analysis.diagnostics(analysis.document(file)?)))
@@ -333,12 +417,31 @@ impl<'w> Analyzer<'w> {
 
     /// Whether `name` occurs in `file` other than in the text of a comment or as a part of a string.
     pub(crate) fn can_use_name(self, file: SourceFile, name: &str) -> bool {
+        self.name_occurs(file, name, |_, _| true)
+    }
+
+    /// Whether `name` occurs in `file` right after `extends` or `new`, other than in the text of a comment or as a
+    /// part of a string: the only positions a direct subtype names its parent in its own text, whether in a
+    /// `@extends` comment, a `type ... extends` statement, or a `new Parent` instance.
+    pub(crate) fn can_extend_name(self, file: SourceFile, name: &str) -> bool {
+        self.name_occurs(file, name, Self::preceded_by_extends_or_new)
+    }
+
+    fn name_occurs(
+        self,
+        file: SourceFile,
+        name: &str,
+        place_matches: impl Fn(&str, usize) -> bool,
+    ) -> bool {
         let db = self.workspace.db();
         let Some(text) = file.text(db) else {
             return false;
         };
         let source = SourceText::new(text);
-        let mut places = source.find_name(name).peekable();
+        let mut places = source
+            .find_name(name)
+            .filter(|&place| place_matches(text, place))
+            .peekable();
 
         if places.peek().is_none() {
             return false;
@@ -368,6 +471,19 @@ impl<'w> Analyzer<'w> {
             Some(&(_, is_name)) => is_name,
             None => !source.is_in_plain_comment(place, |offset| string_at(offset).is_some()),
         })
+    }
+
+    /// Whether the word right before `place` (skipping whitespace) is `extends` or `new`.
+    fn preceded_by_extends_or_new(text: &str, place: usize) -> bool {
+        let before = text[..place].trim_end();
+        let start = before
+            .char_indices()
+            .rev()
+            .take_while(|&(_, c)| c.is_alphanumeric() || c == '_')
+            .last()
+            .map_or(before.len(), |(at, _)| at);
+
+        matches!(&before[start..], "extends" | "new")
     }
 
     /// Puts the roots of the smallest programs first: the test of a module before the programs that use everything.
