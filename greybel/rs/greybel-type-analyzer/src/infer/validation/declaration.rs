@@ -96,6 +96,7 @@ impl Inference<'_> {
 
     fn named_assignments(&self) -> Vec<NamedAssignment> {
         let mut assignments = Vec::new();
+        let context_slots = self.model.context_variable_slots();
 
         for (index, document) in self.program.documents.iter().enumerate() {
             let document_index = DocumentIndex::try_from(index).expect("fewer than 2^32 documents");
@@ -113,7 +114,13 @@ impl Inference<'_> {
                     name.starts_with(DestructuringAssignment::TEMPORARY_PREFIX)
                 });
 
-                if !temporary && let &[slot] = self.references.slots(site) {
+                let mut slots = self
+                    .references
+                    .slots(site)
+                    .iter()
+                    .filter(|slot| !context_slots[slot.index()]);
+
+                if !temporary && let (Some(&slot), None) = (slots.next(), slots.next()) {
                     assignments.push(NamedAssignment {
                         site,
                         slot,

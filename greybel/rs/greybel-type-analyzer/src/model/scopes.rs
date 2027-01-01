@@ -108,6 +108,21 @@ impl SemanticModel {
         })
     }
 
+    /// `true` at the index of each variable of a call context, which stands for one of the function that is called.
+    pub(crate) fn context_variable_slots(&self) -> Vec<bool> {
+        let mut slots = vec![false; self.slots.len()];
+
+        for function in (0..self.functions.len()).map(FunctionId::new) {
+            if self.function(function).context.is_some() {
+                for slot in self.variables[ScopeId::Function(function).index()].values() {
+                    slots[slot.index()] = true;
+                }
+            }
+        }
+
+        slots
+    }
+
     pub(crate) fn variable_count(&self, scope: ScopeId) -> usize {
         self.variables[scope.index()].len()
     }
