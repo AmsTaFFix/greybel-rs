@@ -158,6 +158,46 @@ pub const TYPE_CHAIN_FILES: [(&str, &str); 2] = [
     ),
 ];
 
+/// Two files, the first never opened directly: `/lib/shape.src` (0: the declared member `area`, on `Shape`,
+/// never implemented there). `/main.src`: `Square` (1: its own `area`, a direct implementor) and `BigSquare`
+/// (2: its own `area`, which extends `Square` rather than `Shape` directly, so an indirect descendant of
+/// `Shape`); `Circle` (3: `@extends Shape`, implementing nothing); a function taking a `{Shape}` parameter
+/// (4: a use of `area` through it).
+/// `@type`, not `@vtype`: only a non-virtual declared type has its same-named `{}` literal reuse the
+/// declaration's own map (`custom_type_at`'s `!virtual_type` check), the way `shiv`'s `Fs` does.
+pub const DECLARED_MEMBER_CHAIN_FILES: [(&str, &str); 2] = [
+    (
+        "/lib/shape.src",
+        "// @type Shape\n// @function |area\n//   @returns {number}\nShape = {}",
+    ),
+    (
+        "/main.src",
+        "#include \"lib/shape.src\"\n\
+         // @type Square\n\
+         // @extends Shape\n\
+         Square = {}\n\
+         Square.|area = function\n\
+         \treturn 1\n\
+         end function\n\
+         \n\
+         // @type BigSquare\n\
+         // @extends Square\n\
+         BigSquare = {}\n\
+         BigSquare.|area = function\n\
+         \treturn 4\n\
+         end function\n\
+         \n\
+         // @type Circle\n\
+         // @extends Shape\n\
+         Circle = {}\n\
+         \n\
+         // @param {Shape} item\n\
+         useShape = function(item)\n\
+         \treturn item.|area\n\
+         end function",
+    ),
+];
+
 pub type CallSummary = Vec<(String, Vec<(u32, u32)>)>;
 
 pub type LinkSummary = Vec<(String, (u32, u32), Option<(String, (u32, u32))>)>;
