@@ -93,8 +93,7 @@ impl Server {
         &mut self,
         params: lsp::TextDocumentPositionParams,
     ) -> Result<Vec<lsp::Location>> {
-        let Some((document, position)) = AnalyzedDocument::resolve_with_position(self, &params)?
-        else {
+        let Some((document, position)) = AnalyzedDocument::resolve_with_search(self, &params)? else {
             return Ok(Vec::new());
         };
 
