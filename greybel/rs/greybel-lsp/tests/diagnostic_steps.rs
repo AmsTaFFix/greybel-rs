@@ -271,43 +271,134 @@ fn should_publish_each_version_to_a_client_that_reads_versions() {
     assert_eq!(process_all(&mut client), []);
 }
 
-#[test]
-fn should_analyze_imported_modules_once_after_the_first_step_of_diagnostics() {
-    const TOOL: &str = "Tool = {}
+const TOOL: &str = "Tool = {}
 Tool.run = function()
   return config
 end function
 module.exports = Tool
 ";
 
-    let log = AnalysisLog::default();
+/// `tool.src` is a module of 20 programs, the small ones first, whose own code `create_code` gives.
+fn start_with_module(
+    log: &AnalysisLog,
+    text: &str,
+    create_code: impl Fn(usize) -> String,
+) -> Client {
     let mut files: Vec<(String, String)> = (0..20)
         .map(|index| {
-            let definition = if index == 19 { "config = 1\n" } else { "" };
-
             (
                 format!("program{index:02}.src"),
-                format!("#import Tool from \"./tool.src\"\n{definition}print Tool.run\n"),
+                format!("#import Tool from \"./tool.src\"\n{}", create_code(index)),
             )
         })
         .collect();
 
-    files.push(("tool.src".to_owned(), TOOL.to_owned()));
+    files.push(("tool.src".to_owned(), text.to_owned()));
 
-    let mut client = start_with_files(&log, &files);
+    start_with_files(log, &files)
+}
+
+#[test]
+fn should_check_an_imported_module_without_most_of_its_programs() {
+    let log = AnalysisLog::default();
+    let mut client = start_with_module(&log, TOOL, |index| {
+        let definition = if index == 19 { "config = 1\n" } else { "" };
+
+        format!("{definition}print Tool.run\n")
+    });
 
     client.server.push(create_open_of("tool.src", TOOL));
 
     let all = process_all(&mut client);
     let (_, messages) = all.last().expect("a publication");
 
-    assert!(messages[0].contains("program18.src"), "{messages:?}");
-    assert!(!messages[0].contains("program19.src"), "{messages:?}");
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(!messages[0].contains("when run from"), "{messages:?}");
     assert_eq!(log.count(), 16);
 
     let hover = create_hover_in(&mut client, "program03.src");
 
     client.server.push(hover);
     assert!(has_response(&process_until(&mut client, has_response)));
+    assert_eq!(log.count(), 16);
+
+    client.server.push(create_change(
+        "tool.src",
+        2,
+        &json!([{ "text": TOOL.replace("config", "1") }]),
+    ));
+
+    let all = process_all(&mut client);
+
+    assert_eq!(all.last().expect("a publication").1, [""; 0]);
+    assert_eq!(log.count(), 32);
+}
+
+#[test]
+fn should_ask_all_programs_about_a_variable_that_the_first_ones_define() {
+    let mut client = start_with_module(&AnalysisLog::default(), TOOL, |index| {
+        let definition = if index < 18 { "config = 1\n" } else { "" };
+
+        format!("{definition}print Tool.run\n")
+    });
+
+    client.server.push(create_open_of("tool.src", TOOL));
+
+    let all = process_all(&mut client);
+    let (_, messages) = all.last().expect("a publication");
+
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].contains("program18.src, "), "{messages:?}");
+    assert!(!messages[0].contains("program17.src"), "{messages:?}");
+}
+
+#[test]
+fn should_add_what_the_first_programs_find_in_an_imported_module() {
+    const SHOP: &str = "Shop = {}
+Shop.price = function()
+  found = Shop.cost
+  return found
+end function
+module.exports = Shop
+";
+
+    let mut files: Vec<(String, String)> = (0..20)
+        .map(|index| {
+            let code = match index {
+                // Only these run the module that defines `cost`.
+                0..3 => "#import Other from \"./other.src\"\n",
+                // `found` of the module shadows this variable.
+                5 => "found = 1\n",
+                _ => "",
+            };
+
+            (
+                format!("program{index:02}.src"),
+                format!("#import Shop from \"./shop.src\"\n{code}print Shop.price\n"),
+            )
+        })
+        .collect();
+
+    files.push(("shop.src".to_owned(), SHOP.to_owned()));
+    files.push((
+        "other.src".to_owned(),
+        "#import Shop from \"./shop.src\"\nShop.cost = 1\nmodule.exports = Shop\n".to_owned(),
+    ));
+
+    let log = AnalysisLog::default();
+    let mut client = start_with_files(&log, &files);
+
+    client.server.push(create_open_of("shop.src", SHOP));
+
+    let all = process_all(&mut client);
+
+    for (_, messages) in &all {
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        assert!(messages[0].contains("\"cost\""), "{messages:?}");
+    }
+
+    let (_, messages) = all.last().expect("a publication");
+
+    assert!(messages[0].contains("program03.src, "), "{messages:?}");
     assert_eq!(log.count(), 16);
 }

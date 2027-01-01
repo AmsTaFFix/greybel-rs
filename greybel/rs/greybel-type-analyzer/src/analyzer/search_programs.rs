@@ -11,6 +11,7 @@ use crate::diagnostic::DiagnosticKind;
 use crate::ide::{Context, SourceText};
 use crate::model::DocumentIndex;
 use crate::program::RootKind;
+use crate::shared_program::SharedProgram;
 
 /// A file and the name to search in its programs.
 type SearchKey = (SourceFile, Option<Box<str>>);
@@ -308,8 +309,14 @@ impl<'w> Analyzer<'w> {
     /// One program running `file`, and some others as well when `file` leaves a variable unresolved: each of them can
     /// define it with another type. As there can be hundreds, the types that only the ones left out give it are missed.
     /// A parameter without a declared type alone doesn't add the others, so it has the type that the calls of one program
-    /// give it.
+    /// give it. A module of `SharedModules` is its own program: the calls of all modules give the parameter its type.
     pub(crate) fn type_roots(self, file: SourceFile) -> Vec<SourceFile> {
+        if SharedProgram::module_analysis(self.workspace.db(), file)
+            .is_some_and(|analysis| !Self::has_unresolved_variables(analysis, file))
+        {
+            return vec![file];
+        }
+
         self.type_roots_from(file, Self::type_analysis)
     }
 

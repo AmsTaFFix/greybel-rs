@@ -1,13 +1,18 @@
 use greybel_documents::{ImportKind, SourceFile, Uri};
+use rustc_hash::FxHashSet;
 
 use super::{Analyzer, DiagnosticCache};
 use crate::analysis::Analysis;
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::model::DocumentIndex;
 use crate::program::RootKind;
+use crate::shared_program::SharedProgram;
 
 /// `(root, diagnostics, omission counts)` for one file.
 type RootDiagnosticEntry<'a> = (SourceFile, &'a [Diagnostic], &'a [(DiagnosticKind, u32)]);
+
+/// The diagnostics on a file and the counts of those omitted.
+type FileDiagnostics = (Vec<Diagnostic>, Vec<(DiagnosticKind, u32)>);
 
 impl<'w> Analyzer<'w> {
     #[must_use]
@@ -21,14 +26,15 @@ impl<'w> Analyzer<'w> {
 
     fn entries_of(self, uri: &Uri) -> Vec<Uri> {
         let importers = self.importers(ImportKind::runs_code);
-        let mut uri_queue = vec![uri.clone()];
+        let mut uri_queue = vec![uri];
+        let mut known_uris: FxHashSet<&Uri> = FxHashSet::from_iter([uri]);
         let mut next = 0;
 
-        while let Some(current) = uri_queue.get(next).cloned() {
+        while let Some(&current) = uri_queue.get(next) {
             next += 1;
-            for runner in importers.get(&current).into_iter().flatten() {
-                if !uri_queue.contains(runner) {
-                    uri_queue.push(runner.clone());
+            for runner in importers.get(current).into_iter().flatten() {
+                if known_uris.insert(runner) {
+                    uri_queue.push(runner);
                 }
             }
         }
@@ -36,6 +42,7 @@ impl<'w> Analyzer<'w> {
         let mut entries: Vec<Uri> = uri_queue
             .into_iter()
             .filter(|candidate| !importers.contains_key(candidate))
+            .cloned()
             .collect();
 
         if entries.is_empty() {
@@ -191,6 +198,94 @@ impl<'w> Analyzer<'w> {
         }
 
         counts
+    }
+
+    /// The diagnostics on a module of `SharedModules`, and the counts of those omitted: what its analysis with the other
+    /// modules reports, then what only some of `programs` report, read from `cache`. A parameter without a type can get
+    /// one there. The variables of a program that the module shadows are the program's concern.
+    ///
+    /// `None` for any other file, and if `programs` define each thing that the module itself lacks: then all programs
+    /// of the module have to be asked.
+    #[must_use]
+    pub fn module_diagnostics_from_cache(
+        &self,
+        cache: &DiagnosticCache,
+        uri: &Uri,
+        programs: &[Uri],
+    ) -> Option<FileDiagnostics> {
+        let file = self.workspace.file(uri)?;
+        let analysis = SharedProgram::module_analysis(self.workspace.db(), file)?;
+        let document = analysis.document(file)?;
+        let reports = analysis.diagnostics(document);
+        let entries: Vec<RootDiagnosticEntry<'_>> = self
+            .collect_files(programs)
+            .into_iter()
+            .filter_map(|root| {
+                let entry = cache.find(root, RootKind::Program, file)?;
+
+                Some((root, &entry.diagnostics[..], &entry.omissions[..]))
+            })
+            .collect();
+        let has_report = |reports: &[Diagnostic], diagnostic: &Diagnostic| {
+            reports
+                .iter()
+                .any(|other| (other.kind, other.range) == (diagnostic.kind, diagnostic.range))
+        };
+        let can_programs_resolve = |diagnostic: &Diagnostic| {
+            matches!(
+                diagnostic.kind,
+                DiagnosticKind::UnresolvedReference | DiagnosticKind::UnknownMember
+            )
+        };
+
+        if reports.iter().any(|report| {
+            can_programs_resolve(report)
+                && !entries
+                    .iter()
+                    .any(|(_, diagnostics, _)| has_report(diagnostics, report))
+        }) {
+            return None;
+        }
+
+        let additions: Vec<(SourceFile, Vec<Diagnostic>)> = entries
+            .iter()
+            .map(|&(root, diagnostics, _)| {
+                let additions = diagnostics
+                    .iter()
+                    .filter(|diagnostic| {
+                        diagnostic.kind != DiagnosticKind::CrossFileShadow
+                            && !has_report(reports, diagnostic)
+                    })
+                    .cloned()
+                    .collect();
+
+                (root, additions)
+            })
+            .collect();
+        // The module itself lacks them, so that their messages name the programs.
+        let additions: Vec<RootDiagnosticEntry<'_>> = std::iter::once((file, &[][..], &[][..]))
+            .chain(
+                additions
+                    .iter()
+                    .map(|(root, additions)| (*root, &additions[..], &[][..])),
+            )
+            .collect();
+        let diagnostics = self.collect_diagnostics(uri, |_| {
+            let mut diagnostics = reports.to_vec();
+
+            diagnostics.extend(self.merge_root_diagnostics(&additions));
+            Diagnostic::sort(&mut diagnostics);
+
+            diagnostics
+        });
+        let omissions = Self::merge_omissions(
+            entries
+                .iter()
+                .map(|&(_, _, omissions)| omissions)
+                .chain([analysis.diagnostic_omissions(document)]),
+        );
+
+        Some((diagnostics, omissions))
     }
 
     pub(super) fn root_diagnostic_entries<'a>(

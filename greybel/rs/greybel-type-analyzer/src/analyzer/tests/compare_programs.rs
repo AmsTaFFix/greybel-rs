@@ -15,7 +15,7 @@ use super::*;
 use crate::database::UncachedAnalysisSource;
 use crate::model::Site;
 use crate::program::{Program, RootKind};
-use crate::shared_program::SharedModules;
+use crate::shared_program::{SharedModules, SharedProgram};
 
 /// What an analysis says about one file, without the ids that differ between two analyses.
 struct FileFacts {
@@ -56,8 +56,8 @@ impl FileFacts {
                     .map(|diagnostic| {
                         format!(
                             "{}:{} {:?} {}",
-                            diagnostic.range.start.line + 1,
-                            diagnostic.range.start.character + 1,
+                            diagnostic.range.start.line,
+                            diagnostic.range.start.character,
                             diagnostic.kind,
                             diagnostic.message
                         )
@@ -266,6 +266,30 @@ fn add_files(provider: &mut MemoryProvider, root: &Path, folder: &Path, uris: &m
     }
 }
 
+fn load_tree(folder: &str) -> (Workspace<Database>, Vec<Uri>) {
+    let mut provider = MemoryProvider::new();
+    let mut uris = Vec::new();
+
+    add_files(
+        &mut provider,
+        Path::new(folder),
+        Path::new(folder),
+        &mut uris,
+    );
+
+    let mut workspace = Workspace::with_database(
+        Database::default(),
+        Analyzer::document_options(Dialect::GreyScript),
+    );
+
+    workspace.db_mut().keep_syntax();
+    for uri in &uris {
+        workspace.load(uri, &provider).expect("loaded");
+    }
+
+    (workspace, uris)
+}
+
 /// Compares the analysis that requests read with a full one, for each program of a large tree.
 ///
 /// `GREYBEL_COMPARE_TREE` is its folder; `GREYBEL_COMPARE_PART`, such as `2/5`, takes one part of the programs,
@@ -282,25 +306,7 @@ fn should_agree_with_full_analyses() {
         part.parse().expect("a number"),
         part_count.parse().expect("a number"),
     );
-    let mut provider = MemoryProvider::new();
-    let mut uris = Vec::new();
-
-    add_files(
-        &mut provider,
-        Path::new(&folder),
-        Path::new(&folder),
-        &mut uris,
-    );
-
-    let mut workspace = Workspace::with_database(
-        Database::default(),
-        Analyzer::document_options(Dialect::GreyScript),
-    );
-
-    workspace.db_mut().keep_syntax();
-    for uri in &uris {
-        workspace.load(uri, &provider).expect("loaded");
-    }
+    let (mut workspace, uris) = load_tree(&folder);
 
     let start = Instant::now();
 
@@ -378,4 +384,109 @@ fn should_agree_with_full_analyses() {
         ),
         (0, 0, 0)
     );
+}
+
+/// Lists the diagnostics on shared modules that only programs report, or only the analysis of the shared modules, with
+/// the programs. Takes `GREYBEL_COMPARE_TREE` and `GREYBEL_COMPARE_REPORT`.
+#[test]
+#[ignore = "takes minutes and needs a large tree"]
+fn should_report_the_same_on_shared_modules_as_their_programs() {
+    let folder = std::env::var("GREYBEL_COMPARE_TREE").expect("GREYBEL_COMPARE_TREE is set");
+    let (mut workspace, uris) = load_tree(&folder);
+
+    SharedModules::update(&mut workspace, || false);
+
+    let analyzer = Analyzer::new(&workspace);
+    let importers = analyzer.importers(ImportKind::runs_code);
+    let roots: Vec<SourceFile> = uris
+        .iter()
+        .filter(|uri| !importers.contains_key(uri))
+        .filter_map(|uri| workspace.file(uri))
+        .collect();
+    let db = workspace.db();
+    let modules: FxHashSet<SourceFile> = SharedModules::files(db).iter().copied().collect();
+    let reports: Mutex<FxHashMap<(SourceFile, Diagnostic), Vec<SourceFile>>> = Mutex::default();
+    let runs: Mutex<FxHashMap<SourceFile, usize>> = Mutex::default();
+
+    analyzer.run_parallel(
+        &roots,
+        6,
+        || false,
+        |db, &root| {
+            let Some(analysis) = root.uncached_analysis(db) else {
+                return;
+            };
+            let mut reports = reports.lock().expect("no thread panicked");
+            let mut runs = runs.lock().expect("no thread panicked");
+
+            for &file in analysis.documents() {
+                let Some(document) = analysis.document(file).filter(|_| modules.contains(&file))
+                else {
+                    continue;
+                };
+
+                *runs.entry(file).or_default() += 1;
+                for diagnostic in analysis.diagnostics(document) {
+                    reports
+                        .entry((file, diagnostic.clone()))
+                        .or_default()
+                        .push(root);
+                }
+            }
+        },
+    );
+
+    let shared = SharedProgram::get(db).expect("shared modules").analysis();
+    let mut reports = reports.into_inner().expect("no thread panicked");
+    let runs = runs.into_inner().expect("no thread panicked");
+
+    for (&file, document) in shared.documents().iter().zip(0..) {
+        for diagnostic in shared.diagnostics(document) {
+            reports
+                .entry((file, diagnostic.clone()))
+                .or_default()
+                .insert(0, file);
+        }
+    }
+
+    let mut lines = vec![format!(
+        "# {} programs, {} modules, {} run, {} reports",
+        roots.len(),
+        modules.len(),
+        runs.len(),
+        reports.len()
+    )];
+
+    for ((file, diagnostic), mut reporters) in reports {
+        let is_ignored = file.comments(db).ignores.ignores(&diagnostic);
+        let is_shared = reporters.first() == Some(&file);
+
+        if is_shared {
+            reporters.remove(0);
+        }
+
+        reporters.sort_by_key(|root| root.uri(db).path());
+
+        let names: Vec<&str> = reporters.iter().map(|root| root.uri(db).path()).collect();
+
+        lines.push(format!(
+            "{}\t{}\t{}:{}:{}\t{}\t{is_ignored}\t{}\t{}\t{}",
+            if is_shared { "shared" } else { "programs" },
+            diagnostic.kind.code(),
+            file.uri(db).path(),
+            diagnostic.range.start.line,
+            diagnostic.range.start.character,
+            diagnostic.message.replace(['\n', '\t'], " "),
+            names.len(),
+            runs.get(&file).copied().unwrap_or_default(),
+            names.join(",")
+        ));
+    }
+
+    lines.sort();
+    std::fs::write(
+        std::env::var("GREYBEL_COMPARE_REPORT").expect("GREYBEL_COMPARE_REPORT is set"),
+        lines.join("\n"),
+    )
+    .expect("written");
 }
