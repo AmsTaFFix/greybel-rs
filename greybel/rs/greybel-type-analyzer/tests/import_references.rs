@@ -2,7 +2,8 @@ use greybel_core::Position;
 use greybel_type_analyzer::Analyzer;
 
 use crate::support::import_references::{
-    apply, diagnostics, level_files, load_level_files, places, with_import_bindings,
+    apply, diagnostics, level_files, load_level_files, places, rename_conflict,
+    with_import_bindings,
 };
 use crate::support::uri;
 
@@ -205,4 +206,61 @@ fn should_list_the_uses_of_an_exported_class_from_a_use_in_an_importing_file() {
             ("/tests/probe.src", 2, 7),
         ])
     );
+}
+
+#[test]
+fn should_report_a_rename_to_a_name_that_is_taken() {
+    for (source, name, conflict) in [
+        (
+            "f = function(count)\n  |total = 1\n  return total + count\nend function",
+            "count",
+            "1:14",
+        ),
+        (
+            "total = 1\nf = function()\n  |one = 2\n  return total + one\nend function",
+            "total",
+            "1:1",
+        ),
+        (
+            "|total = 1\nf = function()\n  one = 2\n  return total + one\nend function",
+            "one",
+            "3:3",
+        ),
+        ("|total = 1\nprint total", "print", "built-in"),
+        ("Log = {}\nLog.|read = 1\nLog.write = 2", "write", "3:5"),
+        (
+            "Log = {}\nLog.write = 2\nFile = new Log\nFile.|read = 1",
+            "write",
+            "2:5",
+        ),
+        (
+            "Log = {}\nLog.|write = 2\nFile = new Log\nFile.read = 1",
+            "read",
+            "4:6",
+        ),
+    ] {
+        assert_eq!(
+            rename_conflict(source, name).as_deref(),
+            Some(conflict),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn should_rename_to_a_name_that_only_unrelated_code_uses() {
+    for (source, name) in [
+        (
+            "f = function()\n  |total = 1\n  return total\nend function\ng = function()\n  sum = 2\n  return sum\nend function",
+            "sum",
+        ),
+        (
+            "Log = {}\nLog.|read = 1\nFile = {}\nFile.write = 2",
+            "write",
+        ),
+        ("Log = {}\nLog.|read = 1", "print"),
+        ("|total = 1\nprint total", "total"),
+    ] {
+        assert_eq!(rename_conflict(source, name), None, "{source}");
+    }
 }

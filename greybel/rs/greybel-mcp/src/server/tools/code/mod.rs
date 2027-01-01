@@ -49,6 +49,8 @@ pub enum CodeError {
     UseOutsideProject(String),
     #[error("Can't rename: {0}")]
     BuiltinUse(String),
+    #[error("{0}")]
+    NameConflict(String),
     #[error("\"{0}\" is not a place; give it as path:line:column.")]
     InvalidPlace(String),
     #[error("{0} is not a possible use of the symbol; rename lists them.")]
@@ -396,6 +398,10 @@ impl Server {
                 .collect();
 
             return Err(CodeError::BuiltinUse(uses.join("\n")));
+        }
+
+        if let Some(conflict) = &edit.name_conflict {
+            return Err(CodeError::NameConflict(conflict.describe(&params.new_name)));
         }
 
         let selection = params

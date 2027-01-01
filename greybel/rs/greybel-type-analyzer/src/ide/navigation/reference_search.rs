@@ -48,7 +48,12 @@ impl<'w> ReferenceSearch<'w> {
         }
     }
 
-    pub(crate) fn run(mut self, file: SourceFile, offset: u32) -> ReferenceSet {
+    /// The references with the slots that they refer to in each analysis.
+    pub(crate) fn run(
+        mut self,
+        file: SourceFile,
+        offset: u32,
+    ) -> (ReferenceSet, Vec<(&'w Analysis, FxHashSet<SlotId>)>) {
         let mut extra_roots: Vec<SourceFile> = Vec::new();
         let mut next = 0;
 
@@ -89,7 +94,7 @@ impl<'w> ReferenceSearch<'w> {
         self.add_unreachable_uses();
         self.set.finish(&self.own_definitions);
 
-        self.set
+        (self.set, self.analyses)
     }
 
     fn visit_root(&mut self, root: SourceFile, file: SourceFile, start: Start<'w>) {
