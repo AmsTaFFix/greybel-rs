@@ -1,7 +1,7 @@
 use gen_lsp_types as lsp;
 use greybel_documents::Uri;
 use greybel_library::Library;
-use greybel_type_analyzer::{Analyzer, Database, Diagnostic, RootKind};
+use greybel_type_analyzer::{Analyzer, Database, Diagnostic, RootKind, SharedModules};
 
 use crate::error::Result;
 use crate::server::Server;
@@ -72,6 +72,18 @@ impl Server {
 
             if !self.publish_current(&uri, &roots) {
                 unfinished_documents.push((uri, roots));
+            }
+        }
+
+        if !unfinished_documents.is_empty() {
+            if !self.outbound.is_empty() {
+                return true;
+            }
+
+            let input = &self.input;
+
+            if !SharedModules::update(&mut self.workspace, || input.has_read_ahead_input()) {
+                return false;
             }
         }
 

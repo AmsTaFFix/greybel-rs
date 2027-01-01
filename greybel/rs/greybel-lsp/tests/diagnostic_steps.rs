@@ -34,6 +34,10 @@ fn start_with_programs(log: &AnalysisLog, count: usize) -> Client {
         files.push((path.to_owned(), text.to_owned()));
     }
 
+    start_with_files(log, &files)
+}
+
+fn start_with_files(log: &AnalysisLog, files: &[(String, String)]) -> Client {
     let files: Vec<(&str, &str)> = files
         .iter()
         .map(|(path, text)| (path.as_str(), text.as_str()))
@@ -48,18 +52,26 @@ fn start_with_programs(log: &AnalysisLog, count: usize) -> Client {
 }
 
 fn create_open() -> Message {
+    create_open_of("shared.src", SHARED)
+}
+
+fn create_open_of(path: &str, text: &str) -> Message {
     Message::Notification(greybel_lsp::Notification {
         method: lsp::DidOpenTextDocumentNotification::METHOD
             .as_str()
             .to_owned(),
         params: json!({ "textDocument": {
-            "uri": create_uri("shared.src"), "languageId": "greyscript", "version": 1, "text": SHARED
+            "uri": create_uri(path), "languageId": "greyscript", "version": 1, "text": text
         } }),
     })
 }
 
 fn create_hover(client: &mut Client) -> Message {
-    let params = Client::create_position_params("shared.src", 0, 1);
+    create_hover_in(client, "shared.src")
+}
+
+fn create_hover_in(client: &mut Client, path: &str) -> Message {
+    let params = Client::create_position_params(path, 0, 1);
 
     client
         .create_request(lsp::HoverRequest::METHOD.as_str(), params)
@@ -257,4 +269,45 @@ fn should_publish_each_version_to_a_client_that_reads_versions() {
     client.server.push(create_hover(&mut Client::new(&[])));
 
     assert_eq!(process_all(&mut client), []);
+}
+
+#[test]
+fn should_analyze_imported_modules_once_after_the_first_step_of_diagnostics() {
+    const TOOL: &str = "Tool = {}
+Tool.run = function()
+  return config
+end function
+module.exports = Tool
+";
+
+    let log = AnalysisLog::default();
+    let mut files: Vec<(String, String)> = (0..20)
+        .map(|index| {
+            let definition = if index == 19 { "config = 1\n" } else { "" };
+
+            (
+                format!("program{index:02}.src"),
+                format!("#import Tool from \"./tool.src\"\n{definition}print Tool.run\n"),
+            )
+        })
+        .collect();
+
+    files.push(("tool.src".to_owned(), TOOL.to_owned()));
+
+    let mut client = start_with_files(&log, &files);
+
+    client.server.push(create_open_of("tool.src", TOOL));
+
+    let all = process_all(&mut client);
+    let (_, messages) = all.last().expect("a publication");
+
+    assert!(messages[0].contains("program18.src"), "{messages:?}");
+    assert!(!messages[0].contains("program19.src"), "{messages:?}");
+    assert_eq!(log.count(), 16);
+
+    let hover = create_hover_in(&mut client, "program03.src");
+
+    client.server.push(hover);
+    assert!(has_response(&process_until(&mut client, has_response)));
+    assert_eq!(log.count(), 16);
 }

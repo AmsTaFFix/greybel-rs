@@ -298,13 +298,11 @@ impl Server {
         &mut self,
         params: lsp::CallHierarchyPrepareParams,
     ) -> Result<Option<Vec<lsp::CallHierarchyItem>>> {
-        let Some((document, position)) = AnalyzedDocument::resolve_with_type_position(
-            self,
-            &params.text_document_position_params,
-        )?
-        else {
+        let params = params.text_document_position_params;
+        let Some(document) = AnalyzedDocument::resolve(self, &params.text_document.uri)? else {
             return Ok(None);
         };
+        let position = Position::from_lsp(params.position);
         let items: Vec<lsp::CallHierarchyItem> = document
             .analyzer
             .prepare_call_hierarchy(&document.uri, position)
@@ -360,7 +358,7 @@ impl Server {
             return Ok(Some(Vec::new()));
         }
 
-        let Some(document) = AnalyzedDocument::resolve_with_type_analysis(self, &item.uri)? else {
+        let Some(document) = AnalyzedDocument::resolve(self, &item.uri)? else {
             return Ok(None);
         };
         let position = Position::from_lsp(item.selection_range.start);

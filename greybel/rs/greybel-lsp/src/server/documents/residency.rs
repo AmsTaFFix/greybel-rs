@@ -1,6 +1,6 @@
 use gen_lsp_types::{self as lsp, Request as _};
 use greybel_documents::Uri;
-use greybel_type_analyzer::{Analyzer, Database, FileIndex, FileRenames};
+use greybel_type_analyzer::{Analyzer, Database, FileIndex, FileRenames, SharedModules};
 use rustc_hash::FxHashSet;
 
 use crate::client_requests::PossibleReferences;
@@ -35,6 +35,15 @@ impl Server {
             .chain(self.recent_roots.uris())
             .cloned()
             .collect();
+
+        if roots.is_empty() {
+            SharedModules::clear(&mut self.workspace);
+        }
+
+        let shared_modules = SharedModules::files(self.workspace.db())
+            .iter()
+            .map(|module| module.uri(self.workspace.db()).clone());
+        let roots: Vec<Uri> = roots.into_iter().chain(shared_modules).collect();
         let closure = self.analyzer().import_closure(&roots);
         let db = self.workspace.db();
         let obsolete_files: Vec<_> = self
