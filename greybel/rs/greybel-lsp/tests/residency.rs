@@ -1,10 +1,10 @@
 use greybel_documents::Uri;
-use greybel_lsp::Server;
 use greybel_lsp::types::{self as lsp, Notification as _, Request as _};
+use greybel_lsp::{Message, Server};
 use greybel_test_support::editor::lsp::create_did_open_params;
 use serde_json::{Value, json};
 
-use crate::support::{AnalysisLog, Client, SLOT_FILES, create_uri};
+use crate::support::{AnalysisLog, Client, SLOT_FILES, create_cancellation, create_uri};
 
 const FILES: [(&str, &str); 7] = [
     (
@@ -493,5 +493,128 @@ fn should_drop_the_diagnostics_of_a_deleted_closed_program() {
     assert_eq!(
         diagnostic_messages(&client, "shared.src"),
         Vec::<String>::new()
+    );
+}
+
+const TYPO: &str = "print confg\nread = function\n  unused = 1\nend function\n";
+
+fn create_client_with_many_programs(log: &AnalysisLog, settings: Value) -> Client {
+    let programs: Vec<(String, String)> = (0..20)
+        .map(|index| {
+            (
+                format!("program{index:02}.src"),
+                format!("config = {index}\n#include \"shared.src\"\n"),
+            )
+        })
+        .collect();
+    let files: Vec<(&str, &str)> = programs
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .chain([("shared.src", TYPO)])
+        .collect();
+    let mut client = Client::with_settings(&files, settings);
+
+    client.server = Server::with_database(log.create_database());
+    client.initialize();
+
+    client
+}
+
+fn create_code_action_request(client: &mut Client) -> (greybel_lsp::RequestId, Message) {
+    client.create_request(
+        lsp::CodeActionRequest::METHOD.as_str(),
+        json!({
+            "textDocument": { "uri": create_uri("shared.src") },
+            "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 9, "character": 0 } },
+            "context": { "diagnostics": [] }
+        }),
+    )
+}
+
+fn code_action_titles(client: &mut Client) -> Vec<String> {
+    let (id, request) = create_code_action_request(client);
+
+    client.send_batch(vec![request]);
+
+    client
+        .take_response(&id)
+        .expect("actions")
+        .as_array()
+        .expect("an array")
+        .iter()
+        .filter_map(|action| action["title"].as_str().map(str::to_owned))
+        .collect()
+}
+
+const TYPO_FIXES: [&str; 7] = [
+    "Change to \"config\"",
+    "Remove the assignment to \"unused\"",
+    "Rename to \"_unused\"",
+    "Ignore \"unresolved-reference\" on this line",
+    "Ignore \"unresolved-reference\" in this file",
+    "Ignore \"unused-local\" on this line",
+    "Ignore \"unused-local\" in this file",
+];
+
+#[test]
+fn should_offer_fixes_from_a_few_programs_of_an_unopened_file() {
+    let log = AnalysisLog::default();
+    let mut client = create_client_with_many_programs(&log, json!({}));
+    let count_before = log.count();
+
+    assert_eq!(code_action_titles(&mut client), TYPO_FIXES);
+    assert_eq!(
+        log.count() - count_before,
+        9,
+        "the file and 8 of its 20 programs"
+    );
+}
+
+#[test]
+fn should_offer_fixes_for_the_published_diagnostics_without_their_analyses() {
+    let log = AnalysisLog::default();
+    let mut client = create_client_with_many_programs(&log, json!({}));
+
+    client.open("shared.src", TYPO);
+
+    let count_before = log.count();
+
+    assert_eq!(code_action_titles(&mut client), TYPO_FIXES);
+    assert!(
+        log.count() - count_before <= 9,
+        "{} analyses after the diagnostics",
+        log.count() - count_before
+    );
+}
+
+#[test]
+fn should_offer_no_fix_for_a_diagnostic_the_settings_turn_off() {
+    let log = AnalysisLog::default();
+    let mut client = create_client_with_many_programs(
+        &log,
+        json!({ "source": { "diagnostics": { "unresolved-reference": "off", "unused-local": "off" } } }),
+    );
+    let titles = code_action_titles(&mut client);
+
+    assert_eq!(titles, Vec::<String>::new());
+}
+
+#[test]
+fn should_stop_a_code_action_request_that_the_client_cancels() {
+    let log = AnalysisLog::default();
+    let mut client = create_client_with_many_programs(&log, json!({}));
+    let (id, request) = create_code_action_request(&mut client);
+    let cancellation = create_cancellation(&id);
+    let count_before = log.count();
+
+    log.interrupt(client.server.input_monitor(), cancellation.clone());
+    client.send_batch(vec![request]);
+    client.send_batch(vec![cancellation]);
+
+    assert!(client.take_response(&id).is_err());
+    assert_eq!(
+        log.count() - count_before,
+        1,
+        "the request stops after the analysis of the file alone"
     );
 }

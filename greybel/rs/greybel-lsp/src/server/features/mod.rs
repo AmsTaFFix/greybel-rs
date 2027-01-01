@@ -46,24 +46,7 @@ impl<'a> AnalyzedDocument<'a> {
         }))
     }
 
-    /// Checks for cancellation between program analyses.
-    fn resolve_with_analysis(server: &'a Server, uri: &lsp::Uri) -> Result<Option<Self>> {
-        let Some(document) = Self::resolve(server, uri)? else {
-            return Ok(None);
-        };
-
-        for entry in document.analyzer.entry_uris(&document.uri) {
-            server.check_cancellation()?;
-
-            let _ = document.analyzer.analysis(&entry);
-        }
-
-        server.check_cancellation()?;
-
-        Ok(Some(document))
-    }
-
-    /// Like `resolve_with_analysis`, but analyzes only the programs that a search for the name at the position reads.
+    /// Analyzes the programs that a search for the name at the position reads.
     fn resolve_with_search(
         server: &'a Server,
         params: &lsp::TextDocumentPositionParams,
@@ -77,18 +60,12 @@ impl<'a> AnalyzedDocument<'a> {
             .analyzer
             .search_program_uris(&document.uri, position);
 
-        for programs in programs.chunks(Analyzer::program_parallelism()) {
-            server.check_cancellation()?;
-
-            document.analyzer.analyze_programs(programs);
-        }
-
-        server.check_cancellation()?;
+        server.analyze_programs(&programs)?;
 
         Ok(Some((document, position)))
     }
 
-    /// Like `resolve_with_analysis`, but analyzes only `type_program_uris`: the programs that `hover`,
+    /// Analyzes `type_program_uris`, with checks for cancellation between them: the programs that `hover`,
     /// `completion`, `completionItem/resolve`, `signatureHelp` and `outgoing_calls` read for types.
     fn resolve_with_type_analysis(server: &'a Server, uri: &lsp::Uri) -> Result<Option<Self>> {
         let Some(document) = Self::resolve(server, uri)? else {
@@ -118,6 +95,16 @@ impl<'a> AnalyzedDocument<'a> {
 }
 
 impl Server {
+    /// Checks for cancellation between the groups of programs analyzed at the same time.
+    pub(in crate::server) fn analyze_programs(&self, programs: &[Uri]) -> Result<()> {
+        for programs in programs.chunks(Analyzer::program_parallelism()) {
+            self.check_cancellation()?;
+            self.analyzer().analyze_programs(programs);
+        }
+
+        self.check_cancellation()
+    }
+
     fn parse_uri(uri: &lsp::Uri) -> Result<Uri> {
         Uri::try_from_lsp(uri)
             .ok_or_else(|| ResponseError::create_invalid_params(format!("Invalid URI: {}", uri.0)))

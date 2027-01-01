@@ -26,6 +26,9 @@ impl<'w> Analyzer<'w> {
     /// Each program under analysis takes some tens of megabytes on top of its result.
     const MAX_PARALLELISM: usize = 16;
 
+    /// Few enough to analyze at the same time on most machines.
+    const MAX_FIX_PROGRAMS: usize = 8;
+
     /// That of a main thread on Linux and macOS: deep code recurses deeply.
     const STACK_SIZE: usize = 8 * 1024 * 1024;
 
@@ -223,35 +226,35 @@ impl<'w> Analyzer<'w> {
         Some((file, ast, offset))
     }
 
-    pub(crate) fn ide_contexts(
-        self,
-        uri: &Uri,
-        position: Position,
-    ) -> Vec<(SourceFile, Context<'w>)> {
-        let Some((file, ast, offset)) = self.locate(uri, position) else {
-            return Vec::new();
-        };
-
-        self.entry_analyses(file)
-            .into_iter()
-            .map(|(entry, analysis, document)| {
-                (entry, Context::new(ast, analysis, document, offset))
-            })
-            .collect()
-    }
-
-    /// Like `ide_contexts`, but reads only `type_roots`: `hover`, `completions` and `signature_help` need types at
-    /// one place, not every program the file runs in.
+    /// The contexts at `position` in the programs of `type_roots`.
     pub(crate) fn ide_type_contexts(
         self,
         uri: &Uri,
         position: Position,
     ) -> Vec<(SourceFile, Context<'w>)> {
+        self.root_contexts(uri, position, Self::type_roots)
+    }
+
+    /// The contexts at `position` in the programs of `fix_roots`.
+    pub(crate) fn ide_fix_contexts(
+        self,
+        uri: &Uri,
+        position: Position,
+    ) -> Vec<(SourceFile, Context<'w>)> {
+        self.root_contexts(uri, position, Self::fix_roots)
+    }
+
+    fn root_contexts(
+        self,
+        uri: &Uri,
+        position: Position,
+        roots: impl FnOnce(Self, SourceFile) -> Vec<SourceFile>,
+    ) -> Vec<(SourceFile, Context<'w>)> {
         let Some((file, ast, offset)) = self.locate(uri, position) else {
             return Vec::new();
         };
 
-        self.type_analyses(file)
+        self.root_analyses(file, roots(self, file), Vec::new())
             .into_iter()
             .map(|(entry, analysis, document)| {
                 (entry, Context::new(ast, analysis, document, offset))

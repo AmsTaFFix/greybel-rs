@@ -3,6 +3,7 @@ use greybel_documents::Uri;
 use greybel_library::Library;
 use greybel_type_analyzer::{Analyzer, Diagnostic, RootKind};
 
+use crate::error::Result;
 use crate::server::Server;
 use crate::to_lsp::{DiagnosticOmission, ToLsp};
 
@@ -74,6 +75,55 @@ impl Server {
         programs
     }
 
+    /// The diagnostics of `uri` that the client was shown, if its programs are as they were then. Otherwise those that
+    /// the programs of `Analyzer::fix_program_uris` report: each is one that an analysis of every program reports too.
+    pub(in crate::server) fn diagnostics_to_fix(&mut self, uri: &Uri) -> Result<Vec<Diagnostic>> {
+        let (mut programs, mut modules) = self.split_module_roots(uri, self.program_uris(uri));
+
+        if !self.has_current_diagnostics(&programs, &modules) {
+            let roots = self.analyzer().fix_program_uris(uri);
+
+            (programs, modules) = self.split_module_roots(uri, roots);
+
+            self.analyze_programs(&programs)?;
+
+            for (root, kind) in Self::root_kinds(&programs, &modules) {
+                self.check_cancellation()?;
+                self.diagnostic_cache.update(
+                    Analyzer::with_sidx(&self.workspace, &self.sidx),
+                    root,
+                    kind,
+                );
+            }
+        }
+
+        Ok(self.settings_for(uri).diagnostic_options().apply(
+            self.analyzer().all_root_diagnostics_from_cache(
+                &self.diagnostic_cache,
+                uri,
+                &programs,
+                &modules,
+            ),
+        ))
+    }
+
+    fn has_current_diagnostics(&self, programs: &[Uri], modules: &[Uri]) -> bool {
+        Self::root_kinds(programs, modules).all(|(root, kind)| {
+            self.diagnostic_cache
+                .is_current(self.analyzer(), root, kind)
+        })
+    }
+
+    fn root_kinds<'a>(
+        programs: &'a [Uri],
+        modules: &'a [Uri],
+    ) -> impl Iterator<Item = (&'a Uri, RootKind)> {
+        let programs = programs.iter().map(|root| (root, RootKind::Program));
+        let modules = modules.iter().map(|root| (root, RootKind::Module));
+
+        programs.chain(modules)
+    }
+
     fn split_module_roots(&self, uri: &Uri, programs: Vec<Uri>) -> (Vec<Uri>, Vec<Uri>) {
         let entries = self
             .projects
@@ -85,10 +135,7 @@ impl Server {
 
     /// Returns `false` if queued input interrupts the analysis.
     fn analyze_roots(&mut self, programs: &[Uri], modules: &[Uri]) -> bool {
-        let programs = programs.iter().map(|root| (root, RootKind::Program));
-        let modules = modules.iter().map(|root| (root, RootKind::Module));
-
-        for (root, kind) in programs.chain(modules) {
+        for (root, kind) in Self::root_kinds(programs, modules) {
             let analyzer = Analyzer::with_sidx(&self.workspace, &self.sidx);
 
             if self.diagnostic_cache.is_current(analyzer, root, kind) {

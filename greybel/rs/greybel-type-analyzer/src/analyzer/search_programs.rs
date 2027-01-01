@@ -37,6 +37,29 @@ impl<'w> Analyzer<'w> {
             .collect()
     }
 
+    /// The programs that `code_actions_for` analyzes.
+    #[must_use]
+    pub fn fix_program_uris(&self, uri: &Uri) -> Vec<Uri> {
+        let Some(file) = self.workspace.file(uri) else {
+            return Vec::new();
+        };
+
+        self.fix_roots(file)
+            .into_iter()
+            .map(|root| root.uri(self.workspace.db()).clone())
+            .collect()
+    }
+
+    /// The first of `type_roots`. A file with an unresolved variable, which is what most fixes are for, would
+    /// otherwise need all its programs; the ones left out could only add names to the suggestions.
+    pub(crate) fn fix_roots(self, file: SourceFile) -> Vec<SourceFile> {
+        let mut roots = self.type_roots(file);
+
+        roots.truncate(Self::MAX_FIX_PROGRAMS);
+
+        roots
+    }
+
     /// One program running `file`, and the others as well when `file` leaves a variable unresolved: each of them can
     /// define it with another type. A parameter without a declared type alone doesn't add the others, so it has the type
     /// that the calls of one program give it.

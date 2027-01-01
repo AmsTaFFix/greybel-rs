@@ -17,3 +17,6 @@ rs/greybel-lsp: minor
   start of the file.
 - `incomingCalls` also finds the callers in files that nobody has opened.
 - Definitions, references and renames of a function's variable analyze its own file only.
+- Code actions fix the diagnostics that the client was shown. For a file without them, they analyze up to eight of its
+  programs at the same time instead of all of them one after the other. Diagnostics that the settings turn off no longer
+  get a fix.
