@@ -525,6 +525,24 @@ fn should_search_a_name_only_in_programs_with_a_file_of_their_own_that_contains_
 }
 
 #[test]
+fn should_search_a_member_by_its_own_name_instead_of_the_name_of_its_map() {
+    let (mut workspace, executions) = Executions::create_workspace();
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "#include \"shared/log.src\"\nprint Box.value\n"),
+        (TOOL, "#include \"shared/log.src\"\nprint Box.size\n"),
+        (LOG, "Box = {\"size\": 1}\nBox.value = 1\n"),
+    ]);
+
+    load_entries(&mut workspace, &provider);
+
+    let locations = Analyzer::new(&workspace).references(&uri(LOG), Position::new(2, 5));
+    let execution_log = executions.take(&workspace);
+
+    assert_eq!(locations.len(), 2);
+    assert_eq!(execution_log.files("analysis"), sort_files(vec![MAIN, LOG]));
+}
+
+#[test]
 fn should_follow_an_import_alias_into_programs_that_only_contain_the_alias() {
     let provider = MemoryProvider::from_iter([
         (MAIN, "#import {depth} from \"lib/util.src\"\nprint depth\n"),

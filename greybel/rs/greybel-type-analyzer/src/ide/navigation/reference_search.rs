@@ -100,6 +100,9 @@ impl<'w> ReferenceSearch<'w> {
         let ast = file.parse(self.analyzer.workspace().db()).ast()?;
         let offset = match start {
             Start::Offset(offset) => offset,
+            Start::Definition {
+                name: Some(name), ..
+            } => return Some(name),
             Start::Definition { node, .. } if ast.span(node).is_empty() => return None,
             Start::Definition { node, .. } => MemberAccess::name_span(ast, node).start,
         };
