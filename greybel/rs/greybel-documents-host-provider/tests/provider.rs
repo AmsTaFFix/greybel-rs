@@ -72,6 +72,23 @@ fn should_read_the_found_import_once() {
 }
 
 #[test]
+fn should_read_a_file_imported_by_several_files_once() {
+    let host = connect(FILES);
+    let resolve = |source: &str, target: &str| {
+        host.drive(host.provider.resolve_relative(&parse_uri(source), target))
+            .expect("resolves")
+    };
+
+    let lib = resolve("file:///work/main.src", "lib.src");
+
+    host.drive(host.provider.read(&lib)).expect("reads");
+
+    assert_eq!(resolve("file:///work/other.src", "lib.src"), lib);
+    assert_eq!(resolve("file:///work/a/b.src", "../lib.src"), lib);
+    assert_eq!(host.files.reads(), ["file:///work/lib.src"]);
+}
+
+#[test]
 fn should_start_absolute_imports_at_the_workspace_folder() {
     let host = connect(FILES);
 
