@@ -195,6 +195,53 @@ impl<'w> Analyzer<'w> {
         maps
     }
 
+    /// The file and name `map` is declared under, to search the programs that can reach a level of its hierarchy.
+    pub(crate) fn declaring_name(
+        analysis: &'w Analysis,
+        map: MapId,
+    ) -> Option<(SourceFile, String)> {
+        let model = analysis.model();
+        let (document, name) = if let Some(custom) = model.custom_type_of(map) {
+            (custom.document, custom.name.clone())
+        } else {
+            let id = model.class_declaration(map)?;
+            let declaration = model.type_scope().get(id);
+
+            (declaration.document, declaration.name.clone())
+        };
+        let file = *analysis.documents().get(document as usize)?;
+
+        Some((file, name))
+    }
+
+    /// The maps `name` names, in every program a search for it, starting from `file`, reads.
+    pub(crate) fn named_hierarchy_maps(
+        self,
+        file: SourceFile,
+        name: &str,
+    ) -> Vec<(&'w Analysis, DocumentIndex, MapId)> {
+        self.analyses_of(file, Some(name))
+            .into_iter()
+            .flat_map(|(analysis, document)| {
+                let scope = analysis.model().type_scope();
+                let maps = scope.find(document, name).map_or_else(Vec::new, |id| {
+                    let declaration = scope.get(id);
+
+                    match declaration.kind {
+                        TypeNameKind::Custom => declaration.map.into_iter().collect(),
+                        TypeNameKind::Class => declaration
+                            .ty
+                            .map(|ty| analysis.types().object_maps(ty).collect())
+                            .unwrap_or_default(),
+                        TypeNameKind::Alias | TypeNameKind::Enum => Vec::new(),
+                    }
+                });
+
+                maps.into_iter().map(move |map| (analysis, document, map))
+            })
+            .collect()
+    }
+
     /// The span of `name`'s first occurrence inside `container`, or `container` if it isn't there.
     pub(crate) fn narrow_to_name(ast: &Ast, container: Span, name: &str) -> Span {
         let Some(slice) = ast

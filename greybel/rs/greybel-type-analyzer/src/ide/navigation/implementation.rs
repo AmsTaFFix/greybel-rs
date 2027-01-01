@@ -1,66 +1,98 @@
 use greybel_core::{Ast, ColumnSettings, Position, Span};
-use greybel_documents::Uri;
-use rustc_hash::FxHashSet;
+use greybel_documents::{SourceFile, Uri};
 
 use super::Location;
 use crate::analysis::Analysis;
 use crate::analyzer::Analyzer;
-use crate::ide::Context;
+use crate::ide::{Context, SourceText};
 use crate::model::{DocumentIndex, MapId, SlotId};
 
 impl<'w> Analyzer<'w> {
-    /// What extends a class or declared type, also indirectly; of a method, the overrides in its descendants.
+    /// What extends a class or declared type, also indirectly; of a method, the overrides in its descendants. The
+    /// same programs a search for the name at `position` reads: a class's or type's own search, then one for each
+    /// descendant found, until none is new.
     #[must_use]
     pub fn implementations(&self, uri: &Uri, position: Position) -> Vec<Location> {
         let Some((file, ast, offset)) = self.locate(uri, position) else {
             return Vec::new();
         };
-        let mut locations = Vec::new();
+        let Some(name) = SourceText::new(ast.source()).name_at(offset as usize) else {
+            return Vec::new();
+        };
+        let member_locations = self.member_implementations(file, ast, offset, name);
 
-        for (_, analysis, document) in self.entry_analyses(file) {
-            locations.extend(self.implementations_in(analysis, document, ast, offset));
+        if !member_locations.is_empty() {
+            return Self::sort_locations(member_locations);
         }
 
-        Self::sort_locations(locations)
+        let Some(analysis) = self.file_analysis(file) else {
+            return Vec::new();
+        };
+        let Some(document) = analysis.document(file) else {
+            return Vec::new();
+        };
+
+        Self::sort_locations(self.hierarchy_implementations(analysis, document, ast, offset))
     }
 
-    fn implementations_in(
-        self,
-        analysis: &Analysis,
-        document: DocumentIndex,
-        ast: &Ast,
-        offset: u32,
-    ) -> Vec<Location> {
-        if let Some((node, slots)) =
-            Context::new(ast, analysis, document, offset).referenced_slots()
-        {
+    fn member_implementations(self, file: SourceFile, ast: &Ast, offset: u32, name: &str) -> Vec<Location> {
+        let mut locations = Vec::new();
+
+        for (analysis, document) in self.analyses_of(file, Some(name)) {
+            let Some((node, slots)) =
+                Context::new(ast, analysis, document, offset).referenced_slots()
+            else {
+                continue;
+            };
             let slots = Self::dispatch_slots(analysis, document, ast, node, slots);
             let overrides = analysis
                 .model()
                 .override_descendant_slots(analysis.types(), &slots);
 
             if !overrides.is_empty() {
-                return self.member_locations(analysis, &overrides);
+                locations.extend(self.member_locations(analysis, &overrides));
             }
         }
 
+        locations
+    }
+
+    /// The classes and declared types `hierarchy_maps_at` finds at this position, then every map that extends one
+    /// of them, directly or through another map the same way: each round searches the programs that can name the
+    /// maps the round before it found, so an indirect descendant is reached without analyzing every program.
+    fn hierarchy_implementations(
+        self,
+        analysis: &Analysis,
+        document: DocumentIndex,
+        ast: &Ast,
+        offset: u32,
+    ) -> Vec<Location> {
         let maps = Self::hierarchy_maps_at(analysis, document, ast, offset);
-
-        if maps.is_empty() {
-            return Vec::new();
-        }
-
-        let model = analysis.model();
-        let types = analysis.types();
-        let mut seen = FxHashSet::default();
+        let mut frontier: Vec<(SourceFile, String)> = maps
+            .iter()
+            .filter_map(|&map| Analyzer::declaring_name(analysis, map))
+            .collect();
+        let mut visited: Vec<(SourceFile, String)> = Vec::new();
         let mut locations = Vec::new();
 
-        for map in maps {
-            for descendant in model.descendant_maps(types, map) {
-                if seen.insert(descendant)
-                    && let Some(location) = self.map_location(analysis, descendant)
-                {
-                    locations.push(location);
+        while let Some(current) = frontier.pop() {
+            if visited.contains(&current) {
+                continue;
+            }
+
+            let (declaring_file, name) = current.clone();
+
+            visited.push(current);
+
+            for (analysis, _, map) in self.named_hierarchy_maps(declaring_file, &name) {
+                for descendant in analysis.model().direct_sub_maps(analysis.types(), map) {
+                    if let Some(location) = self.map_location(analysis, descendant) {
+                        locations.push(location);
+                    }
+
+                    if let Some(next) = Analyzer::declaring_name(analysis, descendant) {
+                        frontier.push(next);
+                    }
                 }
             }
         }

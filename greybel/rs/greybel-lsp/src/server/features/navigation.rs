@@ -73,7 +73,7 @@ impl Server {
         params: lsp::ImplementationParams,
     ) -> Result<Option<lsp::ImplementationResponse>> {
         let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_search(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
