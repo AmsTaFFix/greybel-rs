@@ -4,6 +4,7 @@ use greybel_documents::{SourceFile, Uri};
 use super::Location;
 use crate::analysis::Analysis;
 use crate::analyzer::Analyzer;
+use crate::annotation::type_name_at;
 use crate::ide::{Context, SourceText};
 use crate::model::{DocumentIndex, MapId, SlotId};
 
@@ -16,13 +17,18 @@ impl<'w> Analyzer<'w> {
         let Some((file, ast, offset)) = self.locate(uri, position) else {
             return Vec::new();
         };
-        let Some(name) = SourceText::new(ast.source()).name_at(offset as usize) else {
-            return Vec::new();
-        };
-        let member_locations = self.member_implementations(file, ast, offset, name);
 
-        if !member_locations.is_empty() {
-            return Self::sort_locations(member_locations);
+        // A type name (`@type`/`@vtype`, `extends`, or a `type` statement) is never itself a class member, so a
+        // slot-override search over it is both pointless and, for a type with no concrete backing declaration,
+        // unbounded: `referenced_slots` then has no real site to anchor to and widens to the whole file.
+        if type_name_at(ast, offset).is_none()
+            && let Some(name) = SourceText::new(ast.source()).name_at(offset as usize)
+        {
+            let member_locations = self.member_implementations(file, ast, offset, name);
+
+            if !member_locations.is_empty() {
+                return Self::sort_locations(member_locations);
+            }
         }
 
         let Some(analysis) = self.file_analysis(file) else {
