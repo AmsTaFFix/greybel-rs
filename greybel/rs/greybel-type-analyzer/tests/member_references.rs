@@ -562,3 +562,165 @@ if Log.hasIndex(\"read\") then print(1)",
     assert_eq!(renamed, project.references());
     assert_eq!(possible, project.possible_references());
 }
+
+#[test]
+fn should_find_references_through_commented_import_and_template_string() {
+    let provider = greybel_documents_memory_provider::MemoryProvider::from_iter([
+        ("/lib.src", "export level = 1\n"),
+        (
+            "/comment_import.src",
+            "//import {level as depth} from \"lib.src\"\nprint depth\n",
+        ),
+        (
+            "/template_use.src",
+            "#import {level} from \"lib.src\"\nprint $\"http://example.com/{level}\"\n",
+        ),
+    ]);
+    let workspace = crate::support::workspace::load(
+        Dialect::Greybel,
+        &provider,
+        &["/lib.src", "/comment_import.src", "/template_use.src"],
+    );
+    let files: Vec<String> = greybel_type_analyzer::Analyzer::new(&workspace)
+        .references(
+            &crate::support::uri("/lib.src"),
+            greybel_core::Position::new(1, 8),
+        )
+        .into_iter()
+        .map(|location| location.uri.path().to_owned())
+        .collect();
+
+    assert!(files.iter().any(|path| path == "/lib.src"), "{files:?}");
+    assert!(
+        files.iter().any(|path| path == "/comment_import.src"),
+        "{files:?}"
+    );
+    assert!(
+        files.iter().any(|path| path == "/template_use.src"),
+        "{files:?}"
+    );
+}
+
+#[test]
+fn should_find_references_for_escaped_quote_string_map_keys_across_files() {
+    let project = MemberProject::load(&[
+        ("/cfg.src", "cfg = {\"a\"\"|b\": 1}\n"),
+        ("/main.src", "#include \"cfg.src\"\nprint cfg[\"a\"\"b\"]\n"),
+    ]);
+
+    assert_eq!(
+        project.references(),
+        member_places([("/cfg.src", 1, 9), ("/main.src", 2, 12)])
+    );
+}
+
+#[test]
+fn should_find_member_references_when_receiver_is_typed_by_an_importer() {
+    let provider = greybel_documents_memory_provider::MemoryProvider::from_iter([
+        (
+            "/base.src",
+            "Base = {}\nBase.run = function()\n  return 1\nend function\n",
+        ),
+        (
+            "/util.src",
+            "#include \"base.src\"\nprocess = function(item)\n  return item.run()\nend function\n",
+        ),
+        ("/app.src", "#include \"util.src\"\nprocess(new Base)\n"),
+    ]);
+    let workspace = crate::support::workspace::load(Dialect::Greybel, &provider, &["/app.src"]);
+    let refs: Vec<(String, u32, u32)> = greybel_type_analyzer::Analyzer::new(&workspace)
+        .references(
+            &crate::support::uri("/util.src"),
+            greybel_core::Position::new(3, 15),
+        )
+        .into_iter()
+        .map(|location| {
+            (
+                location.uri.path().to_owned(),
+                location.range.start.line,
+                location.range.start.character,
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        refs,
+        member_places([("/base.src", 2, 6), ("/util.src", 3, 15)])
+    );
+}
+
+#[test]
+fn should_find_member_definition_on_importer_defined_global_past_other_importers() {
+    let provider = greybel_documents_memory_provider::MemoryProvider::from_iter([
+        (
+            "/service.src",
+            "Service = {}\nService.ping = function()\n  return 1\nend function\n",
+        ),
+        (
+            "/lib.src",
+            "#include \"service.src\"\nuse = function()\n  return app.ping()\nend function\n",
+        ),
+        ("/a_empty.src", "#include \"lib.src\"\nprint 1\n"),
+        (
+            "/z_host.src",
+            "#include \"lib.src\"\napp = new Service\nuse()\n",
+        ),
+    ]);
+    let workspace = crate::support::workspace::load(
+        Dialect::Greybel,
+        &provider,
+        &["/a_empty.src", "/z_host.src"],
+    );
+    let definitions: Vec<(String, u32)> = greybel_type_analyzer::Analyzer::new(&workspace)
+        .definition(
+            &crate::support::uri("/lib.src"),
+            greybel_core::Position::new(3, 14),
+        )
+        .into_iter()
+        .map(|location| (location.uri.path().to_owned(), location.range.start.line))
+        .collect();
+
+    assert_eq!(definitions, [("/service.src".to_owned(), 2)]);
+}
+
+#[test]
+fn should_not_offer_void_or_null_typed_receivers_as_possible_uses() {
+    for tail in [
+        "nop = function()\nend function\nprint nop.read",
+        "// @returns {null}\ngive_null = function()\n  return null\nend function\nprint give_null.read",
+        "row = null\nprint row.read",
+        "// @param {null} row\nf = function(row)\n  return row.read\nend function",
+        "// @vtype Box\n// @property {number} id\n\n// @param {Box|null} row\nf = function(row)\n  if row == null then return row.read\n  return 0\nend function",
+        "stop = function()\n  exit(\"done\")\nend function\nprint stop.read",
+    ] {
+        let source =
+            format!("Log = {{}}\nLog.read = function()\n  return 1\nend function\n\n{tail}\n");
+        let workspace = with_document(Dialect::Greybel, &source);
+        let analyzer = greybel_type_analyzer::Analyzer::new(&workspace);
+        let target = crate::support::uri("/main.src");
+        let position = greybel_core::Position::new(2, 5);
+        let possible = analyzer.possible_references(&target, position);
+        let edit = analyzer
+            .rename(&target, position, "look")
+            .expect("renameable");
+
+        assert!(possible.is_empty(), "{tail}: {possible:?}");
+        assert!(
+            edit.possible_changes.is_empty(),
+            "{tail}: {:?}",
+            edit.possible_changes
+        );
+    }
+}
+
+#[test]
+fn should_not_treat_unrelated_string_arguments_passed_with_a_map_as_possible_uses() {
+    let project = MemberProject::load(&[(
+        "/main.src",
+        "Log = {}\nLog.|read = function()\n  return 1\nend function\nlabel = function(target, text)\n  return text\nend function\nprint label(Log, \"read\")\n",
+    )]);
+    let (_, possible_changes) = project.rename("look");
+
+    assert_eq!(project.possible_references(), member_places([]));
+    assert_eq!(possible_changes, member_places([]));
+}

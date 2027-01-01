@@ -1109,3 +1109,142 @@ fn should_follow_call_hierarchy_items_from_a_member_to_its_callers() {
     );
     assert!(callees.is_empty(), "{callees:?}");
 }
+
+#[test]
+fn should_allow_renaming_a_local_to_a_name_used_as_a_member_or_builtin_elsewhere() {
+    let member_case =
+        "obj = {\"time\": 1}\nprint obj.time\nf = function()\n  x = 1\n  return x\nend function\n";
+    let mut client = Client::start(&[("main.src", member_case)]);
+
+    client.open("main.src", member_case);
+
+    let edit = client
+        .request_value(
+            lsp::RenameRequest::METHOD.as_str(),
+            json!({
+                "textDocument": { "uri": create_uri("main.src") },
+                "position": { "line": 3, "character": 2 },
+                "newName": "time"
+            }),
+        )
+        .expect("renaming a local to a member name should succeed");
+
+    assert_eq!(
+        edit["changes"][create_uri("main.src")]
+            .as_array()
+            .map(Vec::len),
+        Some(2)
+    );
+
+    let other_fn_case = "other = function()\n  return str(1)\nend function\nf = function()\n  x = 1\n  return x\nend function\n";
+    let mut client = Client::start(&[("main.src", other_fn_case)]);
+
+    client.open("main.src", other_fn_case);
+
+    let edit = client
+        .request_value(
+            lsp::RenameRequest::METHOD.as_str(),
+            json!({
+                "textDocument": { "uri": create_uri("main.src") },
+                "position": { "line": 4, "character": 2 },
+                "newName": "str"
+            }),
+        )
+        .expect("renaming a local to a builtin called only in another function should succeed");
+
+    assert_eq!(
+        edit["changes"][create_uri("main.src")]
+            .as_array()
+            .map(Vec::len),
+        Some(2)
+    );
+}
+
+#[test]
+fn should_allow_renaming_a_local_to_an_unused_global_and_global_accessed_via_globals() {
+    let unused_global_case = "count = 1\nf = function()\n  x = 2\n  return x\nend function\n";
+    let mut client = Client::start(&[("main.src", unused_global_case)]);
+
+    client.open("main.src", unused_global_case);
+
+    let edit = client
+        .request_value(
+            lsp::RenameRequest::METHOD.as_str(),
+            json!({
+                "textDocument": { "uri": create_uri("main.src") },
+                "position": { "line": 2, "character": 2 },
+                "newName": "count"
+            }),
+        )
+        .expect("renaming a local to an unused global should succeed");
+
+    assert_eq!(
+        edit["changes"][create_uri("main.src")]
+            .as_array()
+            .map(Vec::len),
+        Some(2)
+    );
+
+    let qualified_global_case =
+        "total = 1\nf = function()\n  other = 2\n  return globals.total + other\nend function\n";
+    let mut client = Client::start(&[("main.src", qualified_global_case)]);
+
+    client.open("main.src", qualified_global_case);
+
+    let edit = client
+        .request_value(
+            lsp::RenameRequest::METHOD.as_str(),
+            json!({
+                "textDocument": { "uri": create_uri("main.src") },
+                "position": { "line": 0, "character": 0 },
+                "newName": "other"
+            }),
+        )
+        .expect("renaming a global accessed via globals.total should not collide with a local");
+
+    assert_eq!(
+        edit["changes"][create_uri("main.src")]
+            .as_array()
+            .map(Vec::len),
+        Some(2)
+    );
+}
+
+#[test]
+fn should_allow_renaming_a_module_exports_member_to_a_builtin_or_local_name() {
+    let lib = "export dummy = 1\nmodule.exports.foo = 2\n";
+    let main = "#import lib from \"lib.src\"\nf = function()\n  bar = str(1)\n  return lib.foo + bar\nend function\n";
+    let mut client = Client::start(&[("lib.src", lib), ("main.src", main)]);
+
+    client.open("main.src", main);
+
+    for new_name in ["str", "bar"] {
+        let edit = client
+            .request_value(
+                lsp::RenameRequest::METHOD.as_str(),
+                json!({
+                    "textDocument": { "uri": create_uri("main.src") },
+                    "position": { "line": 3, "character": 13 },
+                    "newName": new_name
+                }),
+            )
+            .unwrap_or_else(|error| {
+                panic!("renaming lib.foo to {new_name} should succeed: {error:?}")
+            });
+
+        assert_eq!(
+            edit["changes"][create_uri("lib.src")]
+                .as_array()
+                .map(Vec::len),
+            Some(1),
+            "{new_name}: {edit}"
+        );
+        assert_eq!(
+            edit["changes"][create_uri("main.src")]
+                .as_array()
+                .map(Vec::len),
+            Some(1),
+            "{new_name}: {edit}"
+        );
+    }
+}

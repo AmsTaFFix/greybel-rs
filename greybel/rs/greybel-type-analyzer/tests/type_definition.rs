@@ -1,6 +1,10 @@
 use greybel_core::Position;
+use greybel_documents_memory_provider::MemoryProvider;
+use greybel_type_analyzer::{Analyzer, Dialect};
 
 use crate::support::type_definition::type_definitions;
+use crate::support::uri;
+use crate::support::workspace::load;
 
 #[test]
 fn should_go_to_the_type_tag_of_a_custom_type() {
@@ -38,4 +42,26 @@ fn should_go_nowhere_for_api_and_primitive_types() {
 
     assert_eq!(type_definitions(source, Position::new(3, 7)), []);
     assert_eq!(type_definitions(source, Position::new(4, 7)), []);
+}
+
+#[test]
+fn should_find_type_definition_of_a_parameter_typed_by_an_importer() {
+    let provider = MemoryProvider::from_iter([
+        (
+            "/util.src",
+            "// @param {MyClass} item\nprocess = function(item)\n  return item\nend function\n",
+        ),
+        (
+            "/main.src",
+            "// @type MyClass\n// @property {number} x\n\n#include \"util.src\"\n",
+        ),
+    ]);
+    let workspace = load(Dialect::Greybel, &provider, &["/main.src"]);
+    let locations: Vec<(String, u32)> = Analyzer::new(&workspace)
+        .type_definition(&uri("/util.src"), Position::new(3, 10))
+        .into_iter()
+        .map(|location| (location.uri.path().to_owned(), location.range.start.line))
+        .collect();
+
+    assert_eq!(locations, [("/main.src".to_owned(), 1)]);
 }
