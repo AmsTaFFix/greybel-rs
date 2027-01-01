@@ -200,6 +200,46 @@ fn should_find_member_references_across_unopened_modules() {
 }
 
 #[test]
+fn should_find_incoming_callers_in_unopened_importers() {
+    for (access, name) in [(FileAccess::Client, "client"), (FileAccess::Local, "local")] {
+        let mut fixture = Fixture::start(&access, &format!("{name}-incoming-calls"));
+
+        fixture.open("lib/util.src");
+
+        let prepared = fixture.request(
+            lsp::CallHierarchyPrepareRequest::METHOD.as_str(),
+            "lib/util.src",
+            &position(1, 1),
+        );
+        let item = prepared
+            .as_array()
+            .and_then(|items| items.first())
+            .cloned()
+            .unwrap_or_else(|| panic!("a call hierarchy item ({name} files)"));
+
+        let calls = fixture
+            .client
+            .request_value(
+                lsp::CallHierarchyIncomingCallsRequest::METHOD.as_str(),
+                json!({ "item": item }),
+            )
+            .unwrap_or_else(|error| panic!("incoming calls failed: {error:?} ({name} files)"));
+
+        let names: Vec<String> = calls
+            .as_array()
+            .unwrap_or_else(|| panic!("an array ({name} files)"))
+            .iter()
+            .filter_map(|call| call["from"]["name"].as_str().map(str::to_owned))
+            .collect();
+
+        assert!(
+            names.iter().any(|caller| caller.ends_with("app.src")),
+            "{names:?} ({name} files)"
+        );
+    }
+}
+
+#[test]
 fn should_rename_in_unopened_files() {
     assert_same_response(
         "other.src",
