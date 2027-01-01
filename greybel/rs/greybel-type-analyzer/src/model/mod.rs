@@ -23,7 +23,7 @@ use indexmap::IndexMap;
 pub use map::{Key, KeyRef, MapData, MapOrigin};
 use members::MemberLinkTarget;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
-pub use signature::Documentation;
+pub use signature::{Documentation, ParameterText};
 pub(crate) use signature::{FunctionSignature, SignatureParameter, SignatureType};
 pub(crate) use slots::SlotList;
 pub use type_scope::{TypeName, TypeNameKind, TypeReach, TypeScope};
