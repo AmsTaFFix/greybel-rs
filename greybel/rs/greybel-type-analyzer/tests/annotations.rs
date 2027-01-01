@@ -202,6 +202,60 @@ fn should_show_documentation_on_hover() {
 }
 
 #[test]
+fn should_document_parameters_and_results_that_have_a_text() {
+    let workspace = with_document(
+        Dialect::GreyScript,
+        "// @param {string} name - who to greet\n// @param {number} count\n// @param {string} [mark]  ends it,\n// often a dot\n// @returns {string}  the greeting\ngreet = function(name, count, mark)\n  return name\nend function\n// Nothing else.\n// @param {number} a\n// @returns {number}\nplain = function(a)\n  return a\nend function\ngreet\nplain\n",
+    );
+    let documentation = |line| {
+        Analyzer::new(&workspace)
+            .hover(&uri(PATH), Position::new(line, 2))
+            .and_then(|hover| hover.documentation)
+            .expect("documented")
+    };
+    let greet = documentation(15);
+
+    assert_eq!(
+        greet.signature_lines(true),
+        [
+            "- `name`: who to greet",
+            "- `mark`: ends it, often a dot",
+            "- Returns: the greeting"
+        ]
+    );
+    assert_eq!(
+        greet.signature_lines(false),
+        [
+            "name: who to greet",
+            "mark: ends it, often a dot",
+            "Returns: the greeting"
+        ]
+    );
+    assert!(documentation(16).signature_lines(true).is_empty());
+}
+
+#[test]
+fn should_document_the_parameters_of_a_declared_function() {
+    let workspace = with_document(
+        Dialect::GreyScript,
+        "// @vtype Door\n// @function open\n//   Opens it.\n//   @param {string} key  fits the lock\n//   @returns {number}  how wide\n\n// @param {Door} door\nuse = function(door)\n  door.open\nend function\n",
+    );
+    let documentation = Analyzer::new(&workspace)
+        .hover(&uri(PATH), Position::new(9, 9))
+        .and_then(|hover| hover.documentation)
+        .expect("documented");
+
+    assert_eq!(
+        documentation.description.as_deref(),
+        Some("Opens it.\nhow wide")
+    );
+    assert_eq!(
+        documentation.signature_lines(true),
+        ["- `key`: fits the lock"]
+    );
+}
+
+#[test]
 fn should_show_optional_parameters_in_signature_help() {
     let source = "// @param {number} [count] - how many\nf = function(count)\nend function\nf(";
     let workspace = with_document(Dialect::MiniScript, source);

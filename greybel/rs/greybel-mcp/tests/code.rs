@@ -169,6 +169,10 @@ fn should_find_references_describe_and_list_calls_by_symbol_name() {
             description.contains("Wraps a value in brackets."),
             "{description}"
         );
+        assert!(
+            description.contains("\n\n- `value`: what to wrap"),
+            "{description}"
+        );
         assert!(description.contains("Defined at:\n"), "{description}");
         assert!(
             callers.contains("Called by:\n  function greet at "),
