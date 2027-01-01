@@ -126,11 +126,16 @@ impl<D: Driver> AsyncResourceProvider for HostProvider<D> {
 
     async fn read(&self, uri: &Uri) -> io::Result<Option<String>> {
         let cached_content = self.prefetch_cache.borrow_mut().remove(uri);
+        let content = match cached_content {
+            Some(content) => content,
+            None => self.read_file(uri).await?,
+        };
 
-        match cached_content {
-            Some(content) => Ok(content),
-            None => self.read_file(uri).await,
+        if content.is_some() {
+            self.client_uris.borrow_mut().insert(uri.clone());
         }
+
+        Ok(content)
     }
 
     async fn find_files(
