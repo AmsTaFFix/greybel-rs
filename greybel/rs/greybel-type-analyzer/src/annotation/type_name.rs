@@ -87,7 +87,10 @@ fn is_comment_type(ast: &Ast, comment: Span, name: Span) -> bool {
     let (tag, tail) = tag.split_once(char::is_whitespace).unwrap_or((tag, ""));
 
     match Tag::parse(tag) {
-        Some(Tag::Type | Tag::VirtualType | Tag::Extends) => tail.trim().is_empty(),
+        Some(Tag::Type | Tag::VirtualType) => tail.trim().is_empty(),
+        Some(Tag::Extends) => {
+            tail.trim().is_empty() || tail.matches('<').count() > tail.matches('>').count()
+        }
         Some(Tag::Typedef) => tail.trim_end().ends_with('}'),
         _ => false,
     }
