@@ -1085,6 +1085,20 @@ fn should_hover_type_names_in_code_and_comments() {
 }
 
 #[test]
+fn should_hover_a_declared_member_standing_on_its_own_name_in_the_type_comment() {
+    let (source, positions) =
+        parse_markers("// @type Shape\n// @function |area\n//   @returns {number}\nShape = {}");
+    let workspace = with_document(Dialect::Greybel, &source);
+    let analyzer = Analyzer::new(&workspace);
+
+    let hover = analyzer
+        .hover(&uri(PATH), positions[0])
+        .map(|hover| hover.text);
+
+    assert_eq!(hover.as_deref(), Some("area: function(): number"));
+}
+
+#[test]
 fn should_hover_an_api_type_name_with_what_typeof_returns() {
     let (source, positions) =
         parse_markers("f = function(m: metax|ploit, s: sh|ell, n: num|ber)\nend function");
