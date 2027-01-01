@@ -217,7 +217,8 @@ impl Analyzer<'_> {
             })
     }
 
-    /// The variable of the last `module.exports = variable`, unless a later assignment replaces it with another value.
+    /// The variable of the last `module.exports = variable` or `= @variable`, unless a later assignment replaces it with
+    /// another value.
     fn exported_variable(ast: &Ast) -> Option<NodeId> {
         ast.body()
             .iter()
@@ -233,6 +234,10 @@ impl Analyzer<'_> {
                     && ast.name(member.identifier) == Some("exports");
 
                 is_exports.then_some(assignment.init)
+            })
+            .map(|init| match ast.kind(init) {
+                NodeKind::Unary(unary) if unary.operator == UnaryOp::AddressOf => unary.argument,
+                _ => init,
             })
             .filter(|&init| matches!(ast.kind(init), NodeKind::Identifier(_)))
     }
