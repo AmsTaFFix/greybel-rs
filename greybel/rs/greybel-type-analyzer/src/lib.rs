@@ -29,7 +29,7 @@ pub use greybel_documents::{Uri, Workspace};
 pub use ide::{
     BuiltinUse, CallHierarchyCall, CallHierarchyItem, CodeAction, ColorInformation, CompletionItem,
     CompletionItemKind, DocumentSymbol, FileRenames, Fold, FoldKind, GroupMember, Hover, HoverKind,
-    InlayHint, InlayHintKind, InlayHintOptions, Location, MemberLink, NameConflict,
+    InlayHint, InlayHintKind, InlayHintOptions, Location, MemberLink, MoveRefusal, NameConflict,
     ParameterInformation, SignatureHelp, SymbolKind, TextEdit, TypeHierarchyItem, WorkspaceEdit,
     WorkspaceSymbol,
 };
@@ -37,7 +37,8 @@ pub use lookup::Member;
 pub use model::{
     CustomType, DeclaredFunction, DeclaredId, DeclaredParameter, DocumentIndex, Documentation,
     FunctionData, FunctionId, GenericInstance, GenericInstanceId, Key, MapData, MapId, MapOrigin,
-    NameId, Parameter, ScopeId, SemanticModel, Site, SlotId, TypeDefinition, TypeDefinitionBody,
+    NameId, Parameter, ParameterText, ScopeId, SemanticModel, Site, SlotId, TypeDefinition,
+    TypeDefinitionBody,
 };
 pub use program::RootKind;
 pub use sidx::{FileIndex, UnresolvedFileIndex, WorkspaceIndex};

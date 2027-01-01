@@ -1281,3 +1281,33 @@ fn should_type_a_field_of_a_subclass_with_its_own_declaration() {
     assert_eq!(hover.as_deref(), Some("kind: string"));
     assert_eq!(definition, [(positions[0].line, positions[0].character)]);
 }
+
+#[test]
+fn should_find_and_rename_a_method_used_through_its_quoted_name() {
+    let (source, positions) = parse_markers(
+        "Bell = {}
+Bell.|ring = function(n)
+  return n
+end function
+Bell[|\"ring\"](2)
+once = @Bell[|\"ring\"]
+again = Bell[|\"ring\"]",
+    );
+    let workspace = with_document(Dialect::Greybel, &source);
+    let analyzer = Analyzer::new(&workspace);
+    let places = [(2, 6), (5, 7), (6, 15), (7, 15)];
+
+    for position in positions {
+        let mut references = starts(analyzer.references(&uri(PATH), position));
+        let edits = analyzer
+            .rename(&uri(PATH), position, "chime")
+            .expect("a renameable method");
+
+        references.sort_unstable();
+        assert_eq!(references, places);
+        assert_eq!(
+            edited_places(&edits),
+            places.map(|(line, character)| (PATH, line, character))
+        );
+    }
+}

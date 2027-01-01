@@ -28,7 +28,7 @@ impl Analyzer<'_> {
                         kind: HoverKind::Signature,
                         documentation: description.map(|description| Documentation {
                             description: Some(description),
-                            examples: Vec::new(),
+                            ..Documentation::default()
                         }),
                     },
                 ))

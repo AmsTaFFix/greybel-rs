@@ -20,7 +20,7 @@ print greet("ada")
 pub const LIB: &str = r#"App = {}
 App.utils = {}
 // Wraps a value in brackets.
-// @param {string} value
+// @param {string} value - what to wrap
 // @return {string}
 App.utils.format = function(value)
 	return "[" + value + "]"

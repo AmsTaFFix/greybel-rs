@@ -260,19 +260,27 @@ impl<'w> LinkTable<'w> {
     }
 
     fn exported_variable(ast: &Ast) -> Option<NodeId> {
-        ast.body().iter().rev().find_map(|&statement| {
-            let NodeKind::Assignment(assignment) = ast.kind(statement) else {
-                return None;
-            };
-            let NodeKind::Member(member) = ast.kind(assignment.variable) else {
-                return None;
-            };
-            let is_exports = ast.name(member.base) == Some("module")
-                && ast.name(member.identifier) == Some("exports")
-                && matches!(ast.kind(assignment.init), NodeKind::Identifier(_));
+        ast.body()
+            .iter()
+            .rev()
+            .find_map(|&statement| Analyzer::exports_variable(ast, statement))
+    }
+}
 
-            is_exports.then_some(assignment.init)
-        })
+impl Analyzer<'_> {
+    /// The variable in the statement `module.exports = variable`.
+    pub(crate) fn exports_variable(ast: &Ast, statement: NodeId) -> Option<NodeId> {
+        let NodeKind::Assignment(assignment) = ast.kind(statement) else {
+            return None;
+        };
+        let NodeKind::Member(member) = ast.kind(assignment.variable) else {
+            return None;
+        };
+        let is_exports = ast.name(member.base) == Some("module")
+            && ast.name(member.identifier) == Some("exports")
+            && matches!(ast.kind(assignment.init), NodeKind::Identifier(_));
+
+        is_exports.then_some(assignment.init)
     }
 }
 

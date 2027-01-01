@@ -52,7 +52,8 @@ pub struct Server {
     folder_search: FolderSearchQueue,
     fetch_handle: FetchHandle,
     outbound: Outbound,
-    published_diagnostics: FxHashMap<Uri, Vec<lsp::Diagnostic>>,
+    /// With the version of the document that they are of.
+    published_diagnostics: FxHashMap<Uri, (i32, Vec<lsp::Diagnostic>)>,
     inbox: VecDeque<Message>,
     input: InputMonitor,
     current_request: Option<RequestId>,
@@ -225,8 +226,11 @@ impl Server {
             return output;
         }
 
-        self.publish_diagnostics();
-        self.release_memory();
+        self.has_deferred_diagnostics = self.publish_diagnostics();
+
+        if !self.has_deferred_diagnostics && !self.has_queued_input() {
+            self.release_memory();
+        }
 
         self.outbound.take()
     }

@@ -154,6 +154,7 @@ impl<'w> ReferenceSearch<'w> {
 
         self.programs.roots_at(file, ast, offset)
     }
+
     fn visit_root(&mut self, root: SourceFile, file: SourceFile, start: Start<'w>) {
         if let Some(analysis) = self.analyzer.file_analysis(root)
             && let Some(document) = analysis.document(file)

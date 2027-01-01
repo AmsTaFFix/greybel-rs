@@ -3,7 +3,7 @@ use greybel_documents::Uri;
 use greybel_type_analyzer::{Analyzer, Database, FileIndex, FileRenames};
 use rustc_hash::FxHashSet;
 
-use crate::client_requests::PossibleReferences;
+use crate::client_requests::{MemberMove, PossibleReferences};
 use crate::error::ResponseError;
 use crate::message::{Message, Request, Response};
 use crate::server::Server;
@@ -153,6 +153,7 @@ impl Server {
             lsp::ReferencesRequest::METHOD,
             lsp::RenameRequest::METHOD,
             PossibleReferences::METHOD,
+            MemberMove::METHOD,
         ]
         .iter()
         .any(|method| method.as_str() == request.method)
@@ -214,6 +215,7 @@ impl Server {
             // `incoming_calls` reads the programs naming the item, like `references`: its callers can live in a
             // file nobody opened.
             lsp::CallHierarchyIncomingCallsRequest::METHOD,
+            MemberMove::METHOD,
         ]
         .iter()
         .any(|method| method.as_str() == request.method)

@@ -10,7 +10,44 @@ use crate::types::{FunctionRef, TypeId, TypeTable};
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Documentation {
     pub description: Option<String>,
+    /// Only the parameters with a text.
+    pub parameters: Vec<ParameterText>,
+    pub returns: Option<String>,
     pub examples: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParameterText {
+    pub name: String,
+    pub text: String,
+}
+
+impl Documentation {
+    /// A line for each parameter with a text, then one for the text of the result.
+    #[must_use]
+    pub fn signature_lines(&self, markdown: bool) -> Vec<String> {
+        let parameters = self.parameters.iter().map(|ParameterText { name, text }| {
+            if markdown {
+                (format!("`{name}`"), text)
+            } else {
+                (name.clone(), text)
+            }
+        });
+        let returns = self.returns.iter().map(|text| ("Returns".to_owned(), text));
+
+        parameters
+            .chain(returns)
+            .map(|(label, text)| {
+                let text = text.replace('\n', " ");
+
+                if markdown {
+                    format!("- {label}: {text}")
+                } else {
+                    format!("{label}: {text}")
+                }
+            })
+            .collect()
+    }
 }
 
 pub(crate) struct FunctionSignature<'a> {
@@ -218,6 +255,12 @@ impl SemanticModel {
 
                 Some(Documentation {
                     description,
+                    parameters: Self::parameter_texts(
+                        doc.params
+                            .iter()
+                            .map(|param| (&param.name, &param.description)),
+                    ),
+                    returns: doc.returns_description.clone(),
                     examples: doc.examples.clone(),
                 })
             }
@@ -226,6 +269,14 @@ impl SemanticModel {
 
                 Some(Documentation {
                     description: declared_function.description.clone(),
+                    parameters: Self::parameter_texts(
+                        declared_function
+                            .parameters
+                            .iter()
+                            .map(|parameter| (&parameter.name, &parameter.description)),
+                    ),
+                    // The description contains it.
+                    returns: None,
                     examples: declared_function.examples.clone(),
                 })
             }
@@ -241,8 +292,22 @@ impl SemanticModel {
                         .example()
                         .map(<[String]>::to_vec)
                         .unwrap_or_default(),
+                    ..Documentation::default()
                 })
             }
         }
+    }
+
+    fn parameter_texts<'a>(
+        parameters: impl Iterator<Item = (&'a String, &'a Option<String>)>,
+    ) -> Vec<ParameterText> {
+        parameters
+            .filter_map(|(name, text)| {
+                Some(ParameterText {
+                    name: name.clone(),
+                    text: text.clone()?,
+                })
+            })
+            .collect()
     }
 }

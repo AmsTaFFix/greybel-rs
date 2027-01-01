@@ -96,10 +96,10 @@ fn comments(db: &dyn Db, file: SourceFile) -> CommentTable {
 
 #[salsa::tracked(returns(ref), lru = 0)]
 fn analysis(db: &dyn Db, file: SourceFile) -> Option<Analysis> {
-    Program::new(db, file).analyze(db, RootKind::Program)
+    Program::new(db, file).analyze(db, RootKind::Program, &|| false)
 }
 
 #[salsa::tracked(returns(ref), lru = 0)]
 fn module_analysis(db: &dyn Db, file: SourceFile) -> Option<Analysis> {
-    Program::new(db, file).analyze(db, RootKind::Module)
+    Program::new(db, file).analyze(db, RootKind::Module, &|| false)
 }

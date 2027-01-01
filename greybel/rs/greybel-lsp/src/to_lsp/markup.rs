@@ -60,10 +60,13 @@ impl Markup {
 
         lsp::SignatureInformation {
             label: help.label.clone(),
-            documentation: help
-                .documentation
-                .as_ref()
-                .map(|documentation| self.format_documentation(documentation)),
+            documentation: help.documentation.as_ref().map(|documentation| {
+                // Each parameter shows its own text.
+                self.format_documentation(&Documentation {
+                    parameters: Vec::new(),
+                    ..documentation.clone()
+                })
+            }),
             parameters: Some(parameters),
             active_parameter: Some(lsp::ActiveParameter::Int(Self::to_active_parameter(help))),
         }
@@ -104,6 +107,12 @@ impl Markup {
 
         if let Some(description) = &documentation.description {
             sections.push(description.clone());
+        }
+
+        let lines = documentation.signature_lines(self.markdown);
+
+        if !lines.is_empty() {
+            sections.push(lines.join("\n"));
         }
 
         if !documentation.examples.is_empty() {

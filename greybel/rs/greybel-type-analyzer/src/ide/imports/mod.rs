@@ -26,7 +26,7 @@ impl<'w> Analyzer<'w> {
                 kind: HoverKind::Sentence,
                 documentation: Some(Documentation {
                     description: Some(format!("Cannot find the file \"{}\".", import.target)),
-                    examples: Vec::new(),
+                    ..Documentation::default()
                 }),
             });
         };
@@ -49,6 +49,7 @@ impl<'w> Analyzer<'w> {
             documentation: Some(Documentation {
                 description: Some(description),
                 examples: header.examples,
+                ..Documentation::default()
             }),
         })
     }
@@ -148,6 +149,7 @@ impl<'w> Analyzer<'w> {
         is_file_start.then(|| Documentation {
             description: block.doc.description.clone(),
             examples: block.doc.examples.clone(),
+            ..Documentation::default()
         })
     }
 

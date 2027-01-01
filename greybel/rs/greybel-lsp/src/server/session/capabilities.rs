@@ -12,6 +12,7 @@ pub(in crate::server) struct ClientSupport {
     pub change_annotations: bool,
     /// Asks for possible references with `custom/possible-references`.
     pub possible_references: bool,
+    pub diagnostic_versions: bool,
 }
 
 impl ClientSupport {
@@ -51,6 +52,12 @@ impl ClientSupport {
                 .experimental
                 .as_ref()
                 .is_some_and(|experimental| experimental["possibleReferences"] == true),
+            diagnostic_versions: capabilities
+                .text_document
+                .as_ref()
+                .and_then(|text_document| text_document.publish_diagnostics.as_ref())
+                .and_then(|diagnostics| diagnostics.version_support)
+                .unwrap_or(false),
         }
     }
 }

@@ -38,6 +38,7 @@ pub struct Client {
     pub watcher_registration: bool,
     pub change_annotations: bool,
     pub possible_references: bool,
+    pub version_support: bool,
     pub registrations: Vec<(String, Value)>,
     pub file_searches: Vec<String>,
     pub file_search_exclusions: Vec<Option<String>>,
@@ -73,6 +74,7 @@ impl Client {
             watcher_registration: false,
             change_annotations: false,
             possible_references: false,
+            version_support: false,
             registrations: Vec::new(),
             file_searches: Vec::new(),
             file_search_exclusions: Vec::new(),
@@ -150,7 +152,8 @@ impl Client {
                 },
                 "textDocument": {
                     "hover": { "contentFormat": ["markdown", "plaintext"] },
-                    "definition": { "linkSupport": self.definition_links }
+                    "definition": { "linkSupport": self.definition_links },
+                    "publishDiagnostics": { "versionSupport": self.version_support }
                 }
             }),
         );
@@ -288,7 +291,7 @@ impl Client {
         uris
     }
 
-    fn handle(&mut self, message: Message) -> Option<Message> {
+    pub fn handle(&mut self, message: Message) -> Option<Message> {
         match message {
             Message::Response(response) => {
                 self.responses

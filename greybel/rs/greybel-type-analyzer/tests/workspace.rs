@@ -1,8 +1,12 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use greybel_core::Position;
 use greybel_documents::{PathResolution, Uri};
 use greybel_documents_memory_provider::MemoryProvider;
 use greybel_test_support::future::block_on;
-use greybel_type_analyzer::{Analyzer, CompletionItemKind, DiagnosticKind, Dialect, Location};
+use greybel_type_analyzer::{
+    Analyzer, CompletionItemKind, DiagnosticCache, DiagnosticKind, Dialect, Location, RootKind,
+};
 
 use crate::support::features::completion_labels;
 use crate::support::workspace::{
@@ -690,6 +694,51 @@ fn should_stop_analyzing_programs_once_cancelled() {
 }
 
 #[test]
+fn should_keep_no_diagnostics_of_an_interrupted_analysis() {
+    let mut workspace = new_workspace(Dialect::GreyScript);
+    let provider = MemoryProvider::from_iter([(MAIN, "print 1\nprint missing\nprint 3\n")]);
+
+    load_entries(&mut workspace, &provider);
+
+    let analyzer = Analyzer::new(&workspace);
+    let roots = [(uri(MAIN), RootKind::Program)];
+    let mut cache = DiagnosticCache::default();
+    let checks = AtomicUsize::new(0);
+
+    let is_complete = cache.update(analyzer, &roots, 2, false, || {
+        checks.fetch_add(1, Ordering::SeqCst) > 2
+    });
+
+    assert!(!is_complete);
+    assert!(!cache.is_current(analyzer, &uri(MAIN), RootKind::Program));
+    assert!(cache.update(analyzer, &roots, 2, false, || false));
+    assert!(cache.is_current(analyzer, &uri(MAIN), RootKind::Program));
+}
+
+#[test]
+fn should_sort_programs_by_their_number_of_files() {
+    let mut workspace = new_workspace(Dialect::GreyScript);
+    let provider = MemoryProvider::from_iter([
+        (
+            MAIN,
+            "#include \"lib/util.src\"\n#include \"shared/log.src\"\n",
+        ),
+        (UTIL, "#include \"math.src\"\n"),
+        (MATH, "one = 1\n"),
+        (TOOL, "#include \"shared/log.src\"\n"),
+        (LOG, "level = 1\n"),
+    ]);
+
+    load_entries(&mut workspace, &provider);
+
+    let mut roots = [MAIN, TOOL, LOG].map(|path| (uri(path), RootKind::Program));
+
+    Analyzer::new(&workspace).sort_by_size(&mut roots);
+
+    assert_eq!(roots.map(|(root, _)| root), [LOG, TOOL, MAIN].map(uri));
+}
+
+#[test]
 fn should_find_the_files_loaded_with_all_their_imports() {
     let mut workspace = new_workspace(Dialect::GreyScript);
     let provider = MemoryProvider::from_iter([
@@ -1298,7 +1347,10 @@ fn should_search_a_local_variable_only_in_its_file() {
 fn should_find_implementations_only_in_the_programs_naming_a_descendant_found_so_far() {
     let (mut workspace, executions) = Executions::create_workspace();
     let provider = MemoryProvider::from_iter([
-        (MAIN, "#include \"lib/util.src\"\nclass Puppy extends Dog\nend class\n"),
+        (
+            MAIN,
+            "#include \"lib/util.src\"\nclass Puppy extends Dog\nend class\n",
+        ),
         (
             UTIL,
             "#include \"../shared/log.src\"\nclass Dog extends Animal\nend class\n",
@@ -1327,10 +1379,7 @@ fn should_find_implementations_only_in_the_programs_naming_a_descendant_found_so
 fn should_prepare_a_type_hierarchy_by_analyzing_only_the_files_own_program() {
     let (mut workspace, executions) = Executions::create_workspace();
     let provider = MemoryProvider::from_iter([
-        (
-            MAIN,
-            "#include \"lib/util.src\"\nclass Animal\nend class\n",
-        ),
+        (MAIN, "#include \"lib/util.src\"\nclass Animal\nend class\n"),
         (
             TOOL,
             "#include \"lib/util.src\"\nclass Dog extends Animal\nend class\n",

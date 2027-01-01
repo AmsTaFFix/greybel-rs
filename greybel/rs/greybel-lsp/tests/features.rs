@@ -34,6 +34,58 @@ fn should_hover_with_the_documentation_of_an_include() {
     assert!(content.value.contains("Says hello."), "{}", content.value);
 }
 
+const DOCUMENTED: &str = "// Opens a door.
+// @param {string} key  fits the lock
+// @param {number} count
+// @returns {boolean}  it is open
+// @example open(1, 2)
+open = function(key, count)
+  return true
+end function
+open(1, 2)
+open";
+
+const DOOR_TEXTS: &str = "Opens a door.\n\n---\n\n- `key`: fits the lock\n- Returns: it is open\n\n---\n\n#### Examples\n";
+
+#[test]
+fn should_show_the_texts_of_parameters_and_results() {
+    let mut client = Client::start(&[]);
+
+    client.open("main.src", DOCUMENTED);
+
+    let hover: Option<lsp::Hover> =
+        client.request::<lsp::HoverRequest>(Client::create_position_params("main.src", 8, 1));
+    let lsp::Contents::MarkupContent(hover) = hover.expect("a hover").contents else {
+        panic!("markup");
+    };
+    let item = client.completion("main.src", 9, 4, "open");
+    let item = client.request::<lsp::CompletionResolveRequest>(serde_json::to_value(item).unwrap());
+    let Some(lsp::Documentation::MarkupContent(completion)) = item.documentation else {
+        panic!("documentation");
+    };
+
+    assert!(hover.value.contains(DOOR_TEXTS), "{}", hover.value);
+    assert!(
+        completion.value.starts_with(DOOR_TEXTS),
+        "{}",
+        completion.value
+    );
+}
+
+#[test]
+fn should_show_the_text_of_a_parameter_once_in_signature_help() {
+    let mut client = Client::start(&[]);
+
+    client.open("main.src", DOCUMENTED);
+
+    let help = client
+        .request::<lsp::SignatureHelpRequest>(Client::create_position_params("main.src", 8, 5));
+    let text = serde_json::to_string(&help).unwrap();
+
+    assert_eq!(text.matches("fits the lock").count(), 1, "{text}");
+    assert_eq!(text.matches("it is open").count(), 1, "{text}");
+}
+
 #[test]
 fn should_defer_completion_documentation_to_resolve() {
     let mut client = create_project_with_greet_completion();

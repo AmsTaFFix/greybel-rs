@@ -1,5 +1,6 @@
 mod cancellation;
 mod configuration;
+mod diagnostic_steps;
 mod documents;
 mod features;
 mod highlight;
