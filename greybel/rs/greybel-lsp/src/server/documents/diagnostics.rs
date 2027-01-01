@@ -65,7 +65,7 @@ impl Server {
                 queue = self.outdated_roots(&queue);
             }
 
-            match self.analyze_roots(&queue, roots.len()) {
+            match self.analyze_roots(&queue, roots.len(), Analyzer::parallelism()) {
                 AnalysisOutcome::Complete => {}
                 outcome => return outcome == AnalysisOutcome::Postponed,
             }
@@ -82,7 +82,7 @@ impl Server {
                 self.analyzer().sort_by_size(&mut queue);
                 queue.truncate(Self::NEXT_PROGRAM_COUNT);
 
-                match self.analyze_roots(&queue, roots.len()) {
+                match self.analyze_roots(&queue, roots.len(), Analyzer::background_parallelism()) {
                     AnalysisOutcome::Complete => {}
                     outcome => return outcome == AnalysisOutcome::Postponed,
                 }
@@ -169,6 +169,7 @@ impl Server {
             self.diagnostic_cache.update(
                 Analyzer::with_sidx(&self.workspace, &self.sidx),
                 &roots,
+                Analyzer::parallelism(),
                 true,
                 || {
                     request
@@ -236,7 +237,12 @@ impl Server {
     }
 
     /// Analyzes `roots`, which are among the `total_count` programs of a document.
-    fn analyze_roots(&mut self, roots: &[Root], total_count: usize) -> AnalysisOutcome {
+    fn analyze_roots(
+        &mut self,
+        roots: &[Root],
+        total_count: usize,
+        thread_count: usize,
+    ) -> AnalysisOutcome {
         if roots.is_empty() {
             return AnalysisOutcome::Complete;
         }
@@ -253,6 +259,7 @@ impl Server {
         let is_complete = self.diagnostic_cache.update(
             Analyzer::with_sidx(&self.workspace, &self.sidx),
             roots,
+            thread_count,
             total_count <= Database::ANALYSIS_LIMIT,
             || input.has_read_ahead_input(),
         );

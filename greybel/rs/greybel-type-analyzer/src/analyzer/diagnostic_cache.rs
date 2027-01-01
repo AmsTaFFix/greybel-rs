@@ -66,13 +66,14 @@ impl DiagnosticCache {
         })
     }
 
-    /// Analyzes `roots` at the same time and returns whether `is_interrupted` let it finish. The diagnostics of those
-    /// done until then are cached. `keeps_analyses` is for programs that requests will read too; without it an
-    /// interruption also ends the analyses under way.
+    /// Analyzes `roots` on up to `thread_count` threads and returns whether `is_interrupted` let it finish. The
+    /// diagnostics of those done until then are cached. `keeps_analyses` is for programs that requests will read too;
+    /// without it an interruption also ends the analyses under way.
     pub fn update(
         &mut self,
         analyzer: Analyzer<'_>,
         roots: &[(Uri, RootKind)],
+        thread_count: usize,
         keeps_analyses: bool,
         is_interrupted: impl Fn() -> bool + Sync,
     ) -> bool {
@@ -82,32 +83,37 @@ impl DiagnosticCache {
             .filter_map(|(root, kind)| Some((analyzer.workspace.file(root)?, *kind)))
             .collect();
 
-        analyzer.run_parallel(&roots, &is_interrupted, |db, &(file, kind)| {
-            let program_hash = file.program_hash(db);
-            let files = if file.text(db).is_none() {
-                Vec::new()
-            } else if keeps_analyses {
-                let analysis = match kind {
-                    RootKind::Program => file.analysis(db),
-                    RootKind::Module => file.module_analysis(db),
+        analyzer.run_parallel(
+            &roots,
+            thread_count,
+            &is_interrupted,
+            |db, &(file, kind)| {
+                let program_hash = file.program_hash(db);
+                let files = if file.text(db).is_none() {
+                    Vec::new()
+                } else if keeps_analyses {
+                    let analysis = match kind {
+                        RootKind::Program => file.analysis(db),
+                        RootKind::Module => file.module_analysis(db),
+                    };
+
+                    FileDiagnosticEntry::collect(analysis.as_ref())
+                } else {
+                    let analysis = Program::new(db, file).analyze(db, kind, &is_interrupted);
+
+                    if analysis.is_none() && is_interrupted() {
+                        return;
+                    }
+
+                    FileDiagnosticEntry::collect(analysis.as_ref())
                 };
 
-                FileDiagnosticEntry::collect(analysis.as_ref())
-            } else {
-                let analysis = Program::new(db, file).analyze(db, kind, &is_interrupted);
-
-                if analysis.is_none() && is_interrupted() {
-                    return;
-                }
-
-                FileDiagnosticEntry::collect(analysis.as_ref())
-            };
-
-            updates
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(((file, kind), program_hash, files));
-        });
+                updates
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(((file, kind), program_hash, files));
+            },
+        );
 
         let updates = updates.into_inner().unwrap_or_else(PoisonError::into_inner);
         let is_complete = updates.len() == roots.len();

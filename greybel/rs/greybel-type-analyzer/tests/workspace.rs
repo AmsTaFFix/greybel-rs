@@ -705,13 +705,13 @@ fn should_keep_no_diagnostics_of_an_interrupted_analysis() {
     let mut cache = DiagnosticCache::default();
     let checks = AtomicUsize::new(0);
 
-    let is_complete = cache.update(analyzer, &roots, false, || {
+    let is_complete = cache.update(analyzer, &roots, 2, false, || {
         checks.fetch_add(1, Ordering::SeqCst) > 2
     });
 
     assert!(!is_complete);
     assert!(!cache.is_current(analyzer, &uri(MAIN), RootKind::Program));
-    assert!(cache.update(analyzer, &roots, false, || false));
+    assert!(cache.update(analyzer, &roots, 2, false, || false));
     assert!(cache.is_current(analyzer, &uri(MAIN), RootKind::Program));
 }
 
