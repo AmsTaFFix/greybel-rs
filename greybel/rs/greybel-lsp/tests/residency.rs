@@ -2,6 +2,7 @@ use greybel_documents::Uri;
 use greybel_lsp::types::{self as lsp, Notification as _, Request as _};
 use greybel_lsp::{Message, Notification, Server};
 use greybel_test_support::editor::lsp::create_did_open_params;
+use greybel_type_analyzer::Database;
 use serde_json::{Value, json};
 
 use crate::support::{AnalysisLog, Client, SLOT_FILES, create_uri};
@@ -594,4 +595,37 @@ fn should_see_changes_on_disk_that_nobody_reports() {
     std::fs::remove_file(folder.join("other.src")).expect("removes the file");
 
     assert_eq!(find_references(&mut fixture), ["app.src:4", "util.src:1"]);
+}
+
+#[test]
+fn should_check_a_file_in_more_programs_than_stay_analyzed() {
+    let count = Database::ANALYSIS_LIMIT + 8;
+    let programs: Vec<(String, String)> = (0..count)
+        .map(|index| {
+            let definition = if index == 5 { "" } else { "config = 1\n" };
+
+            (
+                format!("program{index}.src"),
+                format!("{definition}#include \"shared.src\"\n"),
+            )
+        })
+        .collect();
+    let mut files: Vec<(&str, &str)> = vec![("shared.src", CONFIG_READER)];
+
+    files.extend(
+        programs
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str())),
+    );
+
+    let mut client = Client::start(&files);
+
+    client.open("shared.src", CONFIG_READER);
+
+    let messages = diagnostic_messages(&client, "shared.src");
+
+    assert!(
+        messages.len() == 1 && messages[0].contains("program5.src"),
+        "{messages:?}"
+    );
 }

@@ -15,6 +15,9 @@ pub struct Database {
 }
 
 impl Database {
+    /// The most analyses to keep: each takes tens of megabytes in a large program.
+    pub const ANALYSIS_LIMIT: usize = 32;
+
     #[must_use]
     pub fn with_events(callback: impl Fn(salsa::Event) + Send + Sync + 'static) -> Self {
         Self {

@@ -85,22 +85,25 @@ impl Server {
     fn analyze_roots(&mut self, programs: &[Uri], modules: &[Uri]) -> bool {
         let programs = programs.iter().map(|root| (root, RootKind::Program));
         let modules = modules.iter().map(|root| (root, RootKind::Module));
+        let analyzer = Analyzer::with_sidx(&self.workspace, &self.sidx);
+        let outdated_roots: Vec<(Uri, RootKind)> = programs
+            .chain(modules)
+            .filter(|&(root, kind)| !self.diagnostic_cache.is_current(analyzer, root, kind))
+            .map(|(root, kind)| (root.clone(), kind))
+            .collect();
 
-        for (root, kind) in programs.chain(modules) {
-            let analyzer = Analyzer::with_sidx(&self.workspace, &self.sidx);
-
-            if self.diagnostic_cache.is_current(analyzer, root, kind) {
-                continue;
-            }
-
-            if self.has_queued_input() {
-                return false;
-            }
-
-            self.diagnostic_cache.update(analyzer, root, kind);
+        if outdated_roots.is_empty() {
+            return true;
         }
 
-        true
+        if self.has_queued_input() {
+            return false;
+        }
+
+        let input = &self.input;
+
+        self.diagnostic_cache
+            .update(analyzer, &outdated_roots, || input.has_read_ahead_input())
     }
 
     fn collect_diagnostics(

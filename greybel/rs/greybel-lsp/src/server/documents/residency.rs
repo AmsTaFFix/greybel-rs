@@ -1,6 +1,6 @@
 use gen_lsp_types::{self as lsp, Request as _};
 use greybel_documents::Uri;
-use greybel_type_analyzer::{Analyzer, FileIndex, FileRenames};
+use greybel_type_analyzer::{Analyzer, Database, FileIndex, FileRenames};
 use rustc_hash::FxHashSet;
 
 use crate::client_requests::PossibleReferences;
@@ -72,7 +72,7 @@ impl Server {
 
         self.workspace.db_mut().retain(
             &resident,
-            open_program_roots.len() + RecentRootCache::CAPACITY,
+            (open_program_roots.len() + RecentRootCache::CAPACITY).min(Database::ANALYSIS_LIMIT),
         );
     }
 

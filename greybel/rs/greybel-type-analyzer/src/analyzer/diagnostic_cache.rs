@@ -1,14 +1,15 @@
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use greybel_documents::{SourceFile, Uri};
 use rustc_hash::FxHashMap;
 
 use super::Analyzer;
 use crate::analysis::Analysis;
+use crate::database::{AnalysisSource, Database};
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::input_hash::InputHashSource;
 use crate::model::DocumentIndex;
-use crate::program::RootKind;
+use crate::program::{Program, RootKind};
 
 /// Caches program diagnostics without types or symbols. Entries stay valid after files are released and read
 /// again while their `program_hash` is unchanged.
@@ -37,6 +38,19 @@ impl FileDiagnosticEntry {
             omissions: analysis.diagnostic_omissions(document).to_vec(),
         }
     }
+
+    fn collect(analysis: Option<&Analysis>) -> Vec<(SourceFile, Self)> {
+        analysis
+            .into_iter()
+            .flat_map(|analysis| {
+                analysis
+                    .documents()
+                    .iter()
+                    .zip(0..)
+                    .map(move |(&document, index)| (document, Self::new(analysis, index)))
+            })
+            .collect()
+    }
 }
 
 impl DiagnosticCache {
@@ -52,35 +66,61 @@ impl DiagnosticCache {
         })
     }
 
-    pub fn update(&mut self, analyzer: Analyzer<'_>, root: &Uri, kind: RootKind) {
-        let Some(file) = analyzer.workspace.file(root) else {
-            return;
-        };
-        let analysis = match kind {
-            RootKind::Program => analyzer.file_analysis(file),
-            RootKind::Module => analyzer.module_file_analysis(file),
-        };
-        let files = analysis
-            .into_iter()
-            .flat_map(|analysis| {
-                analysis
-                    .documents()
-                    .iter()
-                    .zip(0..)
-                    .map(move |(&document, index)| {
-                        (document, FileDiagnosticEntry::new(analysis, index))
-                    })
-            })
-            .map(|(document, entry)| (document, self.deduplicate(document, entry)))
+    /// Analyzes `roots` at the same time and returns whether `is_interrupted` let it finish. What was done until then is
+    /// cached.
+    pub fn update(
+        &mut self,
+        analyzer: Analyzer<'_>,
+        roots: &[(Uri, RootKind)],
+        is_interrupted: impl Fn() -> bool + Sync,
+    ) -> bool {
+        let keeps_analyses = roots.len() <= Database::ANALYSIS_LIMIT;
+        let updates = Mutex::new(Vec::new());
+        let roots: Vec<(SourceFile, RootKind)> = roots
+            .iter()
+            .filter_map(|(root, kind)| Some((analyzer.workspace.file(root)?, *kind)))
             .collect();
 
-        self.programs.insert(
-            (file, kind),
-            ProgramEntry {
-                program_hash: file.program_hash(analyzer.workspace.db()),
-                files,
-            },
-        );
+        analyzer.run_parallel(&roots, is_interrupted, |db, &(file, kind)| {
+            let program_hash = file.program_hash(db);
+            let files = if file.text(db).is_none() {
+                Vec::new()
+            } else if keeps_analyses {
+                let analysis = match kind {
+                    RootKind::Program => file.analysis(db),
+                    RootKind::Module => file.module_analysis(db),
+                };
+
+                FileDiagnosticEntry::collect(analysis.as_ref())
+            } else {
+                FileDiagnosticEntry::collect(Program::new(db, file).analyze(db, kind).as_ref())
+            };
+
+            updates
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(((file, kind), program_hash, files));
+        });
+
+        let updates = updates.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let is_complete = updates.len() == roots.len();
+
+        for (root, program_hash, files) in updates {
+            let files = files
+                .into_iter()
+                .map(|(document, entry)| (document, self.deduplicate(document, entry)))
+                .collect();
+
+            self.programs.insert(
+                root,
+                ProgramEntry {
+                    program_hash,
+                    files,
+                },
+            );
+        }
+
+        is_complete
     }
 
     pub fn prune(&mut self, analyzer: Analyzer<'_>) {
