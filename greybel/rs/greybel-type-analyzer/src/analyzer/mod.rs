@@ -13,6 +13,7 @@ use crate::analysis::Analysis;
 use crate::database::{AnalysisSource, CommentSource, Database};
 use crate::diagnostic::Diagnostic;
 use crate::ide::{Context, Location};
+use crate::model::DocumentIndex;
 use crate::sidx::WorkspaceIndex;
 
 #[derive(Clone, Copy)]
@@ -237,6 +238,34 @@ impl<'w> Analyzer<'w> {
                 (entry, Context::new(ast, analysis, document, offset))
             })
             .collect()
+    }
+
+    /// Like `ide_contexts`, but reads only `type_roots`: `hover`, `completions` and `signature_help` need types at
+    /// one place, not every program the file runs in.
+    pub(crate) fn ide_type_contexts(
+        self,
+        uri: &Uri,
+        position: Position,
+    ) -> Vec<(SourceFile, Context<'w>)> {
+        let Some((file, ast, offset)) = self.locate(uri, position) else {
+            return Vec::new();
+        };
+
+        self.type_analyses(file)
+            .into_iter()
+            .map(|(entry, analysis, document)| {
+                (entry, Context::new(ast, analysis, document, offset))
+            })
+            .collect()
+    }
+
+    /// The analyses of `type_roots(file)`: one program running `file`, and every other one as well when `file`
+    /// leaves a variable unresolved.
+    pub(crate) fn type_analyses(
+        self,
+        file: SourceFile,
+    ) -> Vec<(SourceFile, &'w Analysis, DocumentIndex)> {
+        self.root_analyses(file, self.type_roots(file), Vec::new())
     }
 
     pub(crate) fn text_in(ast: &Ast, range: Range) -> Option<&str> {

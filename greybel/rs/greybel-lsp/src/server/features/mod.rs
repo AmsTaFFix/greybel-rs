@@ -63,7 +63,7 @@ impl<'a> AnalyzedDocument<'a> {
         Ok(Some(document))
     }
 
-    /// Like `resolve_with_position`, but analyzes only the programs that a search for the name at the position reads.
+    /// Like `resolve_with_analysis`, but analyzes only the programs that a search for the name at the position reads.
     fn resolve_with_search(
         server: &'a Server,
         params: &lsp::TextDocumentPositionParams,
@@ -88,11 +88,39 @@ impl<'a> AnalyzedDocument<'a> {
         Ok(Some((document, position)))
     }
 
+    /// Like `resolve_with_analysis`, but analyzes only `type_program_uris`: the programs that `hover`,
+    /// `completion`, `completionItem/resolve`, `signatureHelp` and `outgoing_calls` read for types.
+    fn resolve_with_type_analysis(server: &'a Server, uri: &lsp::Uri) -> Result<Option<Self>> {
+        let Some(document) = Self::resolve(server, uri)? else {
+            return Ok(None);
+        };
+
+        for program in document.analyzer.type_program_uris(&document.uri) {
+            server.check_cancellation()?;
+
+            let _ = document.analyzer.analysis(&program);
+        }
+
+        server.check_cancellation()?;
+
+        Ok(Some(document))
+    }
+
     fn resolve_with_position(
         server: &'a Server,
         params: &lsp::TextDocumentPositionParams,
     ) -> Result<Option<(Self, Position)>> {
         let document = Self::resolve_with_analysis(server, &params.text_document.uri)?;
+
+        Ok(document.map(|document| (document, Position::from_lsp(params.position))))
+    }
+
+    /// Like `resolve_with_type_analysis`, but with the request's position.
+    fn resolve_with_type_position(
+        server: &'a Server,
+        params: &lsp::TextDocumentPositionParams,
+    ) -> Result<Option<(Self, Position)>> {
+        let document = Self::resolve_with_type_analysis(server, &params.text_document.uri)?;
 
         Ok(document.map(|document| (document, Position::from_lsp(params.position))))
     }

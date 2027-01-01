@@ -89,7 +89,7 @@ impl Analyzer<'_> {
             .map(str::to_owned)
             .collect();
 
-        for (_, analysis, document) in self.entry_analyses(file) {
+        for (_, analysis, document) in self.type_analyses(file) {
             names.extend(
                 analysis
                     .model()

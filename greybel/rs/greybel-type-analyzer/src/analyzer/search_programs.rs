@@ -23,6 +23,36 @@ impl<'w> Analyzer<'w> {
             .collect()
     }
 
+    /// The programs that `hover`, `completions`, `signature_help`, `prepare_call_hierarchy` and `outgoing_calls`
+    /// analyze.
+    #[must_use]
+    pub fn type_program_uris(&self, uri: &Uri) -> Vec<Uri> {
+        let Some(file) = self.workspace.file(uri) else {
+            return Vec::new();
+        };
+
+        self.type_roots(file)
+            .into_iter()
+            .map(|root| root.uri(self.workspace.db()).clone())
+            .collect()
+    }
+
+    /// One program running `file`, and the others as well when `file` leaves a variable unresolved: each of them can
+    /// define it with another type. A parameter without a declared type alone doesn't add the others, so it has the type
+    /// that the calls of one program give it.
+    pub(crate) fn type_roots(self, file: SourceFile) -> Vec<SourceFile> {
+        let entries = self.entry_files(file);
+        let Some((&first, rest)) = entries.split_first() else {
+            return Vec::new();
+        };
+
+        if rest.is_empty() || !self.has_unresolved_variables(file) {
+            vec![first]
+        } else {
+            entries
+        }
+    }
+
     /// The analysis of `file` alone, then those of the programs it is part of. A dependent whose code runs in one of
     /// them is skipped: its own analysis would only repeat a part of that program. So is a program whose other files
     /// don't contain `name`: nothing in them can use it. One is kept if `file` reads variables that only its programs

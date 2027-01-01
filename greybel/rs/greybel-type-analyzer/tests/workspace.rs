@@ -217,6 +217,49 @@ fn should_hover_a_function_of_another_file() {
 }
 
 #[test]
+fn should_hover_a_declaration_from_one_of_its_two_programs() {
+    let (mut workspace, executions) = Executions::create_workspace();
+
+    load_entries(&mut workspace, &build_project());
+
+    let hover = Analyzer::new(&workspace)
+        .hover(&uri(UTIL), find_position(UTIL_SOURCE, "describe", 0))
+        .expect("a hover");
+    let execution_log = executions.take(&workspace);
+
+    assert!(hover.text.contains("value"), "{}", hover.text);
+    assert_eq!(
+        execution_log.files("analysis"),
+        [UTIL, MAIN],
+        "hover on the declaration reads its own file and one of its two programs, not both"
+    );
+}
+
+#[test]
+fn should_complete_inside_a_declaration_from_one_of_its_two_programs() {
+    let (mut workspace, executions) = Executions::create_workspace();
+
+    load_entries(&mut workspace, &build_project());
+
+    let call = find_position(UTIL_SOURCE, "  note(", 0);
+    let position = Position::new(
+        call.line,
+        call.character
+            + u32::try_from("  note(".len()).expect("value fits the target integer type"),
+    );
+
+    let labels = completion_labels(&workspace, UTIL, position);
+    let execution_log = executions.take(&workspace);
+
+    assert!(!labels.is_empty(), "{labels:?}");
+    assert_eq!(
+        execution_log.files("analysis"),
+        [UTIL, MAIN],
+        "completion inside the declaration reads its own file and one of its two programs, not both"
+    );
+}
+
+#[test]
 fn should_help_with_the_signature_of_another_files_function() {
     let workspace = load_project();
     let call = find_position(MAIN_SOURCE, "describe(", 0);
@@ -234,6 +277,33 @@ fn should_help_with_the_signature_of_another_files_function() {
 
     assert!(help.label.contains("value: number"), "{}", help.label);
     assert_eq!(help.active_parameter, 0);
+}
+
+#[test]
+fn should_help_with_the_signature_of_a_call_from_one_of_its_two_programs() {
+    let (mut workspace, executions) = Executions::create_workspace();
+
+    load_entries(&mut workspace, &build_project());
+
+    let call = find_position(UTIL_SOURCE, "note(", 0);
+    let inside = Position::new(
+        call.line,
+        call.character + u32::try_from("note(".len()).expect("value fits the target integer type"),
+    );
+
+    let help = Analyzer::new(&workspace).signature_help(&uri(UTIL), inside);
+    let execution_log = executions.take(&workspace);
+
+    let [help] = help.as_slice() else {
+        panic!("one signature: {help:?}");
+    };
+
+    assert!(help.label.contains("message"), "{}", help.label);
+    assert_eq!(
+        execution_log.files("analysis"),
+        [UTIL, MAIN],
+        "signature help inside the call reads its own file and one of its two programs, not both"
+    );
 }
 
 #[test]

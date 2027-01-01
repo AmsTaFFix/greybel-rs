@@ -68,7 +68,7 @@ impl Analyzer<'_> {
     pub fn signature_help(&self, uri: &Uri, position: Position) -> Vec<SignatureHelp> {
         let mut signatures: Vec<SignatureHelp> = Vec::new();
 
-        for (_, context) in self.ide_contexts(uri, position) {
+        for (_, context) in self.ide_type_contexts(uri, position) {
             if let Some(signature) = context.signature_help()
                 && !signatures.contains(&signature)
             {
