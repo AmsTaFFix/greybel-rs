@@ -232,3 +232,7 @@ impl<'w> Analyzer<'w> {
         locations
     }
 }
+
+#[cfg(test)]
+#[path = "tests/compare_programs.rs"]
+mod compare_programs;

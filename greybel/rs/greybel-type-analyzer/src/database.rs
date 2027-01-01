@@ -66,6 +66,19 @@ pub trait AnalysisSource {
     fn module_analysis(self, db: &dyn Db) -> &Option<Analysis>;
 }
 
+#[cfg(test)]
+pub(crate) trait UncachedAnalysisSource {
+    /// `analysis` without keeping it.
+    fn uncached_analysis(self, db: &dyn Db) -> Option<Analysis>;
+}
+
+#[cfg(test)]
+impl UncachedAnalysisSource for SourceFile {
+    fn uncached_analysis(self, db: &dyn Db) -> Option<Analysis> {
+        analyze(db, self)
+    }
+}
+
 pub(crate) trait CommentSource {
     fn comments(self, db: &dyn Db) -> &CommentTable;
 }
@@ -96,6 +109,10 @@ fn comments(db: &dyn Db, file: SourceFile) -> CommentTable {
 
 #[salsa::tracked(returns(ref), lru = 0)]
 fn analysis(db: &dyn Db, file: SourceFile) -> Option<Analysis> {
+    analyze(db, file)
+}
+
+fn analyze(db: &dyn Db, file: SourceFile) -> Option<Analysis> {
     Program::new(db, file).analyze(db, RootKind::Program, &|| false)
 }
 

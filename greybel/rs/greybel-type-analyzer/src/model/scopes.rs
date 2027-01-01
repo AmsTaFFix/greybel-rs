@@ -137,6 +137,11 @@ impl SemanticModel {
         ScopeId::Function(function)
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_module_scope(&self, function: FunctionId) -> bool {
+        self.module_scopes.contains(&function)
+    }
+
     /// The function directly below the top level of the imported module the scope is in, with that top level.
     pub(crate) fn module_function(&self, scope: ScopeId) -> Option<(FunctionId, ScopeId)> {
         let mut scope = scope;

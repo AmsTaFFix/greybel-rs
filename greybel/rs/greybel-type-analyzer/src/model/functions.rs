@@ -18,6 +18,12 @@ impl SemanticModel {
             .filter(|&id| self.function(id).context.is_none())
     }
 
+    /// `functions` and those of the call contexts.
+    #[cfg(test)]
+    pub(crate) fn all_functions(&self) -> impl Iterator<Item = FunctionId> + use<> {
+        (0..self.functions.len()).map(FunctionId::new)
+    }
+
     #[must_use]
     pub fn function(&self, id: FunctionId) -> &FunctionData {
         &self.functions[id.index()]
