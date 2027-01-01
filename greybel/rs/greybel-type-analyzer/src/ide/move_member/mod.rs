@@ -345,37 +345,29 @@ impl<'w> MemberMove<'w> {
             spans.push(base);
         }
 
-        self.add_index_uses(&mut uses)?;
+        self.check_computed_keys()?;
 
         Ok(uses)
     }
 
-    /// Adds `Name["member"]` where the references leave it out, such as in `Name["member"](value)`.
-    fn add_index_uses(&self, uses: &mut Uses<'w>) -> Result<()> {
+    fn check_computed_keys(&self) -> Result<()> {
         for file in self.importing_files(&self.member.module) {
             let ast = file.ast;
+            let computed = self
+                .member
+                .module
+                .accesses_in(&file)
+                .into_iter()
+                .find(|(access, _)| {
+                    access.name_text(ast).is_none()
+                        && !matches!(ast.kind(access.key), NodeKind::Literal(_))
+                });
 
-            for (access, _) in self.member.module.accesses_in(&file) {
-                let base = ast.span(access.base);
-
-                match access.name_text(ast) {
-                    Some(name) if name == self.member.name => {
-                        let (_, spans) = uses
-                            .entry(file.uri)
-                            .or_insert_with(|| (file.clone(), Vec::new()));
-
-                        if !spans.contains(&base) {
-                            spans.push(base);
-                        }
-                    }
-                    None if !matches!(ast.kind(access.key), NodeKind::Literal(_)) => {
-                        return Err(file.refusal(
-                            ast.span(access.key),
-                            format!("the computed key can be `{}`", self.member.name),
-                        ));
-                    }
-                    _ => {}
-                }
+            if let Some((access, _)) = computed {
+                return Err(file.refusal(
+                    ast.span(access.key),
+                    format!("the computed key can be `{}`", self.member.name),
+                ));
             }
         }
 

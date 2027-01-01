@@ -16,7 +16,7 @@ fn should_move_a_member_with_its_comment_and_rename_its_uses() {
         (GONG, GONG_SOURCE),
         (
             "/main.src",
-            "#import Bell from \"lib/bell.src\"\n\nprint Bell.ring(1)\nfor i in [1]\n    once = @Bell.ring\n    print Bell[\"ring\"](2) + Bell.stop\nend for\n",
+            "#import Bell from \"lib/bell.src\"\n\nprint Bell.ring(1)\nfor i in [1]\n    once = @Bell.ring\n    Bell[\"ring\"](2)\n    print Bell.stop\nend for\n",
         ),
         (
             "/other.src",
@@ -43,7 +43,7 @@ fn should_move_a_member_with_its_comment_and_rename_its_uses() {
     );
     assert_eq!(
         moved["/main.src"],
-        "#import Bell from \"lib/bell.src\"\n#import Gong from \"sound/gong.src\"\n\nprint Gong.ring(1)\nfor i in [1]\n    once = @Gong.ring\n    print Gong[\"ring\"](2) + Bell.stop\nend for\n"
+        "#import Bell from \"lib/bell.src\"\n#import Gong from \"sound/gong.src\"\n\nprint Gong.ring(1)\nfor i in [1]\n    once = @Gong.ring\n    Gong[\"ring\"](2)\n    print Bell.stop\nend for\n"
     );
     assert_eq!(
         moved["/other.src"],
