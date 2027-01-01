@@ -4,6 +4,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Analyzer;
 use crate::analysis::Analysis;
+use crate::diagnostic::DiagnosticKind;
 use crate::ide::SourceText;
 use crate::model::DocumentIndex;
 
@@ -24,7 +25,8 @@ impl<'w> Analyzer<'w> {
 
     /// The analysis of `file` alone, then those of the programs it is part of. A dependent whose code runs in one of
     /// them is skipped: its own analysis would only repeat a part of that program. So is a program whose other files
-    /// don't contain `name`: nothing in them can use it.
+    /// don't contain `name`: nothing in them can use it. One is kept if `file` reads variables that only its programs
+    /// define, as `name` can be a member of one.
     pub(crate) fn analyses_of(
         self,
         file: SourceFile,
@@ -56,6 +58,7 @@ impl<'w> Analyzer<'w> {
             return roots;
         };
 
+        let first_dependent = dependents.first().copied();
         let mut name_files: FxHashMap<SourceFile, bool> = FxHashMap::default();
         let mut candidates: Vec<(SourceFile, Vec<SourceFile>)> = dependents
             .into_iter()
@@ -86,6 +89,10 @@ impl<'w> Analyzer<'w> {
                 .rev()
                 .max_by_key(|&index| candidates[index].1.len())
             else {
+                if roots.len() == 1 && self.has_unresolved_variables(file) {
+                    roots.extend(first_dependent);
+                }
+
                 return roots;
             };
             let (root, _) = candidates.remove(index);
@@ -93,6 +100,16 @@ impl<'w> Analyzer<'w> {
             program_files.extend(self.collect_program_files(root));
             roots.push(root);
         }
+    }
+
+    fn has_unresolved_variables(self, file: SourceFile) -> bool {
+        self.file_analysis(file)
+            .and_then(|analysis| Some(analysis.diagnostics(analysis.document(file)?)))
+            .is_some_and(|diagnostics| {
+                diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.kind == DiagnosticKind::UnresolvedReference)
+            })
     }
 
     /// Whether `name` occurs in `file` other than in the text of a comment or as a part of a string.

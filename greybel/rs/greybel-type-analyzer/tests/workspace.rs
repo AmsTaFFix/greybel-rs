@@ -553,6 +553,44 @@ fn should_search_programs_that_contain_a_name_in_a_tag_or_as_a_string() {
 }
 
 #[test]
+fn should_find_a_member_of_a_variable_that_only_an_importer_defines() {
+    let mut workspace = new_workspace(Dialect::GreyScript);
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "app = {\"log\": {}}\n#include \"shared/log.src\"\n"),
+        (LOG, "app.log._read = 1\nprint app.log._read\n"),
+    ]);
+
+    load_entries(&mut workspace, &provider);
+
+    let references = Analyzer::new(&workspace).references(&uri(LOG), Position::new(1, 10));
+
+    assert_eq!(references.len(), 2, "{references:?}");
+}
+
+#[test]
+fn should_analyze_programs_at_the_same_time_once() {
+    let (mut workspace, executions) = Executions::create_workspace();
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "#include \"shared/log.src\"\nprint level\n"),
+        (TOOL, "#include \"shared/log.src\"\nprint level + 1\n"),
+        (LOG, "level = 1\n"),
+    ]);
+
+    load_entries(&mut workspace, &provider);
+
+    let analyzer = Analyzer::new(&workspace);
+
+    analyzer.analyze_programs(&[uri(MAIN), uri(TOOL), uri(LOG)]);
+
+    assert_eq!(
+        executions.take(&workspace).files("analysis"),
+        sort_files(vec![MAIN, TOOL, LOG])
+    );
+    assert_eq!(analyzer.references(&uri(LOG), Position::new(1, 1)).len(), 3);
+    assert!(executions.take(&workspace).files("analysis").is_empty());
+}
+
+#[test]
 fn should_search_a_member_by_its_own_name_instead_of_the_name_of_its_map() {
     let (mut workspace, executions) = Executions::create_workspace();
     let provider = MemoryProvider::from_iter([
