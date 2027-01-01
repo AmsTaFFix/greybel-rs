@@ -63,6 +63,7 @@ impl Server {
         }
 
         self.reload_open_documents();
+        self.run_requests_before_files();
     }
 
     pub(in crate::server) fn read_file(&mut self, uri: &Uri) {

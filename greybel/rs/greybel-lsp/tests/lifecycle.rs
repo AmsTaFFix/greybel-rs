@@ -1,10 +1,10 @@
 use greybel_lsp::FileSearch;
-use greybel_lsp::types::{self as lsp, ErrorCodes, Request as _};
+use greybel_lsp::types::{self as lsp, ErrorCodes, LspErrorCodes, Request as _};
 use serde_json::json;
 
 use crate::support::{
-    Client, create_client_after_shutdown, create_client_after_unknown_method,
-    create_client_before_initialize,
+    Client, create_cancellation, create_client_after_shutdown, create_client_after_unknown_method,
+    create_client_before_initialize, create_initialized, create_uri,
 };
 
 #[test]
@@ -114,4 +114,67 @@ fn should_exit_with_one_without_shutdown() {
 
     client.notify_value("exit", serde_json::Value::Null);
     assert_eq!(client.server.exit_code(), Some(1), "exit without shutdown");
+}
+
+const EARLY_FILES: [(&str, &str); 2] = [
+    (
+        "bell.src",
+        "Bell = {}\nBell.ring = function()\n    return 1\nend function\n",
+    ),
+    (
+        "main.src",
+        "#import Bell from \"bell.src\"\nprint(Bell.ring)\n",
+    ),
+];
+
+#[test]
+fn should_answer_a_request_sent_before_the_files_are_found_from_all_of_them() {
+    let mut client = Client::new(&EARLY_FILES);
+
+    client.request_initialize().expect("initializes");
+
+    let (references, request) = client.create_request(
+        lsp::ReferencesRequest::METHOD.as_str(),
+        json!({
+            "textDocument": { "uri": create_uri("bell.src") },
+            "position": { "line": 1, "character": 6 },
+            "context": { "includeDeclaration": true }
+        }),
+    );
+
+    client.send_batch(vec![create_initialized(), request]);
+
+    let result = client.take_response(&references).expect("references");
+    let locations: Vec<lsp::Location> = serde_json::from_value(result).expect("locations");
+    let uris: Vec<&str> = locations
+        .iter()
+        .map(|location| location.uri.0.as_str())
+        .collect();
+
+    assert_eq!(uris, [create_uri("bell.src"), create_uri("main.src")]);
+}
+
+#[test]
+fn should_cancel_a_request_that_waits_for_the_files() {
+    let mut client = Client::new(&EARLY_FILES);
+
+    client.request_initialize().expect("initializes");
+
+    let (hover, request) = client.create_request(
+        lsp::HoverRequest::METHOD.as_str(),
+        Client::create_position_params("bell.src", 1, 6),
+    );
+    let asked = client.server.receive(create_initialized());
+
+    assert!(!asked.is_empty(), "the server asks for its settings");
+    assert!(client.server.receive(request).is_empty());
+
+    client.send(create_cancellation(&hover));
+
+    let error = client.take_response(&hover).expect_err("cancelled");
+
+    assert_eq!(
+        error.code,
+        ErrorCodes::Custom(LspErrorCodes::RequestCancelled.into())
+    );
 }
