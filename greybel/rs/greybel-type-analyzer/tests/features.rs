@@ -314,6 +314,19 @@ fn should_rename_a_module_with_its_imports_and_its_type() {
         "an import under another name stays"
     );
 
+    let count = module.len();
+
+    assert_eq!(
+        places("memory:/project/lib/bell.src", Position::new(1, 11)).len(),
+        count,
+        "from the tag"
+    );
+    assert_eq!(
+        places("memory:/project/main.src", Position::new(2, 12)).len(),
+        count,
+        "from an annotation"
+    );
+
     let import = places("memory:/project/main.src", Position::new(1, 9));
 
     assert!(import.iter().all(|(label, _)| label.ends_with("main.src")));

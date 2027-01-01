@@ -489,7 +489,8 @@ impl<'w> Analyzer<'w> {
             && variants.all(|variant| matches!(types.get(variant), Type::Function(_)))
     }
 
-    /// Class names in type annotations resolve to the class's slots, and member names in a `type` to the member's.
+    /// Names of classes and of types with a namesake variable resolve to its slots, and member names in a `type` to the
+    /// member's.
     pub(crate) fn start_slots(
         self,
         analysis: &Analysis,
@@ -499,9 +500,9 @@ impl<'w> Analyzer<'w> {
     ) -> Option<Vec<SlotId>> {
         if let Some(span) = type_name_at(ast, offset) {
             let scope = analysis.model().type_scope();
-            let id = scope.find_kind(document, ast.slice(span), TypeNameKind::Class)?;
+            let id = scope.find(document, ast.slice(span))?;
 
-            return self.class_slots(analysis, id);
+            return self.type_slots(analysis, id);
         }
 
         if let Some((slot, _)) = analysis.model().member_declaration_at(document, offset) {
@@ -520,6 +521,16 @@ impl<'w> Analyzer<'w> {
         let context = Context::new(ast, analysis, declaration.document, declaration.span.start);
 
         context.referenced_slots().map(|(_, slots)| slots.to_vec())
+    }
+
+    fn type_slots(self, analysis: &Analysis, id: TypeNameId) -> Option<Vec<SlotId>> {
+        let declaration = analysis.model().type_scope().get(id);
+
+        match declaration.kind {
+            TypeNameKind::Class => self.class_slots(analysis, id),
+            TypeNameKind::Custom => self.namesake_slots(analysis, declaration),
+            TypeNameKind::Alias | TypeNameKind::Enum => None,
+        }
     }
 
     /// The slots of the top-level variable that has the name of `declaration` in the same file: the two are one thing to
@@ -552,11 +563,7 @@ impl<'w> Analyzer<'w> {
         let mut locations = Vec::new();
 
         for (id, declaration) in scope.iter() {
-            let named_slots = match declaration.kind {
-                TypeNameKind::Class => self.class_slots(analysis, id),
-                TypeNameKind::Custom => self.namesake_slots(analysis, declaration),
-                TypeNameKind::Alias | TypeNameKind::Enum => None,
-            };
+            let named_slots = self.type_slots(analysis, id);
 
             if !named_slots.is_some_and(|named| named.iter().any(|slot| slots.contains(slot))) {
                 continue;
