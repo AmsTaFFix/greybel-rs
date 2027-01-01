@@ -40,11 +40,23 @@ export async function openFixture(path: string): Promise<vscode.TextDocument> {
   return document;
 }
 
-/** `revertAndCloseActiveEditor` alone closes whichever editor is active. */
+/**
+ * `revertAndCloseActiveEditor` closes whichever editor is active, and another one can become active after the document
+ * is shown, so both steps are repeated until the document is gone.
+ */
 export async function discardNewDocument(document: vscode.TextDocument): Promise<void> {
-  await vscode.window.showTextDocument(document);
-  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
-  await waitFor(`${document.uri.toString()} to close`, () => !findDirtyNewDocuments().includes(document));
+  const isOpen = () => findDirtyNewDocuments().includes(document);
+  const close = async () => {
+    await vscode.window.showTextDocument(document);
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  };
+
+  await close();
+  await waitFor(`${document.uri.toString()} to close`, async () => {
+    if (isOpen()) await close();
+
+    return !isOpen();
+  });
 }
 
 export function findDirtyNewDocuments(): vscode.TextDocument[] {
