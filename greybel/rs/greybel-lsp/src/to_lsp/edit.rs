@@ -36,6 +36,7 @@ impl ToLsp for WorkspaceEdit {
 pub(crate) struct AnnotatedWorkspaceEdit<'a>(pub &'a WorkspaceEdit);
 
 impl AnnotatedWorkspaceEdit<'_> {
+    const PASSED_NAME: &'static str = "passed-name";
     const POSSIBLE_USE: &'static str = "possible-use";
 }
 
@@ -46,6 +47,7 @@ impl ToLsp for AnnotatedWorkspaceEdit<'_> {
         let WorkspaceEdit {
             changes,
             possible_changes,
+            passed_name_changes,
             ..
         } = self.0;
         let mut files: BTreeMap<_, Vec<lsp::Edit>> = BTreeMap::new();
@@ -57,16 +59,46 @@ impl ToLsp for AnnotatedWorkspaceEdit<'_> {
                 .extend(edits.iter().map(|edit| lsp::Edit::TextEdit(edit.to_lsp())));
         }
 
-        for (source, edits) in possible_changes {
-            files
-                .entry(source)
-                .or_default()
-                .extend(edits.iter().map(|edit| {
-                    lsp::Edit::AnnotatedTextEdit(lsp::AnnotatedTextEdit {
-                        annotation_id: Self::POSSIBLE_USE.to_owned(),
-                        text_edit: edit.to_lsp(),
-                    })
-                }));
+        let mut annotations = HashMap::new();
+
+        for (id, changes, label, description) in [
+            (
+                Self::POSSIBLE_USE,
+                possible_changes,
+                "Possible uses",
+                "The receiver's type is unknown, so this may be another map's member.",
+            ),
+            (
+                Self::PASSED_NAME,
+                passed_name_changes,
+                "Names passed with their map",
+                "The called function uses the text as a key of the map that is passed with it.",
+            ),
+        ] {
+            if changes.is_empty() {
+                continue;
+            }
+
+            for (source, edits) in changes {
+                files
+                    .entry(source)
+                    .or_default()
+                    .extend(edits.iter().map(|edit| {
+                        lsp::Edit::AnnotatedTextEdit(lsp::AnnotatedTextEdit {
+                            annotation_id: id.to_owned(),
+                            text_edit: edit.to_lsp(),
+                        })
+                    }));
+            }
+
+            annotations.insert(
+                id.to_owned(),
+                lsp::ChangeAnnotation {
+                    label: label.to_owned(),
+                    needs_confirmation: Some(true),
+                    description: Some(description.to_owned()),
+                },
+            );
         }
 
         let document_changes = files
@@ -83,17 +115,10 @@ impl ToLsp for AnnotatedWorkspaceEdit<'_> {
                 })
             })
             .collect();
-        let annotation = lsp::ChangeAnnotation {
-            label: "Possible uses".to_owned(),
-            needs_confirmation: Some(true),
-            description: Some(
-                "The receiver's type is unknown, so this may be another map's member.".to_owned(),
-            ),
-        };
 
         lsp::WorkspaceEdit {
             document_changes: Some(document_changes),
-            change_annotations: Some(HashMap::from([(Self::POSSIBLE_USE.to_owned(), annotation)])),
+            change_annotations: Some(annotations),
             ..lsp::WorkspaceEdit::default()
         }
     }
