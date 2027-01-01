@@ -18,6 +18,33 @@ impl Server {
         self.execute_all();
     }
 
+    /// Loads each of `roots` with its imports, except those that are already in memory with all of them.
+    pub(in crate::server) fn load_all(&mut self, roots: &[Uri]) {
+        self.workspace.db_mut().keep_syntax();
+
+        #[cfg(not(target_family = "wasm"))]
+        self.read_program_files(roots);
+
+        let mut loaded_files = self.analyzer().find_loaded_files();
+
+        for root in roots {
+            if self.fetch_handle.has_active_fetch(root)
+                || self
+                    .workspace
+                    .file(root)
+                    .is_some_and(|file| loaded_files.contains(&file))
+            {
+                continue;
+            }
+
+            self.load(root);
+
+            if !self.fetch_handle.has_active_fetch(root) {
+                self.analyzer().extend_with_imports(&mut loaded_files, root);
+            }
+        }
+    }
+
     pub(in crate::server) fn reload_open_documents(&mut self) {
         for uri in self.documents.uris() {
             self.load(&uri);

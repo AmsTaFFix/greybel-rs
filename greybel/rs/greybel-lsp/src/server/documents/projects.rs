@@ -138,9 +138,7 @@ impl Server {
 
         self.sidx.invalidate();
 
-        for uri in self.sidx.uris() {
-            self.read_file(&uri);
-        }
+        self.read_files(self.sidx.uris());
     }
 
     pub(in crate::server) fn refresh_project_documents(&mut self) {

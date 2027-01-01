@@ -1,6 +1,8 @@
 mod dispatch;
 mod documents;
 mod features;
+#[cfg(not(target_family = "wasm"))]
+mod parallel;
 mod session;
 mod state;
 
@@ -12,7 +14,7 @@ use greybel_documents::{Uri, Workspace};
 #[cfg(not(target_family = "wasm"))]
 use greybel_documents_fs_provider::FsProvider;
 use greybel_type_analyzer::{Analyzer, Database, DiagnosticCache, WorkspaceIndex};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use self::documents::{ClientFileTable, DocumentTable, FileWatcher, FolderSearchQueue};
 use self::session::ClientSupport;
@@ -40,6 +42,8 @@ pub struct Server {
     dialect: Dialect,
     workspace: Workspace<Database>,
     sidx: WorkspaceIndex,
+    /// Files that no open document or recent request needs, kept in memory for the next one.
+    released_files: FxHashSet<Uri>,
     diagnostic_cache: DiagnosticCache,
     recent_roots: RecentRootCache,
     documents: DocumentTable,
@@ -82,6 +86,7 @@ impl Server {
                 settings.create_document_options(dialect),
             ),
             sidx: WorkspaceIndex::default(),
+            released_files: FxHashSet::default(),
             diagnostic_cache: DiagnosticCache::default(),
             recent_roots: RecentRootCache::default(),
             dialect,

@@ -580,7 +580,7 @@ fn should_analyze_programs_at_the_same_time_once() {
 
     let analyzer = Analyzer::new(&workspace);
 
-    analyzer.analyze_programs(&[uri(MAIN), uri(TOOL), uri(LOG)]);
+    analyzer.analyze_programs(&[uri(MAIN), uri(TOOL), uri(LOG)], || false);
 
     assert_eq!(
         executions.take(&workspace).files("analysis"),
@@ -588,6 +588,44 @@ fn should_analyze_programs_at_the_same_time_once() {
     );
     assert_eq!(analyzer.references(&uri(LOG), Position::new(1, 1)).len(), 3);
     assert!(executions.take(&workspace).files("analysis").is_empty());
+}
+
+#[test]
+fn should_stop_analyzing_programs_once_cancelled() {
+    let (mut workspace, executions) = Executions::create_workspace();
+    let provider = MemoryProvider::from_iter([(MAIN, "print 1\n"), (TOOL, "print 2\n")]);
+
+    load_entries(&mut workspace, &provider);
+    Analyzer::new(&workspace).analyze_programs(&[uri(MAIN), uri(TOOL)], || true);
+
+    assert!(executions.take(&workspace).files("analysis").is_empty());
+}
+
+#[test]
+fn should_find_the_files_loaded_with_all_their_imports() {
+    let mut workspace = new_workspace(Dialect::GreyScript);
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "#include \"lib/util.src\"\n"),
+        (UTIL, "#include \"math.src\"\n"),
+        (TOOL, "#include \"shared/log.src\"\n"),
+        (LOG, "level = 1\n"),
+    ]);
+
+    for entry in [MAIN, TOOL] {
+        let _ = workspace.load(&uri(entry), &provider);
+    }
+
+    let analyzer = Analyzer::new(&workspace);
+    let loaded_files: Vec<&str> = [MAIN, UTIL, TOOL, LOG]
+        .into_iter()
+        .filter(|path| {
+            let file = workspace.file(&uri(path)).expect("a loaded file");
+
+            analyzer.find_loaded_files().contains(&file)
+        })
+        .collect();
+
+    assert_eq!(loaded_files, [TOOL, LOG]);
 }
 
 #[test]

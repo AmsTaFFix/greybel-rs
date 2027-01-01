@@ -1,9 +1,8 @@
 mod diagnostic_cache;
 mod entries;
 mod graph;
+mod parallel;
 mod search_programs;
-
-use std::num::NonZero;
 
 pub use diagnostic_cache::DiagnosticCache;
 use greybel_core::{Ast, ColumnSettings, Dialect, ParserOptions, Position, Range, Span};
@@ -22,12 +21,6 @@ pub struct Analyzer<'w> {
 }
 
 impl<'w> Analyzer<'w> {
-    /// Each program under analysis takes some tens of megabytes on top of its result.
-    const MAX_PARALLELISM: usize = 16;
-
-    /// That of a main thread on Linux and macOS: deep code recurses deeply.
-    const STACK_SIZE: usize = 8 * 1024 * 1024;
-
     #[must_use]
     pub fn new(workspace: &'w Workspace<Database>) -> Self {
         Self {
@@ -62,41 +55,6 @@ impl<'w> Analyzer<'w> {
     #[must_use]
     pub fn analysis(&self, uri: &Uri) -> Option<&'w Analysis> {
         self.file_analysis(self.workspace.file(uri)?)
-    }
-
-    /// The number of programs that `analyze_programs` works on at the same time.
-    #[must_use]
-    pub fn program_parallelism() -> usize {
-        std::thread::available_parallelism()
-            .map_or(1, NonZero::get)
-            .min(Self::MAX_PARALLELISM)
-    }
-
-    /// Analyzes the programs of `uris` at the same time, a thread each, so that later calls find them cached.
-    pub fn analyze_programs(&self, uris: &[Uri]) {
-        let files: Vec<SourceFile> = uris
-            .iter()
-            .filter_map(|uri| self.workspace.file(uri))
-            .filter(|file| file.text(self.workspace.db()).is_some())
-            .collect();
-        let Some((&last, others)) = files.split_last() else {
-            return;
-        };
-
-        std::thread::scope(|scope| {
-            for &file in others {
-                let db = self.workspace.db().clone();
-
-                // A program whose thread does not start is analyzed by the request itself.
-                let _ = std::thread::Builder::new()
-                    .stack_size(Self::STACK_SIZE)
-                    .spawn_scoped(scope, move || {
-                        let _ = file.analysis(&db);
-                    });
-            }
-
-            let _ = last.analysis(self.workspace.db());
-        });
     }
 
     #[must_use]

@@ -39,5 +39,5 @@ pub use model::{
     NameId, Parameter, ScopeId, SemanticModel, Site, SlotId, TypeDefinition, TypeDefinitionBody,
 };
 pub use program::RootKind;
-pub use sidx::{FileIndex, WorkspaceIndex};
+pub use sidx::{FileIndex, UnresolvedFileIndex, WorkspaceIndex};
 pub use types::{ApiFunction, FunctionRef, Type, TypeDisplay, TypeId, TypeTable};

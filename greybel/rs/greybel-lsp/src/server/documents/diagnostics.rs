@@ -65,11 +65,9 @@ impl Server {
     fn load_programs(&mut self, uri: &Uri) -> Vec<Uri> {
         let programs = self.program_uris(uri);
 
-        for program in std::iter::once(uri).chain(&programs) {
-            if !self.fetch_handle.has_active_fetch(program) {
-                self.load(program);
-            }
-        }
+        let roots: Vec<Uri> = std::iter::once(uri).chain(&programs).cloned().collect();
+
+        self.load_all(&roots);
 
         programs
     }

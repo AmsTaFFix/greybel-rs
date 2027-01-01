@@ -1,4 +1,4 @@
-use greybel_documents::{ImportKind, Uri};
+use greybel_documents::{ImportKind, SourceFile, Uri};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Analyzer;
@@ -79,7 +79,11 @@ impl<'w> Analyzer<'w> {
     }
 
     pub(crate) fn dependent_uris(self, uri: &Uri) -> Vec<Uri> {
-        let importers = self.importers(|_| true);
+        Self::dependents_in(&self.importers(|_| true), uri)
+    }
+
+    pub(super) fn dependents_in(importers: &FxHashMap<Uri, Vec<Uri>>, uri: &Uri) -> Vec<Uri> {
+        let mut known_uris: FxHashSet<&Uri> = FxHashSet::from_iter([uri]);
         let mut uris = vec![uri.clone()];
         let mut next = 0;
 
@@ -87,7 +91,7 @@ impl<'w> Analyzer<'w> {
             next += 1;
 
             for dependent in importers.get(&current).into_iter().flatten() {
-                if !uris.contains(dependent) {
+                if known_uris.insert(dependent) {
                     uris.push(dependent.clone());
                 }
             }
@@ -112,6 +116,52 @@ impl<'w> Analyzer<'w> {
                 (origin, targets)
             })
             .collect()
+    }
+
+    /// The files in memory whose imports, direct and indirect, all lead to other files in memory.
+    #[must_use]
+    pub fn find_loaded_files(&self) -> FxHashSet<SourceFile> {
+        let db = self.workspace.db();
+        let mut files: FxHashSet<SourceFile> = self
+            .workspace
+            .files()
+            .filter(|file| file.text(db).is_some())
+            .collect();
+        let mut importers: FxHashMap<SourceFile, Vec<SourceFile>> = FxHashMap::default();
+        let mut unloaded_files = Vec::new();
+
+        for &file in &files {
+            let links = file.links(db);
+
+            for import in file.imports(db) {
+                match links.get(&import.target) {
+                    Some(target) if files.contains(target) => {
+                        importers.entry(*target).or_default().push(file);
+                    }
+                    _ => unloaded_files.push(file),
+                }
+            }
+        }
+
+        while let Some(file) = unloaded_files.pop() {
+            if files.remove(&file) {
+                unloaded_files.extend(importers.get(&file).into_iter().flatten());
+            }
+        }
+
+        files
+    }
+
+    /// Adds `root` and everything that it imports.
+    pub fn extend_with_imports(&self, files: &mut FxHashSet<SourceFile>, root: &Uri) {
+        let db = self.workspace.db();
+        let mut stack: Vec<SourceFile> = self.workspace.file(root).into_iter().collect();
+
+        while let Some(file) = stack.pop() {
+            if files.insert(file) {
+                stack.extend(file.resolved_imports(db).iter().map(|&(_, target)| target));
+            }
+        }
     }
 
     #[must_use]

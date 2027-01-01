@@ -22,6 +22,13 @@ impl Database {
         }
     }
 
+    /// Keeps every syntax tree until the next `retain`. Otherwise each change of an input drops those beyond the last
+    /// limit, which are few while a request loads its files.
+    pub fn keep_syntax(&mut self) {
+        SourceFile::set_parse_capacity(self, 0);
+        comments::set_lru_capacity(self, 0);
+    }
+
     /// Retains the syntax of `files` and the `analysis_capacity` most recently used analyses, and frees every other
     /// cached result, including those replaced in the current revision.
     pub fn retain(&mut self, files: &[SourceFile], analysis_capacity: usize) {

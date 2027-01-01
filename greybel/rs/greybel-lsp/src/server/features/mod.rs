@@ -76,12 +76,13 @@ impl<'a> AnalyzedDocument<'a> {
         let programs = document
             .analyzer
             .search_program_uris(&document.uri, position);
+        let (input, request) = (&server.input, &server.current_request);
 
-        for programs in programs.chunks(Analyzer::program_parallelism()) {
-            server.check_cancellation()?;
-
-            document.analyzer.analyze_programs(programs);
-        }
+        document.analyzer.analyze_programs(&programs, || {
+            request
+                .as_ref()
+                .is_some_and(|id| input.has_cancellation(id))
+        });
 
         server.check_cancellation()?;
 

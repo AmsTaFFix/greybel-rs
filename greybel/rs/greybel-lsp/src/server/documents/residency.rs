@@ -1,6 +1,7 @@
 use gen_lsp_types::{self as lsp, Request as _};
 use greybel_documents::Uri;
 use greybel_type_analyzer::{Analyzer, FileIndex, FileRenames};
+use rustc_hash::FxHashSet;
 
 use crate::client_requests::PossibleReferences;
 use crate::error::ResponseError;
@@ -45,6 +46,9 @@ impl Server {
                 file.text(db).is_some() && !closure.contains(uri) && !self.documents.is_open(uri)
             })
             .collect();
+
+        #[cfg(not(target_family = "wasm"))]
+        let obsolete_files = self.keep_released_files(obsolete_files);
 
         for file in obsolete_files {
             let uri = file.uri(self.workspace.db()).clone();
@@ -100,27 +104,16 @@ impl Server {
             if !open_program_roots.contains(root) {
                 self.recent_roots.record(root);
             }
-
-            if !self.fetch_handle.has_active_fetch(root) {
-                self.load(root);
-            }
         }
 
-        self.load_missing(&unreachable_files);
+        self.load_all(&roots);
+        self.load_all(&unreachable_files);
 
         roots
             .into_iter()
             .chain(unreachable_files)
             .filter(|root| self.fetch_handle.has_active_fetch(root))
             .collect()
-    }
-
-    fn load_missing(&mut self, files: &[Uri]) {
-        for file in files {
-            if self.workspace.text(file).is_none() && !self.fetch_handle.has_active_fetch(file) {
-                self.load(file);
-            }
-        }
     }
 
     fn prepare_file_renames(&mut self, request: &Request) -> Vec<Uri> {
@@ -133,7 +126,7 @@ impl Server {
             .analyzer()
             .files_affected_by_renames(FileRenames(&renames));
 
-        self.load_missing(&files);
+        self.load_all(&files);
 
         files
             .into_iter()
@@ -143,6 +136,7 @@ impl Server {
 
     fn find_unreachable_files(&self, uri: &Uri, component: &[Uri]) -> Vec<Uri> {
         let project = self.projects.select(uri).map(|project| &project.folder);
+        let component: FxHashSet<&Uri> = component.iter().collect();
 
         self.files
             .uris()

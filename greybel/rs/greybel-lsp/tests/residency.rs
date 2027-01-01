@@ -532,3 +532,66 @@ fn should_drop_the_diagnostics_of_a_deleted_closed_program() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn should_see_changes_on_disk_that_nobody_reports() {
+    let mut fixture = Fixture::start(&FileAccess::Local, "unreported");
+    let folder = fixture.folder.clone().expect("a local folder");
+
+    for index in 0..8 {
+        std::fs::write(folder.join(format!("single{index}.src")), "print 1\n")
+            .expect("writes the file");
+    }
+
+    let find_references = |fixture: &mut Fixture| {
+        // Requests in enough other programs release the files of the last search.
+        for index in 0..8 {
+            fixture.request(
+                lsp::HoverRequest::METHOD.as_str(),
+                &format!("single{index}.src"),
+                &position(0, 1),
+            );
+        }
+
+        let locations = fixture.request(
+            lsp::ReferencesRequest::METHOD.as_str(),
+            "lib/util.src",
+            &json!({ "position": { "line": 1, "character": 1 }, "context": { "includeDeclaration": true } }),
+        );
+
+        locations
+            .as_array()
+            .expect("locations")
+            .iter()
+            .map(|location| {
+                let uri = location["uri"].as_str().expect("a URI");
+
+                format!(
+                    "{}:{}",
+                    uri.rsplit('/').next().unwrap_or_default(),
+                    location["range"]["start"]["line"]
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        find_references(&mut fixture),
+        ["app.src:2", "util.src:1", "other.src:2"]
+    );
+
+    std::fs::write(
+        folder.join("app.src"),
+        "config = 2\n#include \"lib/util.src\"\n\n\nprint helper(1)\n",
+    )
+    .expect("writes the file");
+
+    assert_eq!(
+        find_references(&mut fixture),
+        ["app.src:4", "util.src:1", "other.src:2"]
+    );
+
+    std::fs::remove_file(folder.join("other.src")).expect("removes the file");
+
+    assert_eq!(find_references(&mut fixture), ["app.src:4", "util.src:1"]);
+}

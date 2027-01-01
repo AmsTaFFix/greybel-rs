@@ -5,6 +5,8 @@ mod document_table;
 mod file_watcher;
 mod folder_search;
 mod import_search;
+#[cfg(not(target_family = "wasm"))]
+mod local_files;
 mod projects;
 mod residency;
 mod sidx;
