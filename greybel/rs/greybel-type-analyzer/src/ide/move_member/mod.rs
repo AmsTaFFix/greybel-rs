@@ -112,80 +112,68 @@ impl<'w> Analyzer<'w> {
         position: Position,
         target: &Uri,
     ) -> Result<WorkspaceEdit> {
-        let member = self.find_moved_member(uri, position)?;
-        let Some(target_file) = self.workspace().file(target) else {
-            return Err(MoveRefusal::new(format!(
-                "{} is no file of the workspace",
-                target.label()
-            )));
-        };
+        MemberMove::new(*self, self.find_moved_member(uri, position)?, target)?.edit()
+    }
 
-        if target_file == member.module.source.file {
-            return Err(MoveRefusal::new(format!(
-                "`{}` already stands in {}",
-                member.name,
-                target.label()
-            )));
+    /// The refusals of `move_member` that the written code of the modules shows, if `position` is at the definition of
+    /// the member: unlike the search for its uses, they need no analysis of the programs.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal.
+    pub fn check_member_move(&self, uri: &Uri, position: Position, target: &Uri) -> Result<()> {
+        match self.member_defined_at(uri, position)? {
+            Some(member) => MemberMove::new(*self, member, target)?.check_written_uses(),
+            None => Ok(()),
         }
-
-        let target = ModuleFile::new(*self, target_file)?;
-
-        MemberMove {
-            analyzer: *self,
-            source_analysis: ModuleAnalysis::new(*self, &member.module)?,
-            target_analysis: ModuleAnalysis::new(*self, &target)?,
-            member,
-            target,
-        }
-        .edit()
     }
 
     fn find_moved_member(self, uri: &Uri, position: Position) -> Result<MovedMember<'w>> {
-        let mut members = Vec::new();
+        if let Some(member) = self.member_defined_at(uri, position)? {
+            return Ok(member);
+        }
 
         for location in self.definition(uri, position) {
-            members.extend(self.member_defined_at(&location)?);
+            if let Some(member) = self.member_defined_at(&location.uri, location.range.start)? {
+                return Ok(member);
+            }
         }
 
-        if let Some(again) = members.get(1) {
-            let source = &again.module.source;
+        let place = Location {
+            uri: uri.clone(),
+            range: Range::new(position, position),
+        };
 
-            return Err(source.refusal(
-                source.ast.span(again.key),
-                format!("`{}` is defined a second time", again.name),
-            ));
-        }
-
-        members.pop().ok_or_else(|| {
-            let place = Location {
-                uri: uri.clone(),
-                range: Range::new(position, position),
-            };
-
-            MoveRefusal::at(
-                place,
-                "there is no member that a module defines with `Name.member = value`",
-            )
-        })
+        Err(MoveRefusal::at(
+            place,
+            "there is no member that a module defines with `Name.member = value`",
+        ))
     }
 
-    /// `None` if the definition is no statement `Name.member = value` of a module `Name`, as in a file that replaces the
-    /// member of another one.
-    fn member_defined_at(self, location: &Location) -> Result<Option<MovedMember<'w>>> {
-        let Some((file, ast, _)) = self.locate(&location.uri, location.range.start) else {
+    /// `None` if there is no name of a member in a statement `Name.member = value` of a module `Name`, as in a file that
+    /// replaces the member of another one.
+    fn member_defined_at(self, uri: &Uri, position: Position) -> Result<Option<MovedMember<'w>>> {
+        let Some((file, ast, offset)) = self.locate(uri, position) else {
             return Ok(None);
         };
-        let member = ast.body().iter().find_map(|&statement| {
-            let NodeKind::Assignment(assignment) = ast.kind(statement) else {
-                return None;
-            };
-            let NodeKind::Member(member) = ast.kind(assignment.variable) else {
-                return None;
-            };
-            let is_defined = is_variable(ast, member.base)
-                && Self::range(ast, ast.span(member.identifier)) == location.range;
+        let definitions: Vec<(NodeId, NodeId, NodeId)> = ast
+            .body()
+            .iter()
+            .filter_map(|&statement| {
+                let NodeKind::Assignment(assignment) = ast.kind(statement) else {
+                    return None;
+                };
+                let NodeKind::Member(member) = ast.kind(assignment.variable) else {
+                    return None;
+                };
 
-            is_defined.then_some((statement, member.base, member.identifier))
+                is_variable(ast, member.base).then_some((statement, member.base, member.identifier))
+            })
+            .collect();
+        let member = definitions.iter().copied().find(|&(_, _, key)| {
+            let span = ast.span(key);
+
+            span.start <= offset && offset <= span.end
         });
         let Some((statement, base, key)) = member else {
             return Ok(None);
@@ -203,6 +191,21 @@ impl<'w> Analyzer<'w> {
 
         if ast.name(base) != Some(module.name) {
             return Ok(None);
+        }
+
+        let name = ast.text(key).unwrap_or_default();
+        let again = definitions
+            .iter()
+            .filter(|&&(_, base, key)| {
+                ast.name(base) == Some(module.name) && ast.text(key) == Some(name)
+            })
+            .nth(1);
+
+        if let Some(&(_, _, again)) = again {
+            return Err(module.source.refusal(
+                ast.span(again),
+                format!("`{name}` is defined a second time"),
+            ));
         }
 
         let Some(lines) = LineRange::from_statement(ast, ast.span(statement)) else {
@@ -224,7 +227,7 @@ impl<'w> Analyzer<'w> {
         }
 
         Ok(Some(MovedMember {
-            name: ast.text(key).unwrap_or_default(),
+            name,
             module,
             statement,
             key,
@@ -263,17 +266,59 @@ impl<'w> Analyzer<'w> {
 }
 
 impl<'w> MemberMove<'w> {
+    fn new(analyzer: Analyzer<'w>, member: MovedMember<'w>, target: &Uri) -> Result<Self> {
+        let Some(target_file) = analyzer.workspace().file(target) else {
+            return Err(MoveRefusal::new(format!(
+                "{} is no file of the workspace",
+                target.label()
+            )));
+        };
+
+        if target_file == member.module.source.file {
+            return Err(MoveRefusal::new(format!(
+                "`{}` already stands in {}",
+                member.name,
+                target.label()
+            )));
+        }
+
+        let target = ModuleFile::new(analyzer, target_file)?;
+
+        let source_analysis = ModuleAnalysis::new(analyzer, &member.module)?;
+        let target_analysis = ModuleAnalysis::new(analyzer, &target)?;
+
+        Ok(Self {
+            analyzer,
+            member,
+            target,
+            source_analysis,
+            target_analysis,
+        })
+    }
+
     fn edit(&self) -> Result<WorkspaceEdit> {
-        let uses = self.find_uses()?;
+        self.check_written_uses()?;
+
+        let changes = self.change_files(self.find_uses()?)?;
+        let has_dotted_imports = self.analyzer.has_dotted_imports();
+        let mut edit = WorkspaceEdit::default();
+
+        for change in changes {
+            edit.changes.insert(
+                change.file.uri.clone(),
+                change.into_edits(has_dotted_imports),
+            );
+        }
+
+        Ok(edit)
+    }
+
+    fn change_files(&self, mut files: Uses<'w>) -> Result<Vec<FileChanges<'w>>> {
         let (source, target) = (&self.member.module.source, &self.target.source);
-
-        self.check_name_is_free()?;
-
-        let own_uses = uses
+        let own_uses = files
             .get(source.uri)
             .map_or(&[][..], |(_, spans)| spans.as_slice());
         let moved = MovedTextBuilder::new(self).build(own_uses)?;
-        let mut files: BTreeMap<&Uri, (ImportingFile<'w>, Vec<Span>)> = uses;
 
         for file in [source, target] {
             files
@@ -293,17 +338,60 @@ impl<'w> MemberMove<'w> {
 
         self.check_circles(&changes)?;
 
-        let has_dotted_imports = self.analyzer.has_dotted_imports();
-        let mut edit = WorkspaceEdit::default();
+        Ok(changes)
+    }
 
-        for change in changes {
-            edit.changes.insert(
-                change.file.uri.clone(),
-                change.into_edits(has_dotted_imports),
-            );
+    /// Refuses a move for which `Name.member` in the files that know the module `Name` is reason enough.
+    fn check_written_uses(&self) -> Result<()> {
+        self.check_name_is_free()?;
+
+        let module = &self.member.module;
+        let mut uses = Uses::new();
+
+        for file in self.importing_files(module) {
+            let ast = file.ast;
+            let mut spans = Vec::new();
+
+            for (access, _) in module.accesses_in(&file) {
+                match access.name_text(ast) {
+                    Some(name) if name == self.member.name => spans.push(ast.span(access.base)),
+                    None if !matches!(ast.kind(access.key), NodeKind::Literal(_)) => {
+                        return Err(file.refusal(
+                            ast.span(access.key),
+                            format!("the computed key can be `{}`", self.member.name),
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+
+            if !spans.is_empty() && !self.is_module_name_hidden(&file) {
+                uses.insert(file.uri, (file, spans));
+            }
         }
 
-        Ok(edit)
+        self.change_files(uses).map(|_| ())
+    }
+
+    /// Whether the name of the old module can be a variable somewhere in `file`.
+    fn is_module_name_hidden(&self, file: &ImportingFile<'w>) -> bool {
+        let module = &self.member.module;
+        let nodes = file
+            .ast
+            .nodes()
+            .iter()
+            .map(|(node, _)| node)
+            .filter(|&node| {
+                let is_declaration = file.file == module.source.file
+                    && matches!(file.ast.kind(node), NodeKind::Assignment(assignment)
+                        if assignment.variable == module.declaration);
+
+                !is_declaration
+            });
+
+        defined_names(file.ast, nodes)
+            .into_iter()
+            .any(|(name, _)| Some(name) == module.name_in(file))
     }
 
     fn find_uses(&self) -> Result<Uses<'w>> {
@@ -345,33 +433,7 @@ impl<'w> MemberMove<'w> {
             spans.push(base);
         }
 
-        self.check_computed_keys()?;
-
         Ok(uses)
-    }
-
-    fn check_computed_keys(&self) -> Result<()> {
-        for file in self.importing_files(&self.member.module) {
-            let ast = file.ast;
-            let computed = self
-                .member
-                .module
-                .accesses_in(&file)
-                .into_iter()
-                .find(|(access, _)| {
-                    access.name_text(ast).is_none()
-                        && !matches!(ast.kind(access.key), NodeKind::Literal(_))
-                });
-
-            if let Some((access, _)) = computed {
-                return Err(file.refusal(
-                    ast.span(access.key),
-                    format!("the computed key can be `{}`", self.member.name),
-                ));
-            }
-        }
-
-        Ok(())
     }
 
     /// The file of `module` and those that import it.

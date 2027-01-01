@@ -2,7 +2,7 @@ use gen_lsp_types as lsp;
 use greybel_core::Position;
 use greybel_documents::Uri;
 use greybel_library::Library;
-use greybel_type_analyzer::{FileRenames, WorkspaceEdit};
+use greybel_type_analyzer::{FileRenames, MoveRefusal, WorkspaceEdit};
 
 use super::{AnalyzedDocument, Server};
 use crate::client_requests::MoveMemberRequest;
@@ -256,6 +256,16 @@ impl Server {
         params: MoveMemberRequest,
     ) -> Result<lsp::WorkspaceEdit> {
         let position_params = &params.text_document_position_params;
+        let uri = Self::parse_uri(&position_params.text_document.uri)?;
+        let position = Position::from_lsp(position_params.position);
+        let target = Self::parse_uri(&params.target_uri)?;
+        let refuse =
+            |refusal: MoveRefusal| ResponseError::create_request_failure(refusal.to_string());
+
+        self.analyzer()
+            .check_member_move(&uri, position, &target)
+            .map_err(refuse)?;
+
         let Some((document, position)) =
             AnalyzedDocument::resolve_with_position(self, position_params)?
         else {
@@ -264,11 +274,10 @@ impl Server {
                 position_params.text_document.uri.0
             )));
         };
-        let target = Self::parse_uri(&params.target_uri)?;
         let mut edit = document
             .analyzer
             .move_member(&document.uri, position, &target)
-            .map_err(|refusal| ResponseError::create_request_failure(refusal.to_string()))?;
+            .map_err(refuse)?;
 
         self.check_edited_files(&mut edit, &document.uri, "move")?;
 

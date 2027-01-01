@@ -256,6 +256,50 @@ fn move_ring(client: &mut Client, target: &str) -> Result<Value, greybel_lsp::Re
 }
 
 #[test]
+fn should_refuse_a_move_in_a_circle_without_analyzing_programs() {
+    let log = AnalysisLog::default();
+    let mut client = Client::new(&[
+        (
+            "lib/bell.src",
+            "#import Gong from \"gong.src\"\nBell = {}\nBell.ring = 1\nBell.both = Bell.ring + Gong.size\nmodule.exports = Bell\n",
+        ),
+        (
+            "lib/gong.src",
+            "#import Ore from \"ore.src\"\nGong = {}\nGong.size = Ore.size\nmodule.exports = Gong\n",
+        ),
+        (
+            "lib/ore.src",
+            "Ore = {}\nOre.size = 2\nmodule.exports = Ore\n",
+        ),
+        (
+            "main.src",
+            "#import Ore from \"lib/ore.src\"\n#import Gong from \"lib/gong.src\"\nprint Ore.size + Gong.size\n",
+        ),
+        (
+            "other.src",
+            "#import Ore from \"lib/ore.src\"\nprint Ore.size\n",
+        ),
+    ]);
+
+    client.server = Server::with_database(log.create_database());
+    client.initialize();
+
+    let refusal = client
+        .request_value(
+            MemberMove::METHOD.as_str(),
+            json!({
+                "textDocument": { "uri": create_uri("lib/ore.src") },
+                "position": { "line": 1, "character": 5 },
+                "targetUri": create_uri("lib/bell.src")
+            }),
+        )
+        .expect_err("a refusal");
+
+    assert!(refusal.message.contains("import each other in a circle"));
+    assert_eq!(log.count(), 2, "the two modules alone");
+}
+
+#[test]
 fn should_move_a_member_between_unopened_files() {
     let create_edit = |start: (u32, u32), end: (u32, u32), text: &str| {
         json!({
