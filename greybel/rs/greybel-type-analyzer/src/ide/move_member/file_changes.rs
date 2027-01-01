@@ -110,6 +110,13 @@ impl LineRange {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) enum InsertionPlace {
+    /// Above the comments directly above the statement.
+    Before(NodeId),
+    After(NodeId),
+}
+
 /// What a move changes in one file.
 pub(super) struct FileChanges<'w> {
     pub file: ImportingFile<'w>,
@@ -117,8 +124,7 @@ pub(super) struct FileChanges<'w> {
     pub new_imports: Vec<NewImport<'w>>,
     pub old_imports: Vec<Binding<'w>>,
     pub removal: Option<LineRange>,
-    /// The text that comes before a statement and the comments directly above it.
-    pub insertion: Option<(NodeId, String)>,
+    pub insertion: Option<(InsertionPlace, String)>,
 }
 
 impl<'w> FileChanges<'w> {
@@ -178,19 +184,31 @@ impl<'w> FileChanges<'w> {
                 .map(|lines| (lines.with_blank_lines(source), String::new())),
         );
 
-        if let Some((statement, text)) = self.insertion {
-            let start = LineRange::comment_start(ast, ast.span(statement).start);
-            let above = source[..start as usize].trim_end_matches([' ', '\t']);
-            let blank_line = if above.ends_with("\n\n") || above.ends_with("\n\r\n") {
+        if let Some((place, text)) = self.insertion {
+            let start = match place {
+                InsertionPlace::Before(statement) => {
+                    LineRange::comment_start(ast, ast.span(statement).start)
+                }
+                InsertionPlace::After(statement) => {
+                    LineRange::line_start(ast, ast.lines().line(ast.span(statement).end) + 1)
+                }
+            };
+            let (above, below) = source.split_at(start as usize);
+            let is_blank = |line: Option<&str>| line.is_none_or(|line| line.trim().is_empty());
+            let before = if is_blank(above.lines().next_back()) {
                 ""
             } else {
                 "\n"
             };
-            let text = format!("{blank_line}{}\n\n", text.trim_end()).replace("\r\n", "\n");
+            let after = if is_blank(below.lines().next()) {
+                ""
+            } else {
+                "\n"
+            };
+            let text = format!("{before}{}\n{after}", text.trim_end()).replace("\r\n", "\n");
 
             edits.push((Span::empty(start), text.replace('\n', newline)));
         }
-
         edits.sort_by_key(|(span, _)| (span.start, span.end));
         edits.dedup();
 

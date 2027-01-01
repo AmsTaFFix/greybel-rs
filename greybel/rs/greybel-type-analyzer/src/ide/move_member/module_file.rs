@@ -179,6 +179,31 @@ impl<'w> ModuleFile<'w> {
         }
     }
 
+    /// Whether a statement of the file can call a function while the module loads.
+    pub(super) fn runs_code(&self) -> bool {
+        let ast = self.source.ast;
+        let is_constant = |mut nodes: Vec<NodeId>| {
+            while let Some(node) = nodes.pop() {
+                match ast.kind(node) {
+                    NodeKind::Function(_) => {}
+                    NodeKind::Identifier(_) | NodeKind::Call(_) => return false,
+                    _ => nodes.extend(ast.children(node)),
+                }
+            }
+
+            true
+        };
+
+        ast.body()
+            .iter()
+            .filter(|&&statement| statement != self.exports)
+            .any(|&statement| match ast.kind(statement) {
+                NodeKind::Import(_) => false,
+                NodeKind::Assignment(assignment) => !is_constant(vec![assignment.init]),
+                _ => true,
+            })
+    }
+
     fn is_map(ast: &Ast, node: NodeId) -> bool {
         match ast.kind(node) {
             NodeKind::Map(_) => true,

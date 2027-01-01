@@ -5,7 +5,7 @@ mod refusal;
 
 use std::collections::BTreeMap;
 
-use file_changes::{FileChanges, LineRange, NewImport};
+use file_changes::{FileChanges, InsertionPlace, LineRange, NewImport};
 use greybel_core::{Ast, NodeId, NodeKind, Position, Range, Span};
 use greybel_documents::{ImportKind, SourceFile, Uri};
 use module_file::{Binding, ImportingFile, ModuleFile, contains, defined_names, is_variable};
@@ -573,7 +573,15 @@ impl<'w> MemberMove<'w> {
                 }
             }
 
-            change.insertion = Some((self.target.exports, moved.text.clone()));
+            // The module may use the member while it loads. That it does so at all means that it runs after the old
+            // module, so the member needs nothing of its new one.
+            let place = if !spans.is_empty() && self.target.runs_code() {
+                InsertionPlace::After(self.target.declaration)
+            } else {
+                InsertionPlace::Before(self.target.exports)
+            };
+
+            change.insertion = Some((place, moved.text.clone()));
         } else if !spans.is_empty() && file.binding_of(self.target.source.file).is_none() {
             change.add_import(NewImport {
                 name,
@@ -605,32 +613,12 @@ impl<'w> MemberMove<'w> {
             };
         }
 
-        if file.file != self.target.source.file {
-            return self.check_module_name(file);
-        }
-
-        let functions: Vec<Span> = ast
-            .nodes()
-            .iter()
-            .filter(|(_, node)| matches!(node.kind, NodeKind::Function(_)))
-            .map(|(_, node)| node.span)
-            .collect();
-        let early_use = spans
-            .iter()
-            .find(|&&span| !functions.iter().any(|&function| contains(function, span)));
-
-        match early_use {
-            Some(&span) => Err(file.refusal(
-                span,
-                format!(
-                    "the module uses `{}` while it loads, before the end of the file defines it",
-                    self.member.name
-                ),
-            )),
-            None => Ok(()),
+        if file.file == self.target.source.file {
+            Ok(())
+        } else {
+            self.check_module_name(file)
         }
     }
-
     /// An import is hidden where a parameter or a variable has its name.
     fn check_module_name(&self, file: &ImportingFile<'w>) -> Result<()> {
         let name = self.target.name_in(file).unwrap_or(self.target.name);

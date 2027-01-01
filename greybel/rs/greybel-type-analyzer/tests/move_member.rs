@@ -479,19 +479,18 @@ fn should_refuse_a_member_that_its_file_goes_on_building() {
 }
 
 #[test]
-fn should_refuse_a_member_that_the_target_uses_while_it_loads() {
+fn should_define_a_member_before_code_of_the_target_that_can_use_it() {
     let project = move_ring(
-        "Bell.|ring = 1\n",
-        "#import Bell from \"../lib/bell.src\"\nGong = {}\nGong.size = Bell.ring\nmodule.exports = Gong\n",
+        "Bell.|ring = function()\n    return 1\nend function\n",
+        "#import Bell from \"../lib/bell.src\"\nGong = {}\nGong.strike = function()\n    return Bell.ring\nend function\n\nGong.first = Gong.strike\n\nmodule.exports = Gong\n",
         "print 1\n",
     );
 
     assert_eq!(
-        project.refusal(),
-        "Can't move: /sound/gong.src:3: the module uses `ring` while it loads, before the end of the file defines it."
+        project.moved()[GONG],
+        "Gong = {}\n\nGong.ring = function()\n    return 1\nend function\n\nGong.strike = function()\n    return Gong.ring\nend function\n\nGong.first = Gong.strike\n\nmodule.exports = Gong\n"
     );
 }
-
 #[test]
 fn should_refuse_a_member_whose_comment_declares_a_type() {
     let project = move_ring(
