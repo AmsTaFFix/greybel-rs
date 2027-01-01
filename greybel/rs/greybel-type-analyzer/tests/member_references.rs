@@ -472,3 +472,38 @@ end function",
         ])
     );
 }
+
+#[test]
+fn should_offer_a_member_name_passed_in_a_call_with_its_map() {
+    let project = MemberProject::load(&[(
+        "/main.src",
+        "Log = {}
+Log.|read = function(box)
+  return box
+end function
+File = {}
+File.read = 1
+replace = function(owner, name, value)
+  old = owner[name]
+  owner[name] = @value
+  return @old
+end function
+replace(Log, \"read\", @print)
+replace(File, \"read\", @print)
+replace(Log, \"reads\", @print)
+print(\"read\")
+if Log.hasIndex(\"read\") then print(1)",
+    )]);
+    let (renamed, possible) = project.rename("look");
+
+    assert_eq!(
+        project.references(),
+        member_places([("/main.src", 2, 5), ("/main.src", 16, 18)])
+    );
+    assert_eq!(
+        project.possible_references(),
+        member_places([("/main.src", 12, 15)])
+    );
+    assert_eq!(renamed, project.references());
+    assert_eq!(possible, project.possible_references());
+}

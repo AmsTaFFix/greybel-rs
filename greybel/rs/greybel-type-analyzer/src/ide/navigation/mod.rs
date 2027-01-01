@@ -5,7 +5,7 @@ mod reference_search;
 mod type_definition;
 mod unreachable;
 
-use greybel_core::{Ast, ColumnSettings, NodeId, NodeKind, Position, Range, Span};
+use greybel_core::{Ast, ColumnSettings, LiteralValue, NodeId, NodeKind, Position, Range, Span};
 use greybel_documents::{SourceFile, Uri};
 pub use group::{BuiltinUse, GroupMember, MemberLink};
 pub(crate) use links::ImportFlow;
@@ -18,7 +18,7 @@ use crate::analyzer::Analyzer;
 use crate::annotation::{type_name_at, type_name_uses};
 use crate::ide::Context;
 use crate::member_access::MemberAccess;
-use crate::model::{DocumentIndex, MapId, Site, SlotId, TypeNameId, TypeNameKind};
+use crate::model::{DocumentIndex, KeyRef, MapId, Site, SlotId, TypeNameId, TypeNameKind};
 use crate::types::{FunctionRef, Type, TypeId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -304,6 +304,70 @@ impl<'w> Analyzer<'w> {
                             range: ast.lines().range(span, ColumnSettings::default()),
                         },
                     ));
+                }
+            }
+        }
+
+        sites
+    }
+
+    /// Member names passed in one call with their map, as in `replace(Log, "read", @fake)`: the function may use them as
+    /// keys of the map.
+    fn passed_name_sites(
+        self,
+        analysis: &Analysis,
+        slots: &[SlotId],
+        names: &FxHashSet<&str>,
+    ) -> Vec<((SourceFile, NodeId), Location)> {
+        if names.is_empty() {
+            return Vec::new();
+        }
+
+        let db = self.workspace().db();
+        let (model, types) = (analysis.model(), analysis.types());
+        let mut sites = Vec::new();
+
+        for (index, &file) in analysis.documents().iter().enumerate() {
+            let (Ok(document), Some(ast)) = (DocumentIndex::try_from(index), file.parse(db).ast())
+            else {
+                continue;
+            };
+
+            for (_, node) in ast.nodes().iter() {
+                let NodeKind::Call(call) = &node.kind else {
+                    continue;
+                };
+                let arguments = ast.list(call.arguments);
+
+                for &argument in arguments {
+                    let NodeKind::Literal(literal) = ast.kind(argument) else {
+                        continue;
+                    };
+                    let LiteralValue::String(text) = literal.value else {
+                        continue;
+                    };
+                    let name = ast.read(text);
+                    let has_map = names.contains(&*name)
+                        && arguments
+                            .iter()
+                            .filter_map(|&other| analysis.node_type(document, other))
+                            .flat_map(|ty| types.object_maps(ty))
+                            .any(|map| {
+                                model
+                                    .visible_entry_slots(types, map, KeyRef::String(&name))
+                                    .iter()
+                                    .any(|slot| slots.contains(slot))
+                            });
+
+                    if has_map {
+                        sites.push((
+                            (file, argument),
+                            Location {
+                                uri: file.uri(db).clone(),
+                                range: ast.lines().range(text.span(), ColumnSettings::default()),
+                            },
+                        ));
+                    }
                 }
             }
         }
