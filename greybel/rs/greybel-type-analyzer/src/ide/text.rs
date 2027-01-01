@@ -25,6 +25,26 @@ impl<'a> SourceText<'a> {
             .map_or(end, |(start, _)| start)
     }
 
+    /// The name around `offset`, also directly after it.
+    pub(crate) fn name_at(self, offset: usize) -> Option<&'a str> {
+        let start = self.name_start(offset);
+        let end = self.source[offset..]
+            .find(|c| !Self::is_name(c))
+            .map_or(self.source.len(), |length| offset + length);
+
+        (start < end).then(|| &self.source[start..end])
+    }
+
+    /// Whether `name` occurs outside longer names, in code, strings or comments.
+    pub(crate) fn contains_name(self, name: &str) -> bool {
+        self.source.match_indices(name).any(|(start, _)| {
+            let end = start + name.len();
+
+            !self.source[..start].ends_with(Self::is_name)
+                && !self.source[end..].starts_with(Self::is_name)
+        })
+    }
+
     pub(crate) fn member_chain_before(self, end: usize) -> Option<Vec<String>> {
         let mut names = Vec::new();
         let mut end = end;

@@ -63,6 +63,30 @@ impl<'a> AnalyzedDocument<'a> {
         Ok(Some(document))
     }
 
+    /// Like `resolve_with_position`, but analyzes only the programs that a search for the name at the position reads.
+    fn resolve_with_search(
+        server: &'a Server,
+        params: &lsp::TextDocumentPositionParams,
+    ) -> Result<Option<(Self, Position)>> {
+        let Some(document) = Self::resolve(server, &params.text_document.uri)? else {
+            return Ok(None);
+        };
+        let position = Position::from_lsp(params.position);
+
+        for program in document
+            .analyzer
+            .search_program_uris(&document.uri, position)
+        {
+            server.check_cancellation()?;
+
+            let _ = document.analyzer.analysis(&program);
+        }
+
+        server.check_cancellation()?;
+
+        Ok(Some((document, position)))
+    }
+
     fn resolve_with_position(
         server: &'a Server,
         params: &lsp::TextDocumentPositionParams,

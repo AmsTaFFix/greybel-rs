@@ -487,10 +487,61 @@ fn should_find_references_without_analyzing_a_file_its_importers_cover() {
     let execution_log = executions.take(&workspace);
 
     assert_eq!(locations.len(), 3);
+    assert_eq!(execution_log.files("analysis"), sort_files(vec![MAIN, LOG]));
+}
+
+#[test]
+fn should_search_a_name_only_in_programs_with_a_file_of_their_own_that_contains_it() {
+    let (mut workspace, executions) = Executions::create_workspace();
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "#include \"lib/util.src\"\nprint level\n"),
+        (TOOL, "#include \"lib/util.src\"\nprint levels\n"),
+        (MATH, "#include \"util.src\"\nprint level + 1\n"),
+        (UTIL, "#include \"../shared/log.src\"\nprint level\n"),
+        (LOG, "level = 1\n"),
+    ]);
+
+    for entry in [MAIN, TOOL, MATH] {
+        workspace.load(&uri(entry), &provider).expect("loads");
+    }
+
+    let analyzer = Analyzer::new(&workspace);
+    let references = analyzer.references(&uri(LOG), Position::new(1, 1));
+    let edit = analyzer
+        .rename(&uri(LOG), Position::new(1, 1), "depth")
+        .expect("renameable");
+    let execution_log = executions.take(&workspace);
+    let files: Vec<Uri> = references
+        .into_iter()
+        .map(|location| location.uri)
+        .collect();
+
+    assert_eq!(files, [uri(MATH), uri(UTIL), uri(MAIN), uri(LOG)]);
+    assert_eq!(edit.changes.into_keys().collect::<Vec<_>>(), files);
     assert_eq!(
         execution_log.files("analysis"),
-        sort_files(vec![MAIN, TOOL, LOG])
+        sort_files(vec![MAIN, MATH, LOG])
     );
+}
+
+#[test]
+fn should_follow_an_import_alias_into_programs_that_only_contain_the_alias() {
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "#import {depth} from \"lib/util.src\"\nprint depth\n"),
+        (
+            UTIL,
+            "#import {level as depth} from \"../shared/log.src\"\nexport depth = depth\n",
+        ),
+        (LOG, "export level = 1\n"),
+    ]);
+    let workspace = load(Dialect::Greybel, &provider, &[MAIN]);
+
+    let locations = Analyzer::new(&workspace).references(&uri(LOG), Position::new(1, 9));
+    let has_alias_use = locations
+        .iter()
+        .any(|location| location.uri == uri(MAIN) && location.range.start.line == 2);
+
+    assert!(has_alias_use, "{locations:?}");
 }
 
 #[test]

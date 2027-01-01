@@ -15,7 +15,7 @@ impl Server {
         params: lsp::DefinitionParams,
     ) -> Result<Option<lsp::DefinitionResponse>> {
         let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_search(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
@@ -50,7 +50,7 @@ impl Server {
         params: lsp::TypeDefinitionParams,
     ) -> Result<Option<lsp::TypeDefinitionResponse>> {
         let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_search(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
@@ -73,7 +73,7 @@ impl Server {
         params: lsp::ReferenceParams,
     ) -> Result<Option<Vec<lsp::Location>>> {
         let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_search(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
@@ -109,7 +109,7 @@ impl Server {
         params: lsp::DocumentHighlightParams,
     ) -> Result<Option<Vec<lsp::DocumentHighlight>>> {
         let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_search(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
@@ -130,7 +130,7 @@ impl Server {
         params: lsp::PrepareRenameParams,
     ) -> Result<Option<lsp::PrepareRenameResult>> {
         let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_search(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
@@ -146,7 +146,7 @@ impl Server {
         params: lsp::RenameParams,
     ) -> Result<Option<lsp::WorkspaceEdit>> {
         let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+            AnalyzedDocument::resolve_with_search(self, &params.text_document_position_params)?
         else {
             return Ok(None);
         };
