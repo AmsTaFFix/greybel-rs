@@ -227,6 +227,10 @@ impl Inference<'_> {
             }
         };
 
+        if let Some(call) = self.with_annotated_arguments(&call) {
+            self.add_member_references(&call);
+        }
+
         self.bind_arguments(id, &call);
         if inferrable && self.pass.visits.contexts.insert(id) {
             self.position.context.height += height;
@@ -242,8 +246,35 @@ impl Inference<'_> {
         Some((returns, Some(context_function)))
     }
 
-    /// Adds the references of a call beyond the context limits, whose body isn't inferred for its types: the members
-    /// that the body reads on bindings (`self` or parameters) not reassigned in the body.
+    /// `call` with the arguments that keep their written type in the body of the function.
+    fn with_annotated_arguments(&self, call: &CallContext) -> Option<CallContext> {
+        let data = self.model.function(call.function);
+
+        data.doc.as_ref()?;
+
+        let arguments = || {
+            data.parameters
+                .iter()
+                .zip(&call.arguments)
+                .map(|(parameter, &argument)| {
+                    argument.filter(|&argument| {
+                        self.types.object_maps(argument).next().is_some()
+                            && data.has_written_type(parameter)
+                    })
+                })
+        };
+
+        arguments().flatten().next()?;
+
+        Some(CallContext {
+            function: call.function,
+            receiver: None,
+            arguments: arguments().collect(),
+        })
+    }
+
+    /// Adds the references of a call that the body, which isn't inferred for its types, doesn't have: the members that it
+    /// reads on bindings (`self` or parameters) not reassigned in the body.
     fn add_member_references(&mut self, call: &CallContext) {
         let uses = self
             .flow
@@ -542,13 +573,9 @@ impl Inference<'_> {
             .iter()
             .zip(&call.arguments)
             .filter_map(|(parameter, &argument)| {
-                let has_annotation = context_function
-                    .doc
-                    .as_ref()
-                    .and_then(|doc| doc.param(&parameter.name))
-                    .is_some_and(|param| param.ty.is_some());
+                let argument = argument.filter(|_| !context_function.has_written_type(parameter));
 
-                Some((parameter.slot, argument.filter(|_| !has_annotation)?))
+                Some((parameter.slot, argument?))
             })
             .collect();
 

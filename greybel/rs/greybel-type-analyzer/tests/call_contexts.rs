@@ -1,4 +1,6 @@
-use crate::support::workspace::message_texts;
+use greybel_core::Position;
+
+use crate::support::workspace::{message_texts, reference_places};
 use crate::support::{PATH, greyscript_globals, miniscript_globals, with_document};
 
 #[test]
@@ -408,5 +410,25 @@ fn should_report_the_diagnostics_of_a_body_once() {
     assert_eq!(
         messages,
         ["Unused local \"y\".", "Cannot find \"missing\"."]
+    );
+}
+
+#[test]
+fn should_find_the_uses_of_a_member_through_a_parameter_with_a_written_type() {
+    let workspace = with_document(
+        greybel_type_analyzer::Dialect::MiniScript,
+        "// @param {map} row
+f = function(row)
+  return [row.id]
+end function
+f({\"id\": 1})",
+    );
+
+    assert_eq!(
+        reference_places(&workspace, PATH, Position::new(5, 5)),
+        [
+            ("/main.src".to_owned(), Position::new(3, 15)),
+            ("/main.src".to_owned(), Position::new(5, 5)),
+        ]
     );
 }
