@@ -43,10 +43,9 @@ impl<'w> Analyzer<'w> {
                 .collect();
             let has_member_name = files.iter().any(|file| {
                 !known_files.contains(file)
-                    && file
-                        .text(db)
-                        .as_ref()
-                        .is_some_and(|text| member_names.iter().any(|name| text.contains(name)))
+                    && member_names
+                        .iter()
+                        .any(|name| self.can_use_name(*file, name))
             });
 
             known_files.extend(files);

@@ -1,4 +1,4 @@
-use greybel_core::Position;
+use greybel_core::{LiteralValue, NodeKind, Position, Span};
 use greybel_documents::{ImportKind, SourceFile, Uri};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -56,7 +56,6 @@ impl<'w> Analyzer<'w> {
             return roots;
         };
 
-        let db = self.workspace.db();
         let mut name_files: FxHashMap<SourceFile, bool> = FxHashMap::default();
         let mut candidates: Vec<(SourceFile, Vec<SourceFile>)> = dependents
             .into_iter()
@@ -65,11 +64,9 @@ impl<'w> Analyzer<'w> {
                     .collect_files_below(root, |_| true)
                     .into_iter()
                     .filter(|&file| {
-                        *name_files.entry(file).or_insert_with(|| {
-                            file.text(db)
-                                .as_ref()
-                                .is_some_and(|text| SourceText::new(text).contains_name(name))
-                        })
+                        *name_files
+                            .entry(file)
+                            .or_insert_with(|| self.can_use_name(file, name))
                     })
                     .collect();
 
@@ -96,6 +93,45 @@ impl<'w> Analyzer<'w> {
             program_files.extend(self.collect_program_files(root));
             roots.push(root);
         }
+    }
+
+    /// Whether `name` occurs in `file` other than in the text of a comment or as a part of a string.
+    pub(crate) fn can_use_name(self, file: SourceFile, name: &str) -> bool {
+        let db = self.workspace.db();
+        let Some(text) = file.text(db) else {
+            return false;
+        };
+        let source = SourceText::new(text);
+        let mut places = source.find_name(name).peekable();
+
+        if places.peek().is_none() {
+            return false;
+        }
+
+        let Some(ast) = file.parse(db).ast() else {
+            return true;
+        };
+        let strings: Vec<(Span, bool)> = ast
+            .nodes()
+            .iter()
+            .filter_map(|(_, node)| match &node.kind {
+                NodeKind::Literal(literal) => match literal.value {
+                    LiteralValue::String(text) => Some((text.span(), ast.read(text) == name)),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        let string_at = |offset: usize| {
+            strings
+                .iter()
+                .find(|(span, _)| span.start as usize <= offset && offset < span.end as usize)
+        };
+
+        places.any(|place| match string_at(place) {
+            Some(&(_, is_name)) => is_name,
+            None => !source.is_in_plain_comment(place, |offset| string_at(offset).is_some()),
+        })
     }
 
     /// Direct and indirect importers of `file`, those no file runs first: their programs cover most of the others.

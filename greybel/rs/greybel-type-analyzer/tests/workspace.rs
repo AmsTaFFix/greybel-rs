@@ -495,7 +495,10 @@ fn should_search_a_name_only_in_programs_with_a_file_of_their_own_that_contains_
     let (mut workspace, executions) = Executions::create_workspace();
     let provider = MemoryProvider::from_iter([
         (MAIN, "#include \"lib/util.src\"\nprint level\n"),
-        (TOOL, "#include \"lib/util.src\"\nprint levels\n"),
+        (
+            TOOL,
+            "#include \"lib/util.src\"\n// The level stays.\nprint levels + \"a // level\" // level\n",
+        ),
         (MATH, "#include \"util.src\"\nprint level + 1\n"),
         (UTIL, "#include \"../shared/log.src\"\nprint level\n"),
         (LOG, "level = 1\n"),
@@ -522,6 +525,31 @@ fn should_search_a_name_only_in_programs_with_a_file_of_their_own_that_contains_
         execution_log.files("analysis"),
         sort_files(vec![MAIN, MATH, LOG])
     );
+}
+
+#[test]
+fn should_search_programs_that_contain_a_name_in_a_tag_or_as_a_string() {
+    for other in [
+        "// @param {Level} level\nname = function(level)\n  return level.name\nend function\n",
+        "print globals[\"Level\"].name // Level\n",
+        "print \"//\" + Level.name\n",
+    ] {
+        let (mut workspace, executions) = Executions::create_workspace();
+        let provider = MemoryProvider::from_iter([
+            (MAIN, "print 1\n".to_owned()),
+            (TOOL, format!("#include \"shared/log.src\"\n{other}")),
+            (LOG, "Level = {\"name\": 1}\n".to_owned()),
+        ]);
+
+        load_entries(&mut workspace, &provider);
+        let _ = Analyzer::new(&workspace).references(&uri(LOG), Position::new(1, 1));
+
+        assert_eq!(
+            executions.take(&workspace).files("analysis"),
+            sort_files(vec![TOOL, LOG]),
+            "{other}"
+        );
+    }
 }
 
 #[test]

@@ -35,14 +35,32 @@ impl<'a> SourceText<'a> {
         (start < end).then(|| &self.source[start..end])
     }
 
-    /// Whether `name` occurs outside longer names, in code, strings or comments.
-    pub(crate) fn contains_name(self, name: &str) -> bool {
-        self.source.match_indices(name).any(|(start, _)| {
-            let end = start + name.len();
+    /// The offsets of `name`, not inside longer names.
+    pub(crate) fn find_name(self, name: &str) -> impl Iterator<Item = usize> {
+        self.source
+            .match_indices(name)
+            .filter(move |&(start, _)| {
+                !self.source[..start].ends_with(Self::is_name)
+                    && !self.source[start + name.len()..].starts_with(Self::is_name)
+            })
+            .map(|(start, _)| start)
+    }
 
-            !self.source[..start].ends_with(Self::is_name)
-                && !self.source[end..].starts_with(Self::is_name)
-        })
+    /// Whether `offset` is in a `//` comment on a line without a tag such as `@param`.
+    pub(crate) fn is_in_plain_comment(
+        self,
+        offset: usize,
+        is_in_string: impl Fn(usize) -> bool,
+    ) -> bool {
+        let start = self.source[..offset].rfind('\n').map_or(0, |at| at + 1);
+        let end = self.source[offset..]
+            .find('\n')
+            .map_or(self.source.len(), |length| offset + length);
+
+        !self.source[start..end].contains('@')
+            && self.source[start..offset]
+                .match_indices("//")
+                .any(|(at, _)| !is_in_string(start + at))
     }
 
     pub(crate) fn member_chain_before(self, end: usize) -> Option<Vec<String>> {
