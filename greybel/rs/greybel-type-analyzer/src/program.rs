@@ -87,13 +87,17 @@ impl Program {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
+        let cyclic_files = self.files_between_cycles(db);
         let mut analysis = Inference::run(documents, api, root_kind);
 
         for (index, &document) in self.documents.iter().enumerate() {
             let index = DocumentIndex::try_from(index).expect("value fits the target integer type");
 
             analysis.add_diagnostics(index, Self::missing_import_diagnostics(db, document));
-            analysis.add_diagnostics(index, self.cyclic_import_diagnostics(db, document));
+            analysis.add_diagnostics(
+                index,
+                self.cyclic_import_diagnostics(db, document, &cyclic_files),
+            );
             analysis.add_diagnostics(index, Self::ignored_import_code_diagnostics(db, document));
 
             let ignores = &document.comments(db).ignores;
@@ -106,7 +110,46 @@ impl Program {
         Some(analysis)
     }
 
-    fn cyclic_import_diagnostics(&self, db: &dyn Db, document: SourceFile) -> Vec<Diagnostic> {
+    /// The files of import cycles and of the paths between them: all that is left without the files that import nothing
+    /// and those that nothing imports.
+    fn files_between_cycles(&self, db: &dyn Db) -> FxHashSet<SourceFile> {
+        let edges: Vec<(SourceFile, SourceFile)> = self
+            .documents
+            .iter()
+            .flat_map(|&file| {
+                self.dependencies(db, file)
+                    .into_iter()
+                    .map(move |dependency| (file, dependency))
+            })
+            .collect();
+        let mut files: FxHashSet<SourceFile> = self.documents.iter().copied().collect();
+
+        loop {
+            let count = files.len();
+            let inner_edges = edges
+                .iter()
+                .filter(|(file, dependency)| files.contains(file) && files.contains(dependency));
+            let (importers, dependencies): (FxHashSet<SourceFile>, FxHashSet<SourceFile>) =
+                inner_edges.copied().unzip();
+
+            files.retain(|file| importers.contains(file) && dependencies.contains(file));
+
+            if files.len() == count {
+                return files;
+            }
+        }
+    }
+
+    fn cyclic_import_diagnostics(
+        &self,
+        db: &dyn Db,
+        document: SourceFile,
+        cyclic_files: &FxHashSet<SourceFile>,
+    ) -> Vec<Diagnostic> {
+        if !cyclic_files.contains(&document) {
+            return Vec::new();
+        }
+
         let Some(ast) = document.parse(db).ast() else {
             return Vec::new();
         };
@@ -117,6 +160,11 @@ impl Program {
             .dependencies()
             .filter_map(|import| {
                 let target = *links.get(&import.target)?;
+
+                if !cyclic_files.contains(&target) {
+                    return None;
+                }
+
                 let path = self.path_between(db, target, document)?;
                 let cycle: Vec<String> = std::iter::once(document)
                     .chain(path)

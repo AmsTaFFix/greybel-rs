@@ -1,4 +1,5 @@
 use std::mem;
+use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -15,7 +16,7 @@ pub(crate) struct Pass {
     pub diagnostics: Vec<(DocumentIndex, Diagnostic)>,
     pub deferred_diagnostics: Vec<DeferredDiagnostic>,
     pub function_side_effects: SideEffectTable,
-    pub document_side_effects: FxHashMap<DocumentIndex, SideEffect>,
+    pub document_side_effects: FxHashMap<DocumentIndex, Rc<SideEffect>>,
     pub visits: PassVisitTable,
     /// `(value, target)` type pairs used to link `type` member slots after inference.
     pub conformances: FxHashSet<(TypeId, TypeId)>,

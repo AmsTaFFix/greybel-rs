@@ -12,8 +12,8 @@ pub(crate) struct DeclarationTable {
     pub custom_types: Vec<TypeDeclaration>,
     type_aliases: FxHashMap<TypeNameId, TypeAlias>,
     alias_stack: Vec<TypeNameId>,
-    readonly_members: FxHashSet<(MapId, Box<str>)>,
-    optional_members: FxHashSet<(MapId, Box<str>)>,
+    readonly_members: MemberTable,
+    optional_members: MemberTable,
     pub property_slots: FxHashSet<SlotId>,
     /// Written types of variables and parameters.
     pub variable_types: FxHashMap<SlotId, TypeId>,
@@ -29,6 +29,20 @@ pub(crate) struct DeclarationTable {
     pub class_statements: ClassTable,
     classes: FxHashSet<MapId>,
     pub opaque_call_maps: FxHashSet<MapId>,
+}
+
+/// Members by name: most names have none, which a lookup tells before it needs the maps of a type.
+#[derive(Debug, Default)]
+pub(crate) struct MemberTable(FxHashMap<Box<str>, FxHashSet<MapId>>);
+
+impl MemberTable {
+    pub(crate) fn insert(&mut self, map: MapId, name: &str) {
+        self.0.entry(name.into()).or_default().insert(map);
+    }
+
+    pub(crate) fn maps(&self, name: &str) -> Option<&FxHashSet<MapId>> {
+        self.0.get(name)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -66,28 +80,27 @@ impl DeclarationTable {
         optional: bool,
     ) {
         if readonly {
-            self.readonly_members.insert((map, name.into()));
+            self.readonly_members.insert(map, name);
         }
 
         if optional {
-            self.optional_members.insert((map, name.into()));
+            self.optional_members.insert(map, name);
         }
     }
 
-    pub(crate) fn has_readonly_members(&self) -> bool {
-        !self.readonly_members.is_empty()
+    /// The maps that declare a readonly member `name`.
+    pub(crate) fn readonly_member_maps(&self, name: &str) -> Option<&FxHashSet<MapId>> {
+        self.readonly_members.maps(name)
     }
 
-    pub(crate) fn is_readonly_member(&self, map: MapId, name: &str) -> bool {
-        self.readonly_members.contains(&(map, name.into()))
-    }
-
-    pub(crate) fn has_optional_members(&self) -> bool {
-        !self.optional_members.is_empty()
+    /// The maps that declare an optional member `name`.
+    pub(crate) fn optional_member_maps(&self, name: &str) -> Option<&FxHashSet<MapId>> {
+        self.optional_members.maps(name)
     }
 
     pub(crate) fn is_optional_member(&self, map: MapId, name: &str) -> bool {
-        self.optional_members.contains(&(map, name.into()))
+        self.optional_member_maps(name)
+            .is_some_and(|maps| maps.contains(&map))
     }
 
     pub(crate) fn add_instance_classes(
