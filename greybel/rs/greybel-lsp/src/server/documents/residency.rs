@@ -211,6 +211,9 @@ impl Server {
             lsp::PrepareRenameRequest::METHOD,
             lsp::RenameRequest::METHOD,
             PossibleReferences::METHOD,
+            // `incoming_calls` reads the programs naming the item, like `references`: its callers can live in a
+            // file nobody opened.
+            lsp::CallHierarchyIncomingCallsRequest::METHOD,
         ]
         .iter()
         .any(|method| method.as_str() == request.method)

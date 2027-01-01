@@ -51,7 +51,7 @@ impl Analyzer<'_> {
             .offset(range.end, ColumnSettings::default())
             .unwrap_or_else(|| u32::try_from(ast.source().len()).unwrap_or(u32::MAX));
         let hints = self
-            .entry_analyses(file)
+            .type_analyses(file)
             .into_iter()
             .map(|(_, analysis, document)| {
                 InlayHintCollector::collect(ast, analysis, document, options, Span::new(start, end))

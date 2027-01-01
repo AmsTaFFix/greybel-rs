@@ -38,7 +38,7 @@ impl Analyzer<'_> {
         }
 
         let hovers = self
-            .ide_contexts(uri, position)
+            .ide_type_contexts(uri, position)
             .into_iter()
             .filter_map(|(entry, context)| Some((entry, context.hover()?)))
             .collect();

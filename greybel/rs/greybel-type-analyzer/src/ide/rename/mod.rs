@@ -38,9 +38,8 @@ impl<'w> Analyzer<'w> {
             return Some(Self::range(ast, name));
         }
 
-        let name = SourceText::new(ast.source()).name_at(offset as usize);
-
         if let Some(span) = type_name_at(ast, offset) {
+            let name = SourceText::new(ast.source()).name_at(offset as usize);
             let is_class = self
                 .analyses_of(file, name)
                 .into_iter()
@@ -51,7 +50,7 @@ impl<'w> Analyzer<'w> {
             return is_class.then(|| Self::range(ast, span));
         }
 
-        self.analyses_of(file, name)
+        self.analyses_at(file, ast, offset)
             .into_iter()
             .find_map(|(analysis, document)| {
                 if let Some((_, span)) = analysis.model().member_declaration_at(document, offset) {
@@ -225,10 +224,9 @@ impl<'w> Analyzer<'w> {
             return Vec::new();
         };
         let db = self.workspace().db();
-        let name = SourceText::new(ast.source()).name_at(offset as usize);
         let mut locations = Vec::new();
 
-        for (analysis, document) in self.analyses_of(file, name) {
+        for (analysis, document) in self.analyses_at(file, ast, offset) {
             let Some((_, slots)) = Context::new(ast, analysis, document, offset).referenced_slots()
             else {
                 continue;

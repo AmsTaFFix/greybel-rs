@@ -924,3 +924,50 @@ fn should_link_hover_complete_and_fold_include_once_paths() {
         [(0, 2, Some(lsp::FoldingRangeKind::Imports))]
     );
 }
+
+#[test]
+fn should_follow_call_hierarchy_items_from_a_member_to_its_callers() {
+    let source = "App = {}\nApp.format = function(x)\n  return x\nend function\nApp.reset = function\nend function\nApp.reset\nApp.format(1)\n";
+    let main = "run = function\n  return 1\nend function\nrun\n";
+    let mut client = Client::start(&[("app.src", source), ("main.src", main)]);
+
+    client.open("app.src", source);
+    client.open("main.src", main);
+
+    let mut incoming_calls = |path: &str, line: u32, character: u32| {
+        let items = client
+            .request::<lsp::CallHierarchyPrepareRequest>(Client::create_position_params(
+                path, line, character,
+            ))
+            .expect("items");
+
+        client
+            .request::<lsp::CallHierarchyIncomingCallsRequest>(json!({ "item": items[0] }))
+            .expect("calls")
+    };
+
+    let calls = incoming_calls("app.src", 1, 5);
+
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].from_ranges.len(), 1);
+    assert_eq!(calls[0].from_ranges[0].start, create_lsp_position(7, 4));
+
+    let calls = incoming_calls("main.src", 0, 1);
+
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].from.kind, lsp::SymbolKind::File);
+
+    let file = json!({ "item": calls[0].from });
+    let callers = client
+        .request::<lsp::CallHierarchyIncomingCallsRequest>(file.clone())
+        .expect("calls");
+    let callees = client
+        .request::<lsp::CallHierarchyOutgoingCallsRequest>(file)
+        .expect("calls");
+
+    assert!(
+        callers.is_empty(),
+        "the file's first function stands at the position of its item: {callers:?}"
+    );
+    assert!(callees.is_empty(), "{callees:?}");
+}

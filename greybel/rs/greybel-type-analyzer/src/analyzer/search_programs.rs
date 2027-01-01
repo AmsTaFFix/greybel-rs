@@ -1,13 +1,14 @@
 use std::rc::Rc;
 
-use greybel_core::{LiteralValue, NodeKind, Position, Span};
+use greybel_core::{Ast, LiteralValue, NodeKind, Position, Span};
 use greybel_documents::{ImportKind, SourceFile, Uri};
+use greybel_symbols::names::{LOCALS, OUTER};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Analyzer;
 use crate::analysis::Analysis;
 use crate::diagnostic::DiagnosticKind;
-use crate::ide::SourceText;
+use crate::ide::{Context, SourceText};
 use crate::model::DocumentIndex;
 
 /// A file and the name to search in its programs.
@@ -60,14 +61,7 @@ impl<'w> ProgramSearch<'w> {
     ) -> Vec<(&'w Analysis, DocumentIndex)> {
         let roots = self.roots(file, name);
 
-        roots
-            .iter()
-            .filter_map(|&root| {
-                let analysis = self.analyzer.file_analysis(root)?;
-
-                Some((analysis, analysis.document(file)?))
-            })
-            .collect()
+        self.analyzer.root_documents(file, &roots)
     }
 
     pub(crate) fn roots(&mut self, file: SourceFile, name: Option<&str>) -> Rc<[SourceFile]> {
@@ -82,6 +76,20 @@ impl<'w> ProgramSearch<'w> {
         self.roots.insert(key, roots.clone());
 
         roots
+    }
+
+    /// `roots` for the name at `offset`.
+    pub(crate) fn roots_at(
+        &mut self,
+        file: SourceFile,
+        ast: &Ast,
+        offset: u32,
+    ) -> Rc<[SourceFile]> {
+        if self.analyzer.is_local_variable(file, ast, offset) {
+            return Rc::new([file]);
+        }
+
+        self.roots(file, SourceText::new(ast.source()).name_at(offset as usize))
     }
 
     fn find_roots(&mut self, file: SourceFile, name: Option<&str>) -> Vec<SourceFile> {
@@ -200,13 +208,122 @@ impl<'w> Analyzer<'w> {
         let Some((file, ast, offset)) = self.locate(uri, position) else {
             return Vec::new();
         };
-        let name = SourceText::new(ast.source()).name_at(offset as usize);
 
         ProgramSearch::new(*self)
-            .roots(file, name)
+            .roots_at(file, ast, offset)
             .iter()
             .map(|root| root.uri(self.workspace.db()).clone())
             .collect()
+    }
+
+    /// The programs that `hover`, `completions`, `signature_help`, `prepare_call_hierarchy` and `outgoing_calls`
+    /// analyze.
+    #[must_use]
+    pub fn type_program_uris(&self, uri: &Uri) -> Vec<Uri> {
+        let Some(file) = self.workspace.file(uri) else {
+            return Vec::new();
+        };
+
+        self.type_roots(file)
+            .into_iter()
+            .map(|root| root.uri(self.workspace.db()).clone())
+            .collect()
+    }
+
+    /// The programs that `code_actions_for` analyzes.
+    #[must_use]
+    pub fn fix_program_uris(&self, uri: &Uri) -> Vec<Uri> {
+        let Some(file) = self.workspace.file(uri) else {
+            return Vec::new();
+        };
+
+        self.fix_roots(file)
+            .into_iter()
+            .map(|root| root.uri(self.workspace.db()).clone())
+            .collect()
+    }
+
+    /// The first of `type_roots`. A file with an unresolved variable, which is what most fixes are for, would
+    /// otherwise need all its programs; the ones left out could only add names to the suggestions.
+    pub(crate) fn fix_roots(self, file: SourceFile) -> Vec<SourceFile> {
+        let mut roots = self.type_roots(file);
+
+        roots.truncate(Self::MAX_FIX_PROGRAMS);
+
+        roots
+    }
+
+    /// One program running `file`, and the others as well when `file` leaves a variable unresolved: each of them can
+    /// define it with another type. A parameter without a declared type alone doesn't add the others, so it has the type
+    /// that the calls of one program give it.
+    pub(crate) fn type_roots(self, file: SourceFile) -> Vec<SourceFile> {
+        let entries = self.entry_files(file);
+        let Some((&first, rest)) = entries.split_first() else {
+            return Vec::new();
+        };
+
+        if rest.is_empty() || !self.has_unresolved_variables(file) {
+            vec![first]
+        } else {
+            entries
+        }
+    }
+
+    /// `analyses_of` for the name at `offset`.
+    pub(crate) fn analyses_at(
+        self,
+        file: SourceFile,
+        ast: &Ast,
+        offset: u32,
+    ) -> Vec<(&'w Analysis, DocumentIndex)> {
+        let roots = ProgramSearch::new(self).roots_at(file, ast, offset);
+
+        self.analyze_files(&roots);
+
+        self.root_documents(file, &roots)
+    }
+
+    pub(crate) fn root_documents(
+        self,
+        file: SourceFile,
+        roots: &[SourceFile],
+    ) -> Vec<(&'w Analysis, DocumentIndex)> {
+        roots
+            .iter()
+            .filter_map(|&root| {
+                let analysis = self.file_analysis(root)?;
+
+                Some((analysis, analysis.document(file)?))
+            })
+            .collect()
+    }
+    /// Whether `offset` is at a variable of a function, which no other file can use.
+    fn is_local_variable(self, file: SourceFile, ast: &Ast, offset: u32) -> bool {
+        let source = SourceText::new(ast.source());
+
+        // Both give the variables of a function away as a map.
+        if [LOCALS, OUTER]
+            .iter()
+            .any(|name| source.find_name(name).next().is_some())
+        {
+            return false;
+        }
+
+        let Some(analysis) = self.file_analysis(file) else {
+            return false;
+        };
+        let Some(document) = analysis.document(file) else {
+            return false;
+        };
+
+        Context::new(ast, analysis, document, offset)
+            .referenced_slots()
+            .is_some_and(|(node, slots)| {
+                matches!(ast.kind(node), NodeKind::Identifier(_))
+                    && slots
+                        .iter()
+                        .all(|&slot| analysis.model().is_function_variable(slot))
+            })
     }
 
     /// The analyses that `ProgramSearch` finds, for a request with a single search.

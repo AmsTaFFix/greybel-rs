@@ -18,8 +18,10 @@ impl Server {
         &mut self,
         params: lsp::HoverParams,
     ) -> Result<Option<lsp::Hover>> {
-        let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+        let Some((document, position)) = AnalyzedDocument::resolve_with_type_position(
+            self,
+            &params.text_document_position_params,
+        )?
         else {
             return Ok(None);
         };
@@ -39,7 +41,7 @@ impl Server {
     ) -> Result<Option<lsp::CompletionResponse>> {
         let position_params = params.text_document_position_params;
         let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &position_params)?
+            AnalyzedDocument::resolve_with_type_position(self, &position_params)?
         else {
             return Ok(None);
         };
@@ -77,7 +79,7 @@ impl Server {
         else {
             return Ok(item);
         };
-        let Some(document) = AnalyzedDocument::resolve_with_analysis(self, &data.uri)? else {
+        let Some(document) = AnalyzedDocument::resolve_with_type_analysis(self, &data.uri)? else {
             return Ok(item);
         };
         let documentation = document
@@ -98,8 +100,10 @@ impl Server {
         &mut self,
         params: lsp::SignatureHelpParams,
     ) -> Result<Option<lsp::SignatureHelp>> {
-        let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+        let Some((document, position)) = AnalyzedDocument::resolve_with_type_position(
+            self,
+            &params.text_document_position_params,
+        )?
         else {
             return Ok(None);
         };

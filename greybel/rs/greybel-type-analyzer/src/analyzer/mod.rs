@@ -12,6 +12,7 @@ use crate::analysis::Analysis;
 use crate::database::{AnalysisSource, CommentSource, Database};
 use crate::diagnostic::Diagnostic;
 use crate::ide::{Context, Location};
+use crate::model::DocumentIndex;
 use crate::sidx::WorkspaceIndex;
 
 pub(crate) use search_programs::ProgramSearch;
@@ -23,6 +24,9 @@ pub struct Analyzer<'w> {
 }
 
 impl<'w> Analyzer<'w> {
+    /// Few enough to analyze at the same time on most machines.
+    const MAX_FIX_PROGRAMS: usize = 8;
+
     #[must_use]
     pub fn new(workspace: &'w Workspace<Database>) -> Self {
         Self {
@@ -182,21 +186,49 @@ impl<'w> Analyzer<'w> {
         Some((file, ast, offset))
     }
 
-    pub(crate) fn ide_contexts(
+    /// The contexts at `position` in the programs of `type_roots`.
+    pub(crate) fn ide_type_contexts(
         self,
         uri: &Uri,
         position: Position,
+    ) -> Vec<(SourceFile, Context<'w>)> {
+        self.root_contexts(uri, position, Self::type_roots)
+    }
+
+    /// The contexts at `position` in the programs of `fix_roots`.
+    pub(crate) fn ide_fix_contexts(
+        self,
+        uri: &Uri,
+        position: Position,
+    ) -> Vec<(SourceFile, Context<'w>)> {
+        self.root_contexts(uri, position, Self::fix_roots)
+    }
+
+    fn root_contexts(
+        self,
+        uri: &Uri,
+        position: Position,
+        roots: impl FnOnce(Self, SourceFile) -> Vec<SourceFile>,
     ) -> Vec<(SourceFile, Context<'w>)> {
         let Some((file, ast, offset)) = self.locate(uri, position) else {
             return Vec::new();
         };
 
-        self.entry_analyses(file)
+        self.root_analyses(file, roots(self, file), Vec::new())
             .into_iter()
             .map(|(entry, analysis, document)| {
                 (entry, Context::new(ast, analysis, document, offset))
             })
             .collect()
+    }
+
+    /// The analyses of `type_roots(file)`: one program running `file`, and every other one as well when `file`
+    /// leaves a variable unresolved.
+    pub(crate) fn type_analyses(
+        self,
+        file: SourceFile,
+    ) -> Vec<(SourceFile, &'w Analysis, DocumentIndex)> {
+        self.root_analyses(file, self.type_roots(file), Vec::new())
     }
 
     pub(crate) fn text_in(ast: &Ast, range: Range) -> Option<&str> {

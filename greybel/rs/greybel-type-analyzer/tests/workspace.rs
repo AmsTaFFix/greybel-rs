@@ -217,6 +217,49 @@ fn should_hover_a_function_of_another_file() {
 }
 
 #[test]
+fn should_hover_a_declaration_from_one_of_its_two_programs() {
+    let (mut workspace, executions) = Executions::create_workspace();
+
+    load_entries(&mut workspace, &build_project());
+
+    let hover = Analyzer::new(&workspace)
+        .hover(&uri(UTIL), find_position(UTIL_SOURCE, "describe", 0))
+        .expect("a hover");
+    let execution_log = executions.take(&workspace);
+
+    assert!(hover.text.contains("value"), "{}", hover.text);
+    assert_eq!(
+        execution_log.files("analysis"),
+        [UTIL, MAIN],
+        "hover on the declaration reads its own file and one of its two programs, not both"
+    );
+}
+
+#[test]
+fn should_complete_inside_a_declaration_from_one_of_its_two_programs() {
+    let (mut workspace, executions) = Executions::create_workspace();
+
+    load_entries(&mut workspace, &build_project());
+
+    let call = find_position(UTIL_SOURCE, "  note(", 0);
+    let position = Position::new(
+        call.line,
+        call.character
+            + u32::try_from("  note(".len()).expect("value fits the target integer type"),
+    );
+
+    let labels = completion_labels(&workspace, UTIL, position);
+    let execution_log = executions.take(&workspace);
+
+    assert!(!labels.is_empty(), "{labels:?}");
+    assert_eq!(
+        execution_log.files("analysis"),
+        [UTIL, MAIN],
+        "completion inside the declaration reads its own file and one of its two programs, not both"
+    );
+}
+
+#[test]
 fn should_help_with_the_signature_of_another_files_function() {
     let workspace = load_project();
     let call = find_position(MAIN_SOURCE, "describe(", 0);
@@ -234,6 +277,51 @@ fn should_help_with_the_signature_of_another_files_function() {
 
     assert!(help.label.contains("value: number"), "{}", help.label);
     assert_eq!(help.active_parameter, 0);
+}
+
+#[test]
+fn should_list_outgoing_calls_from_one_of_its_two_programs() {
+    let (mut workspace, executions) = Executions::create_workspace();
+
+    load_entries(&mut workspace, &build_project());
+
+    let calls = Analyzer::new(&workspace)
+        .outgoing_calls(&uri(UTIL), find_position(UTIL_SOURCE, "describe", 0));
+    let execution_log = executions.take(&workspace);
+
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(
+        execution_log.files("analysis"),
+        [UTIL, MAIN],
+        "outgoing calls from the declaration read its own file and one of its two programs, not both"
+    );
+}
+
+#[test]
+fn should_help_with_the_signature_of_a_call_from_one_of_its_two_programs() {
+    let (mut workspace, executions) = Executions::create_workspace();
+
+    load_entries(&mut workspace, &build_project());
+
+    let call = find_position(UTIL_SOURCE, "note(", 0);
+    let inside = Position::new(
+        call.line,
+        call.character + u32::try_from("note(".len()).expect("value fits the target integer type"),
+    );
+
+    let help = Analyzer::new(&workspace).signature_help(&uri(UTIL), inside);
+    let execution_log = executions.take(&workspace);
+
+    let [help] = help.as_slice() else {
+        panic!("one signature: {help:?}");
+    };
+
+    assert!(help.label.contains("message"), "{}", help.label);
+    assert_eq!(
+        execution_log.files("analysis"),
+        [UTIL, MAIN],
+        "signature help inside the call reads its own file and one of its two programs, not both"
+    );
 }
 
 #[test]
@@ -1160,4 +1248,48 @@ fn should_resolve_names_of_files_another_barrel_includes() {
 
     assert_eq!(page, ["Cannot find \"unknownThing\"."]);
     assert_eq!(stray, ["Cannot find \"User\"."]);
+}
+
+#[test]
+fn should_search_a_local_variable_only_in_its_file() {
+    let other =
+        "#include \"shared/log.src\"\nread = function(level)\n  return level\nend function\n";
+
+    for (body, files) in [
+        ("return level", vec![LOG]),
+        ("return locals", vec![MAIN, TOOL, LOG]),
+    ] {
+        let (mut workspace, executions) = Executions::create_workspace();
+        let provider = MemoryProvider::from_iter([
+            (MAIN, other.to_owned()),
+            (TOOL, other.to_owned()),
+            (
+                LOG,
+                format!("write = function(level)\n  print level\n  {body}\nend function\n"),
+            ),
+        ]);
+
+        load_entries(&mut workspace, &provider);
+
+        let position = Position::new(1, 18);
+        let analyzer = Analyzer::new(&workspace);
+        let references = analyzer.references(&uri(LOG), position);
+        let edit = analyzer
+            .rename(&uri(LOG), position, "depth")
+            .expect("renameable");
+
+        assert!(references.len() >= 2, "{references:?}");
+        assert!(references.iter().all(|location| location.uri == uri(LOG)));
+        assert_eq!(edit.changes.into_keys().collect::<Vec<_>>(), [uri(LOG)]);
+        assert_eq!(
+            analyzer.search_program_uris(&uri(LOG), position).len(),
+            files.len(),
+            "{body}"
+        );
+        assert_eq!(
+            executions.take(&workspace).files("analysis"),
+            sort_files(files),
+            "{body}"
+        );
+    }
 }

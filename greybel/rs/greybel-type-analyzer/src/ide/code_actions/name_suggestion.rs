@@ -25,7 +25,7 @@ impl QuickFix for NameSuggestion {
         };
         let contexts = context
             .analyzer
-            .ide_contexts(context.uri, diagnostic.range.end);
+            .ide_fix_contexts(context.uri, diagnostic.range.end);
         let mut replacements: Vec<String> = Vec::new();
 
         if diagnostic.kind == DiagnosticKind::UnresolvedReference {

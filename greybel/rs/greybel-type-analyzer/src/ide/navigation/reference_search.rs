@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use greybel_core::{Ast, NodeId, NodeKind};
 use greybel_documents::{SourceFile, Uri};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -6,7 +8,7 @@ use super::group::SlotLink;
 use super::{ImportFlow, LinkScope, LinkTable, Location, ReferenceSet};
 use crate::analysis::Analysis;
 use crate::analyzer::{Analyzer, ProgramSearch};
-use crate::ide::{Context, SourceText};
+use crate::ide::Context;
 use crate::member_access::MemberAccess;
 use crate::model::{DocumentIndex, Site, SlotId};
 use crate::types::{FunctionRef, Type, TypeId};
@@ -79,9 +81,9 @@ impl<'w> ReferenceSearch<'w> {
 
                 next += 1;
 
-                let name = self.start_name(file, start);
+                let roots = self.start_roots(file, start);
 
-                for (analysis, document) in self.programs.analyses_of(file, name) {
+                for (analysis, document) in self.analyzer.root_documents(file, &roots) {
                     self.visit(analysis, document, start);
                 }
 
@@ -122,12 +124,11 @@ impl<'w> ReferenceSearch<'w> {
         let mut roots: Vec<SourceFile> = Vec::new();
         let mut known_roots: FxHashSet<SourceFile> = FxHashSet::default();
 
-        for &(file, start) in &self.starts[first..] {
-            let name = self.start_name(file, start);
+        let starts = self.starts[first..].to_vec();
 
+        for (file, start) in starts {
             roots.extend(
-                self.programs
-                    .roots(file, name)
+                self.start_roots(file, start)
                     .iter()
                     .filter(|&&root| known_roots.insert(root)),
             );
@@ -136,20 +137,23 @@ impl<'w> ReferenceSearch<'w> {
         self.analyzer.analyze_files(&roots);
     }
 
-    fn start_name(&self, file: SourceFile, start: Start<'w>) -> Option<&'w str> {
-        let ast = file.parse(self.analyzer.workspace().db()).ast()?;
+    fn start_roots(&mut self, file: SourceFile, start: Start<'w>) -> Rc<[SourceFile]> {
+        let Some(ast) = file.parse(self.analyzer.workspace().db()).ast() else {
+            return self.programs.roots(file, None);
+        };
         let offset = match start {
             Start::Offset(offset) => offset,
             Start::Definition {
                 name: Some(name), ..
-            } => return Some(name),
-            Start::Definition { node, .. } if ast.span(node).is_empty() => return None,
+            } => return self.programs.roots(file, Some(name)),
+            Start::Definition { node, .. } if ast.span(node).is_empty() => {
+                return self.programs.roots(file, None);
+            }
             Start::Definition { node, .. } => MemberAccess::name_span(ast, node).start,
         };
 
-        SourceText::new(ast.source()).name_at(offset as usize)
+        self.programs.roots_at(file, ast, offset)
     }
-
     fn visit_root(&mut self, root: SourceFile, file: SourceFile, start: Start<'w>) {
         if let Some(analysis) = self.analyzer.file_analysis(root)
             && let Some(document) = analysis.document(file)
