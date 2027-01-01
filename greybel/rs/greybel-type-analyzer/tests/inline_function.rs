@@ -191,6 +191,10 @@ fn should_replace_statements_by_a_single_call() {
         "print \"<\" + 1 + \">\"\nif 1 then print \"<\" + 2 + \">\" else print \"<\" + 3 + \">\""
     );
     assert_eq!(
+        inline("function()\n    Bell.stop\nend function", "Bell.ring"),
+        "Bell.stop"
+    );
+    assert_eq!(
         refuse(function, "x = Bell.ring(1)\n"),
         "/main.src:2: `ring` returns nothing, and its result is used."
     );

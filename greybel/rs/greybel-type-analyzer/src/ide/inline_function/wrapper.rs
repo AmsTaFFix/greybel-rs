@@ -59,7 +59,9 @@ impl<'w> Wrapper<'w> {
                     None => return refuse(statement, "the function returns nothing"),
                 },
                 NodeKind::CallStatement(call) => (call.expression, false),
-                NodeKind::Call(_) => (statement, false),
+                NodeKind::Call(_) | NodeKind::Member(_) | NodeKind::Identifier(_) => {
+                    (statement, false)
+                }
                 _ => {
                     return refuse(
                         statement,

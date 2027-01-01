@@ -300,7 +300,7 @@ impl<'a, 'w> Inlining<'a, 'w> {
             return refuse(format!("`{name}` returns nothing, and its result is used"));
         }
 
-        if is_statement && !self.wrapper.is_call() {
+        if is_statement && self.wrapper.has_result && !self.wrapper.is_call() {
             return refuse(format!(
                 "the result of `{name}` isn't used, and its expression is no call"
             ));
