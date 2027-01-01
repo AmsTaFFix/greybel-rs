@@ -70,6 +70,14 @@ impl Server {
             return Some(Response::from_error(Some(request.id), refusal));
         }
 
+        if !request.is::<lsp::ShutdownRequest>()
+            && let Some(requests) = &mut self.requests_before_files
+        {
+            requests.push(request);
+
+            return None;
+        }
+
         if request.method == ImportSearch::METHOD.as_str() {
             return self.handle_import_search(request);
         }
@@ -113,9 +121,7 @@ impl Server {
                 ErrorCodes::InvalidRequest,
                 "the server is already initialized",
             ),
-            State::Teardown | State::Exit(_) => {
-                (ErrorCodes::InvalidRequest, "the server is closed")
-            }
+            State::Teardown | State::Exit(_) => return Some(ResponseError::create_closed()),
             _ => return None,
         };
 

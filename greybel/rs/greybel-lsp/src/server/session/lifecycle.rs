@@ -4,6 +4,7 @@ use greybel_documents::Uri;
 use super::ClientSupport;
 use crate::error::{ResponseError, Result};
 use crate::from_lsp::TryFromLsp;
+use crate::message::{Message, Response};
 use crate::server::{Server, State};
 use crate::settings::InitializationOptions;
 
@@ -42,7 +43,10 @@ impl Server {
         })
     }
 
+    /// Requests wait until the files are read: an answer from a part of them would look complete.
     pub(in crate::server) fn discover_workspace(&mut self) {
+        self.requests_before_files.get_or_insert_default();
+
         if self.client.configuration {
             self.request_configuration();
         } else {
@@ -52,6 +56,21 @@ impl Server {
 
     pub(in crate::server) fn shutdown(&mut self) {
         self.state = State::Teardown;
+
+        let waiting_requests = self
+            .requests_before_files
+            .take()
+            .into_iter()
+            .flatten()
+            .map(|request| request.id)
+            .chain(self.fetch_handle.take_requests());
+
+        for id in waiting_requests {
+            self.outbound.push(Message::Response(Response::from_error(
+                Some(id),
+                ResponseError::create_closed(),
+            )));
+        }
     }
 
     pub(in crate::server) fn exit(&mut self) {

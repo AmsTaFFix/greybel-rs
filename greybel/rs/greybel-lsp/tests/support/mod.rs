@@ -41,6 +41,8 @@ pub struct Client {
     pub registrations: Vec<(String, Value)>,
     pub file_searches: Vec<String>,
     pub file_search_exclusions: Vec<Option<String>>,
+    /// Every file search is answered with all files.
+    pub ignores_search_patterns: bool,
     pub folder_searches: Vec<Vec<String>>,
     pub folder_search_globs: Vec<String>,
     pub has_folder_search: bool,
@@ -53,7 +55,7 @@ pub struct Client {
     pub published_uris: Vec<String>,
     pub diagnostic_versions: Vec<Option<i32>>,
     pub messages: Vec<String>,
-    responses: HashMap<RequestId, Response>,
+    pub responses: HashMap<RequestId, Response>,
     next_id: i64,
 }
 
@@ -76,6 +78,7 @@ impl Client {
             registrations: Vec::new(),
             file_searches: Vec::new(),
             file_search_exclusions: Vec::new(),
+            ignores_search_patterns: false,
             folder_searches: Vec::new(),
             folder_search_globs: Vec::new(),
             has_folder_search: true,
@@ -135,6 +138,15 @@ impl Client {
     }
 
     pub fn try_initialize(&mut self) -> Result<Value, greybel_lsp::ResponseError> {
+        let result = self.request_initialize()?;
+
+        self.send(create_initialized());
+
+        Ok(result)
+    }
+
+    /// Without the notification that lets the server look for files.
+    pub fn request_initialize(&mut self) -> Result<Value, greybel_lsp::ResponseError> {
         let mut params = initialize_params(
             &self.root,
             &json!({
@@ -157,11 +169,7 @@ impl Client {
 
         params["initializationOptions"] = self.options.clone();
 
-        let result = self.request_value(lsp::InitializeRequest::METHOD.as_str(), params)?;
-
-        self.notify_value(lsp::InitializedNotification::METHOD.as_str(), json!({}));
-
-        Ok(result)
+        self.request_value(lsp::InitializeRequest::METHOD.as_str(), params)
     }
 
     pub fn send(&mut self, message: Message) {
@@ -376,6 +384,10 @@ impl Client {
     }
 
     fn find(&self, include: &str, exclude: Option<&str>) -> Vec<&String> {
+        if self.ignores_search_patterns {
+            return self.files.keys().collect();
+        }
+
         let pattern = FilePattern::new(include, exclude).expect("an include glob");
         let root = [Uri::parse(ROOT).expect("the root URI")];
 
@@ -501,6 +513,13 @@ impl Client {
             .find(|item| item.label == label)
             .unwrap_or_else(|| panic!("no completion {label}"))
     }
+}
+
+pub fn create_initialized() -> Message {
+    Message::Notification(Notification {
+        method: lsp::InitializedNotification::METHOD.as_str().to_owned(),
+        params: json!({}),
+    })
 }
 
 pub fn create_cancellation(id: &RequestId) -> Message {

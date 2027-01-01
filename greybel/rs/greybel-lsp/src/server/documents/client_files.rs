@@ -7,6 +7,7 @@ use crate::server::state::{AwaitedResponse, Outbound};
 #[derive(Debug, Default)]
 pub(in crate::server) struct ClientFileTable {
     uris: FxHashSet<Uri>,
+    is_listed: bool,
     reads: FxHashSet<Uri>,
 }
 
@@ -25,6 +26,12 @@ impl ClientFileTable {
 
     pub(in crate::server) fn replace_uris(&mut self, uris: FxHashSet<Uri>) {
         self.uris = uris;
+        self.is_listed = true;
+    }
+
+    /// Whether the files are known and the client has sent every text that the server asked for.
+    pub(in crate::server) fn is_loaded(&self) -> bool {
+        self.is_listed && self.reads.is_empty()
     }
 
     pub(in crate::server) fn insert(&mut self, uri: Uri) {

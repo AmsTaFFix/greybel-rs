@@ -29,6 +29,11 @@ impl ResponseError {
     }
 
     #[must_use]
+    pub fn create_closed() -> Self {
+        Self::new(ErrorCodes::InvalidRequest, "the server is closed")
+    }
+
+    #[must_use]
     pub fn create_cancellation() -> Self {
         Self::new(
             ErrorCodes::Custom(LspErrorCodes::RequestCancelled.into()),
