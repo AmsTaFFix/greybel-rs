@@ -1293,3 +1293,63 @@ fn should_search_a_local_variable_only_in_its_file() {
         );
     }
 }
+
+#[test]
+fn should_find_implementations_only_in_the_programs_naming_a_descendant_found_so_far() {
+    let (mut workspace, executions) = Executions::create_workspace();
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "#include \"lib/util.src\"\nclass Puppy extends Dog\nend class\n"),
+        (
+            UTIL,
+            "#include \"../shared/log.src\"\nclass Dog extends Animal\nend class\n",
+        ),
+        (LOG, "class Animal\nend class\n"),
+        (TOOL, "x = 1\n"),
+    ]);
+
+    for entry in [MAIN, TOOL] {
+        workspace.load(&uri(entry), &provider).expect("loads");
+    }
+
+    executions.take(&workspace);
+
+    let locations = Analyzer::new(&workspace).implementations(&uri(LOG), Position::new(1, 7));
+    let files: Vec<Uri> = locations.into_iter().map(|location| location.uri).collect();
+
+    assert_eq!(files, [uri(UTIL), uri(MAIN)]);
+    assert_eq!(
+        executions.take(&workspace).files("analysis"),
+        sort_files(vec![MAIN, UTIL, LOG])
+    );
+}
+
+#[test]
+fn should_prepare_a_type_hierarchy_by_analyzing_only_the_files_own_program() {
+    let (mut workspace, executions) = Executions::create_workspace();
+    let provider = MemoryProvider::from_iter([
+        (
+            MAIN,
+            "#include \"lib/util.src\"\nclass Animal\nend class\n",
+        ),
+        (
+            TOOL,
+            "#include \"lib/util.src\"\nclass Dog extends Animal\nend class\n",
+        ),
+        (UTIL, UTIL_SOURCE),
+        (LOG, LOG_SOURCE),
+    ]);
+
+    for entry in [MAIN, TOOL] {
+        workspace.load(&uri(entry), &provider).expect("loads");
+    }
+
+    executions.take(&workspace);
+
+    let items = Analyzer::new(&workspace).prepare_type_hierarchy(&uri(MAIN), Position::new(2, 7));
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        executions.take(&workspace).files("analysis"),
+        sort_files(vec![MAIN])
+    );
+}

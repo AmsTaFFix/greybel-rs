@@ -260,6 +260,76 @@ impl SemanticModel {
             .collect()
     }
 
+    /// Maps of classes and `@extends` declared types, the only kinds with `isa` parentage.
+    fn hierarchy_maps(&self) -> impl Iterator<Item = MapId> + use<'_> {
+        self.class_maps().chain(
+            self.maps()
+                .filter(|&map| matches!(self.map(map).origin, MapOrigin::Custom { .. })),
+        )
+    }
+
+    /// The maps `map`'s `isa` slot names directly: its base class, or the type it `@extends`.
+    #[must_use]
+    pub(crate) fn direct_super_maps(&self, types: &TypeTable, map: MapId) -> Vec<MapId> {
+        types
+            .object_maps(self.slot_type(self.map(map).isa))
+            .collect()
+    }
+
+    /// Maps whose `isa` slot names `map` directly.
+    #[must_use]
+    pub(crate) fn direct_sub_maps(&self, types: &TypeTable, map: MapId) -> Vec<MapId> {
+        self.hierarchy_maps()
+            .filter(|&candidate| {
+                candidate != map && self.direct_super_maps(types, candidate).contains(&map)
+            })
+            .collect()
+    }
+
+    /// Every map that extends `map`, directly or through another map.
+    #[must_use]
+    pub(crate) fn descendant_maps(&self, types: &TypeTable, map: MapId) -> Vec<MapId> {
+        self.hierarchy_maps()
+            .filter(|&candidate| {
+                candidate != map && self.isa_chain(types, candidate).contains(&map)
+            })
+            .collect()
+    }
+
+    /// The slots that override a member of `slots` in a strict descendant class.
+    #[must_use]
+    pub(crate) fn override_descendant_slots(
+        &self,
+        types: &TypeTable,
+        slots: &[SlotId],
+    ) -> Vec<SlotId> {
+        let owners: Vec<(MapId, KeyRef<'_>)> = self
+            .class_maps()
+            .flat_map(|map| {
+                self.map(map)
+                    .entries
+                    .iter()
+                    .filter(|&(key, slot)| slots.contains(slot) && Self::is_member(key))
+                    .map(move |(key, _)| (map, key.as_key_ref()))
+            })
+            .collect();
+        let mut result = Vec::new();
+
+        for &(owner, key) in &owners {
+            for descendant in self.descendant_maps(types, owner) {
+                let Some(&slot) = self.map(descendant).entries.get(&key) else {
+                    continue;
+                };
+
+                if !result.contains(&slot) {
+                    result.push(slot);
+                }
+            }
+        }
+
+        result
+    }
+
     pub(crate) fn member_entries(&self) -> FxHashMap<SlotId, (MapId, &str)> {
         self.class_maps()
             .chain(self.maps().filter(|&map| self.is_custom_type_map(map)))

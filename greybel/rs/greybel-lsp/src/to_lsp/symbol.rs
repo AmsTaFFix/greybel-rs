@@ -1,6 +1,7 @@
 use gen_lsp_types as lsp;
 use greybel_type_analyzer::{
-    CallHierarchyCall, CallHierarchyItem, DocumentSymbol, SymbolKind, WorkspaceSymbol,
+    CallHierarchyCall, CallHierarchyItem, DocumentSymbol, SymbolKind, TypeHierarchyItem,
+    WorkspaceSymbol,
 };
 
 use super::ToLsp;
@@ -60,6 +61,23 @@ impl ToLsp for CallHierarchyItem {
 
     fn to_lsp(&self) -> lsp::CallHierarchyItem {
         lsp::CallHierarchyItem {
+            name: self.name.clone(),
+            kind: self.kind.to_lsp(),
+            tags: None,
+            detail: None,
+            uri: self.uri.to_lsp(),
+            range: self.range.to_lsp(),
+            selection_range: self.selection_range.to_lsp(),
+            data: None,
+        }
+    }
+}
+
+impl ToLsp for TypeHierarchyItem {
+    type Output = lsp::TypeHierarchyItem;
+
+    fn to_lsp(&self) -> lsp::TypeHierarchyItem {
+        lsp::TypeHierarchyItem {
             name: self.name.clone(),
             kind: self.kind.to_lsp(),
             tags: None,
