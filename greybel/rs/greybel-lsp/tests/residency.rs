@@ -200,6 +200,38 @@ fn should_find_member_references_across_unopened_modules() {
 }
 
 #[test]
+fn should_correct_imports_in_unopened_files_when_a_file_is_renamed() {
+    let mut client = Client::start(&[
+        (
+            "main.src",
+            "#import Bell from \"lib/bell.src\"\nprint Bell\n",
+        ),
+        ("other.src", "print 1\n"),
+        ("lib/bell.src", "module.exports = 1\n"),
+    ]);
+    let edit = client
+        .request_value(
+            lsp::WillRenameFilesRequest::METHOD.as_str(),
+            json!({ "files": [{
+                "oldUri": create_uri("lib/bell.src"),
+                "newUri": create_uri("sound/gong.src")
+            }] }),
+        )
+        .expect("an edit");
+
+    assert_eq!(
+        edit["changes"],
+        json!({ create_uri("main.src"): [{
+            "range": {
+                "start": { "line": 0, "character": 19 },
+                "end": { "line": 0, "character": 31 }
+            },
+            "newText": "sound/gong.src"
+        }] })
+    );
+}
+
+#[test]
 fn should_rename_in_unopened_files() {
     assert_same_response(
         "other.src",

@@ -98,6 +98,22 @@ impl<'w> Analyzer<'w> {
         uris
     }
 
+    /// Every file with the files that it imports or injects.
+    pub(crate) fn import_edges(self) -> Vec<(Uri, Vec<Uri>)> {
+        self.graph_uris()
+            .into_iter()
+            .map(|origin| {
+                let targets = self
+                    .imports_of(&origin)
+                    .into_iter()
+                    .map(|(_, target)| target)
+                    .collect();
+
+                (origin, targets)
+            })
+            .collect()
+    }
+
     #[must_use]
     pub fn import_component(&self, uri: &Uri) -> Vec<Uri> {
         let mut neighbours: FxHashMap<Uri, Vec<Uri>> = FxHashMap::default();

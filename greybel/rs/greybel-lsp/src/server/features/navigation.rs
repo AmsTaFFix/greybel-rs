@@ -1,6 +1,8 @@
 use gen_lsp_types as lsp;
 use greybel_core::Position;
+use greybel_documents::Uri;
 use greybel_library::Library;
+use greybel_type_analyzer::FileRenames;
 
 use super::{AnalyzedDocument, Server};
 use crate::error::{ResponseError, Result};
@@ -241,6 +243,34 @@ impl Server {
             });
 
         Ok(Some(edit.to_lsp()))
+    }
+
+    /// The renames of `params` that the server can read.
+    pub(in crate::server) fn parse_file_renames(
+        params: &lsp::RenameFilesParams,
+    ) -> Result<Vec<(Uri, Uri)>> {
+        params
+            .files
+            .iter()
+            .map(|file| {
+                Ok((
+                    Self::parse_uri(&file.old_uri)?,
+                    Self::parse_uri(&file.new_uri)?,
+                ))
+            })
+            .collect()
+    }
+
+    pub(in crate::server) fn will_rename_files(
+        &mut self,
+        params: lsp::RenameFilesParams,
+    ) -> Result<Option<lsp::WorkspaceEdit>> {
+        let renames = Self::parse_file_renames(&params)?;
+        let mut edit = self.analyzer().rename_files(FileRenames(&renames));
+
+        let _ = edit.extract_files(Library::is_module);
+
+        Ok((!edit.changes.is_empty()).then(|| edit.to_lsp()))
     }
 
     pub(in crate::server) fn prepare_call_hierarchy(

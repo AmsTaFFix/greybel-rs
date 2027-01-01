@@ -1,6 +1,6 @@
 use gen_lsp_types::{self as lsp, Request as _};
 use greybel_documents::Uri;
-use greybel_type_analyzer::{Analyzer, FileIndex};
+use greybel_type_analyzer::{Analyzer, FileIndex, FileRenames};
 
 use crate::error::ResponseError;
 use crate::message::{Message, Request, Response};
@@ -72,6 +72,10 @@ impl Server {
     }
 
     pub(in crate::server) fn prepare_request(&mut self, request: &Request) -> Vec<Uri> {
+        if request.method == lsp::WillRenameFilesRequest::METHOD.as_str() {
+            return self.prepare_file_renames(request);
+        }
+
         let Some(uri) = Self::find_request_document(request) else {
             return Vec::new();
         };
@@ -101,16 +105,38 @@ impl Server {
             }
         }
 
-        for file in &unreachable_files {
-            if self.workspace.text(file).is_none() && !self.fetch_handle.has_active_fetch(file) {
-                self.load(file);
-            }
-        }
+        self.load_missing(&unreachable_files);
 
         roots
             .into_iter()
             .chain(unreachable_files)
             .filter(|root| self.fetch_handle.has_active_fetch(root))
+            .collect()
+    }
+
+    fn load_missing(&mut self, files: &[Uri]) {
+        for file in files {
+            if self.workspace.text(file).is_none() && !self.fetch_handle.has_active_fetch(file) {
+                self.load(file);
+            }
+        }
+    }
+
+    fn prepare_file_renames(&mut self, request: &Request) -> Vec<Uri> {
+        let renames = request
+            .params::<lsp::WillRenameFilesRequest>()
+            .ok()
+            .and_then(|params| Self::parse_file_renames(&params).ok())
+            .unwrap_or_default();
+        let files = self
+            .analyzer()
+            .files_affected_by_renames(FileRenames(&renames));
+
+        self.load_missing(&files);
+
+        files
+            .into_iter()
+            .filter(|file| self.fetch_handle.has_active_fetch(file))
             .collect()
     }
 
