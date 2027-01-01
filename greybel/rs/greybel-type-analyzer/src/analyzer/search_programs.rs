@@ -1,11 +1,12 @@
-use greybel_core::{LiteralValue, NodeKind, Position, Span};
+use greybel_core::{Ast, LiteralValue, NodeKind, Position, Span};
 use greybel_documents::{ImportKind, SourceFile, Uri};
+use greybel_symbols::names::{LOCALS, OUTER};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Analyzer;
 use crate::analysis::Analysis;
 use crate::diagnostic::DiagnosticKind;
-use crate::ide::SourceText;
+use crate::ide::{Context, SourceText};
 use crate::model::DocumentIndex;
 
 impl<'w> Analyzer<'w> {
@@ -15,9 +16,8 @@ impl<'w> Analyzer<'w> {
         let Some((file, ast, offset)) = self.locate(uri, position) else {
             return Vec::new();
         };
-        let name = SourceText::new(ast.source()).name_at(offset as usize);
 
-        self.search_roots(file, name)
+        self.search_roots_at(file, ast, offset)
             .into_iter()
             .map(|root| root.uri(self.workspace.db()).clone())
             .collect()
@@ -53,6 +53,53 @@ impl<'w> Analyzer<'w> {
         }
     }
 
+    /// `analyses_of` for the name at `offset`.
+    pub(crate) fn analyses_at(
+        self,
+        file: SourceFile,
+        ast: &Ast,
+        offset: u32,
+    ) -> Vec<(&'w Analysis, DocumentIndex)> {
+        self.root_documents(file, self.search_roots_at(file, ast, offset))
+    }
+
+    fn search_roots_at(self, file: SourceFile, ast: &Ast, offset: u32) -> Vec<SourceFile> {
+        if self.is_local_variable(file, ast, offset) {
+            return vec![file];
+        }
+
+        self.search_roots(file, SourceText::new(ast.source()).name_at(offset as usize))
+    }
+
+    /// Whether `offset` is at a variable of a function, which no other file can use.
+    fn is_local_variable(self, file: SourceFile, ast: &Ast, offset: u32) -> bool {
+        let source = SourceText::new(ast.source());
+
+        // Both give the variables of a function away as a map.
+        if [LOCALS, OUTER]
+            .iter()
+            .any(|name| source.find_name(name).next().is_some())
+        {
+            return false;
+        }
+
+        let Some(analysis) = self.file_analysis(file) else {
+            return false;
+        };
+        let Some(document) = analysis.document(file) else {
+            return false;
+        };
+
+        Context::new(ast, analysis, document, offset)
+            .referenced_slots()
+            .is_some_and(|(node, slots)| {
+                matches!(ast.kind(node), NodeKind::Identifier(_))
+                    && slots
+                        .iter()
+                        .all(|&slot| analysis.model().is_function_variable(slot))
+            })
+    }
+
     /// The analysis of `file` alone, then those of the programs it is part of. A dependent whose code runs in one of
     /// them is skipped: its own analysis would only repeat a part of that program. So is a program whose other files
     /// don't contain `name`: nothing in them can use it. One is kept if `file` reads variables that only its programs
@@ -62,7 +109,15 @@ impl<'w> Analyzer<'w> {
         file: SourceFile,
         name: Option<&str>,
     ) -> Vec<(&'w Analysis, DocumentIndex)> {
-        self.search_roots(file, name)
+        self.root_documents(file, self.search_roots(file, name))
+    }
+
+    fn root_documents(
+        self,
+        file: SourceFile,
+        roots: Vec<SourceFile>,
+    ) -> Vec<(&'w Analysis, DocumentIndex)> {
+        roots
             .into_iter()
             .filter_map(|root| {
                 let analysis = self.file_analysis(root)?;

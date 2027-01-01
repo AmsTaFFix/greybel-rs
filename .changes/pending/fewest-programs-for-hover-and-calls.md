@@ -16,3 +16,4 @@ rs/greybel-lsp: minor
 - The item of a file, which stands for the code outside functions, has no calls. It gave those of a function at the
   start of the file.
 - `incomingCalls` also finds the callers in files that nobody has opened.
+- Definitions, references and renames of a function's variable analyze its own file only.

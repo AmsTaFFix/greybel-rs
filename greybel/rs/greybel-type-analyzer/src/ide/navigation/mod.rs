@@ -16,7 +16,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::analysis::Analysis;
 use crate::analyzer::Analyzer;
 use crate::annotation::{type_name_at, type_name_uses};
-use crate::ide::{Context, SourceText};
+use crate::ide::Context;
 use crate::member_access::MemberAccess;
 use crate::model::{DocumentIndex, MapId, Site, SlotId, TypeNameId, TypeNameKind};
 use crate::types::{FunctionRef, Type, TypeId};
@@ -74,10 +74,9 @@ impl<'w> Analyzer<'w> {
             return self.type_name_definitions(file, ast.slice(span));
         }
 
-        let name = SourceText::new(ast.source()).name_at(offset as usize);
         let mut locations = Vec::new();
 
-        for (analysis, document) in self.analyses_of(file, name) {
+        for (analysis, document) in self.analyses_at(file, ast, offset) {
             let context = Context::new(ast, analysis, document, offset);
             let slots = match context.referenced_slots() {
                 Some((node, slots)) => Self::dispatch_slots(analysis, document, ast, node, slots),
@@ -176,9 +175,7 @@ impl<'w> Analyzer<'w> {
 
         let (file, ast, offset) = self.locate(uri, position)?;
 
-        let name = SourceText::new(ast.source()).name_at(offset as usize);
-
-        self.analyses_of(file, name)
+        self.analyses_at(file, ast, offset)
             .into_iter()
             .find_map(|(analysis, document)| {
                 let (node, _) = Context::new(ast, analysis, document, offset).referenced_slots()?;

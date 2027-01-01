@@ -1211,3 +1211,47 @@ fn should_resolve_names_of_files_another_barrel_includes() {
     assert_eq!(page, ["Cannot find \"unknownThing\"."]);
     assert_eq!(stray, ["Cannot find \"User\"."]);
 }
+
+#[test]
+fn should_search_a_local_variable_only_in_its_file() {
+    let other =
+        "#include \"shared/log.src\"\nread = function(level)\n  return level\nend function\n";
+
+    for (body, files) in [
+        ("return level", vec![LOG]),
+        ("return locals", vec![MAIN, TOOL, LOG]),
+    ] {
+        let (mut workspace, executions) = Executions::create_workspace();
+        let provider = MemoryProvider::from_iter([
+            (MAIN, other.to_owned()),
+            (TOOL, other.to_owned()),
+            (
+                LOG,
+                format!("write = function(level)\n  print level\n  {body}\nend function\n"),
+            ),
+        ]);
+
+        load_entries(&mut workspace, &provider);
+
+        let position = Position::new(1, 18);
+        let analyzer = Analyzer::new(&workspace);
+        let references = analyzer.references(&uri(LOG), position);
+        let edit = analyzer
+            .rename(&uri(LOG), position, "depth")
+            .expect("renameable");
+
+        assert!(references.len() >= 2, "{references:?}");
+        assert!(references.iter().all(|location| location.uri == uri(LOG)));
+        assert_eq!(edit.changes.into_keys().collect::<Vec<_>>(), [uri(LOG)]);
+        assert_eq!(
+            analyzer.search_program_uris(&uri(LOG), position).len(),
+            files.len(),
+            "{body}"
+        );
+        assert_eq!(
+            executions.take(&workspace).files("analysis"),
+            sort_files(files),
+            "{body}"
+        );
+    }
+}

@@ -6,7 +6,7 @@ use super::group::SlotLink;
 use super::{ImportFlow, LinkScope, Location, ReferenceSet};
 use crate::analysis::Analysis;
 use crate::analyzer::Analyzer;
-use crate::ide::{Context, SourceText};
+use crate::ide::Context;
 use crate::member_access::MemberAccess;
 use crate::model::{DocumentIndex, Site, SlotId};
 use crate::types::{FunctionRef, Type, TypeId};
@@ -59,10 +59,7 @@ impl<'w> ReferenceSearch<'w> {
             while let Some(&(file, start)) = self.starts.get(next) {
                 next += 1;
 
-                for (analysis, document) in self
-                    .analyzer
-                    .analyses_of(file, self.start_name(file, start))
-                {
+                for (analysis, document) in self.start_analyses(file, start) {
                     self.visit(analysis, document, start);
                 }
 
@@ -96,18 +93,26 @@ impl<'w> ReferenceSearch<'w> {
         self.set
     }
 
-    fn start_name(&self, file: SourceFile, start: Start<'w>) -> Option<&'w str> {
-        let ast = file.parse(self.analyzer.workspace().db()).ast()?;
+    fn start_analyses(
+        &self,
+        file: SourceFile,
+        start: Start<'w>,
+    ) -> Vec<(&'w Analysis, DocumentIndex)> {
+        let Some(ast) = file.parse(self.analyzer.workspace().db()).ast() else {
+            return self.analyzer.analyses_of(file, None);
+        };
         let offset = match start {
             Start::Offset(offset) => offset,
             Start::Definition {
                 name: Some(name), ..
-            } => return Some(name),
-            Start::Definition { node, .. } if ast.span(node).is_empty() => return None,
+            } => return self.analyzer.analyses_of(file, Some(name)),
+            Start::Definition { node, .. } if ast.span(node).is_empty() => {
+                return self.analyzer.analyses_of(file, None);
+            }
             Start::Definition { node, .. } => MemberAccess::name_span(ast, node).start,
         };
 
-        SourceText::new(ast.source()).name_at(offset as usize)
+        self.analyzer.analyses_at(file, ast, offset)
     }
 
     fn visit_root(&mut self, root: SourceFile, file: SourceFile, start: Start<'w>) {
