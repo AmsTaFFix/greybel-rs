@@ -1,9 +1,9 @@
 use greybel_core::Position;
-use greybel_type_analyzer::{Analyzer, Database, Location, Workspace};
+use greybel_type_analyzer::{Analyzer, Database, Dialect, Location, Workspace};
 
 use super::import_references::places;
 use super::type_scope::load_files;
-use super::uri;
+use super::{uri, with_document};
 
 pub const SAVE_SLOTS: &str = "export SaveSlots = {}
 SaveSlots.create = function(folder)
@@ -107,4 +107,27 @@ pub fn member_places<const N: usize>(places: [(&str, u32, u32); N]) -> Vec<(Stri
         .iter()
         .map(|&(path, line, character)| (path.to_owned(), line, character))
         .collect()
+}
+
+/// The lines of `tail` among the references, the possible references and the edits of a rename of `Log.read`.
+pub fn log_read_uses(tail: &str) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    const HEAD: &str =
+        "Log = {}\nLog.read = function(box)\n  return box\nend function\nLog.read(1)\n";
+    let head_line_count = u32::try_from(HEAD.lines().count()).expect("a short text");
+    let project = MemberProject {
+        workspace: with_document(Dialect::GreyScript, &format!("{HEAD}{tail}")),
+        target: ("/main.src".to_owned(), Position::new(2, 5)),
+    };
+    let tail_lines = |places: PlaceTable| -> Vec<u32> {
+        places
+            .into_iter()
+            .filter_map(|(_, line, _)| line.checked_sub(head_line_count).filter(|&line| line > 0))
+            .collect()
+    };
+
+    (
+        tail_lines(project.references()),
+        tail_lines(project.possible_references()),
+        tail_lines(project.rename("look").0),
+    )
 }

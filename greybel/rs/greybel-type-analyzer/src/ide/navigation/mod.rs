@@ -1,6 +1,7 @@
 mod group;
 mod links;
 mod location;
+mod open_parameters;
 mod reference_search;
 mod type_definition;
 mod unreachable;
@@ -10,6 +11,7 @@ use greybel_documents::{SourceFile, Uri};
 pub use group::{BuiltinUse, GroupMember, MemberLink};
 pub(crate) use links::ImportFlow;
 pub use location::Location;
+use open_parameters::OpenParameters;
 use reference_search::ReferenceSearch;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -261,6 +263,7 @@ impl<'w> Analyzer<'w> {
         }
 
         let db = self.workspace().db();
+        let open_parameters = OpenParameters::new(self, analysis, names, is_method);
         let mut sites = Vec::new();
 
         for (index, &file) in analysis.documents().iter().enumerate() {
@@ -292,9 +295,10 @@ impl<'w> Analyzer<'w> {
                         .is_empty()
                     && !data_targets.contains(&id)
                     && !Self::is_user_function_call(analysis, document, ast, id)
-                    && analysis
-                        .node_type(document, access.base)
-                        .is_some_and(|ty| Self::can_contain_member(analysis, ty, is_method));
+                    && analysis.node_type(document, access.base).is_some_and(|ty| {
+                        Self::can_contain_member(analysis, ty, is_method)
+                            || open_parameters.is_read_by(document, ast, access.base, ty)
+                    });
 
                 if is_possible {
                     sites.push((
@@ -317,8 +321,31 @@ impl<'w> Analyzer<'w> {
         types.variants(ty).any(|variant| match types.get(variant) {
             Type::Unknown | Type::Any | Type::TypeParameter { .. } => true,
             Type::Map { value, .. } => !is_method || Self::can_be_function(analysis, *value),
+            // A receiver that names a function is the value the function returns.
+            Type::Function(function) => match Self::return_type(analysis, *function) {
+                Some(value)
+                    if !types
+                        .variants(value)
+                        .any(|ty| Self::is_function(analysis, ty)) =>
+                {
+                    Self::can_contain_member(analysis, value, is_method)
+                }
+                _ => false,
+            },
             _ => false,
         })
+    }
+
+    /// `None` for functions of the game, whose types are known.
+    fn return_type(analysis: &Analysis, function: FunctionRef) -> Option<TypeId> {
+        let model = analysis.model();
+
+        match function {
+            FunctionRef::Any => Some(TypeId::ANY),
+            FunctionRef::Body(id) => Some(model.slot_type(model.function(id).return_slot)),
+            FunctionRef::Signature(id) => Some(model.declared_function(id).return_type),
+            FunctionRef::Api(_) | FunctionRef::ApiMethod(_) => None,
+        }
     }
 
     fn is_user_function_call(
