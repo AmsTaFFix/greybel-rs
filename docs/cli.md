@@ -167,7 +167,7 @@ import_code("lib/runtime.src")
 - `#import name from` evaluates and caches a module, binding `name` to `module.exports`.
 - `import_code` loads a file once, like `#include_once`, but builds write it as a separate in-game file, and it returns no exports. A file that a module loads runs at program start with global names; a nested `import_code` runs right before the file that loads it, so place it at the head of that file. Builds rewrite the paths for their in-game locations and write every `import_code` into the entry file.
 
-`//include`, `//include_once`, and `//import` are Grey Hack's comment forms. Dependency cycles are errors. Relative paths start at the importing file; absolute `import_code` paths start at the project folder, or the entry's folder without a project. Standalone transforms do not load dependencies.
+`//include`, `//include_once`, and `//import` are Grey Hack's comment forms. Dependency cycles are errors, except through `#include type`, which runs no code. Relative paths start at the importing file; absolute `import_code` paths start at the project folder, or the entry's folder without a project. Standalone transforms do not load dependencies.
 
 Other compile-time directives:
 

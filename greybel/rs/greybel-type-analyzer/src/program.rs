@@ -115,6 +115,7 @@ impl Program {
         document
             .imports(db)
             .dependencies()
+            .filter(|import| import.kind.runs_code())
             .filter_map(|import| {
                 let target = *links.get(&import.target)?;
                 let path = self.path_between(db, target, document)?;
@@ -161,7 +162,7 @@ impl Program {
                 return Some(path);
             }
 
-            for dependency in self.dependencies(db, file) {
+            for dependency in self.running_dependencies(db, file) {
                 if let Entry::Vacant(entry) = previous.entry(dependency) {
                     entry.insert(file);
                     file_queue.push_back(dependency);
@@ -172,11 +173,12 @@ impl Program {
         None
     }
 
-    fn dependencies(&self, db: &dyn Db, file: SourceFile) -> Vec<SourceFile> {
+    fn running_dependencies(&self, db: &dyn Db, file: SourceFile) -> Vec<SourceFile> {
         let links = file.links(db);
 
         file.imports(db)
             .dependencies()
+            .filter(|import| import.kind.runs_code())
             .filter_map(|import| links.get(&import.target).copied())
             .filter(|target| self.index.contains_key(target))
             .collect()

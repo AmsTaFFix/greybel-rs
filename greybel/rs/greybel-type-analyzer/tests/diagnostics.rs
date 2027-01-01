@@ -599,6 +599,30 @@ fn should_report_imports_leading_back_to_the_document() {
 }
 
 #[test]
+fn should_allow_a_type_include_to_lead_back_to_the_document() {
+    let provider = MemoryProvider::from_iter([
+        (
+            PATH,
+            "#include type \"app.src\"\n// @param {App} app\nshow = function(app)\n  print(app.size)\nend function",
+        ),
+        (
+            "/app.src",
+            "#import Main from \"main.src\"\n\n// @vtype App\n// @property {string} name\n",
+        ),
+    ]);
+    let workspace = load(Dialect::Greybel, &provider, &[PATH]);
+
+    let cycles = messages_of_kind(&workspace, DiagnosticKind::CyclicImport);
+    let unknown_members = messages_of_kind(&workspace, DiagnosticKind::UnknownMember);
+
+    assert_eq!(cycles, []);
+    assert_eq!(
+        unknown_members,
+        to_owned_messages(&[(4, "Cannot find \"size\" in \"App\".")])
+    );
+}
+
+#[test]
 fn should_make_cyclic_imports_errors_by_default() {
     let kind = DiagnosticKind::CyclicImport;
 
