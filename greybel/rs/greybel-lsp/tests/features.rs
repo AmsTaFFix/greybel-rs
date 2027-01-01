@@ -1,8 +1,9 @@
+use greybel_lsp::PossibleReferences;
 use greybel_lsp::types::{self as lsp, Request as _};
 use serde_json::json;
 
 use crate::support::{
-    Client, LIBRARY, MAIN, create_label, create_lsp_position, create_project,
+    Client, LIBRARY, MAIN, SLOT_FILES, create_label, create_lsp_position, create_project,
     create_project_with_definition_links, create_project_with_greet_completion,
     create_project_with_greet_rename, create_project_with_menu, create_project_with_open_main,
     create_project_with_slots, create_uri, inlay_hints, list_document_edits, rename_delete,
@@ -186,6 +187,37 @@ fn should_leave_uses_on_receivers_of_unknown_type_and_say_so_without_change_anno
         client.messages
     );
     assert_eq!(references.len(), 3);
+}
+
+#[test]
+fn should_list_possible_references_apart_for_a_client_that_asks_for_them() {
+    let list_files = |locations: Vec<lsp::Location>| -> Vec<String> {
+        locations
+            .into_iter()
+            .map(|location| location.uri.0)
+            .collect()
+    };
+    let position = Client::create_position_params("save_slots.src", 6, 12);
+    let mut client = Client::new(&SLOT_FILES);
+
+    client.possible_references = true;
+    client.initialize();
+    client.open("save_slots.src", SLOT_FILES[0].1);
+
+    let possible = client.request::<PossibleReferences>(position.clone());
+    let references = client
+        .request::<lsp::ReferencesRequest>(json!({
+            "textDocument": position["textDocument"],
+            "position": position["position"],
+            "context": { "includeDeclaration": true }
+        }))
+        .expect("references");
+
+    assert_eq!(
+        list_files(references),
+        [create_uri("launcher.src"), create_uri("save_slots.src")]
+    );
+    assert_eq!(list_files(possible), [create_uri("main.src")]);
 }
 
 #[test]
