@@ -191,8 +191,11 @@ impl SemanticModel {
 
     #[must_use]
     pub(crate) fn override_slots(&self, types: &TypeTable, slots: &[SlotId]) -> Vec<SlotId> {
+        // A declared member lives on the declared type's own map, a `MapOrigin::Custom` map `class_maps`
+        // does not cover (it is not itself a class or instance); `hierarchy_maps` adds it back, the same
+        // union `member_entries` already uses for member lookups.
         let mut owners: Vec<(MapId, KeyRef<'_>)> = self
-            .class_maps()
+            .hierarchy_maps()
             .flat_map(|map| {
                 self.map(map)
                     .entries
@@ -208,7 +211,7 @@ impl SemanticModel {
         }
 
         let chains: FxHashMap<MapId, Vec<MapId>> = self
-            .class_maps()
+            .hierarchy_maps()
             .map(|map| (map, self.isa_chain(types, map)))
             .collect();
         let mut next = 0;
@@ -303,8 +306,10 @@ impl SemanticModel {
         types: &TypeTable,
         slots: &[SlotId],
     ) -> Vec<SlotId> {
+        // Same widening as `override_slots`: a starting slot can be the declared type's own entry, on its
+        // `MapOrigin::Custom` map.
         let owners: Vec<(MapId, KeyRef<'_>)> = self
-            .class_maps()
+            .hierarchy_maps()
             .flat_map(|map| {
                 self.map(map)
                     .entries

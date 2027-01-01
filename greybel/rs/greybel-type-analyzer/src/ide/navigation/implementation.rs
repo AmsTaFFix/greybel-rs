@@ -41,19 +41,31 @@ impl<'w> Analyzer<'w> {
         Self::sort_locations(self.hierarchy_implementations(analysis, document, ast, offset))
     }
 
-    fn member_implementations(self, file: SourceFile, ast: &Ast, offset: u32, name: &str) -> Vec<Location> {
+    /// A real reference resolves through `referenced_slots`; standing on the member's own name in a declared
+    /// type's `@function`/`@property` block resolves through `member_declaration_at` instead, since that name is
+    /// never itself a reference node — it is, as `define_type` builds it, the declared type's own entry for the
+    /// member, found the same way an override already is.
+    fn member_implementations(
+        self,
+        file: SourceFile,
+        ast: &Ast,
+        offset: u32,
+        name: &str,
+    ) -> Vec<Location> {
         let mut locations = Vec::new();
 
         for (analysis, document) in self.analyses_of(file, Some(name)) {
-            let Some((node, slots)) =
+            let model = analysis.model();
+            let slots: Vec<SlotId> = if let Some((node, slots)) =
                 Context::new(ast, analysis, document, offset).referenced_slots()
-            else {
+            {
+                Self::dispatch_slots(analysis, document, ast, node, slots)
+            } else if let Some((slot, _)) = model.member_declaration_at(document, offset) {
+                vec![slot]
+            } else {
                 continue;
             };
-            let slots = Self::dispatch_slots(analysis, document, ast, node, slots);
-            let overrides = analysis
-                .model()
-                .override_descendant_slots(analysis.types(), &slots);
+            let overrides = model.override_descendant_slots(analysis.types(), &slots);
 
             if !overrides.is_empty() {
                 locations.extend(self.member_locations(analysis, &overrides));
