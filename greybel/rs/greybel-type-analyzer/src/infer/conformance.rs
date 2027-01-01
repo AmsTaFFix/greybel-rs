@@ -5,6 +5,7 @@ use super::Inference;
 use super::call::CallSite;
 use super::generic::{BindingTable, Evidence};
 use super::pass::ContainerUse;
+use super::validation::AcceptanceTable;
 use crate::member_access::MemberAccess;
 use crate::model::{KeyRef, MapId, MapOrigin, SignatureType, SlotId};
 use crate::types::{ApiFunction, FunctionRef, Type, TypeId};
@@ -297,12 +298,68 @@ impl Inference<'_> {
     }
 
     fn count_absent_members(&self, map: MapId, target: MapId) -> usize {
-        if map == target {
-            return 0;
-        }
+        self.absent_members(&[map], target, |actual, declared| {
+            self.is_assignable(actual, declared)
+        })
+        .count()
+    }
 
-        self.model
-            .isa_chain(&self.types, target)
+    /// Whether one of `maps` has each member of `target`, except optional ones that none of them has.
+    pub(super) fn has_required_members(
+        &self,
+        maps: &[MapId],
+        target: MapId,
+        results: &mut AcceptanceTable,
+    ) -> bool {
+        self.absent_members(maps, target, |actual, declared| {
+            self.is_accepted(actual, declared, results)
+                || self.is_result_accepted(actual, declared, results)
+        })
+        .next()
+        .is_none()
+    }
+
+    /// Whether `actual` is a function whose result is accepted as `declared`: reading it without `@` calls it, with no
+    /// arguments.
+    fn is_result_accepted(
+        &self,
+        actual: TypeId,
+        declared: TypeId,
+        results: &mut AcceptanceTable,
+    ) -> bool {
+        self.types.function_refs(actual).any(|function| {
+            let Some(signature) = self.model.signature(function, true) else {
+                return true;
+            };
+            let is_callable = signature
+                .parameters
+                .iter()
+                .all(|parameter| parameter.optional || parameter.default.is_some());
+
+            is_callable
+                && match signature.returns {
+                    SignatureType::Value(returns) => self.is_accepted(returns, declared, results),
+                    SignatureType::Guard { .. } => {
+                        self.is_accepted(TypeId::NUMBER, declared, results)
+                    }
+                    SignatureType::Api(_) => true,
+                }
+        })
+    }
+
+    fn absent_members<'a>(
+        &'a self,
+        maps: &'a [MapId],
+        target: MapId,
+        mut is_accepted: impl FnMut(TypeId, TypeId) -> bool + 'a,
+    ) -> impl Iterator<Item = SlotId> + 'a {
+        let declarations = if maps == [target] {
+            Vec::new()
+        } else {
+            self.model.isa_chain(&self.types, target)
+        };
+
+        declarations
             .into_iter()
             .filter(|&declaration| self.model.is_custom_type_map(declaration))
             .flat_map(|declaration| {
@@ -312,20 +369,22 @@ impl Inference<'_> {
                     .iter()
                     .map(move |(key, &slot)| (declaration, key.as_key_ref(), slot))
             })
-            .filter(|&(declaration, key, slot)| {
-                !self.is_optional_entry(declaration, key)
-                    && !self
-                        .model
+            .filter(move |&(declaration, key, slot)| {
+                let mut has_member = false;
+                let has_accepted_member = maps.iter().any(|&map| {
+                    self.model
                         .member_slots(&self.types, map, key)
                         .iter()
                         .any(|&member| {
-                            self.is_assignable(
-                                self.model.slot_type(member),
-                                self.model.slot_type(slot),
-                            )
+                            has_member = true;
+
+                            is_accepted(self.model.slot_type(member), self.model.slot_type(slot))
                         })
+                });
+
+                !has_accepted_member && (has_member || !self.is_optional_entry(declaration, key))
             })
-            .count()
+            .map(|(_, _, slot)| slot)
     }
 
     fn is_optional_entry(&self, map: MapId, key: KeyRef<'_>) -> bool {
