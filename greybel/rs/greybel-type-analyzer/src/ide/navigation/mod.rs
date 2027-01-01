@@ -1,4 +1,5 @@
 mod group;
+mod implementation;
 mod links;
 mod location;
 mod reference_search;
@@ -20,7 +21,8 @@ use crate::annotation::{type_name_at, type_name_uses};
 use crate::ide::Context;
 use crate::member_access::MemberAccess;
 use crate::model::{
-    DocumentIndex, KeyRef, MapId, Site, SlotId, TypeName, TypeNameId, TypeNameKind,
+    DocumentIndex, KeyRef, MapId, MapOrigin, SemanticModel, Site, SlotId, TypeName, TypeNameId,
+    TypeNameKind,
 };
 use crate::types::{FunctionRef, Type, TypeId};
 
@@ -140,6 +142,133 @@ impl<'w> Analyzer<'w> {
         }
 
         slots
+    }
+
+    /// The class or declared-type maps that a type name, or a value of that type, names at this position.
+    pub(crate) fn hierarchy_maps_at(
+        analysis: &Analysis,
+        document: DocumentIndex,
+        ast: &Ast,
+        offset: u32,
+    ) -> Vec<MapId> {
+        if let Some(span) = type_name_at(ast, offset) {
+            let scope = analysis.model().type_scope();
+
+            if let Some(id) = scope.find(document, ast.slice(span)) {
+                let declaration = scope.get(id);
+
+                return match declaration.kind {
+                    TypeNameKind::Custom => declaration.map.into_iter().collect(),
+                    TypeNameKind::Class => declaration
+                        .ty
+                        .map(|ty| analysis.types().object_maps(ty).collect())
+                        .unwrap_or_default(),
+                    TypeNameKind::Alias | TypeNameKind::Enum => Vec::new(),
+                };
+            }
+        }
+
+        let model = analysis.model();
+        let types = analysis.types();
+        let Some(ty) = ast
+            .path_at(offset)
+            .into_iter()
+            .rev()
+            .find_map(|node| analysis.node_type(document, node))
+        else {
+            return Vec::new();
+        };
+        let mut maps = Vec::new();
+
+        for variant in types.variants(ty) {
+            let Type::Object(map) = types.get(variant) else {
+                continue;
+            };
+            let declared = Self::declared_map(model, *map);
+            let is_hierarchy_map = model.custom_type_of(declared).is_some()
+                || model.class_declaration(declared).is_some();
+
+            if is_hierarchy_map && !maps.contains(&declared) {
+                maps.push(declared);
+            }
+        }
+
+        maps
+    }
+
+    /// The file and name `map` is declared under, to search the programs that can reach a level of its hierarchy.
+    pub(crate) fn declaring_name(
+        analysis: &'w Analysis,
+        map: MapId,
+    ) -> Option<(SourceFile, String)> {
+        let model = analysis.model();
+        let (document, name) = if let Some(custom) = model.custom_type_of(map) {
+            (custom.document, custom.name.clone())
+        } else {
+            let id = model.class_declaration(map)?;
+            let declaration = model.type_scope().get(id);
+
+            (declaration.document, declaration.name.clone())
+        };
+        let file = *analysis.documents().get(document as usize)?;
+
+        Some((file, name))
+    }
+
+    /// The maps `name` names, in every program a search for it, starting from `file`, reads.
+    pub(crate) fn named_hierarchy_maps(
+        self,
+        file: SourceFile,
+        name: &str,
+    ) -> Vec<(&'w Analysis, DocumentIndex, MapId)> {
+        self.analyses_of(file, Some(name))
+            .into_iter()
+            .flat_map(|(analysis, document)| {
+                let scope = analysis.model().type_scope();
+                let maps = scope.find(document, name).map_or_else(Vec::new, |id| {
+                    let declaration = scope.get(id);
+
+                    match declaration.kind {
+                        TypeNameKind::Custom => declaration.map.into_iter().collect(),
+                        TypeNameKind::Class => declaration
+                            .ty
+                            .map(|ty| analysis.types().object_maps(ty).collect())
+                            .unwrap_or_default(),
+                        TypeNameKind::Alias | TypeNameKind::Enum => Vec::new(),
+                    }
+                });
+
+                maps.into_iter().map(move |map| (analysis, document, map))
+            })
+            .collect()
+    }
+
+    /// The span of `name`'s first occurrence inside `container`, or `container` if it isn't there.
+    pub(crate) fn narrow_to_name(ast: &Ast, container: Span, name: &str) -> Span {
+        let Some(slice) = ast
+            .source()
+            .get(container.start as usize..container.end as usize)
+        else {
+            return container;
+        };
+        let (Some(offset), Ok(length)) = (slice.find(name), u32::try_from(name.len())) else {
+            return container;
+        };
+        let Ok(offset) = u32::try_from(offset) else {
+            return container;
+        };
+
+        Span::new(container.start + offset, container.start + offset + length)
+    }
+
+    fn declared_map(model: &SemanticModel, map: MapId) -> MapId {
+        match model.map(map).origin {
+            MapOrigin::Instance(class) => Self::declared_map(model, class),
+            MapOrigin::GenericInstance(id) => {
+                Self::declared_map(model, model.generic_instance(id).generic)
+            }
+            _ => map,
+        }
     }
 
     fn type_name_definitions(self, file: SourceFile, name: &str) -> Vec<Location> {

@@ -12,6 +12,7 @@ mod rename;
 mod signature;
 mod symbols;
 mod text;
+mod type_hierarchy;
 
 pub use call_hierarchy::{CallHierarchyCall, CallHierarchyItem};
 pub use code_actions::CodeAction;
@@ -28,6 +29,7 @@ pub use rename::{NameConflict, TextEdit, WorkspaceEdit};
 pub use signature::{ParameterInformation, SignatureHelp};
 pub use symbols::{DocumentSymbol, SymbolKind, WorkspaceSymbol};
 pub(crate) use text::SourceText;
+pub use type_hierarchy::TypeHierarchyItem;
 
 use crate::analysis::{Analysis, Query};
 use crate::model::{DocumentIndex, ScopeId, Site, SlotId};

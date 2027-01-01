@@ -1,6 +1,6 @@
 use greybel_core::{Position, Range};
 use greybel_documents_memory_provider::MemoryProvider;
-use greybel_type_analyzer::{Analyzer, CallHierarchyItem, Dialect, MemberLink};
+use greybel_type_analyzer::{Analyzer, CallHierarchyItem, Dialect, MemberLink, TypeHierarchyItem};
 
 use super::call_hierarchy::summary;
 use super::import_references::{ImportProject, apply, places};
@@ -127,15 +127,98 @@ print Dog.create.sound
 print Cat.create.sound
 print Bell.create.sound";
 
+/// Three files, two of them never opened directly: `/lib/animal.src` (0: the class, 1: its method),
+/// `/lib/dog.src` (2: the class, 3: its use of `Animal`, 4: the override), `/main.src` (5: the class,
+/// 6: a call through it, at the inherited method, with no further override).
+pub const CLASS_CHAIN_FILES: [(&str, &str); 3] = [
+    (
+        "/lib/animal.src",
+        "export class |Animal\n  constructor(name)\n    self.name = name\n  end function\n\n  |sound()\n    return \"...\"\n  end function\nend class",
+    ),
+    (
+        "/lib/dog.src",
+        "#import {Animal} from \"animal.src\"\nexport class |Dog extends |Animal\n  |sound()\n    return \"woof\"\n  end function\nend class",
+    ),
+    (
+        "/main.src",
+        "#import {Animal} from \"lib/animal.src\"\n#import {Dog} from \"lib/dog.src\"\nclass |Puppy extends Dog\nend class\nprint Puppy.create.so|und",
+    ),
+];
+
+/// Two files, the first never opened directly: `/lib/shape.src` (0: the declared type), `/main.src`
+/// (1: the declared type that `@extends` it, 2: that use of `Shape`).
+pub const TYPE_CHAIN_FILES: [(&str, &str); 2] = [
+    (
+        "/lib/shape.src",
+        "// @vtype |Shape\n// @property {number} sides",
+    ),
+    (
+        "/main.src",
+        "#include \"lib/shape.src\"\n// @vtype |Square\n// @extends |Shape\n// @property {number} side\n\n// @define {Square}\nbox = {}\nprint box.side",
+    ),
+];
+
+/// Two files, the first never opened directly: `/lib/shape.src` (0: the declared member `area`, on `Shape`,
+/// never implemented there). `/main.src`: `Square` (1: its own `area`, a direct implementor) and `BigSquare`
+/// (2: its own `area`, which extends `Square` rather than `Shape` directly, so an indirect descendant of
+/// `Shape`); `Circle` (3: `@extends Shape`, implementing nothing); a function taking a `{Shape}` parameter
+/// (4: a use of `area` through it).
+/// `@type`, not `@vtype`: only a non-virtual declared type has its same-named `{}` literal reuse the
+/// declaration's own map (`custom_type_at`'s `!virtual_type` check), the way `shiv`'s `Fs` does.
+pub const DECLARED_MEMBER_CHAIN_FILES: [(&str, &str); 2] = [
+    (
+        "/lib/shape.src",
+        "// @type Shape\n// @function |area\n//   @returns {number}\nShape = {}",
+    ),
+    (
+        "/main.src",
+        "#include \"lib/shape.src\"\n\
+         // @type Square\n\
+         // @extends Shape\n\
+         Square = {}\n\
+         Square.|area = function\n\
+         \treturn 1\n\
+         end function\n\
+         \n\
+         // @type BigSquare\n\
+         // @extends Square\n\
+         BigSquare = {}\n\
+         BigSquare.|area = function\n\
+         \treturn 4\n\
+         end function\n\
+         \n\
+         // @type Circle\n\
+         // @extends Shape\n\
+         Circle = {}\n\
+         \n\
+         // @param {Shape} item\n\
+         useShape = function(item)\n\
+         \treturn item.|area\n\
+         end function",
+    ),
+];
+
 pub type CallSummary = Vec<(String, Vec<(u32, u32)>)>;
 
 pub type LinkSummary = Vec<(String, (u32, u32), Option<(String, (u32, u32))>)>;
+
+pub type TypeHierarchySummary = Vec<(String, (u32, u32))>;
 
 pub struct OverrideProject(ImportProject);
 
 impl OverrideProject {
     pub fn load(source: &str) -> Self {
         let (workspace, positions) = load_files(&[("/main.src", source)]);
+
+        Self(ImportProject {
+            workspace,
+            positions,
+        })
+    }
+
+    /// Only `/main.src` among `files` is opened; the rest load only through imports or includes.
+    pub fn load_files(files: &[(&str, &str)]) -> Self {
+        let (workspace, positions) = load_files(files);
 
         Self(ImportProject {
             workspace,
@@ -259,6 +342,50 @@ impl OverrideProject {
 
     pub fn outgoing_calls(&self, position: Position) -> CallSummary {
         summary(self.analyzer().outgoing_calls(&uri("/main.src"), position))
+    }
+
+    pub fn implementations(&self, index: usize) -> Vec<(u32, u32)> {
+        let (path, position) = self.0.at(index);
+
+        Self::extract_positions(places(
+            self.analyzer().implementations(&uri(path), position),
+        ))
+    }
+
+    pub fn prepare_type_hierarchy(&self, index: usize) -> Vec<TypeHierarchyItem> {
+        let (path, position) = self.0.at(index);
+
+        self.analyzer().prepare_type_hierarchy(&uri(path), position)
+    }
+
+    pub fn supertypes(&self, item: &TypeHierarchyItem) -> TypeHierarchySummary {
+        Self::hierarchy_summary(
+            self.analyzer()
+                .supertypes(&item.uri, Self::type_start(item)),
+        )
+    }
+
+    pub fn subtypes(&self, item: &TypeHierarchyItem) -> TypeHierarchySummary {
+        Self::hierarchy_summary(self.analyzer().subtypes(&item.uri, Self::type_start(item)))
+    }
+
+    fn hierarchy_summary(items: Vec<TypeHierarchyItem>) -> TypeHierarchySummary {
+        let mut items: TypeHierarchySummary = items
+            .into_iter()
+            .map(|item| {
+                let start = item.selection_range.start;
+
+                (item.name, (start.line, start.character))
+            })
+            .collect();
+
+        items.sort();
+
+        items
+    }
+
+    fn type_start(item: &TypeHierarchyItem) -> Position {
+        item.selection_range.start
     }
 
     fn analyzer(&self) -> Analyzer<'_> {
