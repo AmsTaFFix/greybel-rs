@@ -368,7 +368,7 @@ module.exports = Shop
                 // Only these run the module that defines `cost`.
                 0..3 => "#import Other from \"./other.src\"\n",
                 // `found` of the module shadows this variable.
-                4 => "found = 1\n",
+                5 => "found = 1\n",
                 _ => "",
             };
 

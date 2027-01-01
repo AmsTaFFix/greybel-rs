@@ -11,6 +11,9 @@ use crate::shared_program::SharedProgram;
 /// `(root, diagnostics, omission counts)` for one file.
 type RootDiagnosticEntry<'a> = (SourceFile, &'a [Diagnostic], &'a [(DiagnosticKind, u32)]);
 
+/// The diagnostics on a file and the counts of those omitted.
+type FileDiagnostics = (Vec<Diagnostic>, Vec<(DiagnosticKind, u32)>);
+
 impl<'w> Analyzer<'w> {
     #[must_use]
     pub fn entry_uris(&self, uri: &Uri) -> Vec<Uri> {
@@ -209,7 +212,7 @@ impl<'w> Analyzer<'w> {
         cache: &DiagnosticCache,
         uri: &Uri,
         programs: &[Uri],
-    ) -> Option<(Vec<Diagnostic>, Vec<(DiagnosticKind, u32)>)> {
+    ) -> Option<FileDiagnostics> {
         let file = self.workspace.file(uri)?;
         let analysis = SharedProgram::module_analysis(self.workspace.db(), file)?;
         let document = analysis.document(file)?;
