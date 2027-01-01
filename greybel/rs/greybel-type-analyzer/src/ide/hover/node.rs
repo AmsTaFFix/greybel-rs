@@ -9,12 +9,17 @@ use crate::types::TypeId;
 
 impl Context<'_> {
     pub(super) fn hover(&self) -> Option<Hover> {
-        let (node, ty) = self
+        let Some((node, ty)) = self
             .ast
             .path_at(self.offset)
             .into_iter()
             .rev()
-            .find_map(|node| Some((node, self.analysis.node_type(self.document, node)?)))?;
+            .find_map(|node| Some((node, self.analysis.node_type(self.document, node)?)))
+        else {
+            // Standing on the member's own name in a declared type's `@function`/`@property` block: that name is
+            // never a reference node `path_at` can find, so the signature comes from the member's own slot instead.
+            return self.declared_member_hover();
+        };
         let notation = self
             .analysis
             .notation_in(self.analysis.types())
@@ -40,6 +45,25 @@ impl Context<'_> {
                 .ast
                 .lines()
                 .range(self.ast.span(node), ColumnSettings::default()),
+            text,
+            kind: HoverKind::Signature,
+            documentation: self.analysis.documentation(ty),
+        })
+    }
+
+    fn declared_member_hover(&self) -> Option<Hover> {
+        let model = self.analysis.model();
+        let (slot, span) = model.member_declaration_at(self.document, self.offset)?;
+        let ty = model.slot_type(slot);
+        let name = self.ast.slice(span);
+        let notation = self
+            .analysis
+            .notation_in(self.analysis.types())
+            .qualify_for_document(self.document);
+        let text = format!("{name}: {}", notation.display(ty));
+
+        Some(Hover {
+            range: self.ast.lines().range(span, ColumnSettings::default()),
             text,
             kind: HoverKind::Signature,
             documentation: self.analysis.documentation(ty),
