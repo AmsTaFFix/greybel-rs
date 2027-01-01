@@ -419,7 +419,7 @@ fn should_refuse_a_position_without_a_member_and_useless_targets() {
     );
     assert_eq!(
         member.refusal_to("/none.src"),
-        "Can't move: /none.src doesn't exist."
+        "Can't move: /none.src is no file of the workspace."
     );
 }
 

@@ -115,7 +115,7 @@ impl<'w> Analyzer<'w> {
         let member = self.find_moved_member(uri, position)?;
         let Some(target_file) = self.workspace().file(target) else {
             return Err(MoveRefusal::new(format!(
-                "{} doesn't exist",
+                "{} is no file of the workspace",
                 target.label()
             )));
         };
