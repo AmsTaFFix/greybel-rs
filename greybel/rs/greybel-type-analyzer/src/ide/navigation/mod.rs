@@ -621,7 +621,7 @@ impl<'w> Analyzer<'w> {
         analysis.is_synthetic(self.workspace().db(), site)
     }
 
-    fn locations(self, analysis: &Analysis, sites: Vec<Site>) -> Vec<Location> {
+    pub(crate) fn locations(self, analysis: &Analysis, sites: Vec<Site>) -> Vec<Location> {
         let db = self.workspace().db();
 
         sites

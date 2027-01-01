@@ -1,11 +1,13 @@
 use greybel_documents::Uri;
 use greybel_lsp::types::{self as lsp, Notification as _, Request as _};
-use greybel_lsp::{Message, Notification, Server};
+use greybel_lsp::{MemberMove, Message, Notification, Server};
 use greybel_test_support::editor::lsp::create_did_open_params;
 use greybel_type_analyzer::Database;
 use serde_json::{Value, json};
 
-use crate::support::{AnalysisLog, Client, SLOT_FILES, create_cancellation, create_uri};
+use crate::support::{
+    AnalysisLog, Client, SLOT_FILES, create_cancellation, create_label, create_uri,
+};
 
 const FILES: [(&str, &str); 7] = [
     (
@@ -229,6 +231,119 @@ fn should_correct_imports_in_unopened_files_when_a_file_is_renamed() {
             },
             "newText": "sound/gong.src"
         }] })
+    );
+}
+
+const BELL_FILES: [(&str, &str); 4] = [
+    (
+        "lib/bell.src",
+        "Bell = {}\n\nBell.ring = function()\n    return 1\nend function\n\nmodule.exports = Bell\n",
+    ),
+    ("lib/gong.src", "Gong = {}\n\nmodule.exports = Gong\n"),
+    (
+        "main.src",
+        "#import Bell from \"lib/bell.src\"\nprint Bell.ring\n",
+    ),
+    ("horn.src", "Horn = {}\n\nmodule.exports = Horn\n"),
+];
+
+fn move_ring(client: &mut Client, target: &str) -> Result<Value, greybel_lsp::ResponseError> {
+    client.request_value(
+        MemberMove::METHOD.as_str(),
+        json!({
+            "textDocument": { "uri": create_uri("lib/bell.src") },
+            "position": { "line": 2, "character": 5 },
+            "targetUri": create_uri(target)
+        }),
+    )
+}
+
+#[test]
+fn should_refuse_a_move_in_a_circle_without_analyzing_programs() {
+    let log = AnalysisLog::default();
+    let mut client = Client::new(&[
+        (
+            "lib/bell.src",
+            "#import Gong from \"gong.src\"\nBell = {}\nBell.ring = 1\nBell.both = Bell.ring + Gong.size\nmodule.exports = Bell\n",
+        ),
+        (
+            "lib/gong.src",
+            "#import Ore from \"ore.src\"\nGong = {}\nGong.size = Ore.size\nmodule.exports = Gong\n",
+        ),
+        (
+            "lib/ore.src",
+            "Ore = {}\nOre.size = 2\nmodule.exports = Ore\n",
+        ),
+        (
+            "main.src",
+            "#import Ore from \"lib/ore.src\"\n#import Gong from \"lib/gong.src\"\nprint Ore.size + Gong.size\n",
+        ),
+        (
+            "other.src",
+            "#import Ore from \"lib/ore.src\"\nprint Ore.size\n",
+        ),
+    ]);
+
+    client.server = Server::with_database(log.create_database());
+    client.initialize();
+
+    let refusal = client
+        .request_value(
+            MemberMove::METHOD.as_str(),
+            json!({
+                "textDocument": { "uri": create_uri("lib/ore.src") },
+                "position": { "line": 1, "character": 5 },
+                "targetUri": create_uri("lib/bell.src")
+            }),
+        )
+        .expect_err("a refusal");
+
+    assert!(refusal.message.contains("import each other in a circle"));
+    assert_eq!(log.count(), 2, "the two modules alone");
+}
+
+#[test]
+fn should_move_a_member_between_unopened_files() {
+    let create_edit = |start: (u32, u32), end: (u32, u32), text: &str| {
+        json!({
+            "range": {
+                "start": { "line": start.0, "character": start.1 },
+                "end": { "line": end.0, "character": end.1 }
+            },
+            "newText": text
+        })
+    };
+    let mut client = Client::start(&BELL_FILES);
+    let edit = move_ring(&mut client, "lib/gong.src").expect("an edit");
+
+    assert_eq!(
+        edit["changes"],
+        json!({
+            create_uri("lib/bell.src"): [create_edit((2, 0), (6, 0), "")],
+            create_uri("lib/gong.src"): [create_edit(
+                (2, 0),
+                (2, 0),
+                "Gong.ring = function()\n    return 1\nend function\n\n"
+            )],
+            create_uri("main.src"): [
+                create_edit((0, 0), (1, 0), "#import Gong from \"lib/gong.src\"\n"),
+                create_edit((1, 6), (1, 10), "Gong")
+            ]
+        })
+    );
+}
+
+#[test]
+fn should_say_why_a_member_can_not_be_moved() {
+    let mut client = Client::start(&BELL_FILES);
+    let refusal = move_ring(&mut client, "main.src").expect_err("a refusal");
+
+    assert_eq!(
+        refusal.message,
+        format!(
+            "Can't move: {}:2: the last statement of the file is not `module.exports = Name`.",
+            create_label("main.src")
+        )
     );
 }
 

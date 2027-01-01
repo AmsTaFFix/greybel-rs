@@ -16,6 +16,7 @@ pub mod inlay;
 pub mod instances;
 pub mod keywords;
 pub mod member_references;
+pub mod move_member;
 pub mod overrides;
 pub mod programs;
 pub mod ranges;

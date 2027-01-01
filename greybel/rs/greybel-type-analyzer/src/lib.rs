@@ -29,7 +29,7 @@ pub use greybel_documents::{Uri, Workspace};
 pub use ide::{
     BuiltinUse, CallHierarchyCall, CallHierarchyItem, CodeAction, ColorInformation, CompletionItem,
     CompletionItemKind, DocumentSymbol, FileRenames, Fold, FoldKind, GroupMember, Hover, HoverKind,
-    InlayHint, InlayHintKind, InlayHintOptions, Location, MemberLink, NameConflict,
+    InlayHint, InlayHintKind, InlayHintOptions, Location, MemberLink, MoveRefusal, NameConflict,
     ParameterInformation, SignatureHelp, SymbolKind, TextEdit, WorkspaceEdit, WorkspaceSymbol,
 };
 pub use lookup::Member;
