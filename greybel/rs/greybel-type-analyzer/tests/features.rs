@@ -1135,3 +1135,59 @@ fn should_type_a_field_of_a_subclass_with_its_own_declaration() {
     assert_eq!(hover.as_deref(), Some("kind: string"));
     assert_eq!(definition, [(positions[0].line, positions[0].character)]);
 }
+
+#[test]
+fn should_not_link_an_overwritten_module_exports_variable_to_imports() {
+    let provider = MemoryProvider::from_iter([
+        (
+            "memory:/project/main.src",
+            "#import Bell from \"lib/bell.src\"\nprint Bell\n",
+        ),
+        (
+            "memory:/project/lib/bell.src",
+            "Bell = {}\nmodule.exports = Bell\nmodule.exports = {}\n",
+        ),
+    ]);
+    let workspace = load(Dialect::Greybel, &provider, &["memory:/project/main.src"]);
+    let edit = Analyzer::new(&workspace)
+        .rename(
+            &uri("memory:/project/lib/bell.src"),
+            Position::new(1, 1),
+            "Gong",
+        )
+        .expect("an edit");
+    let files: Vec<String> = edit
+        .changes
+        .keys()
+        .map(greybel_type_analyzer::Uri::label)
+        .collect();
+
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert!(files[0].ends_with("bell.src"), "{files:?}");
+}
+
+#[test]
+fn should_not_prepare_rename_for_a_type_only_namesake_without_edits() {
+    let provider = MemoryProvider::from_iter([
+        ("memory:/project/types.src", "// @type Bell\nBell = {}\n"),
+        (
+            "memory:/project/main.src",
+            "#include type \"types.src\"\n// @param {Bell} bell\nuse = function(bell)\n  return bell\nend function\n",
+        ),
+    ]);
+    let workspace = load(Dialect::Greybel, &provider, &["memory:/project/main.src"]);
+    let analyzer = Analyzer::new(&workspace);
+    let main = uri("memory:/project/main.src");
+    let position = Position::new(2, 12);
+
+    if analyzer.prepare_rename(&main, position).is_some() {
+        let edit = analyzer
+            .rename(&main, position, "Gong")
+            .expect("renameable when prepare_rename succeeded");
+
+        assert!(
+            !edit.changes.is_empty(),
+            "prepare_rename accepted a rename that produces no edits"
+        );
+    }
+}

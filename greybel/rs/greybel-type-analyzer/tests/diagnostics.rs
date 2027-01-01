@@ -1615,3 +1615,38 @@ fn should_report_super_constructor_calls_the_fields_of_a_class_would_not_follow(
         to_owned_messages(&[(7, message), (9, message)])
     );
 }
+
+#[test]
+fn should_accept_a_generic_subtype_extending_its_type_parameter_as_an_argument() {
+    let source = r#"// @vtype Command
+        // @property {string} session
+
+        // @vtype Wrapper<T>
+        // @extends T
+        // @property {number} id
+
+        // @param {Command} command
+        run = function(command)
+        end function
+
+        // @param {Wrapper<Command>} wrapped
+        go = function(wrapped)
+          run(wrapped)
+        end function
+
+        // @template T extends Command
+        // @param {Wrapper<T>} wrapped
+        forward = function(wrapped)
+          run(wrapped)
+        end function"#;
+    let workspace = with_document(Dialect::MiniScript, source);
+
+    assert_eq!(
+        messages_of_kind(&workspace, DiagnosticKind::InvalidAnnotation),
+        []
+    );
+    assert_eq!(
+        messages_of_kind(&workspace, DiagnosticKind::CallSignatureMismatch),
+        []
+    );
+}
