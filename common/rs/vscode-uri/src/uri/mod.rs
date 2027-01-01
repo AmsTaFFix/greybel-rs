@@ -39,13 +39,25 @@ impl Uri {
         }
     }
 
-    fn identity(&self) -> (&str, &str, std::borrow::Cow<'_, str>, &str, &str) {
+    /// What equality compares, without an allocation: the bytes of `comparable_path` are split behind the drive letter.
+    fn identity(&self) -> (&str, &str, ([u8; 2], &[u8], usize), &str, &str) {
         let components = &*self.components;
+        let path = components.path.as_bytes();
+        let path = match path {
+            [b'/', letter, rest @ ..]
+                if components.scheme == Self::FILE && rest.first() == Some(&b':') =>
+            {
+                ([b'/', letter.to_ascii_lowercase()], rest, path.len())
+            }
+            [first, second, rest @ ..] => ([*first, *second], rest, path.len()),
+            [first] => ([*first, 0], &[][..], 1),
+            [] => ([0, 0], &[][..], 0),
+        };
 
         (
             &components.scheme,
             &components.authority,
-            self.comparable_path(),
+            path,
             &components.query,
             &components.fragment,
         )
@@ -54,7 +66,7 @@ impl Uri {
 
 impl PartialEq for Uri {
     fn eq(&self, other: &Self) -> bool {
-        self.identity() == other.identity()
+        Arc::ptr_eq(&self.components, &other.components) || self.identity() == other.identity()
     }
 }
 
