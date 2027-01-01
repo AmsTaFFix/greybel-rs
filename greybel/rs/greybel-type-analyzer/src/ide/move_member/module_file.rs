@@ -4,6 +4,7 @@ use greybel_documents::{ImportKind, SourceFile, Uri};
 use super::MoveRefusal;
 use crate::analyzer::Analyzer;
 use crate::annotation::type_name_uses;
+use crate::member_access::MemberAccess;
 
 /// `#import name from "path"`.
 #[derive(Debug, Clone, Copy)]
@@ -210,6 +211,38 @@ impl<'w> ModuleFile<'w> {
             NodeKind::Unary(unary) => unary.operator == UnaryOp::New,
             _ => false,
         }
+    }
+
+    /// The accesses to members through the name of this module in `file`. A module with a `remove` or `hasIndex` of its
+    /// own has calls that look like those of a map.
+    pub(super) fn accesses_in(&self, file: &ImportingFile<'w>) -> Vec<(MemberAccess, Span)> {
+        let ast = file.ast;
+        let module = self.name_in(file);
+
+        ast.nodes()
+            .iter()
+            .filter(|(_, node)| match &node.kind {
+                NodeKind::Call(call) => !ast
+                    .name(call.base)
+                    .is_some_and(|callee| self.defines(callee)),
+                _ => true,
+            })
+            .filter_map(|(id, node)| Some((MemberAccess::from_node(ast, id)?, node.span)))
+            .filter(|(access, _)| is_variable(ast, access.base) && ast.name(access.base) == module)
+            .collect()
+    }
+
+    fn defines(&self, member: &str) -> bool {
+        let ast = self.source.ast;
+
+        ast.body().iter().any(|&statement| {
+            let NodeKind::Assignment(assignment) = ast.kind(statement) else {
+                return false;
+            };
+
+            matches!(ast.kind(assignment.variable), NodeKind::Member(access)
+                if ast.name(access.base) == Some(self.name) && ast.name(access.identifier) == Some(member))
+        })
     }
 
     /// The name under which `file` knows this module, if it does.

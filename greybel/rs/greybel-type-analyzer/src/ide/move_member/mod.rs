@@ -354,17 +354,9 @@ impl<'w> MemberMove<'w> {
     fn add_index_uses(&self, uses: &mut Uses<'w>) -> Result<()> {
         for file in self.importing_files(&self.member.module) {
             let ast = file.ast;
-            let module = self.member.module.name_in(&file);
 
-            for (id, _) in ast.nodes().iter() {
-                let Some(access) = MemberAccess::from_node(ast, id) else {
-                    continue;
-                };
+            for (access, _) in self.member.module.accesses_in(&file) {
                 let base = ast.span(access.base);
-
-                if !is_variable(ast, access.base) || ast.name(access.base) != module {
-                    continue;
-                }
 
                 match access.name_text(ast) {
                     Some(name) if name == self.member.name => {
@@ -490,15 +482,10 @@ impl<'w> MemberMove<'w> {
         }
 
         let other_use = self.importing_files(target).into_iter().find_map(|file| {
-            let module = target.name_in(&file)?;
-            let span = file.ast.nodes().iter().find_map(|(id, node)| {
-                let access = MemberAccess::from_node(file.ast, id)?;
-                let is_use = is_variable(file.ast, access.base)
-                    && file.ast.name(access.base) == Some(module)
-                    && access.name_text(file.ast).as_deref() == Some(name);
-
-                is_use.then_some(node.span)
-            })?;
+            let (_, span) = target
+                .accesses_in(&file)
+                .into_iter()
+                .find(|(access, _)| access.name_text(file.ast).as_deref() == Some(name))?;
 
             Some((file, span))
         });

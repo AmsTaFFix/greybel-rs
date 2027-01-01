@@ -327,6 +327,17 @@ fn should_refuse_a_computed_key() {
 }
 
 #[test]
+fn should_tell_a_member_called_remove_from_the_one_of_a_map() {
+    let project = move_ring(
+        "Bell.|ring = 1\n\nBell.remove = function(index)\n    return index\nend function\n",
+        GONG_SOURCE,
+        "#import Bell from \"lib/bell.src\"\nindex = 1\nBell.remove(index)\nprint Bell.ring\n",
+    );
+
+    assert!(project.moved()["/main.src"].ends_with("Bell.remove(index)\nprint Gong.ring\n"));
+}
+
+#[test]
 fn should_refuse_a_circle_of_two_modules() {
     let project = move_ring(
         "Bell.|ring = function()\n    return Bell.low\nend function\n\nBell.low = 1\n\nBell.twice = function()\n    return Bell.ring * 2\nend function\n",
