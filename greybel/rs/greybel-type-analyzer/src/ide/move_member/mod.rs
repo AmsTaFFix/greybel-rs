@@ -227,8 +227,8 @@ impl<'w> Analyzer<'w> {
         }
 
         Ok(Some(MovedMember {
-            name,
             module,
+            name,
             statement,
             key,
             lines,
