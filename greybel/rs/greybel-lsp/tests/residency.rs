@@ -1,6 +1,6 @@
 use greybel_documents::Uri;
 use greybel_lsp::types::{self as lsp, Notification as _, Request as _};
-use greybel_lsp::{MemberMove, Server};
+use greybel_lsp::{FunctionInline, MemberMove, Server};
 use greybel_test_support::editor::lsp::create_did_open_params;
 use serde_json::{Value, json};
 
@@ -253,6 +253,87 @@ fn move_ring(client: &mut Client, target: &str) -> Result<Value, greybel_lsp::Re
             "targetUri": create_uri(target)
         }),
     )
+}
+
+#[test]
+fn should_inline_a_function_into_unopened_files() {
+    let mut client = Client::start(&BELL_FILES);
+    let edit = client
+        .request_value(
+            FunctionInline::METHOD.as_str(),
+            json!({
+                "textDocument": { "uri": create_uri("lib/bell.src") },
+                "position": { "line": 2, "character": 5 }
+            }),
+        )
+        .expect("an edit");
+
+    assert_eq!(
+        edit,
+        json!({
+            "changes": {
+                create_uri("lib/bell.src"): [{
+                    "range": {
+                        "start": { "line": 2, "character": 0 },
+                        "end": { "line": 6, "character": 0 }
+                    },
+                    "newText": ""
+                }],
+                create_uri("main.src"): [
+                    {
+                        "range": {
+                            "start": { "line": 0, "character": 0 },
+                            "end": { "line": 1, "character": 0 }
+                        },
+                        "newText": ""
+                    },
+                    {
+                        "range": {
+                            "start": { "line": 1, "character": 6 },
+                            "end": { "line": 1, "character": 15 }
+                        },
+                        "newText": "1"
+                    }
+                ]
+            }
+        })
+    );
+}
+
+#[test]
+fn should_refuse_to_inline_without_an_analysis() {
+    let log = AnalysisLog::default();
+    let mut client = Client::new(&[
+        (
+            "bell.src",
+            "Bell = {}\nBell.ring = function()\n    return 1\nend function\nmodule.exports = Bell\n",
+        ),
+        (
+            "main.src",
+            "#import Bell from \"bell.src\"\nring = @Bell.ring\n",
+        ),
+    ]);
+
+    client.server = Server::with_database(log.create_database());
+    client.initialize();
+
+    let refusal = client
+        .request_value(
+            FunctionInline::METHOD.as_str(),
+            json!({
+                "textDocument": { "uri": create_uri("bell.src") },
+                "position": { "line": 1, "character": 5 }
+            }),
+        )
+        .expect_err("a refusal");
+
+    assert!(refusal.message.starts_with("Can't inline: "));
+    assert!(
+        refusal
+            .message
+            .ends_with("main.src:2: `ring` is handed on as a value.")
+    );
+    assert_eq!(log.count(), 0);
 }
 
 #[test]

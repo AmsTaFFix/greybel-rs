@@ -285,6 +285,36 @@ impl Server {
         Ok(edit.to_lsp())
     }
 
+    pub(in crate::server) fn inline_function(
+        &mut self,
+        params: lsp::TextDocumentPositionParams,
+    ) -> Result<lsp::WorkspaceEdit> {
+        let uri = Self::parse_uri(&params.text_document.uri)?;
+        let refuse = |refusal: EditRefusal| {
+            ResponseError::create_request_failure(format!("Can't inline: {refusal}"))
+        };
+
+        self.analyzer()
+            .check_function_inline(&uri, Position::from_lsp(params.position))
+            .map_err(refuse)?;
+
+        let Some((document, position)) = AnalyzedDocument::resolve_with_position(self, &params)?
+        else {
+            return Err(ResponseError::create_invalid_params(format!(
+                "{} is not loaded",
+                params.text_document.uri.0
+            )));
+        };
+        let mut edit = document
+            .analyzer
+            .inline_function(&document.uri, position)
+            .map_err(refuse)?;
+
+        self.check_edited_files(&mut edit, &document.uri, "inline")?;
+
+        Ok(edit.to_lsp())
+    }
+
     /// The renames of `params` that the server can read.
     pub(in crate::server) fn parse_file_renames(
         params: &lsp::RenameFilesParams,

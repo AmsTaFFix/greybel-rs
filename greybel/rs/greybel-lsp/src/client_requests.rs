@@ -97,6 +97,18 @@ impl Request for MemberMove {
     const METHOD: LspRequestMethod<'static> = LspRequestMethod::new("custom/move-member");
 }
 
+/// Client request for the edit that replaces the calls of the function at a position, a member of a module, by its body
+/// and deletes it. The server answers with an error that names the place in the way if it can't.
+pub enum FunctionInline {}
+
+impl Request for FunctionInline {
+    type Params = TextDocumentPositionParams;
+    type Result = WorkspaceEdit;
+
+    const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+    const METHOD: LspRequestMethod<'static> = LspRequestMethod::new("custom/inline-function");
+}
+
 /// Client request for the source of a module Greybel ships, such as `greybel:util`, so an editor can show the file a
 /// definition or reference points into; `null` for other URIs.
 pub enum LibraryModuleRead {}

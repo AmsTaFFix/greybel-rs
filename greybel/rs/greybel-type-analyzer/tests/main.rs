@@ -14,6 +14,7 @@ mod import_path;
 mod import_references;
 mod infer;
 mod inlay;
+mod inline_function;
 mod instances;
 mod keywords;
 mod library_modules;

@@ -5,6 +5,7 @@ mod completion;
 mod environment;
 mod hover;
 mod imports;
+mod inline_function;
 mod module_edit;
 mod move_member;
 mod navigation;

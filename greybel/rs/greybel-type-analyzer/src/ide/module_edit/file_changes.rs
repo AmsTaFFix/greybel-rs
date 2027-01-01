@@ -214,7 +214,15 @@ impl<'w> FileChanges<'w> {
     fn code_edits(&self) -> Vec<(Span, String)> {
         let ast = self.file.ast;
         let source = ast.source();
-        let mut edits = self.replacements.clone();
+        let mut edits: Vec<(Span, String)> = self
+            .replacements
+            .iter()
+            .map(|(span, text)| {
+                let text = text.replace("\r\n", "\n");
+
+                (*span, text.replace('\n', self.newline()))
+            })
+            .collect();
 
         edits.extend(
             self.removal

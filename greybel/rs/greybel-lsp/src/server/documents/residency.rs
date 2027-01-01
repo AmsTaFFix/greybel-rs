@@ -2,7 +2,7 @@ use gen_lsp_types::{self as lsp, Request as _};
 use greybel_documents::Uri;
 use greybel_type_analyzer::{Analyzer, FileIndex, FileRenames};
 
-use crate::client_requests::MemberMove;
+use crate::client_requests::{FunctionInline, MemberMove};
 use crate::error::ResponseError;
 use crate::message::{Message, Request, Response};
 use crate::server::Server;
@@ -159,6 +159,7 @@ impl Server {
             lsp::ReferencesRequest::METHOD,
             lsp::RenameRequest::METHOD,
             MemberMove::METHOD,
+            FunctionInline::METHOD,
         ]
         .iter()
         .any(|method| method.as_str() == request.method)
@@ -217,6 +218,7 @@ impl Server {
             lsp::PrepareRenameRequest::METHOD,
             lsp::RenameRequest::METHOD,
             MemberMove::METHOD,
+            FunctionInline::METHOD,
         ]
         .iter()
         .any(|method| method.as_str() == request.method)

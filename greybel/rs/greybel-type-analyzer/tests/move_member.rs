@@ -1,14 +1,14 @@
-use crate::support::move_member::{BELL, GONG, GONG_SOURCE, MoveProject};
+use crate::support::module_project::{BELL, GONG, GONG_SOURCE, ModuleProject};
 
-fn move_ring(body: &str, gong: &str, main: &str) -> MoveProject {
+fn move_ring(body: &str, gong: &str, main: &str) -> ModuleProject {
     let bell = format!("Bell = {{}}\n\n{body}\nmodule.exports = Bell\n");
 
-    MoveProject::new(&[(BELL, &bell), (GONG, gong), ("/main.src", main)])
+    ModuleProject::new(&[(BELL, &bell), (GONG, gong), ("/main.src", main)])
 }
 
 #[test]
 fn should_move_a_member_with_its_comment_and_rename_its_uses() {
-    let project = MoveProject::new(&[
+    let project = ModuleProject::new(&[
         (
             BELL,
             "// About bells.\nBell = {}\n\n// @param {number} n\n// @returns {number}\nBell.|ring = function(n)\n    if n == 0 then return 0\n    return Bell.ring(n - 1)\nend function\n\n// @returns {number}\nBell.stop = function()\n    return 1\nend function\n\nmodule.exports = Bell\n",
@@ -53,7 +53,7 @@ fn should_move_a_member_with_its_comment_and_rename_its_uses() {
 
 #[test]
 fn should_move_the_member_from_a_position_on_a_use() {
-    let project = MoveProject::new(&[
+    let project = ModuleProject::new(&[
         (BELL, "Bell = {}\nBell.ring = 1\nmodule.exports = Bell\n"),
         (GONG, GONG_SOURCE),
         (
@@ -93,7 +93,7 @@ fn should_move_a_plain_value_from_between_other_lines() {
 
 #[test]
 fn should_move_the_imports_that_the_member_needs() {
-    let project = MoveProject::new(&[
+    let project = ModuleProject::new(&[
         (
             BELL,
             "// Game script.\n#import Metal from \"./metal.src\"\n#import Shape from \"./shape.src\"\n#import Size from \"./size.src\"\n\nBell = {}\n\n// @param {Shape} shape\nBell.|ring = function(shape)\n    return Metal.iron + Size.big + Bell.stop + Gong.size\nend function\n\nBell.stop = Size.big\n\nmodule.exports = Bell\n"
@@ -125,7 +125,7 @@ fn should_move_the_imports_that_the_member_needs() {
 
 #[test]
 fn should_keep_an_import_that_only_an_annotation_uses() {
-    let project = MoveProject::new(&[
+    let project = ModuleProject::new(&[
         (
             BELL,
             "// @type Clapper\n// @property {number} weight\n\nBell = {}\nBell.|ring = 1\nmodule.exports = Bell\n",
@@ -145,7 +145,7 @@ fn should_keep_an_import_that_only_an_annotation_uses() {
 
 #[test]
 fn should_import_the_source_for_a_type_that_it_declares() {
-    let project = MoveProject::new(&[
+    let project = ModuleProject::new(&[
         (
             BELL,
             "// @type Clapper\n// @property {number} weight\n\nBell = {}\n\n// @param {Clapper} c\nBell.|ring = function(c)\n    return 1\nend function\n\nmodule.exports = Bell\n",
@@ -353,7 +353,7 @@ fn should_refuse_a_circle_of_two_modules() {
 
 #[test]
 fn should_refuse_a_longer_circle() {
-    let project = MoveProject::new(&[
+    let project = ModuleProject::new(&[
         (BELL, "Bell = {}\nBell.|ring = 1\nmodule.exports = Bell\n"),
         (
             GONG,
@@ -407,7 +407,7 @@ fn should_refuse_files_that_are_no_modules() {
         );
     }
 
-    let source = MoveProject::new(&[(BELL, "Bell = {}\nBell.|ring = 1\n"), (GONG, GONG_SOURCE)]);
+    let source = ModuleProject::new(&[(BELL, "Bell = {}\nBell.|ring = 1\n"), (GONG, GONG_SOURCE)]);
 
     assert_eq!(
         source.refusal(),
@@ -446,7 +446,7 @@ fn should_refuse_a_name_that_means_something_else() {
         GONG_SOURCE,
         "print 1\n",
     );
-    let in_target = MoveProject::new(&[
+    let in_target = ModuleProject::new(&[
         (
             BELL,
             "#import Metal from \"metal.src\"\nBell = {}\nBell.|ring = Metal.iron\nmodule.exports = Bell\n",

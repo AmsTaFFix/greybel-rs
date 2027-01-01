@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use greybel_core::{ColumnSettings, LineIndex, Position};
 use greybel_documents_memory_provider::MemoryProvider;
-use greybel_type_analyzer::{Analyzer, Dialect, EditRefusal, WorkspaceEdit};
+use greybel_type_analyzer::{Analyzer, Database, Dialect, EditRefusal, Workspace, WorkspaceEdit};
 
 use super::workspace::load;
 use super::{parse_markers, uri};
@@ -12,14 +12,14 @@ pub const GONG: &str = "/sound/gong.src";
 
 pub const GONG_SOURCE: &str = "Gong = {}\n\nmodule.exports = Gong\n";
 
-/// Files of which one has the marker of the member to move.
-pub struct MoveProject {
+/// Files of modules, one with the marker of the member to edit.
+pub struct ModuleProject {
     files: BTreeMap<String, String>,
     path: String,
     position: Position,
 }
 
-impl MoveProject {
+impl ModuleProject {
     pub fn new(files: &[(&str, &str)]) -> Self {
         let mut place = None;
         let files = files
@@ -43,23 +43,41 @@ impl MoveProject {
         }
     }
 
-    fn edit_to(&self, target: &str) -> Result<WorkspaceEdit, EditRefusal> {
+    fn workspace(&self) -> Workspace<Database> {
         let provider = MemoryProvider::from_iter(
             self.files
                 .iter()
                 .map(|(path, text)| (path.as_str(), text.as_str())),
         );
         let paths: Vec<&str> = self.files.keys().map(String::as_str).collect();
-        let workspace = load(Dialect::Greybel, &provider, &paths);
 
-        Analyzer::new(&workspace).move_member(&uri(&self.path), self.position, &uri(target))
+        load(Dialect::Greybel, &provider, &paths)
+    }
+
+    fn edit_to(&self, target: &str) -> Result<WorkspaceEdit, EditRefusal> {
+        Analyzer::new(&self.workspace()).move_member(&uri(&self.path), self.position, &uri(target))
+    }
+
+    fn edit_inline(&self) -> Result<WorkspaceEdit, EditRefusal> {
+        Analyzer::new(&self.workspace()).inline_function(&uri(&self.path), self.position)
     }
 
     /// The files that moving the member to `gong.src` changes, with their new text.
     pub fn moved(&self) -> BTreeMap<&str, String> {
-        let edit = self
-            .edit_to(GONG)
-            .unwrap_or_else(|refusal| panic!("{refusal}"));
+        self.apply(self.edit_to(GONG))
+    }
+
+    /// The files that inlining the function changes, with their new text.
+    pub fn inlined(&self) -> BTreeMap<&str, String> {
+        self.apply(self.edit_inline())
+    }
+
+    pub fn inline_refusal(&self) -> String {
+        self.edit_inline().expect_err("a refusal").to_string()
+    }
+
+    fn apply(&self, edit: Result<WorkspaceEdit, EditRefusal>) -> BTreeMap<&str, String> {
+        let edit = edit.unwrap_or_else(|refusal| panic!("{refusal}"));
 
         self.files
             .iter()
