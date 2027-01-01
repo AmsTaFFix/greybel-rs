@@ -21,6 +21,10 @@ impl<'a> Inference<'a> {
         let mut has_dead_code_report = false;
 
         for &statement in body {
+            if (self.is_interrupted)() {
+                return;
+            }
+
             if matches!(
                 self.ast().kind(statement),
                 NodeKind::Noop(_) | NodeKind::TypeStatement(_)

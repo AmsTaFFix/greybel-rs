@@ -10,6 +10,7 @@ use crate::analysis::Analysis;
 use crate::diagnostic::DiagnosticKind;
 use crate::ide::{Context, SourceText};
 use crate::model::DocumentIndex;
+use crate::program::RootKind;
 
 /// A file and the name to search in its programs.
 type SearchKey = (SourceFile, Option<Box<str>>);
@@ -386,6 +387,17 @@ impl<'w> Analyzer<'w> {
             Some(&(_, is_name)) => is_name,
             None => !source.is_in_plain_comment(place, |offset| string_at(offset).is_some()),
         })
+    }
+
+    /// Puts the roots of the smallest programs first: the test of a module before the programs that use everything.
+    pub fn sort_by_size(&self, roots: &mut [(Uri, RootKind)]) {
+        roots.sort_by_cached_key(|(root, _)| {
+            let size = self.workspace.file(root).map_or(0, |root| {
+                self.collect_files_below(root, ImportKind::runs_code).len()
+            });
+
+            (size, root.clone())
+        });
     }
 
     fn collect_files_below(

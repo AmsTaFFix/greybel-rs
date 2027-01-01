@@ -1,8 +1,12 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use greybel_core::Position;
 use greybel_documents::{PathResolution, Uri};
 use greybel_documents_memory_provider::MemoryProvider;
 use greybel_test_support::future::block_on;
-use greybel_type_analyzer::{Analyzer, CompletionItemKind, DiagnosticKind, Dialect, Location};
+use greybel_type_analyzer::{
+    Analyzer, CompletionItemKind, DiagnosticCache, DiagnosticKind, Dialect, Location, RootKind,
+};
 
 use crate::support::features::completion_labels;
 use crate::support::workspace::{
@@ -687,6 +691,51 @@ fn should_stop_analyzing_programs_once_cancelled() {
     Analyzer::new(&workspace).analyze_programs(&[uri(MAIN), uri(TOOL)], || true);
 
     assert!(executions.take(&workspace).files("analysis").is_empty());
+}
+
+#[test]
+fn should_keep_no_diagnostics_of_an_interrupted_analysis() {
+    let mut workspace = new_workspace(Dialect::GreyScript);
+    let provider = MemoryProvider::from_iter([(MAIN, "print 1\nprint missing\nprint 3\n")]);
+
+    load_entries(&mut workspace, &provider);
+
+    let analyzer = Analyzer::new(&workspace);
+    let roots = [(uri(MAIN), RootKind::Program)];
+    let mut cache = DiagnosticCache::default();
+    let checks = AtomicUsize::new(0);
+
+    let is_complete = cache.update(analyzer, &roots, false, || {
+        checks.fetch_add(1, Ordering::SeqCst) > 2
+    });
+
+    assert!(!is_complete);
+    assert!(!cache.is_current(analyzer, &uri(MAIN), RootKind::Program));
+    assert!(cache.update(analyzer, &roots, false, || false));
+    assert!(cache.is_current(analyzer, &uri(MAIN), RootKind::Program));
+}
+
+#[test]
+fn should_sort_programs_by_their_number_of_files() {
+    let mut workspace = new_workspace(Dialect::GreyScript);
+    let provider = MemoryProvider::from_iter([
+        (
+            MAIN,
+            "#include \"lib/util.src\"\n#include \"shared/log.src\"\n",
+        ),
+        (UTIL, "#include \"math.src\"\n"),
+        (MATH, "one = 1\n"),
+        (TOOL, "#include \"shared/log.src\"\n"),
+        (LOG, "level = 1\n"),
+    ]);
+
+    load_entries(&mut workspace, &provider);
+
+    let mut roots = [MAIN, TOOL, LOG].map(|path| (uri(path), RootKind::Program));
+
+    Analyzer::new(&workspace).sort_by_size(&mut roots);
+
+    assert_eq!(roots.map(|(root, _)| root), [LOG, TOOL, MAIN].map(uri));
 }
 
 #[test]

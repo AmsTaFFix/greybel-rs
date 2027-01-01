@@ -141,11 +141,18 @@ pub(crate) struct Inference<'a> {
     previous: PreviousPass,
     api_methods: ApiMethodTable,
     type_buffers: TypeBufferPool,
+    is_interrupted: &'a dyn Fn() -> bool,
 }
 
 impl<'a> Inference<'a> {
-    pub(crate) fn run(documents: Vec<Document<'a>>, api: Api, root_kind: RootKind) -> Analysis {
-        let mut inference = Self::new(documents, api);
+    /// `None` once `is_interrupted`, which is asked before each statement.
+    pub(crate) fn run(
+        documents: Vec<Document<'a>>,
+        api: Api,
+        root_kind: RootKind,
+        is_interrupted: &'a dyn Fn() -> bool,
+    ) -> Option<Analysis> {
+        let mut inference = Self::new(documents, api, is_interrupted);
 
         inference.insert_singleton_maps();
 
@@ -172,16 +179,21 @@ impl<'a> Inference<'a> {
             let body = inference.program.ast(0).body();
 
             inference.infer_block(body);
+
+            if is_interrupted() {
+                return None;
+            }
+
             inference.pass.finish_side_effects(&mut inference.previous);
             if !inference.pass.has_changes {
                 break;
             }
         }
 
-        inference.finish()
+        Some(inference.finish())
     }
 
-    fn new(documents: Vec<Document<'a>>, api: Api) -> Self {
+    fn new(documents: Vec<Document<'a>>, api: Api, is_interrupted: &'a dyn Fn() -> bool) -> Self {
         let mut model = SemanticModel::default();
 
         model.type_scope_mut().set_documents(
@@ -217,6 +229,7 @@ impl<'a> Inference<'a> {
             previous: PreviousPass::default(),
             api_methods: ApiMethodTable::default(),
             type_buffers: TypeBufferPool::default(),
+            is_interrupted,
         }
     }
 

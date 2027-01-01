@@ -5,7 +5,7 @@ use rustc_hash::FxHashMap;
 
 use super::Analyzer;
 use crate::analysis::Analysis;
-use crate::database::{AnalysisSource, Database};
+use crate::database::AnalysisSource;
 use crate::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::input_hash::InputHashSource;
 use crate::model::DocumentIndex;
@@ -66,22 +66,23 @@ impl DiagnosticCache {
         })
     }
 
-    /// Analyzes `roots` at the same time and returns whether `is_interrupted` let it finish. What was done until then is
-    /// cached.
+    /// Analyzes `roots` at the same time and returns whether `is_interrupted` let it finish. The diagnostics of those
+    /// done until then are cached. `keeps_analyses` is for programs that requests will read too; without it an
+    /// interruption also ends the analyses under way.
     pub fn update(
         &mut self,
         analyzer: Analyzer<'_>,
         roots: &[(Uri, RootKind)],
+        keeps_analyses: bool,
         is_interrupted: impl Fn() -> bool + Sync,
     ) -> bool {
-        let keeps_analyses = roots.len() <= Database::ANALYSIS_LIMIT;
         let updates = Mutex::new(Vec::new());
         let roots: Vec<(SourceFile, RootKind)> = roots
             .iter()
             .filter_map(|(root, kind)| Some((analyzer.workspace.file(root)?, *kind)))
             .collect();
 
-        analyzer.run_parallel(&roots, is_interrupted, |db, &(file, kind)| {
+        analyzer.run_parallel(&roots, &is_interrupted, |db, &(file, kind)| {
             let program_hash = file.program_hash(db);
             let files = if file.text(db).is_none() {
                 Vec::new()
@@ -93,7 +94,13 @@ impl DiagnosticCache {
 
                 FileDiagnosticEntry::collect(analysis.as_ref())
             } else {
-                FileDiagnosticEntry::collect(Program::new(db, file).analyze(db, kind).as_ref())
+                let analysis = Program::new(db, file).analyze(db, kind, &is_interrupted);
+
+                if analysis.is_none() && is_interrupted() {
+                    return;
+                }
+
+                FileDiagnosticEntry::collect(analysis.as_ref())
             };
 
             updates

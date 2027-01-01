@@ -62,7 +62,12 @@ impl Program {
         hasher.finish()
     }
 
-    pub(crate) fn analyze(self, db: &dyn Db, root_kind: RootKind) -> Option<Analysis> {
+    pub(crate) fn analyze(
+        self,
+        db: &dyn Db,
+        root_kind: RootKind,
+        is_interrupted: &dyn Fn() -> bool,
+    ) -> Option<Analysis> {
         let api = Api::new(self.documents[0].project(db).options(db).parser.dialect);
         let documents = self
             .documents
@@ -88,7 +93,7 @@ impl Program {
             })
             .collect::<Option<Vec<_>>>()?;
         let cyclic_files = self.files_between_cycles(db);
-        let mut analysis = Inference::run(documents, api, root_kind);
+        let mut analysis = Inference::run(documents, api, root_kind, is_interrupted)?;
 
         for (index, &document) in self.documents.iter().enumerate() {
             let index = DocumentIndex::try_from(index).expect("value fits the target integer type");
