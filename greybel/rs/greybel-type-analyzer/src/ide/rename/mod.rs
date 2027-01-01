@@ -1,4 +1,5 @@
 mod edit;
+mod name_conflict;
 
 use std::sync::Arc;
 
@@ -6,11 +7,12 @@ pub use edit::{TextEdit, WorkspaceEdit};
 use greybel_core::{Ast, Lexer, LiteralValue, NodeId, NodeKind, Position, Range, Span};
 use greybel_documents::{SourceFile, Uri};
 use greybel_symbols::contextual_keywords::AS;
+pub use name_conflict::NameConflict;
 
 use crate::analyzer::Analyzer;
 use crate::annotation::type_name_at;
 use crate::database::CommentSource;
-use crate::ide::navigation::{ImportFlow, LinkScope, ReferenceSet};
+use crate::ide::navigation::{ImportFlow, LinkScope, ReferenceSearch, ReferenceSet};
 use crate::ide::{Context, Location};
 use crate::member_access::MemberAccess;
 
@@ -85,7 +87,9 @@ impl<'w> Analyzer<'w> {
             Some((_, parameter)) => Self::range(ast, Span::empty(parameter)).start,
             None => position,
         };
-        let mut set = self.reference_set(uri, position, ImportFlow::Name, LinkScope::Group);
+        let (file, _, offset) = self.locate(uri, position)?;
+        let (mut set, analyses) =
+            ReferenceSearch::new(*self, ImportFlow::Name, LinkScope::Group).run(file, offset);
 
         set.locations
             .extend(self.param_tag_locations(uri, position));
@@ -93,6 +97,9 @@ impl<'w> Analyzer<'w> {
         let mut edit = WorkspaceEdit {
             group: std::mem::take(&mut set.group),
             builtin_uses: std::mem::take(&mut set.builtin_uses),
+            name_conflict: analyses
+                .iter()
+                .find_map(|(analysis, slots)| self.find_name_conflict(analysis, slots, name)),
             ..WorkspaceEdit::default()
         };
 

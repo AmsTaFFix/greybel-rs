@@ -2,7 +2,8 @@ use greybel_core::Position;
 use greybel_type_analyzer::Analyzer;
 
 use crate::support::import_references::{
-    apply, diagnostics, level_files, load_level_files, places, with_import_bindings,
+    apply, diagnostics, level_files, load_level_files, places, rename_conflict,
+    with_import_bindings,
 };
 use crate::support::uri;
 
@@ -205,4 +206,201 @@ fn should_list_the_uses_of_an_exported_class_from_a_use_in_an_importing_file() {
             ("/tests/probe.src", 2, 7),
         ])
     );
+}
+
+#[test]
+fn should_report_a_rename_to_a_name_that_is_taken() {
+    for (source, name, conflict) in [
+        (
+            "f = function(count)\n  |total = 1\n  return total + count\nend function",
+            "count",
+            "1:14",
+        ),
+        (
+            "total = 1\nf = function()\n  |one = 2\n  return total + one\nend function",
+            "total",
+            "1:1",
+        ),
+        (
+            "|total = 1\nf = function()\n  one = 2\n  return total + one\nend function",
+            "one",
+            "3:3",
+        ),
+        ("|total = 1\nprint total", "print", "built-in"),
+        ("Log = {}\nLog.|read = 1\nLog.write = 2", "write", "3:5"),
+        (
+            "Log = {}\nLog.write = 2\nFile = new Log\nFile.|read = 1",
+            "write",
+            "2:5",
+        ),
+        (
+            "Log = {}\nLog.|write = 2\nFile = new Log\nFile.read = 1",
+            "read",
+            "4:6",
+        ),
+    ] {
+        assert_eq!(
+            rename_conflict(source, name).as_deref(),
+            Some(conflict),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn should_rename_to_a_name_that_only_unrelated_code_uses() {
+    for (source, name) in [
+        (
+            "f = function()\n  |total = 1\n  return total\nend function\ng = function()\n  sum = 2\n  return sum\nend function",
+            "sum",
+        ),
+        (
+            "Log = {}\nLog.|read = 1\nFile = {}\nFile.write = 2",
+            "write",
+        ),
+        ("Log = {}\nLog.|read = 1", "print"),
+        ("|total = 1\nprint total", "total"),
+    ] {
+        assert_eq!(rename_conflict(source, name), None, "{source}");
+    }
+}
+
+#[test]
+fn should_report_a_rename_only_if_it_changes_what_a_name_means() {
+    for (source, name, conflict) in [
+        // The use of a built-in function or a variable would read the renamed one instead.
+        (
+            "f = function()\n  |x = 1\n  return str(x)\nend function",
+            "str",
+            Some("built-in"),
+        ),
+        (
+            "f = function()\n  |x = 1\n  g = function()\n    return str(1)\n  end function\n  return x\nend function",
+            "str",
+            Some("built-in"),
+        ),
+        (
+            "g = function()\n  return count\nend function\nf = function()\n  |x = 1\n  return x\nend function\ncount = 1",
+            "count",
+            None,
+        ),
+        (
+            "count = 1\nf = function()\n  |x = 1\n  g = function()\n    return count\n  end function\n  return x\nend function",
+            "count",
+            Some("1:1"),
+        ),
+        // The renamed one would be another variable in a nested function.
+        (
+            "f = function()\n  |x = 1\n  g = function(y)\n    return x + y\n  end function\n  return x\nend function",
+            "y",
+            Some("3:16"),
+        ),
+        (
+            "f = function()\n  |x = 1\n  g = function(y)\n    return y\n  end function\n  return x\nend function",
+            "y",
+            None,
+        ),
+        // `globals` and `map` name their members, whatever the variables are.
+        (
+            "|total = 1\nf = function(other)\n  return globals.total + globals[\"total\"] + other\nend function",
+            "other",
+            None,
+        ),
+        (
+            "|total = 1\nother = 2\nf = function()\n  return globals.total\nend function",
+            "other",
+            Some("2:1"),
+        ),
+        (
+            "|total = 1\nmap = {\"str\": 1}\nprint map.str + map[\"str\"]",
+            "str",
+            None,
+        ),
+        ("|total = 1\nprint @str", "str", Some("built-in")),
+    ] {
+        assert_eq!(
+            rename_conflict(source, name).as_deref(),
+            conflict,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn should_report_a_rename_to_another_member_of_a_type_or_a_related_class() {
+    for (source, name, conflict) in [
+        (
+            "type Box\n  |read: number\n  write: number\nend type",
+            "write",
+            Some("3:3"),
+        ),
+        (
+            "// @vtype Box\n// @property {number} |read\n// @property {number} write\n\nx = 1",
+            "write",
+            Some("3:23"),
+        ),
+        (
+            "type Box\n  read: number\n  write: number\nend type\nf = function(box: Box)\n  return box.|read\nend function",
+            "write",
+            Some("3:3"),
+        ),
+        (
+            "type Box\n  read: number\n  write: number\nend type\nlet box: Box = {\"|read\": 1, \"write\": 2}",
+            "write",
+            Some("3:3"),
+        ),
+        (
+            "type Base\n  write: number\nend type\ntype Box extends Base\n  |read: number\nend type",
+            "write",
+            Some("2:3"),
+        ),
+        (
+            "type Box\n  |read: number\nend type\ntype Other\n  write: number\nend type",
+            "write",
+            None,
+        ),
+        (
+            "type Pair<V>\n  first: V\n  second: V\nend type\nf = function(pair: Pair<number>)\n  return pair.|first\nend function",
+            "second",
+            Some("3:3"),
+        ),
+        // A method of the base class sets the member on instances of the subclass too.
+        (
+            "Base = {}\nBase.init = function()\n  self.|read = 1\nend function\nBox = new Base\nBox.write = 2",
+            "write",
+            Some("6:5"),
+        ),
+        (
+            "Base = {}\nBase.init = function()\n  self.read = 1\nend function\nBox = new Base\nBox.|write = 2",
+            "read",
+            Some("3:8"),
+        ),
+        (
+            "Base = {}\nOne = new Base\nOne.init = function()\n  self.|read = 1\nend function\nTwo = new Base\nTwo.write = 2",
+            "write",
+            None,
+        ),
+    ] {
+        assert_eq!(
+            rename_conflict(source, name).as_deref(),
+            conflict,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn should_report_a_rename_of_an_export_to_another_export() {
+    let (workspace, positions) = crate::support::type_scope::load_files(&[
+        ("/lib.src", "export dummy = 1\nmodule.exports.foo = 2\n"),
+        (
+            "/main.src",
+            "#import lib from \"lib.src\"\nprint lib.|foo\n",
+        ),
+    ]);
+    let edit = Analyzer::new(&workspace)
+        .rename(&uri("/main.src"), positions[0].1, "dummy")
+        .expect("renameable");
+
+    assert!(edit.name_conflict.is_some(), "{edit:?}");
 }

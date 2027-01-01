@@ -229,6 +229,12 @@ impl Server {
             )));
         }
 
+        if let Some(conflict) = &edit.name_conflict {
+            return Err(ResponseError::create_request_failure(
+                conflict.describe(&params.new_name),
+            ));
+        }
+
         if edit.possible_changes.is_empty() {
             return Ok(Some(edit.to_lsp()));
         }
