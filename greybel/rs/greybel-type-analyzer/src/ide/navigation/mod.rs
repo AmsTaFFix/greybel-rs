@@ -18,7 +18,7 @@ use crate::analyzer::Analyzer;
 use crate::annotation::{type_name_at, type_name_uses};
 use crate::ide::Context;
 use crate::member_access::MemberAccess;
-use crate::model::{DocumentIndex, MapId, Site, SlotId, TypeNameId, TypeNameKind};
+use crate::model::{DocumentIndex, MapId, Site, SlotId, TypeName, TypeNameId, TypeNameKind};
 use crate::types::{FunctionRef, Type, TypeId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -424,18 +424,43 @@ impl<'w> Analyzer<'w> {
         context.referenced_slots().map(|(_, slots)| slots.to_vec())
     }
 
+    /// The slots of the top-level variable that has the name of `declaration` in the same file: the two are one thing to
+    /// the reader, such as a module and the type that describes it.
+    fn namesake_slots(self, analysis: &Analysis, declaration: &TypeName) -> Option<Vec<SlotId>> {
+        let document = declaration.document;
+        let file = analysis.documents().get(document as usize)?;
+        let ast = file.parse(self.workspace().db()).ast()?;
+
+        ast.body().iter().find_map(|&statement| {
+            let NodeKind::Assignment(assignment) = ast.kind(statement) else {
+                return None;
+            };
+            let node = assignment.variable;
+            let is_namesake = matches!(ast.kind(node), NodeKind::Identifier(_))
+                && ast.name(node) == Some(declaration.name.as_str());
+
+            is_namesake.then(|| {
+                analysis
+                    .references()
+                    .slots(Site { document, node })
+                    .to_vec()
+            })
+        })
+    }
+
     fn class_name_locations(self, analysis: &Analysis, slots: &[SlotId]) -> Vec<Location> {
         let db = self.workspace().db();
         let scope = analysis.model().type_scope();
         let mut locations = Vec::new();
 
         for (id, declaration) in scope.iter() {
-            let is_class_reference = declaration.kind == TypeNameKind::Class
-                && self
-                    .class_slots(analysis, id)
-                    .is_some_and(|class| class.iter().any(|slot| slots.contains(slot)));
+            let named_slots = match declaration.kind {
+                TypeNameKind::Class => self.class_slots(analysis, id),
+                TypeNameKind::Custom => self.namesake_slots(analysis, declaration),
+                TypeNameKind::Alias | TypeNameKind::Enum => None,
+            };
 
-            if !is_class_reference {
+            if !named_slots.is_some_and(|named| named.iter().any(|slot| slots.contains(slot))) {
                 continue;
             }
 
