@@ -25,7 +25,7 @@ pub struct Analyzer<'w> {
 
 impl<'w> Analyzer<'w> {
     /// Few enough to analyze at the same time on most machines.
-    const MAX_FIX_PROGRAMS: usize = 8;
+    const MAX_TYPE_PROGRAMS: usize = 8;
 
     #[must_use]
     pub fn new(workspace: &'w Workspace<Database>) -> Self {
@@ -192,29 +192,11 @@ impl<'w> Analyzer<'w> {
         uri: &Uri,
         position: Position,
     ) -> Vec<(SourceFile, Context<'w>)> {
-        self.root_contexts(uri, position, Self::type_roots)
-    }
-
-    /// The contexts at `position` in the programs of `fix_roots`.
-    pub(crate) fn ide_fix_contexts(
-        self,
-        uri: &Uri,
-        position: Position,
-    ) -> Vec<(SourceFile, Context<'w>)> {
-        self.root_contexts(uri, position, Self::fix_roots)
-    }
-
-    fn root_contexts(
-        self,
-        uri: &Uri,
-        position: Position,
-        roots: impl FnOnce(Self, SourceFile) -> Vec<SourceFile>,
-    ) -> Vec<(SourceFile, Context<'w>)> {
         let Some((file, ast, offset)) = self.locate(uri, position) else {
             return Vec::new();
         };
 
-        self.root_analyses(file, roots(self, file), Vec::new())
+        self.type_analyses(file)
             .into_iter()
             .map(|(entry, analysis, document)| {
                 (entry, Context::new(ast, analysis, document, offset))
@@ -222,7 +204,7 @@ impl<'w> Analyzer<'w> {
             .collect()
     }
 
-    /// The analyses of `type_roots(file)`: one program running `file`, and every other one as well when `file`
+    /// The analyses of `type_roots(file)`: one program running `file`, and some others as well when `file`
     /// leaves a variable unresolved.
     pub(crate) fn type_analyses(
         self,

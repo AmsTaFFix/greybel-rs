@@ -65,20 +65,14 @@ impl<'a> AnalyzedDocument<'a> {
         Ok(Some((document, position)))
     }
 
-    /// Analyzes `type_program_uris`, with checks for cancellation between them: the programs that `hover`,
-    /// `completion`, `completionItem/resolve`, `signatureHelp` and `outgoing_calls` read for types.
+    /// Analyzes `type_program_uris`: the programs that `hover`, `completion`, `completionItem/resolve`,
+    /// `signatureHelp` and `outgoing_calls` read for types.
     fn resolve_with_type_analysis(server: &'a Server, uri: &lsp::Uri) -> Result<Option<Self>> {
         let Some(document) = Self::resolve(server, uri)? else {
             return Ok(None);
         };
 
-        for program in document.analyzer.type_program_uris(&document.uri) {
-            server.check_cancellation()?;
-
-            let _ = document.analyzer.analysis(&program);
-        }
-
-        server.check_cancellation()?;
+        server.analyze_programs(&document.analyzer.type_program_uris(&document.uri))?;
 
         Ok(Some(document))
     }
@@ -104,6 +98,7 @@ impl Server {
                 .as_ref()
                 .is_some_and(|id| input.has_cancellation(id))
         });
+
         self.check_cancellation()
     }
 

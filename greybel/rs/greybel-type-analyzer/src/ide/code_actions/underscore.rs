@@ -24,7 +24,7 @@ impl UnderscoreRename {
         let new_name = format!("_{name}");
         let contexts = context
             .analyzer
-            .ide_fix_contexts(context.uri, diagnostic.range.start);
+            .ide_type_contexts(context.uri, diagnostic.range.start);
 
         if contexts.is_empty()
             || contexts

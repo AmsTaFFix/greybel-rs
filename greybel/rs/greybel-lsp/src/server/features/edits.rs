@@ -27,7 +27,7 @@ impl Server {
             return Ok(Some(Vec::new()));
         }
 
-        self.analyze_programs(&self.analyzer().fix_program_uris(&uri))?;
+        self.analyze_programs(&self.analyzer().type_program_uris(&uri))?;
 
         Ok(Some(
             self.analyzer()

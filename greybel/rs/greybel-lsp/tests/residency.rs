@@ -745,6 +745,28 @@ fn should_offer_fixes_from_a_few_programs_of_an_unopened_file() {
 }
 
 #[test]
+fn should_hover_and_complete_from_a_few_programs_despite_an_unresolved_variable() {
+    for method in [lsp::HoverRequest::METHOD, lsp::CompletionRequest::METHOD] {
+        let log = AnalysisLog::default();
+        let mut client = create_client_with_many_programs(&log, json!({}));
+        let count_before = log.count();
+        let result = client
+            .request_value(
+                method.as_str(),
+                Client::create_position_params("shared.src", 1, 1),
+            )
+            .expect("a result");
+
+        assert!(!result.is_null());
+        assert_eq!(
+            log.count() - count_before,
+            9,
+            "the file and 8 of its 20 programs"
+        );
+    }
+}
+
+#[test]
 fn should_offer_fixes_for_the_published_diagnostics_without_their_analyses() {
     let log = AnalysisLog::default();
     let mut client = create_client_with_many_programs(&log, json!({}));

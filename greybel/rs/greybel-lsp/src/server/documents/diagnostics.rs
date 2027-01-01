@@ -156,13 +156,13 @@ impl Server {
     }
 
     /// The diagnostics of `uri` from the programs analyzed for the published ones. If there are too few, from those of
-    /// `Analyzer::fix_program_uris`: each is one that an analysis of every program reports too.
+    /// `Analyzer::type_program_uris`: each is one that an analysis of every program reports too.
     pub(in crate::server) fn diagnostics_to_fix(&mut self, uri: &Uri) -> Result<Vec<Diagnostic>> {
         let all_roots = self.split_module_roots(uri, self.program_uris(uri));
         let mut roots = self.current_roots(&all_roots);
 
         if roots.len() < all_roots.len().min(Self::FIRST_PROGRAM_COUNT) {
-            roots = self.split_module_roots(uri, self.analyzer().fix_program_uris(uri));
+            roots = self.split_module_roots(uri, self.analyzer().type_program_uris(uri));
 
             let (input, request) = (&self.input, &self.current_request);
 

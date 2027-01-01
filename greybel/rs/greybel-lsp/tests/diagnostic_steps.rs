@@ -161,7 +161,10 @@ fn should_publish_the_diagnostics_of_the_smallest_programs_first() {
     assert!(rest[0].1[0].contains("app.src"), "{rest:?}");
     assert!(rest[0].1[0].contains("test.src"), "{rest:?}");
     assert!(
-        first.iter().chain(&rest).all(|(version, _)| *version == Some(1)),
+        first
+            .iter()
+            .chain(&rest)
+            .all(|(version, _)| *version == Some(1)),
         "{rest:?}"
     );
 }

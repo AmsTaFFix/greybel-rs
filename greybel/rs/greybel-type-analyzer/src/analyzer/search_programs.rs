@@ -217,8 +217,8 @@ impl<'w> Analyzer<'w> {
             .collect()
     }
 
-    /// The programs that `hover`, `completions`, `signature_help`, `prepare_call_hierarchy` and `outgoing_calls`
-    /// analyze.
+    /// The programs that `hover`, `completions`, `signature_help`, `prepare_call_hierarchy`, `outgoing_calls` and
+    /// `code_actions_for` analyze.
     #[must_use]
     pub fn type_program_uris(&self, uri: &Uri) -> Vec<Uri> {
         let Some(file) = self.workspace.file(uri) else {
@@ -231,34 +231,12 @@ impl<'w> Analyzer<'w> {
             .collect()
     }
 
-    /// The programs that `code_actions_for` analyzes.
-    #[must_use]
-    pub fn fix_program_uris(&self, uri: &Uri) -> Vec<Uri> {
-        let Some(file) = self.workspace.file(uri) else {
-            return Vec::new();
-        };
-
-        self.fix_roots(file)
-            .into_iter()
-            .map(|root| root.uri(self.workspace.db()).clone())
-            .collect()
-    }
-
-    /// The first of `type_roots`. A file with an unresolved variable, which is what most fixes are for, would
-    /// otherwise need all its programs; the ones left out could only add names to the suggestions.
-    pub(crate) fn fix_roots(self, file: SourceFile) -> Vec<SourceFile> {
-        let mut roots = self.type_roots(file);
-
-        roots.truncate(Self::MAX_FIX_PROGRAMS);
-
-        roots
-    }
-
-    /// One program running `file`, and the others as well when `file` leaves a variable unresolved: each of them can
-    /// define it with another type. A parameter without a declared type alone doesn't add the others, so it has the type
-    /// that the calls of one program give it.
+    /// One program running `file`, and some others as well when `file` leaves a variable unresolved: each of them can
+    /// define it with another type. As there can be hundreds, the types that only the ones left out give it are missed.
+    /// A parameter without a declared type alone doesn't add the others, so it has the type that the calls of one program
+    /// give it.
     pub(crate) fn type_roots(self, file: SourceFile) -> Vec<SourceFile> {
-        let entries = self.entry_files(file);
+        let mut entries = self.entry_files(file);
         let Some((&first, rest)) = entries.split_first() else {
             return Vec::new();
         };
@@ -266,6 +244,8 @@ impl<'w> Analyzer<'w> {
         if rest.is_empty() || !self.has_unresolved_variables(file) {
             vec![first]
         } else {
+            entries.truncate(Self::MAX_TYPE_PROGRAMS);
+
             entries
         }
     }
@@ -298,6 +278,7 @@ impl<'w> Analyzer<'w> {
             })
             .collect()
     }
+
     /// Whether `offset` is at a variable of a function, which no other file can use.
     fn is_local_variable(self, file: SourceFile, ast: &Ast, offset: u32) -> bool {
         let source = SourceText::new(ast.source());
