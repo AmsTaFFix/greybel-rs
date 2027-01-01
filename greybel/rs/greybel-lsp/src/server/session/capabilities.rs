@@ -10,6 +10,8 @@ pub(in crate::server) struct ClientSupport {
     pub definition_links: bool,
     pub watcher_registration: bool,
     pub change_annotations: bool,
+    /// Asks for possible references with `custom/possible-references`.
+    pub possible_references: bool,
 }
 
 impl ClientSupport {
@@ -45,6 +47,10 @@ impl ClientSupport {
                 .is_some_and(|edit| {
                     edit.document_changes == Some(true) && edit.change_annotation_support.is_some()
                 }),
+            possible_references: capabilities
+                .experimental
+                .as_ref()
+                .is_some_and(|experimental| experimental["possibleReferences"] == true),
         }
     }
 }
@@ -98,6 +104,7 @@ impl Server {
                     work_done_progress_options: lsp::WorkDoneProgressOptions::default(),
                 },
             )),
+            experimental: Some(serde_json::json!({ "possibleReferences": true })),
             ..lsp::ServerCapabilities::default()
         }
     }
