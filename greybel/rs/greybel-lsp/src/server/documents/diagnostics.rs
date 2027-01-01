@@ -1,7 +1,9 @@
 use gen_lsp_types as lsp;
 use greybel_documents::Uri;
 use greybel_library::Library;
-use greybel_type_analyzer::{Analyzer, Database, Diagnostic, RootKind, SharedModules};
+use greybel_type_analyzer::{
+    Analyzer, Database, Diagnostic, DiagnosticKind, RootKind, SharedModules,
+};
 
 use crate::error::Result;
 use crate::server::Server;
@@ -18,6 +20,9 @@ enum AnalysisOutcome {
 }
 
 type Root = (Uri, RootKind);
+
+/// With the counts of those omitted.
+type FileDiagnostics = (Vec<Diagnostic>, Vec<(DiagnosticKind, u32)>);
 
 impl Server {
     /// The number of programs whose diagnostics are published before those of the others: one for each thread.
@@ -55,22 +60,19 @@ impl Server {
             }
 
             let roots = self.split_module_roots(&uri, programs);
-            let mut queue = self.outdated_roots(&uri, &roots);
 
-            if !queue.is_empty() && roots.len() > Self::FIRST_PROGRAM_COUNT {
-                queue.clone_from(&roots);
-                self.analyzer().sort_by_size(&mut queue);
-                queue.truncate(Self::FIRST_PROGRAM_COUNT);
-                queue = self.outdated_roots(&uri, &queue);
-            }
+            let first_roots = self.first_roots(&roots);
+            let queue = self.outdated_roots(&uri, &first_roots);
 
             match self.analyze_roots(&queue, roots.len(), Analyzer::parallelism()) {
                 AnalysisOutcome::Complete => {}
                 outcome => return outcome == AnalysisOutcome::Postponed,
             }
 
-            if !self.publish_current(&uri, &roots) {
-                unfinished_documents.push((uri, roots));
+            if !self.publish_module(&uri, &roots, &first_roots)
+                && !self.publish_current(&uri, &roots)
+            {
+                unfinished_documents.push((uri, roots, first_roots));
             }
         }
 
@@ -86,7 +88,11 @@ impl Server {
             }
         }
 
-        for (uri, roots) in unfinished_documents {
+        for (uri, roots, first_roots) in unfinished_documents {
+            if self.publish_module(&uri, &roots, &first_roots) {
+                continue;
+            }
+
             loop {
                 let mut queue = self.outdated_roots(&uri, &roots);
 
@@ -107,13 +113,77 @@ impl Server {
         false
     }
 
+    /// The roots to analyze for the first publication.
+    fn first_roots(&self, roots: &[Root]) -> Vec<Root> {
+        let mut roots = roots.to_vec();
+
+        if roots.len() > Self::FIRST_PROGRAM_COUNT {
+            self.analyzer().sort_by_size(&mut roots);
+            roots.truncate(Self::FIRST_PROGRAM_COUNT);
+        }
+
+        roots
+    }
+
+    /// Publishes all diagnostics of a module that the analysis of the shared modules holds, without the programs of
+    /// `roots` after `first_roots`. Returns whether `uri` is one.
+    fn publish_module(&mut self, uri: &Uri, roots: &[Root], first_roots: &[Root]) -> bool {
+        let Some((diagnostics, omissions)) = self.module_diagnostics(uri, roots, first_roots)
+        else {
+            return false;
+        };
+
+        self.publish(uri, Self::limit_diagnostics(&diagnostics, &omissions), true);
+
+        true
+    }
+
+    fn can_share(&self, uri: &Uri) -> bool {
+        self.workspace
+            .file(uri)
+            .is_some_and(|file| SharedModules::can_hold(self.workspace.db(), file))
+    }
+
+    fn module_diagnostics(
+        &self,
+        uri: &Uri,
+        roots: &[Root],
+        first_roots: &[Root],
+    ) -> Option<FileDiagnostics> {
+        let (programs, modules) = Self::split_kinds(first_roots);
+
+        if roots.len() == first_roots.len()
+            || !modules.is_empty()
+            || !self.outdated_roots(uri, first_roots).is_empty()
+        {
+            return None;
+        }
+
+        let diagnostics = self.analyzer().module_diagnostics_from_cache(
+            &self.diagnostic_cache,
+            uri,
+            &programs,
+        )?;
+
+        Some(self.select_diagnostics(uri, diagnostics))
+    }
+
     /// Publishes what the programs of `roots` analyzed so far report. Returns whether these are all of them.
     fn publish_current(&mut self, uri: &Uri, roots: &[Root]) -> bool {
         let current_roots = self.current_roots(uri, roots);
         let is_complete = current_roots.len() == roots.len();
-        let diagnostics = self.collect_diagnostics(uri, &current_roots);
+        let (mut diagnostics, omissions) = self.collect_diagnostics(uri, &current_roots);
 
-        self.publish(uri, diagnostics, is_complete);
+        // These can come from the programs, which the diagnostics of a module leave out.
+        if !is_complete && self.can_share(uri) {
+            diagnostics.retain(|diagnostic| diagnostic.kind != DiagnosticKind::CrossFileShadow);
+        }
+
+        self.publish(
+            uri,
+            Self::limit_diagnostics(&diagnostics, &omissions),
+            is_complete,
+        );
 
         is_complete
     }
@@ -170,6 +240,13 @@ impl Server {
     /// `Analyzer::type_program_uris`: each is one that an analysis of every program reports too.
     pub(in crate::server) fn diagnostics_to_fix(&mut self, uri: &Uri) -> Result<Vec<Diagnostic>> {
         let all_roots = self.split_module_roots(uri, self.program_uris(uri));
+
+        if let Some((diagnostics, _)) =
+            self.module_diagnostics(uri, &all_roots, &self.first_roots(&all_roots))
+        {
+            return Ok(diagnostics);
+        }
+
         let mut roots = self.current_roots(uri, &all_roots);
 
         if roots.len() < all_roots.len().min(Self::FIRST_PROGRAM_COUNT) {
@@ -191,16 +268,9 @@ impl Server {
             self.check_cancellation()?;
         }
 
-        let (programs, modules) = Self::split_kinds(&roots);
+        let (diagnostics, _) = self.collect_diagnostics(uri, &roots);
 
-        Ok(self.settings_for(uri).diagnostic_options().apply(
-            self.analyzer().all_root_diagnostics_from_cache(
-                &self.diagnostic_cache,
-                uri,
-                &programs,
-                &modules,
-            ),
-        ))
+        Ok(diagnostics)
     }
 
     fn split_module_roots(&self, uri: &Uri, programs: Vec<Uri>) -> Vec<Root> {
@@ -282,26 +352,37 @@ impl Server {
         }
     }
 
-    fn collect_diagnostics(&self, uri: &Uri, roots: &[Root]) -> Vec<lsp::Diagnostic> {
+    fn collect_diagnostics(&self, uri: &Uri, roots: &[Root]) -> FileDiagnostics {
         let (programs, modules) = Self::split_kinds(roots);
-        let analyzer = self.analyzer();
+        let (analyzer, cache) = (self.analyzer(), &self.diagnostic_cache);
+
+        self.select_diagnostics(
+            uri,
+            (
+                analyzer.all_root_diagnostics_from_cache(cache, uri, &programs, &modules),
+                analyzer.root_diagnostic_omissions_from_cache(cache, uri, &programs, &modules),
+            ),
+        )
+    }
+
+    fn select_diagnostics(
+        &self,
+        uri: &Uri,
+        (diagnostics, mut omissions): FileDiagnostics,
+    ) -> FileDiagnostics {
         let options = self.settings_for(uri).diagnostic_options();
-        let mut diagnostics: Vec<lsp::Diagnostic> = options
-            .apply(analyzer.all_root_diagnostics_from_cache(
-                &self.diagnostic_cache,
-                uri,
-                &programs,
-                &modules,
-            ))
-            .iter()
-            .map(ToLsp::to_lsp)
-            .collect();
-        let omission_count: usize = analyzer
-            .root_diagnostic_omissions_from_cache(&self.diagnostic_cache, uri, &programs, &modules)
-            .iter()
-            .filter(|(kind, _)| options.allows(*kind))
-            .map(|&(_, count)| count as usize)
-            .sum();
+
+        omissions.retain(|&(kind, _)| options.allows(kind));
+
+        (options.apply(diagnostics), omissions)
+    }
+
+    fn limit_diagnostics(
+        diagnostics: &[Diagnostic],
+        omissions: &[(DiagnosticKind, u32)],
+    ) -> Vec<lsp::Diagnostic> {
+        let mut diagnostics: Vec<lsp::Diagnostic> = diagnostics.iter().map(ToLsp::to_lsp).collect();
+        let omission_count: usize = omissions.iter().map(|&(_, count)| count as usize).sum();
 
         if diagnostics.len() <= Diagnostic::FILE_LIMIT && omission_count == 0 {
             return diagnostics;

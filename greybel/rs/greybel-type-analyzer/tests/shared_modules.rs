@@ -337,6 +337,14 @@ module.exports = Square
         .expect("an edit");
     assert_eq!(count.load(Ordering::SeqCst), 0);
 
+    // The module has an analysis without a program.
     assert!(analyzer.hover(&shape, method).is_some());
+    assert_eq!(count.load(Ordering::SeqCst), 0);
+
+    assert!(
+        analyzer
+            .hover(&uri("/a.src"), Position::new(2, 7))
+            .is_some()
+    );
     assert_ne!(count.load(Ordering::SeqCst), 0);
 }

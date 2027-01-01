@@ -61,6 +61,12 @@ impl SharedModules {
             .map_or(&[], |program| program.program.files())
     }
 
+    /// Whether `file` by itself could be one of `files`.
+    #[must_use]
+    pub fn can_hold(db: &Database, file: SourceFile) -> bool {
+        is_plain_module(db, file)
+    }
+
     fn set(workspace: &mut Workspace<Database>, program: Option<SharedProgram>) {
         let program = program.map(Arc::new);
 
@@ -285,6 +291,14 @@ impl SharedProgram {
     /// The analysis of each shared module.
     pub(crate) fn analysis(&self) -> &Analysis {
         self.inference.analysis()
+    }
+
+    /// The analysis of `file` with every shared module. `None` for a file of another project, whose options differ.
+    pub(crate) fn module_analysis(db: &dyn Db, file: SourceFile) -> Option<&Analysis> {
+        let shared = Self::get(db)?;
+
+        (shared.contains(file) && file.project(db) == shared.program.files()[0].project(db))
+            .then(|| shared.analysis())
     }
 
     /// Analyzes the program of `file`, if it has shared modules. Its documents begin with all shared modules, also

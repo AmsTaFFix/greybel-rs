@@ -12,10 +12,11 @@ use crate::server::state::RecentRootCache;
 impl Server {
     pub(in crate::server) fn open_program_roots(&self) -> Vec<Uri> {
         let mut roots = Vec::new();
+        let mut known_roots = FxHashSet::default();
 
         for uri in self.documents.uris() {
             for root in std::iter::once(uri.clone()).chain(self.program_uris(&uri)) {
-                if !roots.contains(&root) {
+                if known_roots.insert(root.clone()) {
                     roots.push(root);
                 }
             }
