@@ -2,6 +2,7 @@ use gen_lsp_types::{self as lsp, Request as _};
 use greybel_documents::Uri;
 use greybel_type_analyzer::{Analyzer, FileIndex, FileRenames};
 
+use crate::client_requests::MemberMove;
 use crate::error::ResponseError;
 use crate::message::{Message, Request, Response};
 use crate::server::Server;
@@ -154,9 +155,13 @@ impl Server {
     }
 
     fn is_project_reference_request(request: &Request) -> bool {
-        [lsp::ReferencesRequest::METHOD, lsp::RenameRequest::METHOD]
-            .iter()
-            .any(|method| method.as_str() == request.method)
+        [
+            lsp::ReferencesRequest::METHOD,
+            lsp::RenameRequest::METHOD,
+            MemberMove::METHOD,
+        ]
+        .iter()
+        .any(|method| method.as_str() == request.method)
     }
 
     pub(in crate::server) fn run_request_queue(&mut self) {
@@ -211,6 +216,7 @@ impl Server {
             lsp::DocumentHighlightRequest::METHOD,
             lsp::PrepareRenameRequest::METHOD,
             lsp::RenameRequest::METHOD,
+            MemberMove::METHOD,
         ]
         .iter()
         .any(|method| method.as_str() == request.method)

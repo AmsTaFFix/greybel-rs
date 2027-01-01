@@ -1,6 +1,6 @@
 use gen_lsp_types::{self as lsp, ErrorCodes, LspRequestMethod, Request as LspRequest};
 
-use crate::client_requests::{ImportSearch, LibraryModuleRead};
+use crate::client_requests::{ImportSearch, LibraryModuleRead, MemberMove};
 use crate::error::{ResponseError, Result};
 use crate::message::{Request, Response};
 use crate::server::{Server, State};
@@ -46,6 +46,7 @@ impl Server {
         route!(lsp::PrepareRenameRequest => prepare_rename),
         route!(lsp::RenameRequest => rename),
         route!(lsp::WillRenameFilesRequest => will_rename_files),
+        route!(MemberMove => move_member),
         route!(lsp::SemanticTokensRequest => semantic_tokens_full),
         route!(lsp::DocumentSymbolRequest => document_symbol),
         route!(lsp::WorkspaceSymbolRequest => workspace_symbol),

@@ -22,7 +22,8 @@ mod bindings {
 
 pub use client_requests::{
     FileRead, FileSearch, FindFilesRequest, FindFolderFilesRequest, FolderSearch, ImportSearch,
-    ImportSearchRequest, LibraryModuleRead, LibraryModuleRequest, ReadFileRequest,
+    ImportSearchRequest, LibraryModuleRead, LibraryModuleRequest, MemberMove, MoveMemberRequest,
+    ReadFileRequest,
 };
 pub use error::{ResponseError, Result};
 pub use gen_lsp_types as types;

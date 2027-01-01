@@ -2,9 +2,10 @@ use gen_lsp_types as lsp;
 use greybel_core::Position;
 use greybel_documents::Uri;
 use greybel_library::Library;
-use greybel_type_analyzer::FileRenames;
+use greybel_type_analyzer::{FileRenames, WorkspaceEdit};
 
 use super::{AnalyzedDocument, Server};
+use crate::client_requests::MoveMemberRequest;
 use crate::error::{ResponseError, Result};
 use crate::from_lsp::FromLsp;
 use crate::to_lsp::{
@@ -170,33 +171,8 @@ impl Server {
                 params.new_name
             )));
         };
-        let library = edit.extract_files(Library::is_module);
 
-        if let Some((source, edits)) = library.changes.iter().next() {
-            let line = edits.first().map_or(0, |change| change.range.start.line);
-
-            return Err(ResponseError::create_request_failure(format!(
-                "Can't rename: {}:{line} uses it, and library modules can't be edited.",
-                source.label()
-            )));
-        }
-
-        let project = self
-            .projects
-            .select(&document.uri)
-            .map(|project| &project.folder);
-        let outside_project = edit.extract_files(|uri| {
-            self.projects.select(uri).map(|project| &project.folder) != project
-        });
-
-        if let Some((source, edits)) = outside_project.changes.iter().next() {
-            let line = edits.first().map_or(0, |change| change.range.start.line);
-
-            return Err(ResponseError::create_request_failure(format!(
-                "Can't rename: {}:{line} uses it, and it belongs to another project.",
-                source.label()
-            )));
-        }
+        self.check_edited_files(&mut edit, &document.uri, "rename")?;
 
         if let Some(builtin) = edit.builtin_uses.first() {
             return Err(ResponseError::create_request_failure(format!(
@@ -243,6 +219,60 @@ impl Server {
             });
 
         Ok(Some(edit.to_lsp()))
+    }
+
+    /// Refuses an edit of a library module, or of a file outside the project of `uri`.
+    fn check_edited_files(&self, edit: &mut WorkspaceEdit, uri: &Uri, action: &str) -> Result<()> {
+        let library = edit.extract_files(Library::is_module);
+
+        if let Some((source, edits)) = library.changes.iter().next() {
+            let line = edits.first().map_or(0, |change| change.range.start.line);
+
+            return Err(ResponseError::create_request_failure(format!(
+                "Can't {action}: {}:{line} uses it, and library modules can't be edited.",
+                source.label()
+            )));
+        }
+
+        let project = self.projects.select(uri).map(|project| &project.folder);
+        let outside_project = edit.extract_files(|uri| {
+            self.projects.select(uri).map(|project| &project.folder) != project
+        });
+
+        if let Some((source, edits)) = outside_project.changes.iter().next() {
+            let line = edits.first().map_or(0, |change| change.range.start.line);
+
+            return Err(ResponseError::create_request_failure(format!(
+                "Can't {action}: {}:{line} uses it, and it belongs to another project.",
+                source.label()
+            )));
+        }
+
+        Ok(())
+    }
+
+    pub(in crate::server) fn move_member(
+        &mut self,
+        params: MoveMemberRequest,
+    ) -> Result<lsp::WorkspaceEdit> {
+        let position_params = &params.text_document_position_params;
+        let Some((document, position)) =
+            AnalyzedDocument::resolve_with_position(self, position_params)?
+        else {
+            return Err(ResponseError::create_invalid_params(format!(
+                "{} is not loaded",
+                position_params.text_document.uri.0
+            )));
+        };
+        let target = Self::parse_uri(&params.target_uri)?;
+        let mut edit = document
+            .analyzer
+            .move_member(&document.uri, position, &target)
+            .map_err(|refusal| ResponseError::create_request_failure(refusal.to_string()))?;
+
+        self.check_edited_files(&mut edit, &document.uri, "move")?;
+
+        Ok(edit.to_lsp())
     }
 
     /// The renames of `params` that the server can read.
