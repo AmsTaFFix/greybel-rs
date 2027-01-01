@@ -1,7 +1,7 @@
 use greybel_type_analyzer::Dialect;
 
 use crate::support::member_references::{
-    LAUNCHER, MAIN, MemberProject, SAVE_SLOTS, TOOL, TOOL_REPLACEMENT, member_places,
+    LAUNCHER, MAIN, MemberProject, SAVE_SLOTS, TOOL, TOOL_REPLACEMENT, log_read_uses, member_places,
 };
 use crate::support::with_document;
 use crate::support::workspace::message_texts;
@@ -471,4 +471,59 @@ end function",
             ("/view.src", 4, 16)
         ])
     );
+}
+
+#[test]
+fn should_refer_to_a_member_by_the_annotated_type_of_its_receiver() {
+    for tail in [
+        "// @param {Log} row\nf = function(row)\n  return row.read(1)\nend function",
+        "// @param {Log|null} row\nf = function(row = null)\n  return row.read(1)\nend function",
+        "// @returns {Log}\nf = function()\n  return nothing(1)\nend function\n\n\nprint f.read(1)",
+    ] {
+        let (references, possible, renamed) = log_read_uses(tail);
+
+        assert_eq!(references.len(), 1, "{tail}");
+        assert_eq!(possible, [] as [u32; 0], "{tail}");
+        assert_eq!(renamed, references, "{tail}");
+    }
+}
+
+#[test]
+fn should_only_offer_a_member_use_whose_receiver_has_an_unknown_type() {
+    for tail in [
+        "f = function(row)\n  return row.read(1)\nend function",
+        "// @param {any} row\nf = function(row)\n  return row.read(1)\nend function",
+        "// @param {map} row\nf = function(row)\n  return row.read(1)\nend function",
+        "// @param {Gone} row\nf = function(row)\n  return row.read(1)\nend function",
+        "// @returns {map}\nf = function()\n  return nothing(1)\nend function\nprint f.read(1)",
+        "row = nothing(1)\nprint row.read(1)",
+        "f = function(row = null)\n  return row.read(1)\nend function",
+        "f = function(row = null)\n  if row != null then return row.read(1)\n  return 0\nend function",
+        "f = function(row = null)\n  if row == null then return 0\n  return row.read(1)\nend function",
+        "f = function(row = null)\n  if row then\n    print row.read(1)\n  end if\nend function",
+    ] {
+        let (references, possible, renamed) = log_read_uses(tail);
+
+        assert_eq!(references, [] as [u32; 0], "{tail}");
+        assert_eq!(possible.len(), 1, "{tail}");
+        assert_eq!(renamed, [] as [u32; 0], "{tail}");
+    }
+}
+
+#[test]
+fn should_leave_out_a_member_use_whose_receiver_has_another_type() {
+    for tail in [
+        "// @param {number} row\nf = function(row)\n  return row.read\nend function",
+        "Box = {}\nBox.read = 1\n// @param {Box} row\nf = function(row)\n  return row.read\nend function",
+        "Box = {}\n// @param {Box|null} row\nf = function(row = null)\n  return row.read\nend function",
+        "// @type Row\n// @property {number} read\n\n// @param {Row} row\nf = function(row)\n  return row.read\nend function",
+        "row = {\"read\": 0}\nprint row.read",
+        "row = {}\nprint row.read",
+    ] {
+        let (references, possible, renamed) = log_read_uses(tail);
+
+        assert_eq!(references, [] as [u32; 0], "{tail}");
+        assert_eq!(possible, [] as [u32; 0], "{tail}");
+        assert_eq!(renamed, [] as [u32; 0], "{tail}");
+    }
 }

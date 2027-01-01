@@ -317,11 +317,40 @@ impl<'w> Analyzer<'w> {
     fn can_contain_member(analysis: &Analysis, ty: TypeId, is_method: bool) -> bool {
         let types = analysis.types();
 
+        // Only null is known of a parameter with the default null that no call passes: a caller out of sight passes the
+        // rest, and a check for null leaves no type at all.
+        if types.variants(ty).all(|variant| variant == TypeId::NULL) || ty == TypeId::NEVER {
+            return true;
+        }
+
         types.variants(ty).any(|variant| match types.get(variant) {
             Type::Unknown | Type::Any | Type::TypeParameter { .. } => true,
             Type::Map { value, .. } => !is_method || Self::can_be_function(analysis, *value),
+            // A receiver that names a function is the value the function returns.
+            Type::Function(function) => match Self::return_type(analysis, *function) {
+                Some(value)
+                    if !types
+                        .variants(value)
+                        .any(|ty| Self::is_function(analysis, ty)) =>
+                {
+                    Self::can_contain_member(analysis, value, is_method)
+                }
+                _ => false,
+            },
             _ => false,
         })
+    }
+
+    /// `None` for functions of the game, whose types are known.
+    fn return_type(analysis: &Analysis, function: FunctionRef) -> Option<TypeId> {
+        let model = analysis.model();
+
+        match function {
+            FunctionRef::Any => Some(TypeId::ANY),
+            FunctionRef::Body(id) => Some(model.slot_type(model.function(id).return_slot)),
+            FunctionRef::Signature(id) => Some(model.declared_function(id).return_type),
+            FunctionRef::Api(_) | FunctionRef::ApiMethod(_) => None,
+        }
     }
 
     fn is_user_function_call(
