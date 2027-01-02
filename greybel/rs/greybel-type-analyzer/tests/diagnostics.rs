@@ -321,6 +321,110 @@ fn should_report_arguments_of_another_declared_type() {
 }
 
 #[test]
+fn should_compare_the_members_of_declared_types_in_depth() {
+    let source = r#"// @vtype Output
+        // @property {list} lines
+
+        // @vtype Command
+        // @property {string} session
+
+        // @vtype Box
+        // @property {Command} item
+
+        // @vtype SameBox
+        // @property {Command} item
+
+        // @vtype OutputBox
+        // @property {Output} item
+
+        // @vtype AnyBox
+        // @property {any} item
+
+        // @vtype Node
+        // @property {Node} next
+        // @property {Command} item
+
+        // @vtype SameNode
+        // @property {SameNode} next
+        // @property {Command} item
+
+        // @vtype OutputNode
+        // @property {OutputNode} next
+        // @property {Output} item
+
+        // @param {Box} box
+        open = function(box)
+        end function
+
+        // @param {Node} node
+        walk = function(node)
+        end function
+
+        // @param {SameBox} same
+        // @param {OutputBox} output
+        // @param {AnyBox} unknown
+        // @param {SameNode} same_node
+        // @param {OutputNode} output_node
+        calls = function(same, output, unknown, same_node, output_node)
+          open(same)
+          open(output)
+          open(unknown)
+          walk(same_node)
+          walk(output_node)
+        end function"#;
+    let workspace = with_document(Dialect::MiniScript, source);
+
+    assert_eq!(
+        messages_of_kind(&workspace, DiagnosticKind::CallSignatureMismatch),
+        to_owned_messages(&[
+            (46, "Argument 1 expects Box but got OutputBox."),
+            (49, "Argument 1 expects Node but got OutputNode."),
+        ])
+    );
+}
+
+#[test]
+fn should_accept_a_function_for_a_member_only_if_its_call_gives_the_type() {
+    for (function, is_accepted) in [
+        ("function\n  return \"s\"", true),
+        ("function(self)\n  return \"s\"", true),
+        ("function(prefix = \"\")\n  return prefix + \"s\"", true),
+        ("function\n  return missing(1)", true),
+        ("function\n  return 1", false),
+        ("function(prefix)\n  return prefix + \"s\"", false),
+    ] {
+        let source = format!(
+            "// @vtype Command\n// @property {{string}} session\n\n// @type Computed\nComputed = {{}}\nComputed.session = {function}\nend function\n\n// @param {{Command}} command\nrun = function(command)\nend function\n\n// @param {{Computed}} computed\ncall = function(computed)\n  run(computed)\nend function\n"
+        );
+        let workspace = with_document(Dialect::MiniScript, &source);
+        let messages = messages_of_kind(&workspace, DiagnosticKind::CallSignatureMismatch);
+
+        assert_eq!(messages.is_empty(), is_accepted, "{function}: {messages:?}");
+    }
+}
+
+#[test]
+fn should_report_an_instance_of_another_declared_type() {
+    for (value, is_accepted) in [
+        ("new Output", false),
+        ("new Command", true),
+        ("new Child", true),
+        ("new Plain", true),
+        ("filled", true),
+        ("computed", true),
+        ("bare", false),
+    ] {
+        let source = format!(
+            "// @type Output\n// @property {{list}} lines\nOutput = {{}}\n\n// @type Command\n// @property {{string}} session\nCommand = {{}}\nChild = new Command\nPlain = {{}}\nfilled = new Output\nfilled.session = \"s\"\ncomputed = new Output\ncomputed[missing(1)] = \"s\"\nbare = new Output\nbare.lines = []\n\n// @param {{Command}} command\nrun = function(command)\nend function\n\nrun({value})\n"
+        );
+        let workspace = with_document(Dialect::MiniScript, &source);
+        let messages = messages_of_kind(&workspace, DiagnosticKind::CallSignatureMismatch);
+
+        assert_eq!(messages.is_empty(), is_accepted, "{value}: {messages:?}");
+    }
+}
+
+#[test]
 fn should_make_annotation_mismatches_errors_by_default() {
     let kind = DiagnosticKind::AnnotationSignatureMismatch;
 
@@ -1733,4 +1837,61 @@ fn should_accept_a_generic_subtype_extending_its_type_parameter_as_an_argument()
         messages_of_kind(&workspace, DiagnosticKind::CallSignatureMismatch),
         []
     );
+}
+
+#[test]
+fn should_report_a_generic_argument_only_if_its_parent_is_another_type() {
+    let source = r#"// @vtype Output
+        // @property {list} lines
+
+        // @vtype Command
+        // @property {string} session
+
+        // @vtype Wrapper<T>
+        // @extends T
+        // @property {number} id
+
+        // @vtype Box<T>
+        // @property {T} item
+
+        // @vtype Named
+        // @property {string} session
+
+        // @param {Command} command
+        run = function(command)
+        end function
+
+        // @param {Wrapper<Command>} wrapped
+        unwrap = function(wrapped)
+        end function
+
+        // @template T extends Output
+        // @template N extends Named
+        // @template F
+        // @param {Wrapper<Output>} output
+        // @param {Wrapper<Wrapper<Command>>} twice
+        // @param {Wrapper<T>} bound
+        // @param {Wrapper<N>} named
+        // @param {Wrapper<F>} free
+        // @param {Wrapper<any>} unknown
+        // @param {Box<Command>} box
+        // @param {Command} command
+        calls = function(output, twice, bound, named, free, unknown, box, command)
+          run(output)
+          run(twice)
+          run(bound)
+          run(named)
+          run(free)
+          run(unknown)
+          run(box)
+          unwrap(output)
+          unwrap(command)
+        end function"#;
+    let workspace = with_document(Dialect::MiniScript, source);
+    let lines: Vec<u32> = messages_of_kind(&workspace, DiagnosticKind::CallSignatureMismatch)
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect();
+
+    assert_eq!(lines, [37, 39, 43, 45]);
 }

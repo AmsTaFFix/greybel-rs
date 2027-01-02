@@ -15,7 +15,7 @@ use greybel_core::{Ast, NodeId, NodeKind};
 use greybel_symbols::Keyword;
 use greybel_symbols::annotations::{TAG_PREFIX, Tag};
 use greybel_symbols::names::SELF;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 pub(crate) use self::class::ClassTable;
 pub(crate) use self::literal::LiteralTable;
@@ -26,6 +26,9 @@ use crate::infer::generic::Evidence;
 use crate::infer::pass::Unit;
 use crate::model::{DocumentIndex, MapId, MapOrigin, ScopeId, SignatureType, Site};
 use crate::types::{FunctionRef, LiteralType, Type, TypeId, TypeNotation};
+
+/// Whether a declared type is accepted where another one is expected.
+pub(super) type AcceptanceTable = FxHashMap<(MapId, MapId), bool>;
 
 #[derive(Clone)]
 pub(crate) struct DeferredDiagnostic {
@@ -126,31 +129,109 @@ impl Inference<'_> {
 
     /// Like `is_assignable`, but a declared type must also extend the other one or have its members.
     fn is_argument_accepted(&self, actual: TypeId, parameter: TypeId) -> bool {
+        self.is_accepted(actual, parameter, &mut AcceptanceTable::default())
+    }
+
+    pub(super) fn is_accepted(
+        &self,
+        actual: TypeId,
+        target: TypeId,
+        results: &mut AcceptanceTable,
+    ) -> bool {
         self.types.variants(actual).any(|actual| {
-            self.types.variants(parameter).any(|parameter| {
-                self.is_variant_assignable(actual, parameter)
-                    && self.is_declared_type_accepted(actual, parameter)
+            self.types.variants(target).any(|target| {
+                self.is_variant_assignable(actual, target)
+                    && self.is_declared_type_accepted(actual, target, results)
             })
         })
     }
 
-    fn is_declared_type_accepted(&self, actual: TypeId, parameter: TypeId) -> bool {
-        let (Some(actual), Some(parameter)) =
-            (self.declared_map(actual), self.declared_map(parameter))
+    fn is_declared_type_accepted(
+        &self,
+        actual: TypeId,
+        target: TypeId,
+        results: &mut AcceptanceTable,
+    ) -> bool {
+        let (Some(actual), Some(target)) = (self.declared_map(actual), self.declared_map(target))
         else {
             return true;
         };
-        let chain = self.model.isa_chain(&self.types, actual);
 
-        chain.iter().any(|&map| self.generic_map(map) == parameter)
-            || chain.iter().any(|&map| self.has_unknown_parent(map))
-            || self.has_required_members(actual, parameter)
+        if let Some(&result) = results.get(&(actual, target)) {
+            return result;
+        }
+
+        // Types whose members lead back to them are accepted if nothing else speaks against it.
+        results.insert((actual, target), true);
+
+        let lineage = self.declared_lineage(actual);
+        let result = lineage
+            .iter()
+            .any(|&map| self.generic_map(map) == self.generic_map(target))
+            || lineage.iter().any(|&map| self.has_unknown_parent(map))
+            || self.has_required_members(&lineage, target, results);
+
+        results.insert((actual, target), result);
+
+        result
     }
 
-    fn declared_map(&self, ty: TypeId) -> Option<MapId> {
-        let map = self.generic_map(self.types.object_map(ty)?);
+    /// `map` with the types that it extends. A type parameter stands for its bound: with `@template T extends Command`,
+    /// a `Wrapper<T>` that extends `T` also extends `Command`.
+    fn declared_lineage(&self, map: MapId) -> Vec<MapId> {
+        let mut lineage = Vec::new();
+        let mut stack = vec![map];
 
-        matches!(self.model.map(map).origin, MapOrigin::Custom { .. }).then_some(map)
+        while let Some(map) = stack.pop() {
+            for map in self.model.isa_chain(&self.types, map) {
+                if lineage.contains(&map) {
+                    continue;
+                }
+
+                lineage.push(map);
+                stack.extend(
+                    self.type_parameter_parents(map)
+                        .flat_map(|bound| self.types.object_maps(bound)),
+                );
+            }
+        }
+
+        lineage
+    }
+
+    /// The bounds of the type parameters that `map` extends.
+    fn type_parameter_parents(&self, map: MapId) -> impl Iterator<Item = TypeId> + '_ {
+        self.types
+            .variants(self.model.slot_type(self.model.map(map).isa))
+            .filter_map(|parent| match self.types.get(parent) {
+                Type::TypeParameter { bound, .. } => Some(*bound),
+                _ => None,
+            })
+    }
+
+    /// The map of a declared type or of an instance of one, as `new Output`.
+    fn declared_map(&self, ty: TypeId) -> Option<MapId> {
+        let map = self.types.object_map(ty)?;
+        let is_declared = |map: MapId| {
+            matches!(
+                self.model.map(self.generic_map(map)).origin,
+                MapOrigin::Custom { .. }
+            )
+        };
+        let is_instance = || {
+            let data = self.model.map(map);
+
+            // A computed key may add any member.
+            matches!(data.origin, MapOrigin::New(_))
+                && data.dynamic_write.is_none()
+                && self
+                    .model
+                    .isa_chain(&self.types, map)
+                    .into_iter()
+                    .any(is_declared)
+        };
+
+        (is_declared(map) || is_instance()).then_some(map)
     }
 
     fn generic_map(&self, map: MapId) -> MapId {
@@ -168,6 +249,9 @@ impl Inference<'_> {
                     .variants(isa)
                     .any(|parent| matches!(self.types.get(parent), Type::Any | Type::Unknown))
             })
+            || self
+                .type_parameter_parents(map)
+                .any(|bound| self.types.object_maps(bound).next().is_none())
     }
 
     fn is_never_callable(&self, ty: TypeId) -> bool {

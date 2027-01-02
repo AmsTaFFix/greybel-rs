@@ -5,6 +5,7 @@ use super::Inference;
 use super::call::CallSite;
 use super::generic::{BindingTable, Evidence};
 use super::pass::ContainerUse;
+use super::validation::AcceptanceTable;
 use crate::member_access::MemberAccess;
 use crate::model::{KeyRef, MapId, MapOrigin, SignatureType, SlotId};
 use crate::types::{ApiFunction, FunctionRef, Type, TypeId};
@@ -313,33 +314,62 @@ impl Inference<'_> {
     }
 
     fn count_absent_members(&self, map: MapId, target: MapId) -> usize {
-        self.absent_members(map, target, |actual, declared| {
+        self.absent_members(&[map], target, |actual, declared| {
             self.is_assignable(actual, declared)
         })
         .count()
     }
 
-    /// Whether `map` has every required member of `target`. A function counts for a member of any type, as reading it
-    /// without `@` calls it.
-    pub(super) fn has_required_members(&self, map: MapId, target: MapId) -> bool {
-        self.absent_members(map, target, |actual, declared| {
-            self.is_assignable(actual, declared)
-                || self
-                    .types
-                    .variants(actual)
-                    .any(|variant| matches!(self.types.get(variant), Type::Function(_)))
+    /// Whether one of `maps` has each required member of `target`.
+    pub(super) fn has_required_members(
+        &self,
+        maps: &[MapId],
+        target: MapId,
+        results: &mut AcceptanceTable,
+    ) -> bool {
+        self.absent_members(maps, target, |actual, declared| {
+            self.is_accepted(actual, declared, results)
+                || self.is_result_accepted(actual, declared, results)
         })
         .next()
         .is_none()
     }
 
+    /// Whether `actual` is a function whose result is accepted as `declared`: reading it without `@` calls it, with no
+    /// arguments.
+    fn is_result_accepted(
+        &self,
+        actual: TypeId,
+        declared: TypeId,
+        results: &mut AcceptanceTable,
+    ) -> bool {
+        self.types.function_refs(actual).any(|function| {
+            let Some(signature) = self.model.signature(function, true) else {
+                return true;
+            };
+            let is_callable = signature
+                .parameters
+                .iter()
+                .all(|parameter| parameter.optional || parameter.default.is_some());
+
+            is_callable
+                && match signature.returns {
+                    SignatureType::Value(returns) => self.is_accepted(returns, declared, results),
+                    SignatureType::Guard { .. } => {
+                        self.is_accepted(TypeId::NUMBER, declared, results)
+                    }
+                    SignatureType::Api(_) => true,
+                }
+        })
+    }
+
     fn absent_members<'a>(
         &'a self,
-        map: MapId,
+        maps: &'a [MapId],
         target: MapId,
-        is_accepted: impl Fn(TypeId, TypeId) -> bool + 'a,
+        mut is_accepted: impl FnMut(TypeId, TypeId) -> bool + 'a,
     ) -> impl Iterator<Item = SlotId> + 'a {
-        let declarations = if map == target {
+        let declarations = if maps == [target] {
             Vec::new()
         } else {
             self.model.isa_chain(&self.types, target)
@@ -357,13 +387,17 @@ impl Inference<'_> {
             })
             .filter(move |&(declaration, key, slot)| {
                 !self.is_optional_entry(declaration, key)
-                    && !self
-                        .model
-                        .member_slots(&self.types, map, key)
-                        .iter()
-                        .any(|&member| {
-                            is_accepted(self.model.slot_type(member), self.model.slot_type(slot))
-                        })
+                    && !maps.iter().any(|&map| {
+                        self.model
+                            .member_slots(&self.types, map, key)
+                            .iter()
+                            .any(|&member| {
+                                is_accepted(
+                                    self.model.slot_type(member),
+                                    self.model.slot_type(slot),
+                                )
+                            })
+                    })
             })
             .map(|(_, _, slot)| slot)
     }
