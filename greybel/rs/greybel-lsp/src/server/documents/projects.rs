@@ -4,7 +4,7 @@ use greybel_project::{Manifest, SourceSettings};
 
 use crate::client_requests::{FileSearch, FindFilesRequest};
 use crate::server::Server;
-use crate::server::state::{AwaitedResponse, FileAccess};
+use crate::server::state::{AwaitedResponse, FileAccess, ProjectTable};
 use crate::settings::LanguageServerSettings;
 
 impl Server {
@@ -33,7 +33,10 @@ impl Server {
         }
     }
 
-    pub(in crate::server) fn handle_project_files(&mut self, locations: Vec<Uri>) {
+    pub(in crate::server) fn handle_project_files(&mut self, mut locations: Vec<Uri>) {
+        // Discovery waits for the manifest in every location, which another file never provides.
+        locations.retain(ProjectTable::is_manifest);
+
         let is_empty = locations.is_empty();
 
         self.projects.start_discovery(locations.clone());

@@ -42,6 +42,8 @@ pub struct Client {
     pub registrations: Vec<(String, Value)>,
     pub file_searches: Vec<String>,
     pub file_search_exclusions: Vec<Option<String>>,
+    /// Every file search is answered with all files.
+    pub ignores_search_patterns: bool,
     pub folder_searches: Vec<Vec<String>>,
     pub folder_search_globs: Vec<String>,
     pub has_folder_search: bool,
@@ -78,6 +80,7 @@ impl Client {
             registrations: Vec::new(),
             file_searches: Vec::new(),
             file_search_exclusions: Vec::new(),
+            ignores_search_patterns: false,
             folder_searches: Vec::new(),
             folder_search_globs: Vec::new(),
             has_folder_search: true,
@@ -384,6 +387,10 @@ impl Client {
     }
 
     fn find(&self, include: &str, exclude: Option<&str>) -> Vec<&String> {
+        if self.ignores_search_patterns {
+            return self.files.keys().collect();
+        }
+
         let pattern = FilePattern::new(include, exclude).expect("an include glob");
         let root = [Uri::parse(ROOT).expect("the root URI")];
 

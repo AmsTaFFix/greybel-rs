@@ -155,6 +155,23 @@ fn should_answer_a_request_sent_before_the_files_are_found_from_all_of_them() {
 }
 
 #[test]
+fn should_answer_requests_when_the_search_for_projects_returns_other_files() {
+    let mut client = Client::new(&EARLY_FILES);
+
+    client.ignores_search_patterns = true;
+    client.initialize();
+
+    let hover = client
+        .request_value(
+            lsp::HoverRequest::METHOD.as_str(),
+            Client::create_position_params("bell.src", 1, 6),
+        )
+        .expect("a hover");
+
+    assert!(!hover.is_null());
+}
+
+#[test]
 fn should_cancel_a_request_that_waits_for_the_files() {
     let mut client = Client::new(&EARLY_FILES);
 
