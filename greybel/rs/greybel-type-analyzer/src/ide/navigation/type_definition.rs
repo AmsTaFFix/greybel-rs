@@ -2,8 +2,9 @@ use greybel_core::{Ast, ColumnSettings, Position, Span};
 use greybel_documents::Uri;
 
 use super::Location;
-use crate::analyzer::Analyzer;
-use crate::ide::{Context, SourceText};
+use crate::analysis::Analysis;
+use crate::analyzer::{Analyzer, TypedPlace};
+use crate::ide::Context;
 use crate::model::{DocumentIndex, MapId, MapOrigin, Site};
 use crate::types::Type;
 
@@ -100,24 +101,37 @@ impl Analyzer<'_> {
             return Vec::new();
         };
         let db = self.workspace().db();
-        let name = SourceText::new(ast.source()).name_at(offset as usize);
-        let mut locations = Vec::new();
+        let name = Self::name_at(ast, offset);
+        let definitions_in = |analysis: &Analysis, document| -> Vec<Location> {
+            Context::new(ast, analysis, document, offset)
+                .type_definitions()
+                .into_iter()
+                .filter_map(|definition| {
+                    let target = *analysis.documents().get(definition.document() as usize)?;
+                    let target_ast = target.parse(db).ast()?;
+                    let span = definition.span(target_ast);
 
-        for (analysis, document) in self.analyses_of(file, name) {
-            for definition in Context::new(ast, analysis, document, offset).type_definitions() {
-                let Some(&target) = analysis.documents().get(definition.document() as usize) else {
-                    continue;
-                };
-                let Some(target_ast) = target.parse(db).ast() else {
-                    continue;
-                };
-                let span = definition.span(target_ast);
+                    Some(Location {
+                        uri: target.uri(db).clone(),
+                        range: target_ast.lines().range(span, ColumnSettings::default()),
+                    })
+                })
+                .collect()
+        };
+        let mut locations: Vec<Location> = self
+            .analyses_of(file, name.as_deref())
+            .into_iter()
+            .flat_map(|(analysis, document)| definitions_in(analysis, document))
+            .collect();
 
-                locations.push(Location {
-                    uri: target.uri(db).clone(),
-                    range: target_ast.lines().range(span, ColumnSettings::default()),
-                });
-            }
+        if locations.is_empty() {
+            locations = self
+                .find_in_context(file, offset, TypedPlace::Value, |analysis, document| {
+                    let locations = definitions_in(analysis, document);
+
+                    (!locations.is_empty()).then_some(locations)
+                })
+                .unwrap_or_default();
         }
 
         Self::sort_locations(locations)

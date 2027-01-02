@@ -7,7 +7,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::group::SlotLink;
 use super::{ImportFlow, LinkScope, LinkTable, Location, ReferenceSet};
 use crate::analysis::Analysis;
-use crate::analyzer::{Analyzer, ProgramSearch};
+use crate::analyzer::{Analyzer, ContextSearch, ProgramSearch, TypedPlace};
 use crate::ide::Context;
 use crate::member_access::MemberAccess;
 use crate::model::{DocumentIndex, Site, SlotId};
@@ -70,6 +70,8 @@ impl<'w> ReferenceSearch<'w> {
         let mut next = 0;
         let mut analyzed_count = 0;
 
+        let mut has_context_roots = self.scope == LinkScope::Own;
+
         self.starts.push((file, Start::Offset(offset)));
 
         loop {
@@ -90,13 +92,22 @@ impl<'w> ReferenceSearch<'w> {
                 for &root in &extra_roots {
                     self.visit_root(root, file, start);
                 }
+
+                if next == 1 && self.analyses.is_empty() {
+                    self.visit_context(file, offset);
+                }
             }
 
-            let roots: Vec<SourceFile> = self
+            let mut roots: Vec<SourceFile> = self
                 .find_uncertain_roots()
                 .into_iter()
                 .filter(|root| !extra_roots.contains(root))
                 .collect();
+
+            if roots.is_empty() && !has_context_roots {
+                has_context_roots = true;
+                roots = self.find_context_roots();
+            }
 
             if roots.is_empty() {
                 break;
@@ -153,6 +164,66 @@ impl<'w> ReferenceSearch<'w> {
         };
 
         self.programs.roots_at(file, ast, offset)
+    }
+
+    fn visit_context(&mut self, file: SourceFile, offset: u32) {
+        let analyzer = self.analyzer;
+        let _ =
+            analyzer.find_in_context(file, offset, TypedPlace::Receiver, |analysis, document| {
+                self.visit(analysis, document, Start::Offset(offset));
+
+                (!self.analyses.is_empty()).then_some(())
+            });
+    }
+
+    /// A program for each possible use whose receiver the analyzed programs don't know, analyzed at the same time.
+    fn find_context_roots(&self) -> Vec<SourceFile> {
+        if self.set.possible_references.is_empty() {
+            return Vec::new();
+        }
+
+        let db = self.analyzer.workspace().db();
+        let mut analyses: FxHashMap<SourceFile, &Analysis> = FxHashMap::default();
+
+        for (analysis, _) in &self.analyses {
+            for &file in analysis.documents() {
+                analyses.entry(file).or_insert(analysis);
+            }
+        }
+
+        let mut search = ContextSearch::new(self.analyzer, analyses.keys().copied().collect());
+        let mut roots: Vec<SourceFile> = Vec::new();
+        // Each program that has a use lists it.
+        let mut visited_sites = self.set.sites.clone();
+
+        for ((file, node), _) in &self.set.possible_references {
+            if !visited_sites.insert((*file, *node)) {
+                continue;
+            }
+
+            let (Some(analysis), Some(ast)) = (analyses.get(file), file.parse(db).ast()) else {
+                continue;
+            };
+            let offset = ast.span(*node).start;
+            let root = search
+                .find_roots(analysis, *file, offset, TypedPlace::Receiver)
+                .into_iter()
+                .find(|&root| {
+                    let files = search.files_below(root);
+
+                    self.starts.iter().any(|(file, _)| files.contains(file))
+                });
+
+            if let Some(root) = root.filter(|root| !roots.contains(root)) {
+                roots.push(root);
+            }
+
+            if roots.len() == Analyzer::MAX_CONTEXT_PROGRAMS {
+                break;
+            }
+        }
+
+        roots
     }
 
     fn visit_root(&mut self, root: SourceFile, file: SourceFile, start: Start<'w>) {

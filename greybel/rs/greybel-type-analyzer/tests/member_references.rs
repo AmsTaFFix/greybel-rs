@@ -1,3 +1,4 @@
+use greybel_core::Position;
 use greybel_type_analyzer::Dialect;
 
 use crate::support::member_references::{
@@ -723,4 +724,77 @@ fn should_not_treat_unrelated_string_arguments_passed_with_a_map_as_possible_use
 
     assert_eq!(project.possible_references(), member_places([]));
     assert_eq!(possible_changes, member_places([]));
+}
+
+#[test]
+fn should_find_uses_whose_receiver_only_one_of_the_importers_types() {
+    for (caller, other) in [
+        // A variable of the importer, a member that it sets, and the parameters of a function and a method.
+        ("app.ping()", "app = new Service"),
+        ("host.service.ping()", "host.service = new Service"),
+        (
+            "use = function(item)\n  return item.ping()\nend function",
+            "use(new Service)",
+        ),
+        (
+            "tools = {}\ntools.use = function(item)\n  return item.ping()\nend function",
+            "tools.use(new Service)",
+        ),
+    ] {
+        let files = [
+            (
+                "/service.src",
+                "Service = {}\nService.ping = function()\n  return 1\nend function\nhost = {}\n",
+            ),
+            ("/lib.src", &format!("#include \"service.src\"\n{caller}\n")),
+            ("/a_empty.src", "#include \"lib.src\"\nprint 1\n"),
+            (
+                "/b_named.src",
+                "#include \"lib.src\"\nprint \"app\"\nprint \"use\"\nprint \"service\"\n",
+            ),
+            ("/z_host.src", &format!("#include \"lib.src\"\n{other}\n")),
+        ];
+        let entries = ["/a_empty.src", "/b_named.src", "/z_host.src"];
+        let project =
+            MemberProject::load_entries(&files, &entries, ("/service.src", Position::new(2, 9)));
+        let references = project.references();
+
+        assert_eq!(references.len(), 2, "{caller}: {references:?}");
+
+        let (renamed, possible) = project.rename("knock");
+
+        assert_eq!(renamed, references, "{caller}");
+        assert_eq!(possible, [], "{caller}");
+
+        let (path, line, character) = &references[0];
+        let from_use = MemberProject {
+            target: (path.clone(), Position::new(*line, *character)),
+            ..project
+        };
+
+        assert_eq!(path, "/lib.src");
+        assert_eq!(from_use.references(), references, "{caller}");
+    }
+}
+
+#[test]
+fn should_find_references_of_names_in_block_comments_and_of_keys_that_are_not_names() {
+    for (definition, other, count) in [
+        ("class |Level\nend class", "// see {Level}", 2),
+        (
+            "cfg = {}\ncfg[\"|max-level\"] = 1",
+            "print cfg[\"max-level\"]",
+            2,
+        ),
+        ("|level = 1", "/* level */\nprint 1 /* level */", 1),
+        ("|level = 1", "print 1 + /* // */ level", 2),
+    ] {
+        let project = MemberProject::load(&[
+            ("/cfg.src", definition),
+            ("/main.src", &format!("#include \"cfg.src\"\n{other}\n")),
+        ]);
+        let references = project.references();
+
+        assert_eq!(references.len(), count, "{other}: {references:?}");
+    }
 }

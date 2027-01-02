@@ -1,12 +1,15 @@
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use greybel_core::{Ast, LiteralValue, NodeKind, Position, Span};
 use greybel_documents::{ImportKind, SourceFile, Uri};
+use greybel_symbols::annotations::TAG_PREFIX;
 use greybel_symbols::names::{LOCALS, OUTER};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Analyzer;
 use crate::analysis::Analysis;
+use crate::annotation::type_name_at;
 use crate::diagnostic::DiagnosticKind;
 use crate::ide::{Context, SourceText};
 use crate::model::DocumentIndex;
@@ -58,8 +61,7 @@ impl<'w> ProgramSearch<'w> {
 
     /// The analysis of `file` alone, then those of the programs it is part of. A dependent whose code runs in one of
     /// them is skipped: its own analysis would only repeat a part of that program. So is a program whose other files
-    /// don't contain `name`: nothing in them can use it. One is kept if `file` reads variables that only its programs
-    /// define, as `name` can be a member of one.
+    /// don't contain `name`: nothing in them can use it. `find_in_context` reads those that may know a type.
     pub(crate) fn analyses_of(
         &mut self,
         file: SourceFile,
@@ -124,7 +126,7 @@ impl<'w> ProgramSearch<'w> {
             return Rc::new([file]);
         }
 
-        self.roots(file, SourceText::new(ast.source()).name_at(offset as usize))
+        self.roots(file, Analyzer::name_at(ast, offset).as_deref())
     }
 
     fn find_roots(
@@ -174,15 +176,6 @@ impl<'w> ProgramSearch<'w> {
                 .rev()
                 .max_by_key(|&index| candidates[index].1.len())
             else {
-                if roots.len() == 1
-                    && self
-                        .analyzer
-                        .file_analysis(file)
-                        .is_some_and(|analysis| Analyzer::has_unresolved_variables(analysis, file))
-                {
-                    roots.extend(dependents.first());
-                }
-
                 return roots;
             };
             let (root, _) = candidates.remove(index);
@@ -447,6 +440,26 @@ impl<'w> Analyzer<'w> {
             })
     }
 
+    /// The name at `offset`, or the value of the string there: a key such as `"max-level"` is one name.
+    pub(crate) fn name_at(ast: &Ast, offset: u32) -> Option<Cow<'_, str>> {
+        let string = ast
+            .path_at(offset)
+            .last()
+            .and_then(|&node| match ast.kind(node) {
+                NodeKind::Literal(literal) => match literal.value {
+                    LiteralValue::String(text) => Some(ast.read(text)),
+                    _ => None,
+                },
+                _ => None,
+            });
+
+        string.or_else(|| {
+            SourceText::new(ast.source())
+                .name_at(offset as usize)
+                .map(Cow::Borrowed)
+        })
+    }
+
     /// Whether `name` occurs in `file` other than in the text of a comment or as a part of a string.
     pub(crate) fn can_use_name(self, file: SourceFile, name: &str) -> bool {
         self.name_occurs(file, name, |_, _| true)
@@ -470,8 +483,9 @@ impl<'w> Analyzer<'w> {
             return false;
         };
         let source = SourceText::new(text);
+        let written_name = name.replace('"', "\"\"");
         let mut places = source
-            .find_name(name)
+            .find_name(&written_name)
             .filter(|&place| place_matches(text, place))
             .peekable();
 
@@ -501,8 +515,26 @@ impl<'w> Analyzer<'w> {
 
         places.any(|place| match string_at(place) {
             Some(&(_, is_name)) => is_name,
-            None => !source.is_in_plain_comment(place, |offset| string_at(offset).is_some()),
+            None => !Self::is_in_plain_comment(ast, place),
         })
+    }
+
+    /// Whether `offset` is in a comment on a line without a tag such as `@param`, and is not a type there. An import
+    /// written as `//import` is not a comment.
+    fn is_in_plain_comment(ast: &Ast, offset: usize) -> bool {
+        let Ok(offset) = u32::try_from(offset) else {
+            return false;
+        };
+        let is_comment = ast
+            .comments
+            .iter()
+            .any(|comment| comment.span.start <= offset && offset < comment.span.end);
+
+        is_comment
+            && !SourceText::new(ast.source())
+                .line_at(offset as usize)
+                .contains(TAG_PREFIX)
+            && type_name_at(ast, offset).is_none()
     }
 
     /// Whether the word right before `place` (skipping whitespace) is `extends` or `new`.
@@ -529,7 +561,12 @@ impl<'w> Analyzer<'w> {
         });
     }
 
-    fn collect_files_below(
+    /// The files whose code runs in the program of `root`.
+    pub(super) fn collect_program_files(self, root: SourceFile) -> FxHashSet<SourceFile> {
+        self.collect_files_below(root, ImportKind::runs_code)
+    }
+
+    pub(super) fn collect_files_below(
         self,
         root: SourceFile,
         include: impl Fn(ImportKind) -> bool,

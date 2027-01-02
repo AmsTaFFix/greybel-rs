@@ -46,21 +46,13 @@ impl<'a> SourceText<'a> {
             .map(|(start, _)| start)
     }
 
-    /// Whether `offset` is in a `//` comment on a line without a tag such as `@param`.
-    pub(crate) fn is_in_plain_comment(
-        self,
-        offset: usize,
-        is_in_string: impl Fn(usize) -> bool,
-    ) -> bool {
+    pub(crate) fn line_at(self, offset: usize) -> &'a str {
         let start = self.source[..offset].rfind('\n').map_or(0, |at| at + 1);
         let end = self.source[offset..]
             .find('\n')
             .map_or(self.source.len(), |length| offset + length);
 
-        !self.source[start..end].contains('@')
-            && self.source[start..offset]
-                .match_indices("//")
-                .any(|(at, _)| !is_in_string(start + at))
+        &self.source[start..end]
     }
 
     pub(crate) fn member_chain_before(self, end: usize) -> Option<Vec<String>> {

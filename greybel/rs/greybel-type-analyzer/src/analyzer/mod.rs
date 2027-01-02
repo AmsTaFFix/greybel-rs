@@ -1,9 +1,11 @@
+mod context_programs;
 mod diagnostic_cache;
 mod entries;
 mod graph;
 mod parallel;
 mod search_programs;
 
+pub(crate) use context_programs::{ContextSearch, TypedPlace};
 pub use diagnostic_cache::DiagnosticCache;
 use greybel_core::{Ast, ColumnSettings, Dialect, ParserOptions, Position, Range, Span};
 use greybel_documents::{DocumentOptions, SourceFile, Uri, Workspace};
