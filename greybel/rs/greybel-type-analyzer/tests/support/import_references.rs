@@ -1,6 +1,8 @@
 use greybel_core::Position;
 use greybel_documents_memory_provider::MemoryProvider;
-use greybel_type_analyzer::{Analyzer, Database, Dialect, Location, Workspace, WorkspaceEdit};
+use greybel_type_analyzer::{
+    Analyzer, Database, Dialect, Location, NameConflict, Workspace, WorkspaceEdit,
+};
 
 use super::type_scope::load_files;
 use super::uri;
@@ -180,4 +182,21 @@ pub fn diagnostics(workspace: &Workspace<Database>, files: &[(String, String)]) 
                 .map(move |message| format!("{path}: {message}"))
         })
         .collect()
+}
+
+/// `|` marks the symbol to rename. A conflict is `line:character` of its definition, or `built-in`.
+pub fn rename_conflict(source: &str, name: &str) -> Option<String> {
+    let (workspace, positions) = load_files(&[("/main.src", source)]);
+    let edit = Analyzer::new(&workspace)
+        .rename(&uri("/main.src"), positions[0].1, name)
+        .expect("renameable");
+
+    edit.name_conflict.map(|conflict| match conflict {
+        NameConflict::Builtin => "built-in".to_owned(),
+        NameConflict::Definition(location) => {
+            let start = location.range.start;
+
+            format!("{}:{}", start.line, start.character)
+        }
+    })
 }

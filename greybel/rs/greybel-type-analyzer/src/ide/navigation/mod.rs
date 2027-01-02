@@ -13,7 +13,7 @@ pub use group::{BuiltinUse, GroupMember, MemberLink};
 pub(crate) use links::ImportFlow;
 pub use location::Location;
 use open_parameters::OpenParameters;
-use reference_search::ReferenceSearch;
+pub(crate) use reference_search::ReferenceSearch;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::analysis::Analysis;
@@ -248,7 +248,7 @@ impl<'w> Analyzer<'w> {
             return ReferenceSet::default();
         };
 
-        ReferenceSearch::new(self, flow, scope).run(file, offset)
+        ReferenceSearch::new(self, flow, scope).run(file, offset).0
     }
 
     fn member_names<'a>(analysis: &'a Analysis, slots: &[SlotId]) -> (FxHashSet<&'a str>, bool) {

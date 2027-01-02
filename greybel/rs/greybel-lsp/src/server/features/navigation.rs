@@ -2,7 +2,7 @@ use gen_lsp_types as lsp;
 use greybel_core::Position;
 use greybel_documents::Uri;
 use greybel_library::Library;
-use greybel_type_analyzer::{FileRenames, Location};
+use greybel_type_analyzer::{FileRenames, Location, WorkspaceEdit};
 
 use super::{AnalyzedDocument, Server};
 use crate::error::{ResponseError, Result};
@@ -233,6 +233,12 @@ impl Server {
             )));
         }
 
+        if let Some(conflict) = &edit.name_conflict {
+            return Err(ResponseError::create_request_failure(
+                conflict.describe(&params.new_name),
+            ));
+        }
+
         if edit.possible_changes.is_empty() && edit.passed_name_changes.is_empty() {
             return Ok(Some(edit.to_lsp()));
         }
@@ -241,6 +247,12 @@ impl Server {
             return Ok(Some(AnnotatedWorkspaceEdit(&edit).to_lsp()));
         }
 
+        self.warn_about_possible_changes(&edit);
+
+        Ok(Some(edit.to_lsp()))
+    }
+
+    fn warn_about_possible_changes(&mut self, edit: &WorkspaceEdit) {
         for (changes, text) in [
             (
                 &edit.possible_changes,
@@ -274,8 +286,6 @@ impl Server {
                     ),
                 });
         }
-
-        Ok(Some(edit.to_lsp()))
     }
 
     /// The renames of `params` that the server can read.
