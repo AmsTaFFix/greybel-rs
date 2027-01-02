@@ -636,6 +636,85 @@ fn should_not_treat_unrelated_string_arguments_passed_with_a_map_as_possible_use
 }
 
 #[test]
+fn should_offer_a_member_name_passed_in_a_call_with_its_map() {
+    let project = MemberProject::load(&[(
+        "/main.src",
+        "Log = {}
+Log.|read = function(box)
+  return box
+end function
+File = {}
+File.read = 1
+replace = function(owner, name, value)
+  old = owner[name]
+  owner[name] = @value
+  return @old
+end function
+replace(Log, \"read\", @print)
+replace(File, \"read\", @print)
+replace(Log, \"reads\", @print)
+print(\"read\")
+if Log.hasIndex(\"read\") then print(1)",
+    )]);
+    let (renamed, possible) = project.rename("look");
+
+    assert_eq!(
+        project.references(),
+        member_places([("/main.src", 2, 5), ("/main.src", 16, 18)])
+    );
+    assert_eq!(
+        project.passed_names(),
+        member_places([("/main.src", 12, 15)])
+    );
+    assert_eq!(project.possible_references(), member_places([]));
+    assert_eq!(renamed, project.references());
+    assert_eq!(possible, member_places([]));
+}
+
+#[test]
+fn should_offer_a_passed_member_name_only_if_the_function_uses_it_as_a_key_of_its_map() {
+    for (body, count) in [
+        ("return owner[name]", 1),
+        ("return (owner)[(name)]", 1),
+        ("owner[name] = 2", 1),
+        ("map = owner\n  key = name\n  return map[key]", 1),
+        ("return owner.hasIndex(name)", 1),
+        ("return inner(name, owner)", 1),
+        (
+            "return function()\n    return owner[name]\n  end function",
+            1,
+        ),
+        ("return name", 0),
+        ("print \"read \" + name", 0),
+        ("return File[name]", 0),
+        ("return owner[\"read\"] + name", 0),
+        ("return ignored(owner, name)", 0),
+        ("return swapped(owner, name)", 0),
+        ("return replace(owner, name)", 0),
+        // What these do with the name is unknown.
+        ("return missing(owner, name)", 0),
+        ("saved.push([owner, name])", 0),
+        ("name = \"other\"\n  return owner[name]", 0),
+        ("owner = File\n  return owner[name]", 0),
+        ("key = name\n  key = \"other\"\n  return owner[key]", 0),
+        (
+            "return function(name)\n    return owner[name]\n  end function",
+            0,
+        ),
+    ] {
+        let project = MemberProject::load(&[(
+            "/main.src",
+            &format!(
+                "Log = {{}}\nLog.|read = 1\nFile = {{\"read\": 1}}\nsaved = []\ninner = function(name, owner)\n  return owner[name]\nend function\nswapped = function(name, owner)\n  return File[owner]\nend function\nignored = function(owner, name)\n  return [owner].len + name.len\nend function\nreplace = function(owner, name)\n  {body}\nend function\nreplace(Log, \"read\")\n"
+            ),
+        )]);
+
+        assert_eq!(project.passed_names().len(), count, "{body}");
+        assert_eq!(project.possible_references().len(), 0, "{body}");
+    }
+}
+
+#[test]
 fn should_refer_to_a_member_by_the_annotated_type_of_its_receiver() {
     for tail in [
         "// @param {Log} row\nf = function(row)\n  return row.read(1)\nend function",
@@ -688,6 +767,25 @@ fn should_leave_out_a_member_use_whose_receiver_has_another_type() {
         assert_eq!(possible, [] as [u32; 0], "{tail}");
         assert_eq!(renamed, [] as [u32; 0], "{tail}");
     }
+}
+
+#[test]
+fn should_offer_a_member_name_passed_with_its_map_to_a_method() {
+    let project = MemberProject::load(&[
+        (
+            "/stub.src",
+            "export Stub = {}\nStub.replace = function(self, owner, name)\n  return owner[name]\nend function\nStub.add = function(owner, name)\n  return self.replace(owner, name)\nend function",
+        ),
+        (
+            "/main.src",
+            "#import {Stub} from \"stub.src\"\nLog = {}\nLog.|read = 1\nStub.replace(Log, \"read\")\nStub.add(Log, \"read\")",
+        ),
+    ]);
+
+    assert_eq!(
+        project.passed_names(),
+        member_places([("/main.src", 4, 20), ("/main.src", 5, 16)])
+    );
 }
 
 #[test]

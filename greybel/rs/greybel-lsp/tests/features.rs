@@ -242,6 +242,53 @@ fn should_leave_uses_on_receivers_of_unknown_type_and_say_so_without_change_anno
 }
 
 #[test]
+fn should_describe_names_passed_with_their_map_apart_from_possible_uses() {
+    let source = "Log = {}\nLog.read = 1\nget = function(owner, name)\n  return owner[name]\nend function\nget(Log, \"read\")\n";
+    let rename = |change_annotations: bool| {
+        let mut client = Client::new(&[("main.src", source)]);
+
+        client.change_annotations = change_annotations;
+        client.initialize();
+        client.open("main.src", source);
+
+        let edit = client
+            .request_value(
+                lsp::RenameRequest::METHOD.as_str(),
+                json!({
+                    "textDocument": { "uri": create_uri("main.src") },
+                    "position": { "line": 1, "character": 5 },
+                    "newName": "look"
+                }),
+            )
+            .expect("an edit");
+
+        (client, edit)
+    };
+    let (_, edit) = rename(true);
+
+    assert_eq!(
+        list_document_edits(&edit),
+        [
+            (create_uri("main.src"), 1, None),
+            (create_uri("main.src"), 5, Some("passed-name".to_owned())),
+        ]
+    );
+    assert!(
+        edit["changeAnnotations"].get("possible-use").is_none(),
+        "{edit}"
+    );
+
+    let (client, _) = rename(false);
+
+    assert!(
+        client.messages.iter().any(|message| message
+            .starts_with("Not renamed: 1 names passed with their map to a function")),
+        "{:?}",
+        client.messages
+    );
+}
+
+#[test]
 fn should_list_possible_references_apart_for_a_client_that_asks_for_them() {
     let list_files = |locations: Vec<lsp::Location>| -> Vec<String> {
         locations

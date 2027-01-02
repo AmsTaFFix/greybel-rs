@@ -2,7 +2,7 @@ use gen_lsp_types as lsp;
 use greybel_core::Position;
 use greybel_documents::Uri;
 use greybel_library::Library;
-use greybel_type_analyzer::{FileRenames, Location};
+use greybel_type_analyzer::{FileRenames, Location, WorkspaceEdit};
 
 use super::{AnalyzedDocument, Server};
 use crate::error::{ResponseError, Result};
@@ -113,9 +113,13 @@ impl Server {
         let folder_of = |uri: &Uri| self.projects.select(uri).map(|project| &project.folder);
         let folder = folder_of(&document.uri);
 
-        document
+        let mut locations = document
             .analyzer
-            .possible_references(&document.uri, position)
+            .possible_references(&document.uri, position);
+
+        locations.extend(document.analyzer.passed_names(&document.uri, position));
+
+        locations
             .into_iter()
             .filter(|location| folder_of(&location.uri) == folder)
             .collect()
@@ -235,7 +239,7 @@ impl Server {
             ));
         }
 
-        if edit.possible_changes.is_empty() {
+        if edit.possible_changes.is_empty() && edit.passed_name_changes.is_empty() {
             return Ok(Some(edit.to_lsp()));
         }
 
@@ -243,27 +247,45 @@ impl Server {
             return Ok(Some(AnnotatedWorkspaceEdit(&edit).to_lsp()));
         }
 
-        let places: Vec<String> = edit
-            .possible_changes
-            .iter()
-            .flat_map(|(source, edits)| {
-                edits
-                    .iter()
-                    .map(move |change| format!("{}:{}", source.label(), change.range.start.line))
-            })
-            .collect();
-
-        self.outbound
-            .notify::<lsp::ShowMessageNotification>(lsp::ShowMessageParams {
-                kind: lsp::MessageType::Warning,
-                message: format!(
-                    "Not renamed: {} possible uses, whose receiver type is unknown, at {}. Check them and rename them by hand.",
-                    places.len(),
-                    places.join(", ")
-                ),
-            });
+        self.warn_about_possible_changes(&edit);
 
         Ok(Some(edit.to_lsp()))
+    }
+
+    fn warn_about_possible_changes(&mut self, edit: &WorkspaceEdit) {
+        for (changes, text) in [
+            (
+                &edit.possible_changes,
+                "possible uses, whose receiver type is unknown",
+            ),
+            (
+                &edit.passed_name_changes,
+                "names passed with their map to a function that uses them as a key",
+            ),
+        ] {
+            let places: Vec<String> = changes
+                .iter()
+                .flat_map(|(source, edits)| {
+                    edits.iter().map(move |change| {
+                        format!("{}:{}", source.label(), change.range.start.line)
+                    })
+                })
+                .collect();
+
+            if places.is_empty() {
+                continue;
+            }
+
+            self.outbound
+                .notify::<lsp::ShowMessageNotification>(lsp::ShowMessageParams {
+                    kind: lsp::MessageType::Warning,
+                    message: format!(
+                        "Not renamed: {} {text}, at {}. Check them and rename them by hand.",
+                        places.len(),
+                        places.join(", ")
+                    ),
+                });
+        }
     }
 
     /// The renames of `params` that the server can read.

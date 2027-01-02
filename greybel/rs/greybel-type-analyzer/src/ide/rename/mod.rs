@@ -137,6 +137,12 @@ impl<'w> Analyzer<'w> {
             edit.add_possible(location, name.to_owned());
         }
 
+        let passed_names = set.passed_names.into_iter().map(|(_, location)| location);
+
+        for location in Self::sort_locations(passed_names.collect()) {
+            edit.add_passed_name(location, name.to_owned());
+        }
+
         Some(edit)
     }
 

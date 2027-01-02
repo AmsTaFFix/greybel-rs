@@ -805,6 +805,50 @@ fn should_rename_only_the_chosen_possible_uses_and_skip_values_that_cant_be_the_
 }
 
 #[test]
+fn should_list_names_passed_with_their_map_apart_and_rename_the_chosen_ones() {
+    let main = "Log = {}\nLog.read = 1\nget = function(owner, name)\n  return owner[name]\nend function\nget(Log, \"read\")\n";
+    let folder = create_project_from_files("passed-names", &[("main.src", main)]);
+    let file = format_path(&folder, "main.src");
+
+    run(async {
+        let mut client = Client::connect(create_options()).await;
+        let path = folder.display().to_string();
+        let create_rename_arguments = |places: &[String]| {
+            json!({
+                "symbol": "Log.read",
+                "path": path,
+                "new_name": "look",
+                "dry_run": true,
+                "include_possible_uses": places
+            })
+        };
+        let (references, _) = client
+            .call(
+                "find_references",
+                json!({ "symbol": "Log.read", "path": path }),
+            )
+            .await;
+        let (preview, _) = client.call("rename", create_rename_arguments(&[])).await;
+        let (selection, is_error) = client
+            .call("rename", create_rename_arguments(&[format!("{file}:6:11")]))
+            .await;
+        let heading = "1 names passed with their map to a function that uses them as a key";
+
+        assert!(references.contains(heading), "{references}");
+        assert!(!references.contains("possible uses"), "{references}");
+        assert!(
+            preview.contains(&format!("Not renamed: {heading}.")),
+            "{preview}"
+        );
+        assert!(!is_error, "{selection}");
+        assert!(
+            selection.contains("including 1 possible uses") && !selection.contains("Not renamed"),
+            "{selection}"
+        );
+    });
+}
+
+#[test]
 fn should_list_library_uses_apart_and_not_rename_them() {
     let folder = create_menu_project("library-uses");
 
