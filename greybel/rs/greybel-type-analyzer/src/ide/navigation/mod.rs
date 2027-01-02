@@ -1,8 +1,8 @@
 mod group;
 mod links;
 mod location;
-mod passed_names;
 mod open_parameters;
+mod passed_names;
 mod reference_search;
 mod type_definition;
 mod unreachable;
