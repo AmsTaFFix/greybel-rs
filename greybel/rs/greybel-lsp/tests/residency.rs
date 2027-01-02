@@ -200,6 +200,133 @@ fn should_find_member_references_across_unopened_modules() {
 }
 
 #[test]
+fn should_correct_imports_in_unopened_files_when_a_file_is_renamed() {
+    let mut client = Client::start(&[
+        (
+            "main.src",
+            "#import Bell from \"lib/bell.src\"\nprint Bell\n",
+        ),
+        ("other.src", "print 1\n"),
+        ("lib/bell.src", "module.exports = 1\n"),
+    ]);
+    let edit = client
+        .request_value(
+            lsp::WillRenameFilesRequest::METHOD.as_str(),
+            json!({ "files": [{
+                "oldUri": create_uri("lib/bell.src"),
+                "newUri": create_uri("sound/gong.src")
+            }] }),
+        )
+        .expect("an edit");
+
+    assert_eq!(
+        edit["changes"],
+        json!({ create_uri("main.src"): [{
+            "range": {
+                "start": { "line": 0, "character": 19 },
+                "end": { "line": 0, "character": 31 }
+            },
+            "newText": "sound/gong.src"
+        }] })
+    );
+}
+
+#[test]
+fn should_correct_import_paths_by_the_extensions_and_the_root_of_the_project() {
+    let mut client = Client::start(&[
+        (
+            "main.src",
+            "#import Bell from \"/lib/bell\"\n#import Tone from \"lib/tone\"\nprint Bell\n",
+        ),
+        ("lib/bell.gs", "module.exports = 1\n"),
+        ("lib/tone.gs", "module.exports = 1\n"),
+    ]);
+    let edit = client
+        .request_value(
+            lsp::WillRenameFilesRequest::METHOD.as_str(),
+            json!({ "files": [{
+                "oldUri": create_uri("lib"),
+                "newUri": create_uri("sound")
+            }] }),
+        )
+        .expect("an edit");
+    let texts: Vec<&str> = edit["changes"][create_uri("main.src")]
+        .as_array()
+        .expect("edits")
+        .iter()
+        .filter_map(|edit| edit["newText"].as_str())
+        .collect();
+
+    assert_eq!(texts, ["/sound/bell", "sound/tone"]);
+}
+
+#[test]
+fn should_correct_import_paths_without_a_closing_quote() {
+    for path in ["\"lib/bell.src", "\""] {
+        let source = format!("#import Bell from {path}\nprint 1\n");
+        let mut client = Client::start(&[
+            ("main.src", source.as_str()),
+            ("lib/bell.src", "module.exports = 1\n"),
+        ]);
+        let edit = client.request_value(
+            lsp::WillRenameFilesRequest::METHOD.as_str(),
+            json!({ "files": [{
+                "oldUri": create_uri("lib/bell.src"),
+                "newUri": create_uri("sound/gong.src")
+            }] }),
+        );
+
+        assert!(edit.is_ok(), "{path}: {edit:?}");
+    }
+}
+
+#[test]
+fn should_correct_the_path_of_an_injected_file_with_any_extension() {
+    let folder = std::env::temp_dir().join(format!("greybel-lsp-inject-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+
+    std::fs::create_dir_all(folder.join("data")).expect("creates the folder");
+    std::fs::write(folder.join("data/help.txt"), "help").expect("writes");
+    std::fs::write(
+        folder.join("main.src"),
+        "text = #inject \"data/help.txt\";\nprint text\n",
+    )
+    .expect("writes");
+
+    let mut client = Client::with_local_folder(&folder);
+    let uri_of = |path: &str| format!("{}/{path}", client.root);
+    let (main, old, new) = (
+        uri_of("main.src"),
+        uri_of("data/help.txt"),
+        uri_of("data/guide.txt"),
+    );
+    let edit = client
+        .request_value(
+            lsp::WillRenameFilesRequest::METHOD.as_str(),
+            json!({ "files": [{ "oldUri": old, "newUri": new }] }),
+        )
+        .expect("an edit");
+    let _ = std::fs::remove_dir_all(&folder);
+
+    assert_eq!(
+        edit["changes"][main][0]["newText"],
+        json!("data/guide.txt"),
+        "{edit}"
+    );
+}
+
+#[test]
+fn should_offer_to_correct_imports_for_every_file() {
+    let capabilities =
+        serde_json::to_value(Client::new(&[]).initialize().capabilities).expect("serializes");
+
+    assert_eq!(
+        capabilities["workspace"]["fileOperations"]["willRename"],
+        json!({ "filters": [{ "pattern": { "glob": "**/*" } }] })
+    );
+}
+
+#[test]
 fn should_rename_in_unopened_files() {
     assert_same_response(
         "other.src",
