@@ -74,7 +74,9 @@ impl<'w> KeyParameterSearch<'_, 'w> {
         let document = function.document;
 
         ast.descendants(function.node).any(|node| {
-            if let Some(access) = MemberAccess::from_node(ast, node)
+            if !matches!(ast.kind(node), NodeKind::Member(_))
+                && !Analyzer::is_user_function_call(self.analysis, document, ast, node)
+                && let Some(access) = MemberAccess::from_node(ast, node)
                 && self.reads(ast, document, access.base, &maps)
                 && self.reads(ast, document, access.key, &names)
             {
@@ -208,7 +210,7 @@ impl Analyzer<'_> {
                         analysis.node_type(document, argument).is_some_and(|ty| {
                             types.object_maps(ty).any(|map| {
                                 model
-                                    .visible_entry_slots(types, map, KeyRef::String(&name))
+                                    .member_slots(types, map, KeyRef::String(&name))
                                     .iter()
                                     .any(|slot| slots.contains(slot))
                             })

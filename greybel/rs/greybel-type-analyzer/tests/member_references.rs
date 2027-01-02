@@ -737,6 +737,8 @@ fn should_only_offer_a_member_use_whose_receiver_has_an_unknown_type() {
         "// @param {map} row\nf = function(row)\n  return row.read(1)\nend function",
         "// @param {Gone} row\nf = function(row)\n  return row.read(1)\nend function",
         "// @returns {map}\nf = function()\n  return nothing(1)\nend function\nprint f.read(1)",
+        "// @returns {map|function}\nf = function()\n  return nothing(1)\nend function\nprint f.read(1)",
+        "items = []\nprint items.pop.read(1)",
         "row = nothing(1)\nprint row.read(1)",
         "f = function(row = null)\n  return row.read(1)\nend function",
         "f = function(row = null)\n  if row != null then return row.read(1)\n  return 0\nend function",
@@ -855,4 +857,24 @@ fn should_only_offer_uses_on_null_that_a_caller_can_replace() {
         assert_eq!(possible.len(), count, "{tail}");
         assert_eq!(renamed, [] as [u32; 0], "{tail}");
     }
+}
+
+#[test]
+fn should_offer_an_instance_field_passed_with_its_map_and_ignore_user_remove() {
+    let instance_field = MemberProject::load(&[(
+        "/main.src",
+        "Log = {}\nLog.init = function()\n  self.|count = 0\nend function\nget = function(owner, key)\n  return owner[key]\nend function\n// @param {Log} row\nuse = function(row)\n  return get(row, \"count\")\nend function\n",
+    )]);
+
+    assert_eq!(
+        instance_field.passed_names(),
+        member_places([("/main.src", 10, 20)])
+    );
+
+    let user_remove = MemberProject::load(&[(
+        "/main.src",
+        "Log = {}\nLog.|read = 1\nremove = function(owner, label)\n  print label\nend function\nhelper = function(owner, name)\n  remove(owner, name)\nend function\nhelper(Log, \"read\")\n",
+    )]);
+
+    assert_eq!(user_remove.passed_names(), member_places([]));
 }

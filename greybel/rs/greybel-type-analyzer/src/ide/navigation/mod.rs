@@ -336,24 +336,23 @@ impl<'w> Analyzer<'w> {
         let types = analysis.types();
 
         types.variants(ty).any(|variant| match types.get(variant) {
+            // A receiver that names a function is the value the function returns.
+            Type::Function(function) => Self::return_type(analysis, *function)
+                .is_some_and(|value| Self::can_value_contain_member(analysis, value, is_method)),
+            _ => Self::can_value_contain_member(analysis, variant, is_method),
+        })
+    }
+
+    fn can_value_contain_member(analysis: &Analysis, ty: TypeId, is_method: bool) -> bool {
+        let types = analysis.types();
+
+        types.variants(ty).any(|variant| match types.get(variant) {
             Type::Unknown | Type::Any | Type::TypeParameter { .. } => true,
             Type::Map { value, .. } => !is_method || Self::can_be_function(analysis, *value),
-            // A receiver that names a function is the value the function returns.
-            Type::Function(function) => match Self::return_type(analysis, *function) {
-                Some(value)
-                    if !types
-                        .variants(value)
-                        .any(|ty| Self::is_function(analysis, ty)) =>
-                {
-                    Self::can_contain_member(analysis, value, is_method)
-                }
-                _ => false,
-            },
             _ => false,
         })
     }
 
-    /// `None` for functions of the game, whose types are known.
     fn return_type(analysis: &Analysis, function: FunctionRef) -> Option<TypeId> {
         let model = analysis.model();
 
@@ -361,11 +360,15 @@ impl<'w> Analyzer<'w> {
             FunctionRef::Any => Some(TypeId::ANY),
             FunctionRef::Body(id) => Some(model.slot_type(model.function(id).return_slot)),
             FunctionRef::Signature(id) => Some(model.declared_function(id).return_type),
-            FunctionRef::Api(_) | FunctionRef::ApiMethod(_) => None,
+            FunctionRef::ApiMethod(id) => Some(model.api_method(id).returns),
+            FunctionRef::Api(api) => analysis
+                .types()
+                .cached_api_signature(api)
+                .map(|signature| signature.returns),
         }
     }
 
-    fn is_user_function_call(
+    pub(super) fn is_user_function_call(
         analysis: &Analysis,
         document: DocumentIndex,
         ast: &Ast,

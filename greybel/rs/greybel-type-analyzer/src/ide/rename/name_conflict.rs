@@ -1,4 +1,6 @@
-use greybel_core::{ColumnSettings, NodeId, NodeKind};
+use std::cell::OnceCell;
+
+use greybel_core::{ColumnSettings, IdentifierKind, NodeKind};
 use rustc_hash::FxHashSet;
 
 use crate::analysis::{Analysis, Query};
@@ -136,6 +138,8 @@ impl Analyzer<'_> {
         });
 
         conflict.or_else(|| {
+            let is_builtin = OnceCell::new();
+
             self.variable_uses(analysis)
                 .find_map(|(site, text, scope)| {
                     let used_slots = analysis.references().slots(site);
@@ -164,9 +168,10 @@ impl Analyzer<'_> {
                         match used_slots.first() {
                             Some(slot) if slots.contains(slot) => None,
                             Some(&slot) => self.definition_conflict(analysis, slot),
-                            None => Query::new(analysis)
-                                .general_function_type(name)
-                                .map(|_| NameConflict::Builtin),
+                            None => (*is_builtin.get_or_init(|| {
+                                Query::new(analysis).general_function_type(name).is_some()
+                            }))
+                            .then_some(NameConflict::Builtin),
                         }
                     })
                 })
@@ -192,15 +197,6 @@ impl Analyzer<'_> {
                 Some((DocumentIndex::try_from(index).ok()?, file.parse(db).ast()?))
             })
             .flat_map(move |(document, ast)| {
-                let member_names: FxHashSet<NodeId> = ast
-                    .nodes()
-                    .iter()
-                    .filter_map(|(_, node)| match &node.kind {
-                        NodeKind::Member(member) => Some(member.identifier),
-                        _ => None,
-                    })
-                    .collect();
-
                 ast.nodes().iter().filter_map(move |(node, data)| {
                     let NodeKind::Identifier(identifier) = &data.kind else {
                         return None;
@@ -208,7 +204,7 @@ impl Analyzer<'_> {
                     let offset = ast.span(node).start;
                     let scope = move || Context::new(ast, analysis, document, offset).scope();
 
-                    (!member_names.contains(&node))
+                    (identifier.kind != IdentifierKind::Property)
                         .then(|| (Site { document, node }, ast.resolve(identifier.name), scope))
                 })
             })

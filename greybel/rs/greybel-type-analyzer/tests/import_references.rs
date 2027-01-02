@@ -404,3 +404,21 @@ fn should_report_a_rename_of_an_export_to_another_export() {
 
     assert!(edit.name_conflict.is_some(), "{edit:?}");
 }
+
+#[test]
+fn should_not_treat_destructuring_or_import_alias_keys_as_builtin_uses() {
+    assert_eq!(
+        rename_conflict("m = {\"str\": 1}\n{str as s} = m\n|x = s", "str"),
+        None
+    );
+
+    let (workspace, positions) = crate::support::type_scope::load_files(&[
+        ("/lib.src", "export str = 1\n"),
+        ("/main.src", "#import {str as s} from \"lib.src\"\n|x = s\n"),
+    ]);
+    let edit = Analyzer::new(&workspace)
+        .rename(&uri("/main.src"), positions[0].1, "str")
+        .expect("renameable");
+
+    assert!(edit.name_conflict.is_none(), "{edit:?}");
+}
