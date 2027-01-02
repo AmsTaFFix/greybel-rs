@@ -23,6 +23,7 @@ pub mod ranges;
 pub mod script_window;
 pub mod shared_calls;
 pub mod shared_modules;
+pub mod trusted_declarations;
 pub mod type_definition;
 pub mod type_expr;
 pub mod type_members;

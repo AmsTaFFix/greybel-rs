@@ -22,7 +22,10 @@ impl Inference<'_> {
             let doc = data.doc.as_deref();
 
             for parameter in &data.parameters {
-                let has_type = matches!(ast.kind(parameter.node), NodeKind::Assignment(_))
+                let has_declared_type = !self.declarations.contracts(id).is_empty()
+                    && self.model.slot_type(parameter.slot) != TypeId::ANY;
+                let has_type = has_declared_type
+                    || matches!(ast.kind(parameter.node), NodeKind::Assignment(_))
                     || parameter.name == SELF
                     || doc.is_some_and(|doc| {
                         doc.params

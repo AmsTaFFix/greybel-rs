@@ -21,6 +21,7 @@ mod position;
 mod reference;
 mod shared;
 mod statement;
+mod trust;
 mod type_scope;
 mod type_statement;
 mod validation;

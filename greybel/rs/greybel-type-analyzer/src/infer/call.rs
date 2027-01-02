@@ -5,7 +5,7 @@ use greybel_symbols::names::SELF;
 
 use super::Inference;
 use super::generic::Evidence;
-use crate::model::SignatureType;
+use crate::model::{FunctionId, SignatureType};
 use crate::types::{FunctionRef, Type, TypeId};
 
 #[derive(Debug, Clone, Copy)]
@@ -41,8 +41,16 @@ impl CallSite<'_> {
 
 impl Inference<'_> {
     pub(crate) fn call_result_type(&mut self, callee: TypeId, site: &CallSite<'_>) -> TypeId {
+        let stand_ins = self.stand_ins(callee);
+
         self.map_variants(callee, |this, variant| match *this.types.get(variant) {
-            Type::Function(function) => this.call_function(function, site),
+            Type::Function(function) => match stand_ins
+                .iter()
+                .find(|&&(id, _)| function == FunctionRef::Body(id))
+            {
+                Some((id, contracts)) => this.call_stand_in(*id, contracts, site),
+                None => this.call_function(function, site),
+            },
             _ => variant,
         })
     }
@@ -65,7 +73,7 @@ impl Inference<'_> {
         self.types.union_all(results)
     }
 
-    fn call_function(&mut self, function: FunctionRef, site: &CallSite<'_>) -> TypeId {
+    pub(super) fn call_function(&mut self, function: FunctionRef, site: &CallSite<'_>) -> TypeId {
         let function = match function {
             FunctionRef::ApiMethod(id) => FunctionRef::Api(self.model.api_method(id).function),
             _ => function,
@@ -79,23 +87,15 @@ impl Inference<'_> {
             None => self.lookup().return_type(function),
         };
 
-        self.apply_call_side_effect(function);
-        self.add_argument_conformances(function, site);
+        if in_context.is_none()
+            && let FunctionRef::Body(id) = function
+        {
+            self.add_uncovered_argument_references(id, site);
+        }
+
+        self.apply_call_effects(function, in_context.and_then(|(_, body)| body), site);
 
         let mutation = self.call_mutation(function, site);
-
-        if let FunctionRef::Body(id) = function
-            && self
-                .model
-                .function(id)
-                .doc
-                .as_ref()
-                .is_none_or(|doc| doc.mutated_parameter.is_none())
-        {
-            let body = in_context.and_then(|(_, context)| context).unwrap_or(id);
-
-            self.apply_binding_changes(id, body, site);
-        }
 
         if mutation.is_none() && !self.has_type_parameters(returns) {
             return returns;
@@ -144,6 +144,28 @@ impl Inference<'_> {
             .collect();
 
         self.substitute(returns, &bindings)
+    }
+
+    /// `context` is the function as inferred for this call, if it is.
+    pub(super) fn apply_call_effects(
+        &mut self,
+        function: FunctionRef,
+        context: Option<FunctionId>,
+        site: &CallSite<'_>,
+    ) {
+        self.apply_call_side_effect(function);
+        self.add_argument_conformances(function, site);
+
+        if let FunctionRef::Body(id) = function
+            && self
+                .model
+                .function(id)
+                .doc
+                .as_ref()
+                .is_none_or(|doc| doc.mutated_parameter.is_none())
+        {
+            self.apply_binding_changes(id, context.unwrap_or(id), site);
+        }
     }
 
     pub(super) fn parameter_types(&mut self, function: FunctionRef, method: bool) -> Arc<[TypeId]> {

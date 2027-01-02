@@ -30,6 +30,7 @@ mod script_window;
 mod shared_calls;
 mod shared_modules;
 mod support;
+mod trusted_declarations;
 mod type_definition;
 mod type_expr;
 mod type_hierarchy;

@@ -5,7 +5,7 @@ use super::custom::TypeDeclaration;
 use super::validation::{ClassTable, LiteralTable};
 use crate::annotation::TypeExpr;
 use crate::layer::{LayeredMap, LayeredSet};
-use crate::model::{Dependency, MapId, SemanticModel, Site, SlotId, TypeNameId};
+use crate::model::{Dependency, FunctionId, MapId, SemanticModel, Site, SlotId, TypeNameId};
 use crate::types::{TypeId, TypeTable};
 
 #[derive(Default)]
@@ -15,7 +15,10 @@ pub(crate) struct DeclarationTable {
     alias_stack: Vec<TypeNameId>,
     readonly_members: MemberTable,
     optional_members: MemberTable,
-    pub property_slots: LayeredSet<SlotId>,
+    /// Written types of the properties of declared types.
+    pub property_types: LayeredMap<SlotId, TypeId>,
+    /// The trusted functions whose place another function takes, by that function.
+    contracts: LayeredMap<FunctionId, Vec<FunctionId>>,
     /// Written types of variables and parameters.
     pub variable_types: LayeredMap<SlotId, TypeId>,
     pub enum_types: FxHashMap<TypeNameId, TypeId>,
@@ -104,6 +107,21 @@ impl DeclarationTable {
             .is_some_and(|maps| maps.contains(&map))
     }
 
+    /// Returns whether the contract is new.
+    pub(crate) fn add_contract(&mut self, stand_in: FunctionId, contract: FunctionId) -> bool {
+        if self.contracts(stand_in).contains(&contract) {
+            return false;
+        }
+
+        self.contracts.get_or_default(stand_in).push(contract);
+
+        true
+    }
+
+    pub(crate) fn contracts(&self, stand_in: FunctionId) -> &[FunctionId] {
+        self.contracts.get(&stand_in).map_or(&[], Vec::as_slice)
+    }
+
     pub(crate) fn is_opaque_call_map(&self, model: &SemanticModel, map: MapId) -> bool {
         model.add_read(|| Dependency::OpaqueCall(map));
 
@@ -125,7 +143,8 @@ impl DeclarationTable {
         self.type_aliases.share();
         self.readonly_members.0.share();
         self.optional_members.0.share();
-        self.property_slots.share();
+        self.property_types.share();
+        self.contracts.share();
         self.variable_types.share();
         self.classes.share();
         self.opaque_call_maps.share();
@@ -135,7 +154,8 @@ impl DeclarationTable {
             type_aliases: self.type_aliases,
             readonly_members: self.readonly_members,
             optional_members: self.optional_members,
-            property_slots: self.property_slots,
+            property_types: self.property_types,
+            contracts: self.contracts,
             variable_types: self.variable_types,
             classes: self.classes,
             opaque_call_maps: self.opaque_call_maps,
@@ -150,7 +170,8 @@ impl DeclarationTable {
             type_aliases: self.type_aliases.clone(),
             readonly_members: self.readonly_members.clone(),
             optional_members: self.optional_members.clone(),
-            property_slots: self.property_slots.clone(),
+            property_types: self.property_types.clone(),
+            contracts: self.contracts.clone(),
             variable_types: self.variable_types.clone(),
             classes: self.classes.clone(),
             opaque_call_maps: self.opaque_call_maps.clone(),

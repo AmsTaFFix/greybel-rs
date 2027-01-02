@@ -195,15 +195,21 @@ impl Inference<'_> {
         self.widen_member_fact(node, container_type);
     }
 
-    /// Widens `slot` by the type of a value that the program writes. A declared property doesn't widen by `any`, nor
-    /// by a type of its own shape that contains `any`, such as `list<any>` for `list<string>`. Of a union, only these
-    /// variants are ignored.
+    /// Widens `slot` by the type of a value that the program writes, unless it is a property that keeps its declared
+    /// type. No declared property widens by `any`, nor by a type of its own shape that contains `any`, such as
+    /// `list<any>` for `list<string>`. Of a union, only these variants are ignored.
     pub(super) fn widen_by_write(&mut self, slot: SlotId, ty: TypeId) {
-        if self.declarations.property_slots.contains(&slot) {
+        let is_declared = self.declarations.property_types.contains_key(&slot);
+
+        if is_declared {
             self.add_conformance(ty, self.model.slot_type(slot));
+
+            if self.keeps_declared_type(slot, ty) {
+                return;
+            }
         }
 
-        if !self.declarations.property_slots.contains(&slot) || !self.has_any(ty) {
+        if !is_declared || !self.has_any(ty) {
             self.widen(slot, ty);
 
             return;
@@ -226,7 +232,7 @@ impl Inference<'_> {
         }
     }
 
-    fn has_any(&self, ty: TypeId) -> bool {
+    pub(super) fn has_any(&self, ty: TypeId) -> bool {
         self.types.contains(ty, &|shape| match shape {
             Type::Any => true,
             Type::Object(map) => match self.model.map(*map).origin {

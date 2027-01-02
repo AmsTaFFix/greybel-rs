@@ -112,6 +112,7 @@ impl Inference<'_> {
                 self.model.insert_entry(map, key)
             };
 
+            self.add_contracts(slot, value);
             self.widen_by_write(slot, value);
         }
     }
