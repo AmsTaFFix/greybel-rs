@@ -74,13 +74,6 @@ impl SemanticModel {
         self.variables[ScopeId::Global.index()].get(&name) == Some(&slot)
     }
 
-    /// Whether any scope has a variable `name`.
-    pub(crate) fn has_variable(&self, name: NameId) -> bool {
-        self.variables
-            .iter()
-            .any(|variables| variables.contains_key(&name))
-    }
-
     pub(crate) fn insert_variable(&mut self, scope: ScopeId, name: &str) -> SlotId {
         let name = self.insert_name(name);
 

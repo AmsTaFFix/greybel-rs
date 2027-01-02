@@ -1,11 +1,11 @@
-use greybel_core::ColumnSettings;
+use greybel_core::{ColumnSettings, NodeId, NodeKind};
 use meta_utils::BaseType;
 use rustc_hash::FxHashSet;
 
 use crate::analysis::Analysis;
 use crate::analyzer::Analyzer;
 use crate::ide::{Context, Location};
-use crate::model::{DocumentIndex, KeyRef, MapId, Site, SlotId};
+use crate::model::{DocumentIndex, KeyRef, MapId, MapOrigin, ScopeId, Site, SlotId};
 
 /// What already has the new name where the renamed symbol is defined or used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,26 +49,32 @@ impl Analyzer<'_> {
         slots: &FxHashSet<SlotId>,
         name: &str,
     ) -> Option<NameConflict> {
-        let (model, types) = (analysis.model(), analysis.types());
-        let members = model.member_entries();
-        let owners: Vec<MapId> = slots
-            .iter()
-            .filter_map(|slot| members.get(slot))
-            .map(|&(map, _)| map)
+        let model = analysis.model();
+        let owners: FxHashSet<MapId> = model
+            .maps()
+            .filter(|&map| {
+                let map = model.map(map);
+
+                !matches!(map.origin, MapOrigin::Scope(_))
+                    && map.entries.values().any(|slot| slots.contains(slot))
+            })
+            .map(|map| Self::class_map(analysis, map))
             .collect();
 
         if owners.is_empty() {
             return None;
         }
 
+        let ancestors: FxHashSet<MapId> = owners
+            .iter()
+            .flat_map(|&owner| Self::class_chain(analysis, owner))
+            .collect();
+
         model.maps().find_map(|map| {
             let slot = model.map(map).own_entry(KeyRef::String(name))?;
-            let chain = model.isa_chain(types, map);
-            let is_related = owners.iter().any(|owner| {
-                *owner == map
-                    || chain.contains(owner)
-                    || model.isa_chain(types, *owner).contains(&map)
-            });
+            let class = Self::class_map(analysis, map);
+            let is_related = ancestors.contains(&class)
+                || Self::class_chain(analysis, class).any(|ancestor| owners.contains(&ancestor));
 
             if slots.contains(&slot) || !is_related {
                 return None;
@@ -78,96 +84,165 @@ impl Analyzer<'_> {
         })
     }
 
-    /// A variable that a use of the renamed one can see.
+    fn class_chain(analysis: &Analysis, map: MapId) -> impl Iterator<Item = MapId> + use<'_> {
+        analysis
+            .model()
+            .isa_chain(analysis.types(), map)
+            .into_iter()
+            .map(|map| Self::class_map(analysis, map))
+    }
+
+    /// The map that declares a class or a type: the members that its methods set on `self` and those of a generic type
+    /// with its arguments stand in maps of their own.
+    fn class_map(analysis: &Analysis, mut map: MapId) -> MapId {
+        let model = analysis.model();
+
+        loop {
+            map = match model.map(map).origin {
+                MapOrigin::Instance(class) => class,
+                MapOrigin::GenericInstance(id) => model.generic_instance(id).generic,
+                _ => return map,
+            };
+        }
+    }
+
+    /// A variable or a built-in function that takes uses of the renamed variable, or whose uses it would take.
     fn find_variable_conflict(
         self,
         analysis: &Analysis,
         slots: &FxHashSet<SlotId>,
         name: &str,
     ) -> Option<NameConflict> {
-        let db = self.workspace().db();
         let model = analysis.model();
 
         // Every name that occurs in the program has an ID.
-        let name_id = model.name_id(name)?;
-        let members = model.member_entries();
-        let variables: Vec<SlotId> = slots
-            .iter()
-            .copied()
-            .filter(|slot| !members.contains_key(slot))
+        model.name_id(name)?;
+
+        let owners: Vec<(ScopeId, SlotId)> = std::iter::once(ScopeId::Global)
+            .chain(model.functions().map(ScopeId::Function))
+            .flat_map(|scope| {
+                model
+                    .variables(scope)
+                    .filter(|(_, slot)| slots.contains(slot))
+                    .map(move |(_, slot)| (scope, slot))
+            })
             .collect();
 
-        if variables.is_empty() {
+        if owners.is_empty() {
             return None;
         }
 
-        let conflict = model
-            .has_variable(name_id)
-            .then(|| analysis.references().find_reference_sites(&variables))
-            .into_iter()
-            .flatten()
-            .find_map(|site| {
-                let file = analysis.documents().get(site.document as usize)?;
-                let ast = file.parse(db).ast()?;
-                let scope =
-                    Context::new(ast, analysis, site.document, ast.span(site.node).start).scope();
-                let slot = model
-                    .resolve_variable(scope, name)
-                    .filter(|slot| !slots.contains(slot))?;
+        let conflict = owners.iter().find_map(|&(owner, _)| {
+            let slot = model
+                .variable(owner, name)
+                .filter(|slot| !slots.contains(slot))?;
 
-                self.definition_conflict(analysis, slot)
-            });
+            self.definition_conflict(analysis, slot)
+        });
 
         conflict.or_else(|| {
-            self.calls_builtin(analysis, name)
-                .then_some(NameConflict::Builtin)
+            self.variable_uses(analysis)
+                .find_map(|(site, text, scope)| {
+                    let used_slots = analysis.references().slots(site);
+                    let is_new_name = text == name;
+
+                    if !is_new_name && !used_slots.iter().any(|slot| slots.contains(slot)) {
+                        return None;
+                    }
+
+                    let scopes: Vec<ScopeId> = model.visible_scopes(scope()).collect();
+
+                    owners.iter().find_map(|&(owner, renamed)| {
+                        let distance = scopes.iter().position(|&scope| scope == owner)?;
+                        let shadowing = scopes[..distance]
+                            .iter()
+                            .find_map(|&scope| model.variable(scope, name));
+
+                        if used_slots.contains(&renamed) {
+                            return self.definition_conflict(analysis, shadowing?);
+                        }
+
+                        if !is_new_name || shadowing.is_some() {
+                            return None;
+                        }
+
+                        match used_slots.first() {
+                            Some(slot) if slots.contains(slot) => None,
+                            Some(&slot) => self.definition_conflict(analysis, slot),
+                            None => analysis
+                                .api()
+                                .member(BaseType::General.as_str(), name)
+                                .map(|_| NameConflict::Builtin),
+                        }
+                    })
+                })
         })
     }
 
-    fn calls_builtin(self, analysis: &Analysis, name: &str) -> bool {
+    /// Every variable and built-in function that the code names, with its scope. `map.name` names neither, which
+    /// includes `globals.name`.
+    fn variable_uses<'a>(
+        self,
+        analysis: &'a Analysis,
+    ) -> impl Iterator<Item = (Site, &'a str, impl Fn() -> ScopeId + 'a)> + 'a
+    where
+        Self: 'a,
+    {
         let db = self.workspace().db();
 
         analysis
-            .api()
-            .member(BaseType::General.as_str(), name)
-            .is_some()
-            && analysis
-                .documents()
-                .iter()
-                .enumerate()
-                .any(|(index, file)| {
-                    let (Ok(document), Some(ast)) =
-                        (DocumentIndex::try_from(index), file.parse(db).ast())
-                    else {
-                        return false;
-                    };
-
-                    ast.nodes().iter().any(|(node, _)| {
-                        ast.name(node) == Some(name)
-                            && analysis
-                                .references()
-                                .slots(Site { document, node })
-                                .is_empty()
+            .documents()
+            .iter()
+            .enumerate()
+            .filter_map(move |(index, file)| {
+                Some((DocumentIndex::try_from(index).ok()?, file.parse(db).ast()?))
+            })
+            .flat_map(move |(document, ast)| {
+                let member_names: FxHashSet<NodeId> = ast
+                    .nodes()
+                    .iter()
+                    .filter_map(|(_, node)| match &node.kind {
+                        NodeKind::Member(member) => Some(member.identifier),
+                        _ => None,
                     })
+                    .collect();
+
+                ast.nodes().iter().filter_map(move |(node, data)| {
+                    let NodeKind::Identifier(identifier) = &data.kind else {
+                        return None;
+                    };
+                    let offset = ast.span(node).start;
+                    let scope = move || Context::new(ast, analysis, document, offset).scope();
+
+                    (!member_names.contains(&node))
+                        .then(|| (Site { document, node }, ast.resolve(identifier.name), scope))
                 })
+            })
     }
 
     fn definition_conflict(self, analysis: &Analysis, slot: SlotId) -> Option<NameConflict> {
+        let db = self.workspace().db();
+        let ast_of = |document: DocumentIndex| {
+            let file = analysis.documents().get(document as usize)?;
+
+            Some((file, file.parse(db).ast()?))
+        };
         let site = analysis
             .references()
             .definition_sites(slot)
             .iter()
             .copied()
-            .find(|&site| !self.is_synthetic(analysis, site))?;
-        let file = analysis.documents().get(site.document as usize)?;
-        let db = self.workspace().db();
-        let ast = file.parse(db).ast()?;
+            .find(|&site| !self.is_synthetic(analysis, site));
+        let (document, span) = match site {
+            Some(site) => (site.document, ast_of(site.document)?.1.span(site.node)),
+            // A member that only a type declares.
+            None => *analysis.model().member_declarations(slot).first()?,
+        };
+        let (file, ast) = ast_of(document)?;
 
         Some(NameConflict::Definition(Location {
             uri: file.uri(db).clone(),
-            range: ast
-                .lines()
-                .range(ast.span(site.node), ColumnSettings::default()),
+            range: ast.lines().range(span, ColumnSettings::default()),
         }))
     }
 }
