@@ -389,7 +389,7 @@ impl<'w> ReferenceSearch<'w> {
         }
 
         self.set
-            .possible_references
+            .passed_names
             .extend(analyzer.passed_name_sites(analysis, slots, &names));
         self.member_names.extend(names);
         self.is_member_method &= is_method;

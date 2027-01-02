@@ -84,6 +84,10 @@ impl MemberProject {
         self.places(|analyzer, path, position| analyzer.possible_references(&uri(path), position))
     }
 
+    pub fn passed_names(&self) -> Vec<(String, u32, u32)> {
+        self.places(|analyzer, path, position| analyzer.passed_names(&uri(path), position))
+    }
+
     pub fn rename(&self, name: &str) -> (PlaceTable, PlaceTable) {
         let (path, position) = &self.target;
         let edit = Analyzer::new(&self.workspace)

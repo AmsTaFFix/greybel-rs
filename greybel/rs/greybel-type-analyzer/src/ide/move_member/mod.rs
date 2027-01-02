@@ -499,6 +499,13 @@ impl<'w> MemberMove<'w> {
             ));
         }
 
+        if let Some((_, location)) = set.passed_names.first() {
+            return Err(MoveRefusal::at(
+                location.clone(),
+                "the called function uses this name as a key of the module",
+            ));
+        }
+
         match set.computed_keys.first() {
             Some(location) => Err(MoveRefusal::at(
                 location.clone(),

@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use edit::EditWriter;
 use fix_list::FixList;
 use greybel_library::Library;
-use greybel_type_analyzer::Location;
+use greybel_type_analyzer::{Location, WorkspaceEdit};
 use index::{SymbolIndex, SymbolScope};
 pub(in crate::server) use project::CodeProject;
 use rmcp::handler::server::wrapper::Parameters;
@@ -227,6 +227,8 @@ impl Server {
             project.partition_locations(analyzer.references(&uri, position));
         let (possible, outside_possible) =
             project.partition_locations(analyzer.possible_references(&uri, position));
+        let (passed_names, outside_passed_names) =
+            project.partition_locations(analyzer.passed_names(&uri, position));
         let mut text = if references.is_empty() {
             "No references found in the project.\n".to_owned()
         } else {
@@ -267,6 +269,14 @@ impl Server {
             (
                 &outside_possible,
                 "possible uses outside the project, whose receiver type is unknown",
+            ),
+            (
+                &passed_names,
+                "names passed with their map to a function that uses them as a key",
+            ),
+            (
+                &outside_passed_names,
+                "names outside the project, passed with their map to a function that uses them as a key",
             ),
         ] {
             if !locations.is_empty() {
@@ -409,8 +419,15 @@ impl Server {
             .iter()
             .map(|place| CodeProject::parse_place(place).map(|target| (place, target)))
             .collect::<Result<Vec<_>, _>>()?;
-        let possible = CodeProject::list_edit_locations(&edit.possible_changes);
-        let outside_possible = CodeProject::list_edit_locations(&outside.possible_changes);
+        let list_possible = |edit: &WorkspaceEdit| {
+            let mut locations = CodeProject::list_edit_locations(&edit.possible_changes);
+
+            locations.extend(CodeProject::list_edit_locations(&edit.passed_name_changes));
+
+            locations
+        };
+        let possible = list_possible(&edit);
+        let outside_possible = list_possible(&outside);
 
         for (place, (file, start)) in &selection {
             let is_at =
@@ -446,12 +463,14 @@ impl Server {
         );
 
         let possible_remainder = CodeProject::list_edit_locations(&edit.possible_changes);
+        let passed_name_remainder = CodeProject::list_edit_locations(&edit.passed_name_changes);
+        let remainder_count = possible_remainder.len() + passed_name_remainder.len();
 
-        if possible_remainder.len() < possible.len() {
+        if remainder_count < possible.len() {
             let _ = write!(
                 text,
                 ", including {} possible uses",
-                possible.len() - possible_remainder.len()
+                possible.len() - remainder_count
             );
         }
 
@@ -473,14 +492,27 @@ impl Server {
             SymbolText::write_links(&edit.group, &mut text);
         }
 
-        if !possible_remainder.is_empty() {
+        for (remainder, heading) in [
+            (
+                &possible_remainder,
+                "possible uses, whose receiver type is unknown",
+            ),
+            (
+                &passed_name_remainder,
+                "names passed with their map to a function that uses them as a key",
+            ),
+        ] {
+            if remainder.is_empty() {
+                continue;
+            }
+
             let _ = writeln!(
                 text,
-                "Not renamed: {} possible uses, whose receiver type is unknown. Check each; rename the ones that are uses by hand, or rename again with their places in include_possible_uses:",
-                possible_remainder.len()
+                "Not renamed: {} {heading}. Check each; rename the ones that are uses by hand, or rename again with their places in include_possible_uses:",
+                remainder.len()
             );
 
-            project.write_places(&possible_remainder, REFERENCE_LIMIT, &mut text);
+            project.write_places(remainder, REFERENCE_LIMIT, &mut text);
         }
 
         if !outside_possible.is_empty() {

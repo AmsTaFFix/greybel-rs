@@ -3,11 +3,12 @@ mod implementation;
 mod links;
 mod location;
 mod open_parameters;
+mod passed_names;
 mod reference_search;
 mod type_definition;
 mod unreachable;
 
-use greybel_core::{Ast, ColumnSettings, LiteralValue, NodeId, NodeKind, Position, Range, Span};
+use greybel_core::{Ast, ColumnSettings, NodeId, NodeKind, Position, Range, Span};
 use greybel_documents::{SourceFile, Uri};
 pub use group::{BuiltinUse, GroupMember, MemberLink};
 pub(crate) use links::ImportFlow;
@@ -23,7 +24,7 @@ use crate::annotation::{type_name_at, type_name_uses};
 use crate::ide::Context;
 use crate::member_access::MemberAccess;
 use crate::model::{
-    DocumentIndex, KeyRef, MapId, MapOrigin, SemanticModel, Site, SlotId, TypeName, TypeNameId,
+    DocumentIndex, MapId, MapOrigin, SemanticModel, Site, SlotId, TypeName, TypeNameId,
     TypeNameKind,
 };
 use crate::types::{FunctionRef, Type, TypeId};
@@ -43,6 +44,7 @@ pub(crate) struct ReferenceSet {
     pub(crate) builtin_uses: Vec<BuiltinUse>,
     pub(crate) sites: FxHashSet<(SourceFile, NodeId)>,
     pub(crate) possible_references: Vec<((SourceFile, NodeId), Location)>,
+    pub(crate) passed_names: Vec<((SourceFile, NodeId), Location)>,
 }
 
 impl ReferenceSet {
@@ -51,6 +53,7 @@ impl ReferenceSet {
 
         self.possible_references
             .retain(|(site, _)| !sites.contains(site));
+        self.passed_names.retain(|(site, _)| !sites.contains(site));
         self.group
             .retain(|member| !own_definitions.contains(&member.location));
         self.group.sort_by(|a, b| {
@@ -393,6 +396,34 @@ impl<'w> Analyzer<'w> {
         )
     }
 
+    /// Member names passed in a call with their map to a function that uses them as a key of it, omitted by
+    /// `references`.
+    #[must_use]
+    pub fn passed_names(&self, uri: &Uri, position: Position) -> Vec<Location> {
+        let set = self.reference_set(uri, position, ImportFlow::Value, LinkScope::Group);
+
+        Self::sort_locations(
+            set.passed_names
+                .into_iter()
+                .map(|(_, location)| location)
+                .collect(),
+        )
+    }
+
+    /// `possible_references` and `passed_names` from one search.
+    #[must_use]
+    pub fn possible_uses(&self, uri: &Uri, position: Position) -> Vec<Location> {
+        let set = self.reference_set(uri, position, ImportFlow::Value, LinkScope::Group);
+
+        Self::sort_locations(
+            set.possible_references
+                .into_iter()
+                .chain(set.passed_names)
+                .map(|(_, location)| location)
+                .collect(),
+        )
+    }
+
     pub(crate) fn reference_set(
         self,
         uri: &Uri,
@@ -483,70 +514,6 @@ impl<'w> Analyzer<'w> {
                             range: ast.lines().range(span, ColumnSettings::default()),
                         },
                     ));
-                }
-            }
-        }
-
-        sites
-    }
-
-    /// Member names passed in one call with their map, as in `replace(Log, "read", @fake)`: the function may use them as
-    /// keys of the map.
-    fn passed_name_sites(
-        self,
-        analysis: &Analysis,
-        slots: &[SlotId],
-        names: &FxHashSet<&str>,
-    ) -> Vec<((SourceFile, NodeId), Location)> {
-        if names.is_empty() {
-            return Vec::new();
-        }
-
-        let db = self.workspace().db();
-        let (model, types) = (analysis.model(), analysis.types());
-        let mut sites = Vec::new();
-
-        for (index, &file) in analysis.documents().iter().enumerate() {
-            let (Ok(document), Some(ast)) = (DocumentIndex::try_from(index), file.parse(db).ast())
-            else {
-                continue;
-            };
-
-            for (_, node) in ast.nodes().iter() {
-                let NodeKind::Call(call) = &node.kind else {
-                    continue;
-                };
-                let arguments = ast.list(call.arguments);
-
-                for &argument in arguments {
-                    let NodeKind::Literal(literal) = ast.kind(argument) else {
-                        continue;
-                    };
-                    let LiteralValue::String(text) = literal.value else {
-                        continue;
-                    };
-                    let name = ast.read(text);
-                    let has_map = names.contains(&*name)
-                        && arguments
-                            .iter()
-                            .filter_map(|&other| analysis.node_type(document, other))
-                            .flat_map(|ty| types.object_maps(ty))
-                            .any(|map| {
-                                model
-                                    .visible_entry_slots(types, map, KeyRef::String(&name))
-                                    .iter()
-                                    .any(|slot| slots.contains(slot))
-                            });
-
-                    if has_map {
-                        sites.push((
-                            (file, argument),
-                            Location {
-                                uri: file.uri(db).clone(),
-                                range: ast.lines().range(text.span(), ColumnSettings::default()),
-                            },
-                        ));
-                    }
                 }
             }
         }

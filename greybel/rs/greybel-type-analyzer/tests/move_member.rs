@@ -238,6 +238,25 @@ fn should_refuse_uses_on_values_of_unknown_type() {
 }
 
 #[test]
+fn should_refuse_a_member_whose_name_a_call_uses_as_a_key_of_its_module() {
+    let move_with = |body: &str| {
+        move_ring(
+            "Bell.|ring = 1\n",
+            GONG_SOURCE,
+            &format!(
+                "#import Bell from \"lib/bell.src\"\nread = function(owner, name)\n    {body}\nend function\nread(Bell, \"ring\")\n"
+            ),
+        )
+    };
+
+    assert_eq!(
+        move_with("return owner[name]").refusal(),
+        "Can't move: /main.src:5: the called function uses this name as a key of the module."
+    );
+    assert!(move_with("print name").moved().contains_key(GONG));
+}
+
+#[test]
 fn should_refuse_a_member_that_uses_self_super_or_a_variable_of_its_file() {
     for (body, reason) in [
         ("return self.low", "the member uses `self`"),
