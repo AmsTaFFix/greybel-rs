@@ -1,12 +1,18 @@
+use std::borrow::Cow;
+use std::cmp::Reverse;
+
 use greybel_core::{Ast, NodeId, NodeKind};
-use greybel_documents::{SourceFile, Uri};
-use rustc_hash::{FxHashMap, FxHashSet};
+use greybel_documents::{ImportKind, SourceFile, Uri};
+use indexmap::IndexSet;
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use super::group::SlotLink;
+use super::type_sources::SourceSearch;
 use super::{ImportFlow, LinkScope, Location, ReferenceSet};
 use crate::analysis::Analysis;
-use crate::analyzer::Analyzer;
+use crate::analyzer::{Analyzer, ContextSearch, TypeSources, TypedPlace};
 use crate::ide::Context;
+use crate::member_access::MemberAccess;
 use crate::model::{DocumentIndex, Site, SlotId};
 use crate::types::{FunctionRef, Type, TypeId};
 
@@ -33,6 +39,9 @@ pub(crate) struct ReferenceSearch<'w> {
     type_declarations: FxHashSet<(SourceFile, u32)>,
     member_names: FxHashSet<&'w str>,
     is_member_method: bool,
+    /// The name that a rename gives.
+    new_name: Option<String>,
+    searched_roots: IndexSet<SourceFile, FxBuildHasher>,
 }
 
 impl<'w> ReferenceSearch<'w> {
@@ -48,6 +57,16 @@ impl<'w> ReferenceSearch<'w> {
             type_declarations: FxHashSet::default(),
             member_names: FxHashSet::default(),
             is_member_method: true,
+            new_name: None,
+            searched_roots: IndexSet::default(),
+        }
+    }
+
+    /// Also searches the programs that contain `name`, as it may be taken there.
+    pub(crate) fn with_new_name(self, name: &str) -> Self {
+        Self {
+            new_name: Some(name.to_owned()),
+            ..self
         }
     }
 
@@ -66,24 +85,40 @@ impl<'w> ReferenceSearch<'w> {
             while let Some(&(file, start)) = self.starts.get(next) {
                 next += 1;
 
-                for (analysis, document) in self.analyzer.analyses_of(file) {
+                for (analysis, document) in self.analyzer.analyses_with_names(
+                    file,
+                    self.start_name(file, start).as_deref(),
+                    self.new_name.as_deref(),
+                ) {
+                    self.searched_roots.extend(analysis.documents().first());
                     self.visit(analysis, document, start);
                 }
 
-                for &root in &extra_roots {
-                    self.visit_root(root, file, start);
+                // These programs were searched for other places, which may be linked to this one only there.
+                for index in 0..self.searched_roots.len() {
+                    self.visit_root(self.searched_roots[index], file, start);
+                }
+
+                if next == 1 && self.analyses.is_empty() {
+                    self.visit_context(file, offset);
                 }
             }
 
-            let roots: Vec<SourceFile> = self
+            let mut roots: Vec<SourceFile> = self
                 .find_uncertain_roots()
                 .into_iter()
                 .filter(|root| !extra_roots.contains(root))
                 .collect();
 
             if roots.is_empty() {
+                roots = self.find_source_roots();
+            }
+
+            if roots.is_empty() {
                 break;
             }
+
+            self.searched_roots.extend(&roots);
 
             for &root in &roots {
                 for (file, start) in self.starts.clone() {
@@ -99,6 +134,144 @@ impl<'w> ReferenceSearch<'w> {
         self.set.finish(&self.own_definitions);
 
         (self.set, self.analyses)
+    }
+
+    fn start_name(&self, file: SourceFile, start: Start<'w>) -> Option<Cow<'w, str>> {
+        let ast = file.parse(self.analyzer.workspace().db()).ast()?;
+        let offset = match start {
+            Start::Offset(offset) => offset,
+            Start::Definition {
+                name: Some(name), ..
+            } => return Some(Cow::Borrowed(name)),
+            Start::Definition { node, .. } if ast.span(node).is_empty() => return None,
+            Start::Definition { node, .. } => MemberAccess::name_span(ast, node).start,
+        };
+
+        Analyzer::name_at(ast, offset)
+    }
+
+    fn visit_context(&mut self, file: SourceFile, offset: u32) {
+        let analyzer = self.analyzer;
+        let _ =
+            analyzer.find_in_context(file, offset, TypedPlace::Receiver, |analysis, document| {
+                self.visit(analysis, document, Start::Offset(offset));
+
+                (!self.analyses.is_empty()).then_some(())
+            });
+    }
+
+    /// Programs that may give the receivers of the unresolved uses the searched type, analyzed at the same time. They
+    /// need not contain the name.
+    fn find_source_roots(&self) -> Vec<SourceFile> {
+        if self.scope == LinkScope::Own || self.member_names.is_empty() {
+            return Vec::new();
+        }
+
+        // The largest program of a file has the most of its callers.
+        let mut analyses: FxHashMap<SourceFile, (usize, DocumentIndex)> = FxHashMap::default();
+        let mut indices: Vec<usize> = (0..self.analyses.len()).collect();
+
+        indices.sort_by_key(|&index| Reverse(self.analyses[index].0.documents().len()));
+
+        for index in indices {
+            for (document, &file) in (0..).zip(self.analyses[index].0.documents()) {
+                analyses.entry(file).or_insert((index, document));
+            }
+        }
+
+        let start_files: Vec<SourceFile> = self
+            .starts
+            .iter()
+            .map(|&(file, _)| file)
+            .collect::<IndexSet<_, FxBuildHasher>>()
+            .into_iter()
+            .collect();
+        let mut context = ContextSearch::new(self.analyzer, analyses.keys().copied().collect());
+        let other_roots = context.find_other_roots(&start_files, &self.searched_roots);
+        let other_files: FxHashSet<SourceFile> = other_roots
+            .iter()
+            .flat_map(|&root| {
+                context
+                    .files_below(root)
+                    .iter()
+                    .copied()
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+
+        analyses.retain(|file, _| other_files.contains(file));
+
+        let mut sources = TypeSources::default();
+        // Calls that give a declared type in the search to another type with such a member.
+        let mut reverse_sources = TypeSources::default();
+        let mut searches: FxHashMap<usize, SourceSearch<'_>> = FxHashMap::default();
+        let mut declared_types = FxHashMap::default();
+
+        for (file, (index, document)) in analyses {
+            let (analysis, slots) = &self.analyses[index];
+            let Some(ast) = self.ast(analysis, document) else {
+                continue;
+            };
+            let receivers: Vec<NodeId> = ast
+                .nodes()
+                .iter()
+                .filter_map(|(node, _)| {
+                    let access = MemberAccess::from_node(ast, node)?;
+                    let name = access.name_text(ast)?;
+
+                    (self.member_names.contains(&*name)
+                        && !self.set.sites.contains(&(file, access.key)))
+                    .then_some(access.base)
+                })
+                .collect();
+            let declared_types = declared_types.entry(index).or_insert_with(|| {
+                SourceSearch::find_declared_types(analysis, &self.member_names, slots)
+            });
+            let functions = SourceSearch::find_functions(analysis, document, declared_types);
+
+            if receivers.is_empty() && functions.is_empty() {
+                continue;
+            }
+
+            let search = searches
+                .entry(index)
+                .or_insert_with(|| SourceSearch::new(self.analyzer, analysis));
+
+            for receiver in receivers {
+                search.add_sources(document, receiver, &mut sources);
+            }
+
+            for (function, is_known) in functions {
+                let sources = if is_known {
+                    &mut reverse_sources
+                } else {
+                    &mut sources
+                };
+
+                search.add_function_names(function, sources);
+            }
+        }
+
+        for (&index, search) in &searches {
+            let (analysis, slots) = &self.analyses[index];
+
+            search.add_owners(slots, &mut sources);
+
+            if !reverse_sources.called.is_empty() {
+                search.add_owners(
+                    &SourceSearch::find_other_members(analysis, &self.member_names, slots),
+                    &mut reverse_sources,
+                );
+            }
+        }
+
+        let db = self.analyzer.workspace().db();
+        let roots = context.find_source_roots(other_roots, &[sources, reverse_sources]);
+        let uris: Vec<Uri> = roots.iter().map(|root| root.uri(db).clone()).collect();
+
+        self.analyzer.analyze_programs(&uris);
+
+        roots
     }
 
     fn visit_root(&mut self, root: SourceFile, file: SourceFile, start: Start<'w>) {
@@ -286,7 +459,9 @@ impl<'w> ReferenceSearch<'w> {
     /// Programs that read a file only for its types have no slots of its variables, but they name its types.
     fn add_uses_of_types(&mut self) {
         for &(file, start) in &self.type_declarations {
-            for (analysis, document) in self.analyzer.analyses_of(file) {
+            let name = self.start_name(file, Start::Offset(start));
+
+            for (analysis, document) in self.analyzer.analyses_of(file, name.as_deref()) {
                 let declaration = analysis
                     .model()
                     .type_scope()
@@ -340,7 +515,10 @@ impl<'w> ReferenceSearch<'w> {
             self.starts.iter().map(|&(file, _)| file).collect();
         let dependents: FxHashSet<Uri> = start_files
             .iter()
-            .flat_map(|file| self.analyzer.dependent_uris(file.uri(db)))
+            .flat_map(|file| {
+                self.analyzer
+                    .dependent_uris(file.uri(db), ImportKind::is_dependency)
+            })
             .collect();
         let mut roots: Vec<SourceFile> = files
             .into_iter()

@@ -42,9 +42,10 @@ impl<'w> Analyzer<'w> {
                 .filter_map(|uri| self.workspace().file(uri))
                 .collect();
             let has_member_name = files.iter().any(|file| {
-                file.text(db)
-                    .as_ref()
-                    .is_some_and(|text| member_names.iter().any(|name| text.contains(name)))
+                !known_files.contains(file)
+                    && member_names
+                        .iter()
+                        .any(|name| self.can_use_name(*file, name))
             });
 
             known_files.extend(files);

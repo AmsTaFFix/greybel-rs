@@ -1,17 +1,22 @@
+mod context_programs;
 mod diagnostic_cache;
 mod entries;
+mod file_names;
 mod graph;
+mod search_programs;
 
+use std::num::NonZero;
+
+pub(crate) use context_programs::{ContextSearch, TypedPlace};
 pub use diagnostic_cache::DiagnosticCache;
+pub(crate) use file_names::{TypeSources, accessed_name, extended_receiver, string_value};
 use greybel_core::{Ast, ColumnSettings, Dialect, ParserOptions, Position, Range, Span};
-use greybel_documents::{DocumentOptions, ImportKind, SourceFile, Uri, Workspace};
-use rustc_hash::FxHashSet;
+use greybel_documents::{DocumentOptions, SourceFile, Uri, Workspace};
 
 use crate::analysis::Analysis;
 use crate::database::{AnalysisSource, CommentSource, Database};
 use crate::diagnostic::Diagnostic;
 use crate::ide::{Context, Location};
-use crate::model::DocumentIndex;
 use crate::sidx::WorkspaceIndex;
 
 #[derive(Clone, Copy)]
@@ -21,6 +26,11 @@ pub struct Analyzer<'w> {
 }
 
 impl<'w> Analyzer<'w> {
+    /// Each program under analysis takes some tens of megabytes on top of its result.
+    const MAX_PARALLELISM: usize = 16;
+    /// That of a main thread on Linux and macOS: deep code recurses deeply.
+    const STACK_SIZE: usize = 8 * 1024 * 1024;
+
     #[must_use]
     pub fn new(workspace: &'w Workspace<Database>) -> Self {
         Self {
@@ -55,6 +65,46 @@ impl<'w> Analyzer<'w> {
     #[must_use]
     pub fn analysis(&self, uri: &Uri) -> Option<&'w Analysis> {
         self.file_analysis(self.workspace.file(uri)?)
+    }
+
+    /// The number of programs that `analyze_programs` works on at the same time.
+    #[must_use]
+    pub fn program_parallelism() -> usize {
+        std::thread::available_parallelism()
+            .map_or(1, NonZero::get)
+            .min(Self::MAX_PARALLELISM)
+    }
+
+    /// Analyzes the programs of `uris` at the same time, a thread each, so that later calls find them cached.
+    pub fn analyze_programs(&self, uris: &[Uri]) {
+        let files: Vec<SourceFile> = uris
+            .iter()
+            .filter_map(|uri| self.workspace.file(uri))
+            .filter(|file| file.text(self.workspace.db()).is_some())
+            .collect();
+        let Some((&last, others)) = files.split_last() else {
+            return;
+        };
+
+        std::thread::scope(|scope| {
+            for &file in others {
+                let db = self.workspace.db().clone();
+
+                let is_started = std::thread::Builder::new()
+                    .stack_size(Self::STACK_SIZE)
+                    .spawn_scoped(scope, move || {
+                        let _ = file.analysis(&db);
+                    })
+                    .is_ok();
+
+                // `wasm32` has no threads.
+                if !is_started {
+                    let _ = file.analysis(self.workspace.db());
+                }
+            }
+
+            let _ = last.analysis(self.workspace.db());
+        });
     }
 
     #[must_use]
@@ -195,70 +245,6 @@ impl<'w> Analyzer<'w> {
                 (entry, Context::new(ast, analysis, document, offset))
             })
             .collect()
-    }
-
-    /// The analysis of `file` alone, then those of the programs it is part of. A dependent whose code runs in one of
-    /// them is skipped: its own analysis would only repeat a part of that program.
-    pub(crate) fn analyses_of(self, file: SourceFile) -> Vec<(&'w Analysis, DocumentIndex)> {
-        let mut program_files: FxHashSet<SourceFile> = FxHashSet::default();
-        let mut analyses = Vec::new();
-        let dependents = self.dependent_files(file);
-
-        for candidate_root in std::iter::once(file).chain(dependents) {
-            if program_files.contains(&candidate_root) {
-                continue;
-            }
-
-            let Some(analysis) = self.file_analysis(candidate_root) else {
-                continue;
-            };
-            let Some(document) = analysis.document(file) else {
-                continue;
-            };
-
-            self.collect_program_files(candidate_root, analysis, &mut program_files);
-            analyses.push((analysis, document));
-        }
-
-        analyses
-    }
-
-    /// Direct and indirect importers of `file`, those no file runs first: their programs cover most of the others.
-    fn dependent_files(self, file: SourceFile) -> Vec<SourceFile> {
-        let importers = self.importers(ImportKind::runs_code);
-        let (roots, others): (Vec<Uri>, Vec<Uri>) = self
-            .dependent_uris(file.uri(self.workspace.db()))
-            .into_iter()
-            .partition(|dependent| !importers.contains_key(dependent));
-
-        roots
-            .iter()
-            .chain(&others)
-            .filter_map(|dependent| self.workspace.file(dependent))
-            .collect()
-    }
-
-    /// Adds the files whose code runs in the program of `root`. `analysis` also has files read only for their types.
-    fn collect_program_files(
-        self,
-        root: SourceFile,
-        analysis: &Analysis,
-        program_files: &mut FxHashSet<SourceFile>,
-    ) {
-        let db = self.workspace.db();
-        let documents: FxHashSet<SourceFile> = analysis.documents().iter().copied().collect();
-        let mut files: FxHashSet<SourceFile> = FxHashSet::from_iter([root]);
-        let mut stack = vec![root];
-
-        while let Some(file) = stack.pop() {
-            for &(kind, target) in file.resolved_imports(db) {
-                if kind.runs_code() && documents.contains(&target) && files.insert(target) {
-                    stack.push(target);
-                }
-            }
-        }
-
-        program_files.extend(files);
     }
 
     pub(crate) fn text_in(ast: &Ast, range: Range) -> Option<&str> {

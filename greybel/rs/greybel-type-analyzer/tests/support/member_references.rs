@@ -3,6 +3,7 @@ use greybel_type_analyzer::{Analyzer, Database, Dialect, Location, Workspace};
 
 use super::import_references::places;
 use super::type_scope::load_files;
+use super::workspace::load;
 use super::{uri, with_document};
 
 pub const SAVE_SLOTS: &str = "export SaveSlots = {}
@@ -59,6 +60,30 @@ impl MemberProject {
             workspace,
             target: positions.into_iter().next().expect("a marked target"),
         }
+    }
+
+    /// Like `load`, with each of `entries` as a program of its own. The target is given instead of marked.
+    pub fn load_entries(
+        files: &[(&str, &str)],
+        entries: &[&str],
+        target: (&str, Position),
+    ) -> Self {
+        let provider = files.iter().copied().collect();
+
+        Self {
+            workspace: load(Dialect::Greybel, &provider, entries),
+            target: (target.0.to_owned(), target.1),
+        }
+    }
+
+    pub fn has_name_conflict(&self, name: &str) -> bool {
+        let (path, position) = &self.target;
+
+        Analyzer::new(&self.workspace)
+            .rename(&uri(path), *position, name)
+            .expect("renameable")
+            .name_conflict
+            .is_some()
     }
 
     pub fn references(&self) -> Vec<(String, u32, u32)> {

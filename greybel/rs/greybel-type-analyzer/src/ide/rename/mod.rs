@@ -9,7 +9,8 @@ use greybel_documents::{SourceFile, Uri};
 use greybel_symbols::contextual_keywords::AS;
 pub use name_conflict::NameConflict;
 
-use crate::analyzer::Analyzer;
+use crate::analysis::Analysis;
+use crate::analyzer::{Analyzer, TypedPlace};
 use crate::annotation::type_name_at;
 use crate::database::CommentSource;
 use crate::ide::navigation::{ImportFlow, LinkScope, ReferenceSearch, ReferenceSet};
@@ -38,30 +39,35 @@ impl<'w> Analyzer<'w> {
             return Some(Self::range(ast, name));
         }
 
+        let name = Self::name_at(ast, offset);
+
         if let Some(span) = type_name_at(ast, offset) {
-            let is_class = self
-                .analyses_of(file)
-                .into_iter()
-                .any(|(analysis, document)| {
-                    self.start_slots(analysis, document, ast, offset).is_some()
-                });
+            let is_class =
+                self.analyses_of(file, name.as_deref())
+                    .into_iter()
+                    .any(|(analysis, document)| {
+                        self.start_slots(analysis, document, ast, offset).is_some()
+                    });
 
             return is_class.then(|| Self::range(ast, span));
         }
 
-        self.analyses_of(file)
+        let name_in = |analysis: &Analysis, document| {
+            if let Some((_, span)) = analysis.model().member_declaration_at(document, offset) {
+                return Some(Self::range(ast, span));
+            }
+
+            let (node, _) = Context::new(ast, analysis, document, offset)
+                .referenced_slots()
+                .filter(|&(node, _)| Self::is_name(ast, node))?;
+
+            Some(Self::range(ast, MemberAccess::name_span(ast, node)))
+        };
+
+        self.analyses_of(file, name.as_deref())
             .into_iter()
-            .find_map(|(analysis, document)| {
-                if let Some((_, span)) = analysis.model().member_declaration_at(document, offset) {
-                    return Some(Self::range(ast, span));
-                }
-
-                let (node, _) = Context::new(ast, analysis, document, offset)
-                    .referenced_slots()
-                    .filter(|&(node, _)| Self::is_name(ast, node))?;
-
-                Some(Self::range(ast, MemberAccess::name_span(ast, node)))
-            })
+            .find_map(|(analysis, document)| name_in(analysis, document))
+            .or_else(|| self.find_in_context(file, offset, TypedPlace::Receiver, name_in))
     }
 
     fn is_name(ast: &Ast, node: NodeId) -> bool {
@@ -88,8 +94,9 @@ impl<'w> Analyzer<'w> {
             None => position,
         };
         let (file, _, offset) = self.locate(uri, position)?;
-        let (mut set, analyses) =
-            ReferenceSearch::new(*self, ImportFlow::Name, LinkScope::Group).run(file, offset);
+        let (mut set, analyses) = ReferenceSearch::new(*self, ImportFlow::Name, LinkScope::Group)
+            .with_new_name(name)
+            .run(file, offset);
 
         set.locations
             .extend(self.param_tag_locations(uri, position));
@@ -202,7 +209,7 @@ impl<'w> Analyzer<'w> {
                 .map(|(param, span)| (block, param.name.as_str(), span))
         })?;
 
-        self.analyses_of(file)
+        self.analyses_of(file, Some(name))
             .into_iter()
             .find_map(|(analysis, document)| {
                 let model = analysis.model();
@@ -229,9 +236,10 @@ impl<'w> Analyzer<'w> {
             return Vec::new();
         };
         let db = self.workspace().db();
+        let name = Self::name_at(ast, offset);
         let mut locations = Vec::new();
 
-        for (analysis, document) in self.analyses_of(file) {
+        for (analysis, document) in self.analyses_of(file, name.as_deref()) {
             let Some((_, slots)) = Context::new(ast, analysis, document, offset).referenced_slots()
             else {
                 continue;

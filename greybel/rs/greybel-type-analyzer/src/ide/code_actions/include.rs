@@ -125,7 +125,7 @@ impl AddInclude {
                     .collect()
             })
             .unwrap_or_default();
-        let dependents = analyzer.dependent_uris(file.uri(db));
+        let dependents = analyzer.dependent_uris(file.uri(db), |_| true);
         let is_candidate = |other: &Uri| !documents.contains(&other) && !dependents.contains(other);
         let is_definition =
             |kind: SymbolKind| matches!(kind, SymbolKind::Variable | SymbolKind::Function);

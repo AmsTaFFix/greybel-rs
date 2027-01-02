@@ -78,8 +78,12 @@ impl<'w> Analyzer<'w> {
         importers
     }
 
-    pub(crate) fn dependent_uris(self, uri: &Uri) -> Vec<Uri> {
-        let importers = self.importers(|_| true);
+    pub(crate) fn dependent_uris(
+        self,
+        uri: &Uri,
+        include: impl Fn(ImportKind) -> bool,
+    ) -> Vec<Uri> {
+        let importers = self.importers(include);
         let mut uris = vec![uri.clone()];
         let mut next = 0;
 

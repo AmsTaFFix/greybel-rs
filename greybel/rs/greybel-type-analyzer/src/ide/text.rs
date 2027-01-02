@@ -25,6 +25,36 @@ impl<'a> SourceText<'a> {
             .map_or(end, |(start, _)| start)
     }
 
+    /// The name around `offset`, also directly after it.
+    pub(crate) fn name_at(self, offset: usize) -> Option<&'a str> {
+        let start = self.name_start(offset);
+        let end = self.source[offset..]
+            .find(|c| !Self::is_name(c))
+            .map_or(self.source.len(), |length| offset + length);
+
+        (start < end).then(|| &self.source[start..end])
+    }
+
+    /// The offsets of `name`, not inside longer names.
+    pub(crate) fn find_name(self, name: &str) -> impl Iterator<Item = usize> {
+        self.source
+            .match_indices(name)
+            .filter(move |&(start, _)| {
+                !self.source[..start].ends_with(Self::is_name)
+                    && !self.source[start + name.len()..].starts_with(Self::is_name)
+            })
+            .map(|(start, _)| start)
+    }
+
+    pub(crate) fn line_at(self, offset: usize) -> &'a str {
+        let start = self.source[..offset].rfind('\n').map_or(0, |at| at + 1);
+        let end = self.source[offset..]
+            .find('\n')
+            .map_or(self.source.len(), |length| offset + length);
+
+        &self.source[start..end]
+    }
+
     pub(crate) fn member_chain_before(self, end: usize) -> Option<Vec<String>> {
         let mut names = Vec::new();
         let mut end = end;

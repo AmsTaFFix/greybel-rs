@@ -65,3 +65,36 @@ fn should_find_type_definition_of_a_parameter_typed_by_an_importer() {
 
     assert_eq!(locations, [("/main.src".to_owned(), 1)]);
 }
+
+#[test]
+fn should_find_type_definition_of_a_member_that_only_an_importer_sets() {
+    let provider = MemoryProvider::from_iter([
+        (
+            "/app.src",
+            "Service = {}\nService.child = {\"x\": 1}\nApp = {}\n",
+        ),
+        (
+            "/util.src",
+            "#include \"app.src\"\nprint App.service.child\n",
+        ),
+        (
+            "/main.src",
+            "#include \"app.src\"\nApp.service = Service\n#include \"util.src\"\n",
+        ),
+    ]);
+    let workspace = load(Dialect::Greybel, &provider, &["/main.src"]);
+
+    for (column, line) in [(11, 1), (20, 2)] {
+        let locations: Vec<(String, u32)> = Analyzer::new(&workspace)
+            .type_definition(&uri("/util.src"), Position::new(2, column))
+            .into_iter()
+            .map(|location| (location.uri.path().to_owned(), location.range.start.line))
+            .collect();
+
+        assert_eq!(
+            locations,
+            [("/app.src".to_owned(), line)],
+            "column {column}"
+        );
+    }
+}

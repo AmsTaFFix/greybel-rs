@@ -16,8 +16,11 @@ impl Server {
         &mut self,
         params: lsp::DefinitionParams,
     ) -> Result<Option<lsp::DefinitionResponse>> {
-        let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+        let Some((document, position)) = AnalyzedDocument::resolve_with_search(
+            self,
+            &params.text_document_position_params,
+            None,
+        )?
         else {
             return Ok(None);
         };
@@ -51,8 +54,11 @@ impl Server {
         &mut self,
         params: lsp::TypeDefinitionParams,
     ) -> Result<Option<lsp::TypeDefinitionResponse>> {
-        let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+        let Some((document, position)) = AnalyzedDocument::resolve_with_search(
+            self,
+            &params.text_document_position_params,
+            None,
+        )?
         else {
             return Ok(None);
         };
@@ -74,8 +80,11 @@ impl Server {
         &mut self,
         params: lsp::ReferenceParams,
     ) -> Result<Option<Vec<lsp::Location>>> {
-        let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+        let Some((document, position)) = AnalyzedDocument::resolve_with_search(
+            self,
+            &params.text_document_position_params,
+            None,
+        )?
         else {
             return Ok(None);
         };
@@ -93,7 +102,8 @@ impl Server {
         &mut self,
         params: lsp::TextDocumentPositionParams,
     ) -> Result<Vec<lsp::Location>> {
-        let Some((document, position)) = AnalyzedDocument::resolve_with_position(self, &params)?
+        let Some((document, position)) =
+            AnalyzedDocument::resolve_with_search(self, &params, None)?
         else {
             return Ok(Vec::new());
         };
@@ -129,8 +139,11 @@ impl Server {
         &mut self,
         params: lsp::DocumentHighlightParams,
     ) -> Result<Option<Vec<lsp::DocumentHighlight>>> {
-        let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+        let Some((document, position)) = AnalyzedDocument::resolve_with_search(
+            self,
+            &params.text_document_position_params,
+            None,
+        )?
         else {
             return Ok(None);
         };
@@ -150,8 +163,11 @@ impl Server {
         &mut self,
         params: lsp::PrepareRenameParams,
     ) -> Result<Option<lsp::PrepareRenameResult>> {
-        let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+        let Some((document, position)) = AnalyzedDocument::resolve_with_search(
+            self,
+            &params.text_document_position_params,
+            None,
+        )?
         else {
             return Ok(None);
         };
@@ -166,8 +182,11 @@ impl Server {
         &mut self,
         params: lsp::RenameParams,
     ) -> Result<Option<lsp::WorkspaceEdit>> {
-        let Some((document, position)) =
-            AnalyzedDocument::resolve_with_position(self, &params.text_document_position_params)?
+        let Some((document, position)) = AnalyzedDocument::resolve_with_search(
+            self,
+            &params.text_document_position_params,
+            Some(&params.new_name),
+        )?
         else {
             return Ok(None);
         };

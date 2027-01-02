@@ -487,10 +487,145 @@ fn should_find_references_without_analyzing_a_file_its_importers_cover() {
     let execution_log = executions.take(&workspace);
 
     assert_eq!(locations.len(), 3);
+    assert_eq!(execution_log.files("analysis"), sort_files(vec![MAIN, LOG]));
+}
+
+#[test]
+fn should_search_a_name_only_in_programs_with_a_file_of_their_own_that_contains_it() {
+    let (mut workspace, executions) = Executions::create_workspace();
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "#include \"lib/util.src\"\nprint level\n"),
+        (
+            TOOL,
+            "#include \"lib/util.src\"\n// The level stays.\nprint levels + \"a // level\" // level\n",
+        ),
+        (MATH, "#include \"util.src\"\nprint level + 1\n"),
+        (UTIL, "#include \"../shared/log.src\"\nprint level\n"),
+        (LOG, "level = 1\n"),
+    ]);
+
+    for entry in [MAIN, TOOL, MATH] {
+        workspace.load(&uri(entry), &provider).expect("loads");
+    }
+
+    let analyzer = Analyzer::new(&workspace);
+    let references = analyzer.references(&uri(LOG), Position::new(1, 1));
+    let edit = analyzer
+        .rename(&uri(LOG), Position::new(1, 1), "depth")
+        .expect("renameable");
+    let execution_log = executions.take(&workspace);
+    let files: Vec<Uri> = references
+        .into_iter()
+        .map(|location| location.uri)
+        .collect();
+
+    assert_eq!(files, [uri(MATH), uri(UTIL), uri(MAIN), uri(LOG)]);
+    assert_eq!(edit.changes.into_keys().collect::<Vec<_>>(), files);
     assert_eq!(
         execution_log.files("analysis"),
+        sort_files(vec![MAIN, MATH, LOG])
+    );
+}
+
+#[test]
+fn should_search_programs_that_contain_a_name_in_a_tag_or_as_a_string() {
+    for other in [
+        "// @param {Level} level\nname = function(level)\n  return level.name\nend function\n",
+        "print globals[\"Level\"].name // Level\n",
+        "print \"//\" + Level.name\n",
+    ] {
+        let (mut workspace, executions) = Executions::create_workspace();
+        let provider = MemoryProvider::from_iter([
+            (MAIN, "print 1\n".to_owned()),
+            (TOOL, format!("#include \"shared/log.src\"\n{other}")),
+            (LOG, "Level = {\"name\": 1}\n".to_owned()),
+        ]);
+
+        load_entries(&mut workspace, &provider);
+        let _ = Analyzer::new(&workspace).references(&uri(LOG), Position::new(1, 1));
+
+        assert_eq!(
+            executions.take(&workspace).files("analysis"),
+            sort_files(vec![TOOL, LOG]),
+            "{other}"
+        );
+    }
+}
+
+#[test]
+fn should_find_a_member_of_a_variable_that_only_an_importer_defines() {
+    let mut workspace = new_workspace(Dialect::GreyScript);
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "app = {\"log\": {}}\n#include \"shared/log.src\"\n"),
+        (LOG, "app.log._read = 1\nprint app.log._read\n"),
+    ]);
+
+    load_entries(&mut workspace, &provider);
+
+    let references = Analyzer::new(&workspace).references(&uri(LOG), Position::new(1, 10));
+
+    assert_eq!(references.len(), 2, "{references:?}");
+}
+
+#[test]
+fn should_analyze_programs_at_the_same_time_once() {
+    let (mut workspace, executions) = Executions::create_workspace();
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "#include \"shared/log.src\"\nprint level\n"),
+        (TOOL, "#include \"shared/log.src\"\nprint level + 1\n"),
+        (LOG, "level = 1\n"),
+    ]);
+
+    load_entries(&mut workspace, &provider);
+
+    let analyzer = Analyzer::new(&workspace);
+
+    analyzer.analyze_programs(&[uri(MAIN), uri(TOOL), uri(LOG)]);
+
+    assert_eq!(
+        executions.take(&workspace).files("analysis"),
         sort_files(vec![MAIN, TOOL, LOG])
     );
+    assert_eq!(analyzer.references(&uri(LOG), Position::new(1, 1)).len(), 3);
+    assert!(executions.take(&workspace).files("analysis").is_empty());
+}
+
+#[test]
+fn should_search_a_member_by_its_own_name_instead_of_the_name_of_its_map() {
+    let (mut workspace, executions) = Executions::create_workspace();
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "#include \"shared/log.src\"\nprint Box.value\n"),
+        (TOOL, "#include \"shared/log.src\"\nprint Box.size\n"),
+        (LOG, "Box = {\"size\": 1}\nBox.value = 1\n"),
+    ]);
+
+    load_entries(&mut workspace, &provider);
+
+    let locations = Analyzer::new(&workspace).references(&uri(LOG), Position::new(2, 5));
+    let execution_log = executions.take(&workspace);
+
+    assert_eq!(locations.len(), 2);
+    assert_eq!(execution_log.files("analysis"), sort_files(vec![MAIN, LOG]));
+}
+
+#[test]
+fn should_follow_an_import_alias_into_programs_that_only_contain_the_alias() {
+    let provider = MemoryProvider::from_iter([
+        (MAIN, "#import {depth} from \"lib/util.src\"\nprint depth\n"),
+        (
+            UTIL,
+            "#import {level as depth} from \"../shared/log.src\"\nexport depth = depth\n",
+        ),
+        (LOG, "export level = 1\n"),
+    ]);
+    let workspace = load(Dialect::Greybel, &provider, &[MAIN]);
+
+    let locations = Analyzer::new(&workspace).references(&uri(LOG), Position::new(1, 9));
+    let has_alias_use = locations
+        .iter()
+        .any(|location| location.uri == uri(MAIN) && location.range.start.line == 2);
+
+    assert!(has_alias_use, "{locations:?}");
 }
 
 #[test]
@@ -987,4 +1122,32 @@ fn should_resolve_names_of_files_another_barrel_includes() {
 
     assert_eq!(page, ["Cannot find \"unknownThing\"."]);
     assert_eq!(stray, ["Cannot find \"User\"."]);
+}
+
+#[test]
+fn should_analyze_one_program_for_a_name_that_importers_read_from_the_same_types() {
+    for (import, programs) in [
+        ("#include type \"lib/util.src\"", vec![MAIN, LOG]),
+        ("source = #inject \"lib/util.src\";", vec![LOG]),
+    ] {
+        let (mut workspace, executions) = Executions::create_workspace();
+        let program = format!("#include \"shared/log.src\"\n{import}\n");
+        let provider = MemoryProvider::from_iter([
+            (MAIN, program.as_str()),
+            (TOOL, program.as_str()),
+            (UTIL, "level = 2\n"),
+            (LOG, "level = 1\n"),
+        ]);
+
+        load_entries(&mut workspace, &provider);
+
+        let locations = Analyzer::new(&workspace).references(&uri(LOG), Position::new(1, 1));
+
+        assert_eq!(locations.len(), 1, "{import}: {locations:?}");
+        assert_eq!(
+            executions.take(&workspace).files("analysis"),
+            sort_files(programs),
+            "{import}"
+        );
+    }
 }

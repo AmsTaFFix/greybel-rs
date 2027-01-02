@@ -1,6 +1,6 @@
 use greybel_documents::Uri;
 use greybel_lsp::types::{self as lsp, Notification as _, Request as _};
-use greybel_lsp::{Message, Notification, Server};
+use greybel_lsp::{Message, Notification, PossibleReferences, Server};
 use greybel_test_support::editor::lsp::create_did_open_params;
 use serde_json::{Value, json};
 
@@ -626,4 +626,27 @@ fn should_drop_the_diagnostics_of_a_deleted_closed_program() {
         diagnostic_messages(&client, "shared.src"),
         Vec::<String>::new()
     );
+}
+
+#[test]
+fn should_analyze_only_programs_with_the_name_for_possible_references() {
+    let log = AnalysisLog::default();
+    let mut client = Client::new(&[
+        ("shared.src", "Shared = {}\nShared.level = 1\n"),
+        (
+            "a.src",
+            "#include \"shared.src\"\nread = function(row)\n  return row.level\nend function\n",
+        ),
+        ("b.src", "#include \"shared.src\"\nprint 1\n"),
+        ("c.src", "#include \"shared.src\"\nprint 2\n"),
+    ]);
+
+    client.server = Server::with_database(log.create_database());
+    client.initialize();
+
+    let locations =
+        client.request::<PossibleReferences>(Client::create_position_params("shared.src", 1, 8));
+
+    assert_eq!(locations.len(), 1);
+    assert_eq!(log.count(), 2, "shared.src and a.src");
 }

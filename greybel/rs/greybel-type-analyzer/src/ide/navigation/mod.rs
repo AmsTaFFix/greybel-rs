@@ -5,6 +5,7 @@ mod open_parameters;
 mod passed_names;
 mod reference_search;
 mod type_definition;
+mod type_sources;
 mod unreachable;
 
 use greybel_core::{Ast, ColumnSettings, NodeId, NodeKind, Position, Range, Span};
@@ -17,7 +18,7 @@ pub(crate) use reference_search::ReferenceSearch;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::analysis::Analysis;
-use crate::analyzer::Analyzer;
+use crate::analyzer::{Analyzer, TypedPlace};
 use crate::annotation::{type_name_at, type_name_uses};
 use crate::ide::Context;
 use crate::member_access::MemberAccess;
@@ -79,24 +80,45 @@ impl<'w> Analyzer<'w> {
             return self.type_name_definitions(file, ast.slice(span));
         }
 
-        let mut locations = Vec::new();
+        let name = Self::name_at(ast, offset);
+        let mut locations: Vec<Location> = self
+            .analyses_of(file, name.as_deref())
+            .into_iter()
+            .flat_map(|(analysis, document)| self.slot_definitions(analysis, document, ast, offset))
+            .collect();
 
-        for (analysis, document) in self.analyses_of(file) {
-            let context = Context::new(ast, analysis, document, offset);
-            let slots = match context.referenced_slots() {
-                Some((node, slots)) => Self::dispatch_slots(analysis, document, ast, node, slots),
-                None => context.singleton_entry_slots(),
-            };
-            let references = analysis.references();
-            let sites = slots
-                .iter()
-                .flat_map(|&slot| references.definition_sites(slot).iter().copied())
-                .collect();
+        if locations.is_empty() {
+            locations = self
+                .find_in_context(file, offset, TypedPlace::Receiver, |analysis, document| {
+                    let locations = self.slot_definitions(analysis, document, ast, offset);
 
-            locations.extend(self.locations(analysis, sites));
+                    (!locations.is_empty()).then_some(locations)
+                })
+                .unwrap_or_default();
         }
 
         Self::sort_locations(locations)
+    }
+
+    fn slot_definitions(
+        self,
+        analysis: &Analysis,
+        document: DocumentIndex,
+        ast: &Ast,
+        offset: u32,
+    ) -> Vec<Location> {
+        let context = Context::new(ast, analysis, document, offset);
+        let slots = match context.referenced_slots() {
+            Some((node, slots)) => Self::dispatch_slots(analysis, document, ast, node, slots),
+            None => context.singleton_entry_slots(),
+        };
+        let references = analysis.references();
+        let sites = slots
+            .iter()
+            .flat_map(|&slot| references.definition_sites(slot).iter().copied())
+            .collect();
+
+        self.locations(analysis, sites)
     }
 
     pub(crate) fn dispatch_slots(
@@ -180,13 +202,18 @@ impl<'w> Analyzer<'w> {
 
         let (file, ast, offset) = self.locate(uri, position)?;
 
-        self.analyses_of(file)
-            .into_iter()
-            .find_map(|(analysis, document)| {
-                let (node, _) = Context::new(ast, analysis, document, offset).referenced_slots()?;
+        let name = Self::name_at(ast, offset);
 
-                Some(ast.lines().range(ast.span(node), ColumnSettings::default()))
-            })
+        let origin_in = |analysis: &Analysis, document| {
+            let (node, _) = Context::new(ast, analysis, document, offset).referenced_slots()?;
+
+            Some(ast.lines().range(ast.span(node), ColumnSettings::default()))
+        };
+
+        self.analyses_of(file, name.as_deref())
+            .into_iter()
+            .find_map(|(analysis, document)| origin_in(analysis, document))
+            .or_else(|| self.find_in_context(file, offset, TypedPlace::Receiver, origin_in))
     }
 
     #[must_use]

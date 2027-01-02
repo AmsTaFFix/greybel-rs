@@ -1,3 +1,4 @@
+use greybel_core::Position;
 use greybel_type_analyzer::Dialect;
 
 use crate::support::member_references::{
@@ -877,4 +878,201 @@ fn should_offer_an_instance_field_passed_with_its_map_and_ignore_user_remove() {
     )]);
 
     assert_eq!(user_remove.passed_names(), member_places([]));
+}
+
+#[test]
+fn should_find_uses_whose_receiver_only_one_of_the_importers_types() {
+    for (caller, other) in [
+        // A variable of the importer, a member that it sets, and the parameters of a function and a method.
+        ("app.ping()", "app = new Service"),
+        ("host.service.ping()", "host.service = new Service"),
+        (
+            "use = function(item)\n  return item.ping()\nend function",
+            "use(new Service)",
+        ),
+        (
+            "tools = {}\ntools.use = function(item)\n  return item.ping()\nend function",
+            "tools.use(new Service)",
+        ),
+    ] {
+        let files = [
+            (
+                "/service.src",
+                "Service = {}\nService.ping = function()\n  return 1\nend function\nhost = {}\n",
+            ),
+            ("/lib.src", &format!("#include \"service.src\"\n{caller}\n")),
+            ("/a_empty.src", "#include \"lib.src\"\nprint 1\n"),
+            (
+                "/b_named.src",
+                "#include \"lib.src\"\nprint \"app\"\nprint \"use\"\nprint \"service\"\n",
+            ),
+            ("/z_host.src", &format!("#include \"lib.src\"\n{other}\n")),
+        ];
+        let entries = ["/a_empty.src", "/b_named.src", "/z_host.src"];
+        let project =
+            MemberProject::load_entries(&files, &entries, ("/service.src", Position::new(2, 9)));
+        let references = project.references();
+
+        assert_eq!(references.len(), 2, "{caller}: {references:?}");
+
+        let (renamed, possible) = project.rename("knock");
+
+        assert_eq!(renamed, references, "{caller}");
+        assert_eq!(possible, [], "{caller}");
+
+        let (path, line, character) = &references[0];
+        let from_use = MemberProject {
+            target: (path.clone(), Position::new(*line, *character)),
+            ..project
+        };
+
+        assert_eq!(path, "/lib.src");
+        assert_eq!(from_use.references(), references, "{caller}");
+    }
+}
+
+#[test]
+fn should_find_references_of_names_in_block_comments_and_of_keys_that_are_not_names() {
+    for (definition, other, count) in [
+        ("class |Level\nend class", "// see {Level}", 2),
+        (
+            "cfg = {}\ncfg[\"|max-level\"] = 1",
+            "print cfg[\"max-level\"]",
+            2,
+        ),
+        ("|level = 1", "/* level */\nprint 1 /* level */", 1),
+        ("|level = 1", "print 1 + /* // */ level", 2),
+    ] {
+        let project = MemberProject::load(&[
+            ("/cfg.src", definition),
+            ("/main.src", &format!("#include \"cfg.src\"\n{other}\n")),
+        ]);
+        let references = project.references();
+
+        assert_eq!(references.len(), count, "{other}: {references:?}");
+    }
+}
+
+#[test]
+fn should_rename_a_use_that_only_a_program_without_the_name_gives_its_type() {
+    const PROCESS: &str = "process = function(x)\n  return x.run\nend function";
+
+    let mut failures = Vec::new();
+
+    for (lib, first, second) in [
+        (PROCESS, "print 1", "process(new Base)"),
+        (PROCESS, "process({})", "process(new Base)"),
+        (PROCESS, "process(null)", "process(new Base)"),
+        (
+            PROCESS,
+            "Other = {}\nOther.run = 1\nprocess(new Other)",
+            "process(new Base)",
+        ),
+        (PROCESS, "process({})", "f = @process\nf(new Base)"),
+        (
+            "process = function(x)\n  y = x\n  return y.run\nend function",
+            "process({})",
+            "process(new Base)",
+        ),
+        (
+            "inner = function(x)\n  return x.run\nend function\nprocess = function(y)\n  return inner(y)\nend function",
+            "process({})",
+            "process(new Base)",
+        ),
+        (
+            "process = function(holder)\n  return holder.item.run\nend function",
+            "process({\"item\": {}})",
+            "process({\"item\": new Base})",
+        ),
+        (
+            "process = function(items)\n  for item in items\n    return item.run\n  end for\nend function",
+            "process([{}])",
+            "process([new Base])",
+        ),
+        (
+            "current = {}\nprocess = function()\n  return current.run\nend function",
+            "process",
+            "current = new Base\nprocess",
+        ),
+        (
+            "Tool = {}\nTool.process = function(x)\n  return x.run\nend function",
+            "Tool.process({})",
+            "Tool.process(new Base)",
+        ),
+        (
+            "same = function(x)\n  return x\nend function\nprocess = function(x)\n  y = same(x)\n  return y.run\nend function",
+            "process({})",
+            "process(new Base)",
+        ),
+        (
+            "// @vtype Runner\n// @property {function} run\n\n// @param {Runner} x\nprocess = function(x)\n  return x.run\nend function",
+            "print 1",
+            "process(new Base)",
+        ),
+    ] {
+        let files = [
+            (
+                "/base.src",
+                "Base = {}\nBase.run = function()\n  return 1\nend function\n",
+            ),
+            ("/lib.src", &format!("#include \"base.src\"\n{lib}\n")),
+            ("/a.src", &format!("#include \"lib.src\"\n{first}\n")),
+            ("/b.src", &format!("#include \"lib.src\"\n{second}\n")),
+        ];
+        let entries = ["/a.src", "/b.src"];
+        let project =
+            MemberProject::load_entries(&files, &entries, ("/base.src", Position::new(2, 6)));
+        let (renamed, _) = project.rename("start");
+
+        if !renamed.iter().any(|(path, ..)| path == "/lib.src") {
+            failures.push((lib, first, second));
+        }
+    }
+
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn should_search_a_file_that_another_program_reads_only_for_its_types() {
+    let project = MemberProject::load_entries(
+        &[
+            ("/base.src", "Base = {}\nBase.run = 1\n"),
+            ("/lib.src", "#include \"base.src\"\nprint Base.run\n"),
+            (
+                "/a.src",
+                "#include \"base.src\"\n#include type \"lib.src\"\n#include type \"more.src\"\nprint 1\n",
+            ),
+            ("/more.src", "#include \"base.src\"\nprint Base.run\n"),
+        ],
+        &["/a.src"],
+        ("/base.src", Position::new(2, 6)),
+    );
+
+    assert_eq!(
+        project.references(),
+        member_places([
+            ("/base.src", 2, 6),
+            ("/lib.src", 2, 12),
+            ("/more.src", 2, 12)
+        ])
+    );
+}
+
+#[test]
+fn should_refuse_a_name_that_only_a_program_without_the_old_name_has() {
+    let project = MemberProject::load_entries(
+        &[
+            ("/base.src", "Base = {}\nBase.run = 1\n"),
+            ("/a.src", "#include \"base.src\"\nprint Base.run\n"),
+            (
+                "/b.src",
+                "#include \"base.src\"\nChild = new Base\nChild.start = 1\n",
+            ),
+        ],
+        &["/a.src", "/b.src"],
+        ("/base.src", Position::new(2, 6)),
+    );
+
+    assert!(project.has_name_conflict("start"));
+    assert!(!project.has_name_conflict("begin"));
 }
