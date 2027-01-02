@@ -2,6 +2,7 @@ mod group;
 mod links;
 mod location;
 mod open_parameters;
+mod passed_names;
 mod reference_search;
 mod type_definition;
 mod unreachable;
@@ -38,6 +39,7 @@ pub(crate) struct ReferenceSet {
     pub(crate) builtin_uses: Vec<BuiltinUse>,
     pub(crate) sites: FxHashSet<(SourceFile, NodeId)>,
     pub(crate) possible_references: Vec<((SourceFile, NodeId), Location)>,
+    pub(crate) passed_names: Vec<((SourceFile, NodeId), Location)>,
 }
 
 impl ReferenceSet {
@@ -46,6 +48,7 @@ impl ReferenceSet {
 
         self.possible_references
             .retain(|(site, _)| !sites.contains(site));
+        self.passed_names.retain(|(site, _)| !sites.contains(site));
         self.group
             .retain(|member| !own_definitions.contains(&member.location));
         self.group.sort_by(|a, b| {
@@ -214,6 +217,20 @@ impl<'w> Analyzer<'w> {
 
         Self::sort_locations(
             set.possible_references
+                .into_iter()
+                .map(|(_, location)| location)
+                .collect(),
+        )
+    }
+
+    /// Member names passed in a call with their map to a function that uses them as a key of it, omitted by
+    /// `references`.
+    #[must_use]
+    pub fn passed_names(&self, uri: &Uri, position: Position) -> Vec<Location> {
+        let set = self.reference_set(uri, position, ImportFlow::Value, LinkScope::Group);
+
+        Self::sort_locations(
+            set.passed_names
                 .into_iter()
                 .map(|(_, location)| location)
                 .collect(),
