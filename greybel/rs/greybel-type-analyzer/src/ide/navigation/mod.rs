@@ -2,6 +2,7 @@ mod group;
 mod implementation;
 mod links;
 mod location;
+mod open_parameters;
 mod reference_search;
 mod type_definition;
 mod unreachable;
@@ -12,6 +13,7 @@ pub use group::{BuiltinUse, GroupMember, MemberLink};
 pub(crate) use links::ImportFlow;
 use links::LinkTable;
 pub use location::Location;
+use open_parameters::OpenParameters;
 pub(crate) use reference_search::ReferenceSearch;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -436,6 +438,7 @@ impl<'w> Analyzer<'w> {
         }
 
         let db = self.workspace().db();
+        let open_parameters = OpenParameters::new(self, analysis, names, is_method);
         let mut sites = Vec::new();
 
         for (index, &file) in analysis.documents().iter().enumerate() {
@@ -467,9 +470,10 @@ impl<'w> Analyzer<'w> {
                         .is_empty()
                     && !data_targets.contains(&id)
                     && !Self::is_user_function_call(analysis, document, ast, id)
-                    && analysis
-                        .node_type(document, access.base)
-                        .is_some_and(|ty| Self::can_contain_member(analysis, ty, is_method));
+                    && analysis.node_type(document, access.base).is_some_and(|ty| {
+                        Self::can_contain_member(analysis, ty, is_method)
+                            || open_parameters.is_read_by(document, ast, access.base, ty)
+                    });
 
                 if is_possible {
                     sites.push((
@@ -552,12 +556,6 @@ impl<'w> Analyzer<'w> {
 
     fn can_contain_member(analysis: &Analysis, ty: TypeId, is_method: bool) -> bool {
         let types = analysis.types();
-
-        // Only null is known of a parameter with the default null that no call passes: a caller out of sight passes the
-        // rest, and a check for null leaves no type at all.
-        if types.variants(ty).all(|variant| variant == TypeId::NULL) || ty == TypeId::NEVER {
-            return true;
-        }
 
         types.variants(ty).any(|variant| match types.get(variant) {
             Type::Unknown | Type::Any | Type::TypeParameter { .. } => true,

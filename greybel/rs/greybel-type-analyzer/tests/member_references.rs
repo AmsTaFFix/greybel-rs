@@ -798,3 +798,72 @@ fn should_find_references_of_names_in_block_comments_and_of_keys_that_are_not_na
         assert_eq!(references.len(), count, "{other}: {references:?}");
     }
 }
+
+#[test]
+fn should_only_offer_uses_on_null_that_a_caller_can_replace() {
+    for (tail, count) in [
+        (
+            "f = function(row = null)\n  g = function()\n    return row.read(1)\n  end function\n  return g\nend function",
+            1,
+        ),
+        (
+            "// @param row the row\nf = function(row = null)\n  return (row).read(1)\nend function",
+            1,
+        ),
+        (
+            "// @param {null} row\nf = function(row = null)\n  return row.read(1)\nend function",
+            0,
+        ),
+        (
+            "f = function()\n  row = null\n  return row.read(1)\nend function",
+            0,
+        ),
+        (
+            "f = function(row = null)\n  if row == null then return row.read(1)\n  return 0\nend function",
+            0,
+        ),
+        (
+            "f = function(row = null)\n  if row == null then\n    return 0\n  else\n    return row.read(1)\n  end if\nend function",
+            1,
+        ),
+        // Only calls that are all visible and pass known values tell what a caller passes.
+        (
+            "f = function(row = null)\n  return row.read(1)\nend function\nf({\"id\": 1})",
+            0,
+        ),
+        (
+            "f = function(row = null)\n  return row.read(1)\nend function\nf",
+            1,
+        ),
+        (
+            "f = function(row = null)\n  return row.read(1)\nend function\nf({\"id\": 1})\nf(nothing(1))",
+            1,
+        ),
+        (
+            "f = function(row = null)\n  return row.read(1)\nend function\nf({\"id\": 1})\ng = @f",
+            1,
+        ),
+        (
+            "f = function(row = null)\n  print row.read(1)\nend function\nf(Log)",
+            1,
+        ),
+        (
+            "Box = {}\nBox.f = function(self, row = null)\n  return row.read(1)\nend function\nBox.f({\"id\": 1})",
+            0,
+        ),
+        (
+            "f = function(row = null)\n  return 1\nend function\nprint f.read(1)",
+            0,
+        ),
+        (
+            "// @returns {never}\nf = function()\n  exit(\"done\")\nend function\nprint f.read(1)",
+            0,
+        ),
+    ] {
+        let (references, possible, renamed) = log_read_uses(tail);
+
+        assert_eq!(references, [] as [u32; 0], "{tail}");
+        assert_eq!(possible.len(), count, "{tail}");
+        assert_eq!(renamed, [] as [u32; 0], "{tail}");
+    }
+}
