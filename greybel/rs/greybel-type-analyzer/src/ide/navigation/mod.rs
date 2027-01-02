@@ -2,6 +2,7 @@ mod group;
 mod links;
 mod location;
 mod passed_names;
+mod open_parameters;
 mod reference_search;
 mod type_definition;
 mod unreachable;
@@ -11,6 +12,7 @@ use greybel_documents::{SourceFile, Uri};
 pub use group::{BuiltinUse, GroupMember, MemberLink};
 pub(crate) use links::ImportFlow;
 pub use location::Location;
+use open_parameters::OpenParameters;
 use reference_search::ReferenceSearch;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -19,7 +21,7 @@ use crate::analyzer::Analyzer;
 use crate::annotation::{type_name_at, type_name_uses};
 use crate::ide::Context;
 use crate::member_access::MemberAccess;
-use crate::model::{DocumentIndex, MapId, Site, SlotId, TypeNameId, TypeNameKind};
+use crate::model::{DocumentIndex, MapId, Site, SlotId, TypeName, TypeNameId, TypeNameKind};
 use crate::types::{FunctionRef, Type, TypeId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,6 +280,7 @@ impl<'w> Analyzer<'w> {
         }
 
         let db = self.workspace().db();
+        let open_parameters = OpenParameters::new(self, analysis, names, is_method);
         let mut sites = Vec::new();
 
         for (index, &file) in analysis.documents().iter().enumerate() {
@@ -309,9 +312,10 @@ impl<'w> Analyzer<'w> {
                         .is_empty()
                     && !data_targets.contains(&id)
                     && !Self::is_user_function_call(analysis, document, ast, id)
-                    && analysis
-                        .node_type(document, access.base)
-                        .is_some_and(|ty| Self::can_contain_member(analysis, ty, is_method));
+                    && analysis.node_type(document, access.base).is_some_and(|ty| {
+                        Self::can_contain_member(analysis, ty, is_method)
+                            || open_parameters.is_read_by(document, ast, access.base, ty)
+                    });
 
                 if is_possible {
                     sites.push((
@@ -334,8 +338,31 @@ impl<'w> Analyzer<'w> {
         types.variants(ty).any(|variant| match types.get(variant) {
             Type::Unknown | Type::Any | Type::TypeParameter { .. } => true,
             Type::Map { value, .. } => !is_method || Self::can_be_function(analysis, *value),
+            // A receiver that names a function is the value the function returns.
+            Type::Function(function) => match Self::return_type(analysis, *function) {
+                Some(value)
+                    if !types
+                        .variants(value)
+                        .any(|ty| Self::is_function(analysis, ty)) =>
+                {
+                    Self::can_contain_member(analysis, value, is_method)
+                }
+                _ => false,
+            },
             _ => false,
         })
+    }
+
+    /// `None` for functions of the game, whose types are known.
+    fn return_type(analysis: &Analysis, function: FunctionRef) -> Option<TypeId> {
+        let model = analysis.model();
+
+        match function {
+            FunctionRef::Any => Some(TypeId::ANY),
+            FunctionRef::Body(id) => Some(model.slot_type(model.function(id).return_slot)),
+            FunctionRef::Signature(id) => Some(model.declared_function(id).return_type),
+            FunctionRef::Api(_) | FunctionRef::ApiMethod(_) => None,
+        }
     }
 
     fn is_user_function_call(
@@ -408,7 +435,8 @@ impl<'w> Analyzer<'w> {
             && variants.all(|variant| matches!(types.get(variant), Type::Function(_)))
     }
 
-    /// Class names in type annotations resolve to the class's slots, and member names in a `type` to the member's.
+    /// Names of classes and of types with a namesake variable resolve to its slots, and member names in a `type` to the
+    /// member's.
     pub(crate) fn start_slots(
         self,
         analysis: &Analysis,
@@ -418,9 +446,9 @@ impl<'w> Analyzer<'w> {
     ) -> Option<Vec<SlotId>> {
         if let Some(span) = type_name_at(ast, offset) {
             let scope = analysis.model().type_scope();
-            let id = scope.find_kind(document, ast.slice(span), TypeNameKind::Class)?;
+            let id = scope.find(document, ast.slice(span))?;
 
-            return self.class_slots(analysis, id);
+            return self.type_slots(analysis, id);
         }
 
         if let Some((slot, _)) = analysis.model().member_declaration_at(document, offset) {
@@ -441,41 +469,81 @@ impl<'w> Analyzer<'w> {
         context.referenced_slots().map(|(_, slots)| slots.to_vec())
     }
 
-    fn class_name_locations(self, analysis: &Analysis, slots: &[SlotId]) -> Vec<Location> {
+    fn type_slots(self, analysis: &Analysis, id: TypeNameId) -> Option<Vec<SlotId>> {
+        let declaration = analysis.model().type_scope().get(id);
+
+        match declaration.kind {
+            TypeNameKind::Class => self.class_slots(analysis, id),
+            TypeNameKind::Custom => self.namesake_slots(analysis, declaration),
+            TypeNameKind::Alias | TypeNameKind::Enum => None,
+        }
+    }
+
+    /// The slots of the top-level variable that has the name of `declaration` in the same file: the two are one thing to
+    /// the reader, such as a module and the type that describes it.
+    fn namesake_slots(self, analysis: &Analysis, declaration: &TypeName) -> Option<Vec<SlotId>> {
+        let document = declaration.document;
+        let file = analysis.documents().get(document as usize)?;
+        let ast = file.parse(self.workspace().db()).ast()?;
+
+        ast.body().iter().find_map(|&statement| {
+            let statement = match ast.kind(statement) {
+                NodeKind::Export(export) => export.assignment,
+                _ => statement,
+            };
+            let NodeKind::Assignment(assignment) = ast.kind(statement) else {
+                return None;
+            };
+            let node = assignment.variable;
+            let is_namesake = matches!(ast.kind(node), NodeKind::Identifier(_))
+                && ast.name(node) == Some(declaration.name.as_str());
+
+            // A program that reads the file only for its types doesn't have the variable.
+            is_namesake
+                .then(|| analysis.references().slots(Site { document, node }))
+                .filter(|slots| !slots.is_empty())
+                .map(<[SlotId]>::to_vec)
+        })
+    }
+
+    /// The types that share their name with a variable in `slots`.
+    fn named_types(self, analysis: &Analysis, slots: &[SlotId]) -> Vec<TypeNameId> {
+        analysis
+            .model()
+            .type_scope()
+            .iter()
+            .map(|(id, _)| id)
+            .filter(|&id| {
+                self.type_slots(analysis, id)
+                    .is_some_and(|named| named.iter().any(|slot| slots.contains(slot)))
+            })
+            .collect()
+    }
+
+    fn type_name_locations(self, analysis: &Analysis, id: TypeNameId) -> Vec<Location> {
         let db = self.workspace().db();
         let scope = analysis.model().type_scope();
+        let declaration = scope.get(id);
         let mut locations = Vec::new();
 
-        for (id, declaration) in scope.iter() {
-            let is_class_reference = declaration.kind == TypeNameKind::Class
-                && self
-                    .class_slots(analysis, id)
-                    .is_some_and(|class| class.iter().any(|slot| slots.contains(slot)));
+        for (index, file) in analysis.documents().iter().enumerate() {
+            let (Ok(viewer), Some(ast)) = (DocumentIndex::try_from(index), file.parse(db).ast())
+            else {
+                continue;
+            };
 
-            if !is_class_reference {
+            if scope.find(viewer, &declaration.name) != Some(id) {
                 continue;
             }
 
-            for (index, file) in analysis.documents().iter().enumerate() {
-                let (Ok(viewer), Some(ast)) =
-                    (DocumentIndex::try_from(index), file.parse(db).ast())
-                else {
-                    continue;
-                };
-
-                if scope.find(viewer, &declaration.name) != Some(id) {
-                    continue;
-                }
-
-                locations.extend(
-                    type_name_uses(ast, &declaration.name)
-                        .into_iter()
-                        .map(|span| Location {
-                            uri: file.uri(db).clone(),
-                            range: ast.lines().range(span, ColumnSettings::default()),
-                        }),
-                );
-            }
+            locations.extend(
+                type_name_uses(ast, &declaration.name)
+                    .into_iter()
+                    .map(|span| Location {
+                        uri: file.uri(db).clone(),
+                        range: ast.lines().range(span, ColumnSettings::default()),
+                    }),
+            );
         }
 
         locations

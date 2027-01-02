@@ -46,6 +46,7 @@ impl Server {
         route!(lsp::DocumentHighlightRequest => document_highlight),
         route!(lsp::PrepareRenameRequest => prepare_rename),
         route!(lsp::RenameRequest => rename),
+        route!(lsp::WillRenameFilesRequest => will_rename_files),
         route!(lsp::SemanticTokensRequest => semantic_tokens_full),
         route!(lsp::DocumentSymbolRequest => document_symbol),
         route!(lsp::WorkspaceSymbolRequest => workspace_symbol),
