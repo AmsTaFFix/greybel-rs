@@ -104,8 +104,28 @@ impl Server {
                     work_done_progress_options: lsp::WorkDoneProgressOptions::default(),
                 },
             )),
+            workspace: Some(lsp::WorkspaceOptions {
+                file_operations: Some(lsp::FileOperationOptions {
+                    will_rename: Some(Self::create_rename_registration()),
+                    ..lsp::FileOperationOptions::default()
+                }),
+                ..lsp::WorkspaceOptions::default()
+            }),
             experimental: Some(serde_json::json!({ "possibleReferences": true })),
             ..lsp::ServerCapabilities::default()
         }
+    }
+
+    /// Every file and folder: `#inject` may name a file with any extension, and the extensions of source files are
+    /// settings that the server reads after it has answered with its capabilities.
+    fn create_rename_registration() -> lsp::FileOperationRegistrationOptions {
+        lsp::FileOperationRegistrationOptions::new(vec![lsp::FileOperationFilter::new(
+            None,
+            lsp::FileOperationPattern {
+                glob: "**/*".to_owned(),
+                matches: None,
+                options: None,
+            },
+        )])
     }
 }

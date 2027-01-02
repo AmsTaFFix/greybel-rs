@@ -18,6 +18,7 @@ pub(crate) use compare::NameComparison;
 pub use completion::{CompletionItem, CompletionItemKind};
 use greybel_core::{Ast, NodeId, NodeKind, Span, UnaryOp};
 pub use hover::{Hover, HoverKind};
+pub use imports::FileRenames;
 pub(crate) use imports::{ImportTarget, RelativePath};
 pub use navigation::{BuiltinUse, GroupMember, Location, MemberLink};
 pub use ranges::{ColorInformation, Fold, FoldKind, InlayHint, InlayHintKind, InlayHintOptions};

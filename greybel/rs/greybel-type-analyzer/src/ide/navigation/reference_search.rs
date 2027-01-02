@@ -29,6 +29,8 @@ pub(crate) struct ReferenceSearch<'w> {
     starts: Vec<(SourceFile, Start<'w>)>,
     analyses: Vec<(&'w Analysis, FxHashSet<SlotId>)>,
     own_definitions: Vec<Location>,
+    /// The declarations of types named like the searched variable, by the offset of their name.
+    type_declarations: FxHashSet<(SourceFile, u32)>,
     member_names: FxHashSet<&'w str>,
     is_member_method: bool,
 }
@@ -43,6 +45,7 @@ impl<'w> ReferenceSearch<'w> {
             starts: Vec::new(),
             analyses: Vec::new(),
             own_definitions: Vec::new(),
+            type_declarations: FxHashSet::default(),
             member_names: FxHashSet::default(),
             is_member_method: true,
         }
@@ -91,6 +94,7 @@ impl<'w> ReferenceSearch<'w> {
             extra_roots.extend(roots);
         }
 
+        self.add_uses_of_types();
         self.add_unreachable_uses();
         self.set.finish(&self.own_definitions);
 
@@ -222,9 +226,19 @@ impl<'w> ReferenceSearch<'w> {
         self.set
             .locations
             .extend(analyzer.locations(analysis, sites));
-        self.set
-            .locations
-            .extend(analyzer.class_name_locations(analysis, slots));
+
+        for id in analyzer.named_types(analysis, slots) {
+            let declaration = analysis.model().type_scope().get(id);
+
+            self.set
+                .locations
+                .extend(analyzer.type_name_locations(analysis, id));
+
+            if let Some(&file) = analysis.documents().get(declaration.document as usize) {
+                self.type_declarations
+                    .insert((file, declaration.span.start));
+            }
+        }
 
         for (file, span, location) in analyzer.member_declaration_locations(analysis, slots) {
             let start = (file, Start::Offset(span.start));
@@ -262,6 +276,27 @@ impl<'w> ReferenceSearch<'w> {
 
             if !self.starts.contains(&start) {
                 self.starts.push(start);
+            }
+        }
+    }
+
+    /// Programs that read a file only for its types have no slots of its variables, but they name its types.
+    fn add_uses_of_types(&mut self) {
+        for &(file, start) in &self.type_declarations {
+            for (analysis, document) in self.analyzer.analyses_of(file) {
+                let declaration = analysis
+                    .model()
+                    .type_scope()
+                    .iter()
+                    .find(|(_, declaration)| {
+                        declaration.document == document && declaration.span.start == start
+                    });
+
+                if let Some((id, _)) = declaration {
+                    self.set
+                        .locations
+                        .extend(self.analyzer.type_name_locations(analysis, id));
+                }
             }
         }
     }

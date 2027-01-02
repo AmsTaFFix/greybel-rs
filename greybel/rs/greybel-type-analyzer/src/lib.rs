@@ -28,8 +28,8 @@ pub use greybel_core::Dialect;
 pub use greybel_documents::{Uri, Workspace};
 pub use ide::{
     BuiltinUse, CallHierarchyCall, CallHierarchyItem, CodeAction, ColorInformation, CompletionItem,
-    CompletionItemKind, DocumentSymbol, Fold, FoldKind, GroupMember, Hover, HoverKind, InlayHint,
-    InlayHintKind, InlayHintOptions, Location, MemberLink, NameConflict, ParameterInformation,
+    CompletionItemKind, DocumentSymbol, FileRenames, Fold, FoldKind, GroupMember, Hover, HoverKind,
+    InlayHint, InlayHintKind, InlayHintOptions, Location, MemberLink, NameConflict, ParameterInformation,
     SignatureHelp, SymbolKind, TextEdit, WorkspaceEdit, WorkspaceSymbol,
 };
 pub use lookup::Member;
