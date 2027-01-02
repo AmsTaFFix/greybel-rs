@@ -1367,3 +1367,95 @@ fn should_not_prepare_rename_for_a_type_only_namesake_without_edits() {
         );
     }
 }
+
+#[test]
+fn should_rename_a_type_also_where_only_the_types_of_its_file_are_read() {
+    let provider = MemoryProvider::from_iter([
+        ("memory:/project/types.src", "// @type Bell\nBell = {}\n"),
+        (
+            "memory:/project/main.src",
+            "#include type \"types.src\"\n// @param {Bell} bell\nuse = function(bell)\n  return bell\nend function\n",
+        ),
+    ]);
+    let workspace = load(Dialect::Greybel, &provider, &["memory:/project/main.src"]);
+    let edit = Analyzer::new(&workspace)
+        .rename(
+            &uri("memory:/project/types.src"),
+            Position::new(1, 11),
+            "Gong",
+        )
+        .expect("an edit");
+    let counts: Vec<usize> = edit.changes.values().map(Vec::len).collect();
+
+    assert_eq!(counts, [1, 2], "{edit:?}");
+}
+
+#[test]
+fn should_link_the_variable_that_a_module_exports_last() {
+    for (exports, count) in [
+        ("module.exports = {}\nmodule.exports = Bell\n", 2),
+        ("module.exports = Bell\nmodule.exports.size = 1\n", 2),
+        ("module.exports = Bell\nmodule.exports = Chime\n", 1),
+        ("module.exports = @Bell\n", 2),
+        ("module.exports = new Bell\n", 1),
+        ("module.exports = @Bell.ring\n", 1),
+    ] {
+        let source = format!("Bell = {{}}\nChime = {{}}\n{exports}");
+        let provider = MemoryProvider::from_iter([
+            (
+                "memory:/project/main.src",
+                "#import Bell from \"bell.src\"\nprint Bell\n",
+            ),
+            ("memory:/project/bell.src", source.as_str()),
+        ]);
+        let workspace = load(Dialect::Greybel, &provider, &["memory:/project/main.src"]);
+        let edit = Analyzer::new(&workspace)
+            .rename(
+                &uri("memory:/project/bell.src"),
+                Position::new(1, 1),
+                "Gong",
+            )
+            .expect("an edit");
+
+        assert_eq!(edit.changes.len(), count, "{exports}");
+    }
+}
+
+#[test]
+fn should_rename_an_exported_variable_with_the_type_of_its_name() {
+    let provider = MemoryProvider::from_iter([
+        (
+            "memory:/project/bell.src",
+            "// @type Bell\nexport Bell = {}\nBell.size = 1\n",
+        ),
+        (
+            "memory:/project/main.src",
+            "#import {Bell} from \"bell.src\"\n// @param {Bell} bell\nuse = function(bell)\n  return bell.size + Bell.size\nend function\n",
+        ),
+    ]);
+    let workspace = load(Dialect::Greybel, &provider, &["memory:/project/main.src"]);
+    let analyzer = Analyzer::new(&workspace);
+
+    for (path, position) in [
+        ("memory:/project/bell.src", Position::new(1, 11)),
+        ("memory:/project/bell.src", Position::new(2, 8)),
+        ("memory:/project/main.src", Position::new(2, 12)),
+    ] {
+        let edit = analyzer
+            .rename(&uri(path), position, "Gong")
+            .expect("an edit");
+        let lines: Vec<Vec<u32>> = edit
+            .changes
+            .values()
+            .map(|edits| {
+                let mut lines: Vec<u32> = edits.iter().map(|edit| edit.range.start.line).collect();
+
+                lines.sort_unstable();
+
+                lines
+            })
+            .collect();
+
+        assert_eq!(lines, [vec![1, 2, 3], vec![1, 2, 4]], "{path} {position:?}");
+    }
+}

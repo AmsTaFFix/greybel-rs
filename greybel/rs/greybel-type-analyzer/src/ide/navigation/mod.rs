@@ -676,6 +676,10 @@ impl<'w> Analyzer<'w> {
         let ast = file.parse(self.workspace().db()).ast()?;
 
         ast.body().iter().find_map(|&statement| {
+            let statement = match ast.kind(statement) {
+                NodeKind::Export(export) => export.assignment,
+                _ => statement,
+            };
             let NodeKind::Assignment(assignment) = ast.kind(statement) else {
                 return None;
             };
@@ -683,47 +687,52 @@ impl<'w> Analyzer<'w> {
             let is_namesake = matches!(ast.kind(node), NodeKind::Identifier(_))
                 && ast.name(node) == Some(declaration.name.as_str());
 
-            is_namesake.then(|| {
-                analysis
-                    .references()
-                    .slots(Site { document, node })
-                    .to_vec()
-            })
+            // A program that reads the file only for its types doesn't have the variable.
+            is_namesake
+                .then(|| analysis.references().slots(Site { document, node }))
+                .filter(|slots| !slots.is_empty())
+                .map(<[SlotId]>::to_vec)
         })
     }
 
-    fn class_name_locations(self, analysis: &Analysis, slots: &[SlotId]) -> Vec<Location> {
+    /// The types that share their name with a variable in `slots`.
+    fn named_types(self, analysis: &Analysis, slots: &[SlotId]) -> Vec<TypeNameId> {
+        analysis
+            .model()
+            .type_scope()
+            .iter()
+            .map(|(id, _)| id)
+            .filter(|&id| {
+                self.type_slots(analysis, id)
+                    .is_some_and(|named| named.iter().any(|slot| slots.contains(slot)))
+            })
+            .collect()
+    }
+
+    fn type_name_locations(self, analysis: &Analysis, id: TypeNameId) -> Vec<Location> {
         let db = self.workspace().db();
         let scope = analysis.model().type_scope();
+        let declaration = scope.get(id);
         let mut locations = Vec::new();
 
-        for (id, declaration) in scope.iter() {
-            let named_slots = self.type_slots(analysis, id);
+        for (index, file) in analysis.documents().iter().enumerate() {
+            let (Ok(viewer), Some(ast)) = (DocumentIndex::try_from(index), file.parse(db).ast())
+            else {
+                continue;
+            };
 
-            if !named_slots.is_some_and(|named| named.iter().any(|slot| slots.contains(slot))) {
+            if scope.find(viewer, &declaration.name) != Some(id) {
                 continue;
             }
 
-            for (index, file) in analysis.documents().iter().enumerate() {
-                let (Ok(viewer), Some(ast)) =
-                    (DocumentIndex::try_from(index), file.parse(db).ast())
-                else {
-                    continue;
-                };
-
-                if scope.find(viewer, &declaration.name) != Some(id) {
-                    continue;
-                }
-
-                locations.extend(
-                    type_name_uses(ast, &declaration.name)
-                        .into_iter()
-                        .map(|span| Location {
-                            uri: file.uri(db).clone(),
-                            range: ast.lines().range(span, ColumnSettings::default()),
-                        }),
-                );
-            }
+            locations.extend(
+                type_name_uses(ast, &declaration.name)
+                    .into_iter()
+                    .map(|span| Location {
+                        uri: file.uri(db).clone(),
+                        range: ast.lines().range(span, ColumnSettings::default()),
+                    }),
+            );
         }
 
         locations

@@ -83,7 +83,7 @@ impl Analyzer<'_> {
         let target = file.links(db).get(&import.target)?.uri(db);
         let new_source = renames.target(source).unwrap_or_else(|| source.clone());
         let new_target = renames.target(target).unwrap_or_else(|| target.clone());
-        let resolution = &self.workspace().options().resolution;
+        let resolution = &file.project(db).options(db).resolution;
         let is_same = |uri: &Uri| uri.comparable_path() == new_target.comparable_path();
         let leads_to_target =
             |path: &str| is_same(&resolution.resolve(&resolution.join(&new_source, path), is_same));
@@ -135,12 +135,13 @@ impl Analyzer<'_> {
             NodeKind::Inject(inject) => inject.path.span(),
             _ => Self::import_path(ast, import.node)?,
         };
-        let is_quoted = ast.slice(span).starts_with('"');
-        let span = if is_quoted {
-            Span::new(span.start + 1, span.end - 1)
-        } else {
-            span
-        };
+        let text = ast.slice(span);
+        // The closing quote is absent while the path is being written.
+        let has_end_quote = text.len() > 1 && text.ends_with('"');
+        let span = Span::new(
+            span.start + u32::from(text.starts_with('"')),
+            span.end - u32::from(has_end_quote),
+        );
 
         Some(TextEdit {
             range: ast.lines().range(span, ColumnSettings::default()),

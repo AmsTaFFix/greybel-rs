@@ -125,21 +125,16 @@ impl Server {
         }
     }
 
+    /// Every file and folder: `#inject` may name a file with any extension, and the extensions of source files are
+    /// settings that the server reads after it has answered with its capabilities.
     fn create_rename_registration() -> lsp::FileOperationRegistrationOptions {
-        let create_filter = |glob: &str, kind| {
-            lsp::FileOperationFilter::new(
-                None,
-                lsp::FileOperationPattern {
-                    glob: glob.to_owned(),
-                    matches: Some(kind),
-                    options: None,
-                },
-            )
-        };
-
-        lsp::FileOperationRegistrationOptions::new(vec![
-            create_filter("**/*.{src,gs,ms}", lsp::FileOperationPatternKind::File),
-            create_filter("**/*", lsp::FileOperationPatternKind::Folder),
-        ])
+        lsp::FileOperationRegistrationOptions::new(vec![lsp::FileOperationFilter::new(
+            None,
+            lsp::FileOperationPattern {
+                glob: "**/*".to_owned(),
+                matches: None,
+                options: None,
+            },
+        )])
     }
 }
