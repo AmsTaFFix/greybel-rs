@@ -138,6 +138,7 @@ impl<'a> Inference<'a> {
     fn infer_assignment(&mut self, node: NodeId, assignment: &Assignment) {
         self.validate_self_assignment(assignment.variable, assignment.init);
         self.position.custom_map = self.custom_map_at(node, assignment.init);
+        self.add_literal_contracts(assignment.variable, assignment.init);
 
         let mut value = self.infer_value(assignment.init);
 

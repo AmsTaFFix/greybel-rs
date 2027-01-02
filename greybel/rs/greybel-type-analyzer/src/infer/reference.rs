@@ -88,6 +88,7 @@ impl<'a> Inference<'a> {
                         self.add_builtin_references(member.identifier, base, name, &slots);
 
                         let ty = self.lookup().member_type(base, key);
+                        let ty = self.with_undeclared_member(member.base, ty);
 
                         self.member_fact_type(node, ty, base)
                     }

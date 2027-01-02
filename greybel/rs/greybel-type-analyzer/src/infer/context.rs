@@ -47,6 +47,10 @@ pub(crate) struct BindingSet {
 impl BindingSet {
     const ALL_PARAMETERS: u64 = u64::MAX;
 
+    fn is_empty(self) -> bool {
+        !self.receiver && self.parameters == 0
+    }
+
     pub(crate) fn contains(self, binding: Binding) -> bool {
         match binding {
             Binding::Receiver => self.receiver,
@@ -278,7 +282,7 @@ impl Inference<'_> {
 
     /// Adds the references of a call that the body, which isn't inferred for its types, doesn't have: the members that it
     /// reads on bindings (`self` or parameters) not reassigned in the body.
-    fn add_member_references(&mut self, call: &CallContext) {
+    pub(super) fn add_member_references(&mut self, call: &CallContext) {
         let uses = self
             .flow
             .binding_use(&self.program, &self.model, call.function);
@@ -338,7 +342,8 @@ impl Inference<'_> {
         let has_fixed_returns =
             returns == TypeId::NULL || data.doc.as_ref().is_some_and(|doc| doc.returns.is_some());
         let uses = self.flow.binding_use(&self.program, &self.model, function);
-        let has_site_dependent_changes = self.has_site_dependent_changes(function, uses, site);
+        let changes = self.site_dependent_changes(function, uses, site);
+        let has_site_dependent_changes = !changes.is_empty();
 
         if has_fixed_returns && !has_site_dependent_changes {
             return None;
@@ -378,6 +383,13 @@ impl Inference<'_> {
             arguments,
         };
         let own_receiver = self.without_instance_maps(self.model.slot_type(data.receiver_slot));
+
+        if !changes.contains(Binding::Receiver) && self.is_trusted(function) {
+            self.add_member_references(&call);
+
+            return None;
+        }
+
         let has_different_receiver = call
             .self_type(self_parameter)
             .is_some_and(|bound| bound != own_receiver);
@@ -394,12 +406,13 @@ impl Inference<'_> {
             .then_some(call)
     }
 
-    fn has_site_dependent_changes(
+    /// The receiver and the parameters that `function` adds to, as far as `site` passes a container there.
+    fn site_dependent_changes(
         &self,
         function: FunctionId,
         uses: BindingUse,
         site: &CallSite<'_>,
-    ) -> bool {
+    ) -> BindingSet {
         let additions = self.additions(function, uses);
         let data = self.model.function(function);
         let is_container = |shape: &Type| matches!(shape, Type::List(_) | Type::Map { .. });
@@ -411,7 +424,9 @@ impl Inference<'_> {
             .first()
             .is_some_and(|first| first.name == SELF);
 
-        (0..=data.parameters.len()).any(|position| {
+        let mut changes = BindingSet::default();
+
+        for position in 0..=data.parameters.len() {
             let binding = match position.checked_sub(1) {
                 None => Binding::Receiver,
                 Some(position) => Binding::Parameter(position),
@@ -421,7 +436,7 @@ impl Inference<'_> {
                 Binding::Parameter(position) => position == 0 && self_parameter,
             };
 
-            additions.contains(binding)
+            if additions.contains(binding)
                 && !uses.assignments.contains(binding)
                 && self
                     .binding_argument(function, binding, site)
@@ -432,7 +447,16 @@ impl Inference<'_> {
                             self.types.contains(ty, &is_parameter_container)
                         }
                     })
-        })
+            {
+                changes.insert(if is_receiver {
+                    Binding::Receiver
+                } else {
+                    binding
+                });
+            }
+        }
+
+        changes
     }
 
     pub(super) fn binding_argument(

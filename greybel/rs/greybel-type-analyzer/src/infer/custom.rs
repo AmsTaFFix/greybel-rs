@@ -285,7 +285,7 @@ impl Inference<'_> {
         let slot = self.model.insert_entry(owner, KeyRef::String(last));
 
         self.model.add_member_declaration(slot, document, last_name);
-        self.declarations.property_slots.insert(slot);
+        self.declarations.property_types.insert(slot, ty);
         self.widen(slot, ty);
     }
 
@@ -345,8 +345,8 @@ impl Inference<'_> {
             let ty = self.substitute(self.model.slot_type(generic_slot), &bindings);
             let slot = self.model.insert_entry(map, key.as_key_ref());
 
-            if self.declarations.property_slots.contains(&generic_slot) {
-                self.declarations.property_slots.insert(slot);
+            if self.declarations.property_types.contains_key(&generic_slot) {
+                self.declarations.property_types.insert(slot, ty);
             }
 
             self.widen(slot, ty);

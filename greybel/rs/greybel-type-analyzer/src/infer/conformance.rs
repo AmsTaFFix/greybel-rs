@@ -57,7 +57,7 @@ impl Inference<'_> {
             MemberAccess::from_node(self.ast(), variable).map_or(variable, |access| access.key);
 
         for slot in self.references.slots(self.position.site(key)).to_vec() {
-            let target = if self.declarations.property_slots.contains(&slot) {
+            let target = if self.declarations.property_types.contains_key(&slot) {
                 Some(self.model.slot_type(slot))
             } else {
                 self.declarations.variable_types.get(&slot).copied()
@@ -298,7 +298,7 @@ impl Inference<'_> {
 
     /// Maps of `targets` with the fewest absent required members: a value stored as `Circle | Square` is usually
     /// only one of them.
-    fn find_closest_maps(&self, map: MapId, targets: &[MapId]) -> Vec<MapId> {
+    pub(super) fn find_closest_maps(&self, map: MapId, targets: &[MapId]) -> Vec<MapId> {
         let counts: Vec<usize> = targets
             .iter()
             .map(|&target| self.count_absent_members(map, target))
@@ -411,7 +411,7 @@ impl Inference<'_> {
         matches!(key, KeyRef::String(name) if self.declarations.is_optional_member(map, name))
     }
 
-    fn find_member_pairs(&self, map: MapId, target: MapId) -> Vec<(SlotId, SlotId)> {
+    pub(super) fn find_member_pairs(&self, map: MapId, target: MapId) -> Vec<(SlotId, SlotId)> {
         let mut pairs = Vec::new();
 
         for declaration in self.model.isa_chain(&self.types, target) {

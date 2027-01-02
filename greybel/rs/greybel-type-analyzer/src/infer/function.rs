@@ -95,7 +95,7 @@ impl Inference<'_> {
 
                     annotation_type
                 }
-                _ => inferred_type,
+                _ => self.with_contract_type(function, slot, inferred_type),
             };
 
             self.widen(slot, value);
