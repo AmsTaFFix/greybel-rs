@@ -92,6 +92,27 @@ pub fn reference_lines(source: &str, needle: &str, nth: usize) -> Vec<u32> {
         .collect()
 }
 
+pub fn possible_lines(source: &str, needle: &str, nth: usize) -> Vec<u32> {
+    let workspace = with_document(Dialect::GreyScript, source);
+
+    Analyzer::new(&workspace)
+        .possible_references(&uri(PATH), find_position(source, needle, nth))
+        .into_iter()
+        .map(|location| location.range.start.line)
+        .collect()
+}
+
+pub fn rejected_arguments(source: &str) -> Vec<String> {
+    let workspace = with_document(Dialect::GreyScript, source);
+
+    Analyzer::new(&workspace)
+        .all_diagnostics(&uri(PATH))
+        .into_iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::CallSignatureMismatch)
+        .map(|diagnostic| diagnostic.message)
+        .collect()
+}
+
 pub fn line_of(source: &str, needle: &str, nth: usize) -> u32 {
     find_position(source, needle, nth).line
 }

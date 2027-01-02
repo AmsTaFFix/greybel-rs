@@ -1,7 +1,8 @@
 use crate::support::greyscript_globals;
 use crate::support::trusted_declarations::{
-    DECLARED_PRICE, NULL_FAKE, TYPES, caller_names, implicit_types, line_of,
-    property_after_assignment, reference_lines, shop_global, shop_source, type_in_module,
+    DECLARED_PRICE, NULL_FAKE, TYPES, caller_names, implicit_types, line_of, possible_lines,
+    property_after_assignment, reference_lines, rejected_arguments, shop_global, shop_source,
+    type_in_module,
 };
 use crate::support::workspace::find_position;
 
@@ -461,4 +462,61 @@ show({})";
         caller_names(source, find_position(source, "function(name)", 0)),
         ["show"]
     );
+}
+
+#[test]
+fn should_check_arguments_by_the_declared_types_that_a_call_and_a_property_keep() {
+    let source = shop_source(
+        DECLARED_PRICE,
+        &format!(
+            "{NULL_FAKE}
+// @param {{Basket}} basket
+pay = function(basket)
+  return 1
+end function
+// @param {{Basket}} basket
+fill = function(basket)
+  basket.total = {{\"amount\": 1, \"currency\": \"eur\"}}
+end function
+// @param {{Basket}} basket
+read = function(basket)
+  pay(basket.total)
+end function
+pay(buy)"
+        ),
+    );
+    let message = "Argument 1 expects Basket but got Price.";
+
+    assert_eq!(rejected_arguments(&source), [message, message]);
+}
+
+#[test]
+fn should_offer_a_use_on_a_null_default_unless_a_declaration_types_the_parameter() {
+    for (item, is_possible, is_reference) in [("item", true, false), ("{Price} item", false, true)]
+    {
+        let source = format!(
+            "{TYPES}
+Shop = {{}}
+// @param {item}
+// @returns {{number}}
+Shop.price = function(item)
+  return 1
+end function
+Shop.price = function(item = null)
+  return item.amount
+end function"
+        );
+        let use_line = line_of(&source, "item.amount", 0);
+
+        assert_eq!(
+            possible_lines(&source, "amount", 0).contains(&use_line),
+            is_possible,
+            "{item}"
+        );
+        assert_eq!(
+            reference_lines(&source, "amount", 0).contains(&use_line),
+            is_reference,
+            "{item}"
+        );
+    }
 }
